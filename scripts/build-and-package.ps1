@@ -1,12 +1,12 @@
 <#
 .SYNOPSIS
-  Builds zenith.exe and assembles everything a release publishes.
+  Builds ZenithDesklet.exe and assembles everything a release publishes.
 
 .DESCRIPTION
   The in-app updater reads exactly these asset names, so they are a contract, not a
   convention (docs/specs/ci-cd-and-releases.md):
 
-    zenith.exe                               bare executable, downloaded in place
+    ZenithDesklet.exe                               bare executable, downloaded in place
     ZenithDesklet-<version>-windows-x64.zip  manual update: exe + README.txt + LICENSE +
                                              third-party notices + font licences + notes
     latest.json                              version, channel, assets with size and sha256
@@ -80,7 +80,7 @@ if (-not $SkipBuild) {
   Invoke-Checked "cargo build" { cargo build --release --locked -p zenith --target $Target }
 }
 $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "target" }
-$built = Join-Path $targetDir "$Target/release/zenith.exe"
+$built = Join-Path $targetDir "$Target/release/ZenithDesklet.exe"
 if (-not (Test-Path $built)) { throw "No binary at $built after the build." }
 
 # The app compares release tags against its own CARGO_PKG_VERSION; a binary
@@ -90,7 +90,7 @@ $versionOut = Join-Path ([System.IO.Path]::GetTempPath()) ("zd-version-" + [guid
 $p = Start-Process -FilePath $built -ArgumentList @('--version') -Wait -PassThru -NoNewWindow -RedirectStandardOutput $versionOut
 $reported = (Get-Content $versionOut -Raw -ErrorAction SilentlyContinue | Out-String).Trim()
 Remove-Item $versionOut -Force -ErrorAction SilentlyContinue
-if ($p.ExitCode -ne 0) { throw "zenith.exe --version exited with $($p.ExitCode): $reported" }
+if ($p.ExitCode -ne 0) { throw "ZenithDesklet.exe --version exited with $($p.ExitCode): $reported" }
 if ($reported -notmatch [regex]::Escape($Version)) { throw "The binary reports '$reported' but $Version is being released." }
 
 # --- Assemble release/dist -------------------------------------------------------
@@ -98,7 +98,7 @@ $dist = "release/dist"
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
 
-$exeName  = "zenith.exe"
+$exeName  = "ZenithDesklet.exe"
 $zipName  = "ZenithDesklet-$Version-windows-x64.zip"
 $noteName = "CHANGELOG-$Version.md"
 
@@ -122,7 +122,7 @@ $fontLicences | ForEach-Object { Copy-Item $_.FullName "$staging/licences/fonts/
 @"
 Zenith Desklet $Version ($Channel)
 
-Portable: unzip anywhere writable and run zenith.exe. Everything the app
+Portable: unzip anywhere writable and run ZenithDesklet.exe. Everything the app
 writes - settings, layouts, skins, caches, logs - goes into a
 ZenithDeskletData folder created next to the executable. Nothing is written to
 your user profile; the only registry value is the one "Start with Windows"
@@ -134,7 +134,7 @@ the download against SHA256SUMS.txt (below) before allowing it.
 
 Updating: Settings > Updates checks $forgeHost - where this copy came from -
 for newer releases and can install them in place. To update by hand, replace
-zenith.exe with the one from a newer zip; keep your ZenithDeskletData folder.
+ZenithDesklet.exe with the one from a newer zip; keep your ZenithDeskletData folder.
 
 Verifying this download: SHA256SUMS.txt on the release page lists the hash of
 every file, and latest.json is signed (minisign); the public key is

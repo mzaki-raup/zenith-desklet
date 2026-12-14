@@ -89,7 +89,7 @@ is the spec, including when it is safe to switch on. The rules:
 - Releases publish automatically from `main`, numbered from the Conventional
   Commit types. Don't tag or publish by hand.
 - Release assets are a **contract** the in-app updater depends on (DESIGN §10):
-  `zenith.exe`, `ZenithDesklet-<version>-windows-x64.zip`, `latest.json`,
+  `ZenithDesklet.exe`, `ZenithDesklet-<version>-windows-x64.zip`, `latest.json`,
   `latest.json.minisig`, `SHA256SUMS.txt` and `CHANGELOG-<version>.md`.
   Renaming one breaks every installed copy.
 - `THIRD_PARTY_NOTICES.md` is generated (cargo-about), never hand-edited.

@@ -1,6 +1,6 @@
 # Bundled fonts
 
-These fonts are compiled into `zenith.exe` (from M1, through `zenith-render`)
+These fonts are compiled into `ZenithDesklet.exe` (from M1, through `zenith-render`)
 and offered in Settings → Appearance → Fonts next to the fonts installed on
 the machine. Each one is redistributable under its own licence, reproduced
 here verbatim as the licences require. The Nerd Fonts and emoji fonts are the

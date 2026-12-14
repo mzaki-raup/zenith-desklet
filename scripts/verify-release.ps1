@@ -112,7 +112,7 @@ $version = $Tag -replace '^v', ''
 $assets = @{}
 foreach ($a in $release.assets) { $assets[$a.name] = $a }
 
-$required = @("zenith.exe", "ZenithDesklet-$version-windows-x64.zip", "latest.json", "latest.json.minisig", "SHA256SUMS.txt", "CHANGELOG-$version.md")
+$required = @("ZenithDesklet.exe", "ZenithDesklet-$version-windows-x64.zip", "latest.json", "latest.json.minisig", "SHA256SUMS.txt", "CHANGELOG-$version.md")
 $missing = @($required | Where-Object { -not $assets.ContainsKey($_) })
 if ($missing.Count) { throw "Release $Tag lacks required assets: $($missing -join ', ')" }
 
@@ -176,9 +176,9 @@ try {
     # The marker, not the bare address: the default repository is in every build as
     # a constant, so a GitHub exe contains the Forgejo's address too.
     if (-not (Test-ContainsText $exePath (Get-SourceMarker $repoUrl))) {
-      throw "zenith.exe does not carry the update source $repoUrl, so it would look for its updates on another forge. It was built for the wrong one."
+      throw "ZenithDesklet.exe does not carry the update source $repoUrl, so it would look for its updates on another forge. It was built for the wrong one."
     }
-    Write-Host "zenith.exe carries its update source, $repoUrl"
+    Write-Host "ZenithDesklet.exe carries its update source, $repoUrl"
   }
 
   if (-not $NoSelfTest -and $exePath -and $IsWindows) {
@@ -190,7 +190,7 @@ try {
     $data = Join-Path $work "data"
     $p = Start-Process -FilePath $exePath -ArgumentList @('--self-test', '--data-dir', $data) -Wait -PassThru -NoNewWindow
     if ($p.ExitCode -ne 0) { throw "Downloaded exe failed --self-test with exit code $($p.ExitCode)." }
-    Write-Host "zenith.exe --version and --self-test OK"
+    Write-Host "ZenithDesklet.exe --version and --self-test OK"
   }
 
   Write-Host "Release $Tag verified: $($required.Count) assets, signed manifest, hashes and self-test all OK."

@@ -74,7 +74,7 @@ Forgejo made, so it needs no switch of its own.
 
 Turn it on only when all of these hold, or the first release fails part-way:
 
-1. `zenith.exe --version` and `--self-test` exist (FEAT-0004, M0).
+1. `ZenithDesklet.exe --version` and `--self-test` exist (FEAT-0004, M0).
 2. `THIRD_PARTY_NOTICES.md` is generated and committed
    (`pwsh -File scripts/make-notices.ps1`, needs cargo-about).
 3. The updater embeds its update source (M4, DESIGN §10).
@@ -94,7 +94,7 @@ copy (DESIGN §10).
 
 | Asset | What |
 |---|---|
-| `zenith.exe` | The bare executable, downloaded by the updater |
+| `ZenithDesklet.exe` | The bare executable, downloaded by the updater |
 | `ZenithDesklet-<version>-windows-x64.zip` | Manual install or update: the exe, `README.txt`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `licences/fonts/` and the notes |
 | `latest.json` | The manifest: version, channel, tag, notes URL, minimum version that can update in place, data schema, and each asset's URL, size and SHA-256 |
 | `latest.json.minisig` | The minisign (Ed25519) signature of `latest.json` |

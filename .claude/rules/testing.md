@@ -112,9 +112,9 @@ than 20 %.
 ## Don't fight the runner
 
 If CI runs on this machine (as it does for OmniToaster), don't run local cargo
-commands while a CI job is running. A running `zenith.exe` locks its own file
+commands while a CI job is running. A running `ZenithDesklet.exe` locks its own file
 and makes `cargo test` silently test the previous build, so stop it first:
 
 ```powershell
-Stop-Process -Name zenith -Force
+Stop-Process -Name ZenithDesklet -Force
 ```

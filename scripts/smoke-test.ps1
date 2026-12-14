@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Smoke-tests a built zenith.exe: GUI subsystem, --version, --self-test, and
+  Smoke-tests a built ZenithDesklet.exe: GUI subsystem, --version, --self-test, and
   the portability rule.
 
 .DESCRIPTION
@@ -17,7 +17,7 @@
      was added to the HKCU Run key, during the run.
 
 .EXAMPLE
-  pwsh -File scripts/smoke-test.ps1 -Exe target/release/zenith.exe
+  pwsh -File scripts/smoke-test.ps1 -Exe target/release/ZenithDesklet.exe
 #>
 param(
   [Parameter(Mandatory = $true)][string]$Exe
@@ -30,7 +30,7 @@ $full = (Resolve-Path $Exe).Path
 
 $bytes = [System.IO.File]::ReadAllBytes($full)
 $subsystem = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 0x5C)
-if ($subsystem -ne 2) { throw "zenith.exe is subsystem $subsystem; a release build must be 2 (GUI) so no console window opens." }
+if ($subsystem -ne 2) { throw "ZenithDesklet.exe is subsystem $subsystem; a release build must be 2 (GUI) so no console window opens." }
 
 function Get-Names([string]$dir) {
   if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { return @() }
@@ -71,5 +71,5 @@ foreach ($d in $watched) {
 $runNew = @(Get-RunValues | Where-Object { $runBefore -notcontains $_ })
 if ($runNew.Count -gt 0) { throw "Portability rule broken: --self-test added the Run value(s) $($runNew -join ', ')." }
 
-Write-Host "zenith.exe: GUI subsystem, --version and --self-test OK, nothing written outside the data folder."
+Write-Host "ZenithDesklet.exe: GUI subsystem, --version and --self-test OK, nothing written outside the data folder."
 exit 0

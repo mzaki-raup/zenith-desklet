@@ -27,3 +27,4 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 - Repository config: `.gitignore`, `.gitattributes`, `rust-toolchain.toml`, `.cargo/config.toml`, `deny.toml`; MIT licence
 - Design: a Code Scroller widget type scrolls any text, code or file (huge files streamed, non-text as a hex dump), continuously or one round, smooth or typewriter, with the speed set per instance (DESIGN §7.5, ROADMAP M3)
 - CI/CD for Forgejo and the GitHub mirror: CI and release workflows on both forges, release scripts, the signed `latest.json` asset contract, and the setup guide for the signing key and mirror token; releases stay off until switched on (FEAT-0010, `docs/specs/ci-cd-and-releases.md`, ADR-017 amended)
+- The executable is named `ZenithDesklet.exe` (was `zenith.exe`), including the release asset the updater downloads; until the supervisor arrives in M1, a plain run starts the host (CR-0001, DESIGN §3)

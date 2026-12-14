@@ -26,7 +26,7 @@ engine and renderer testable anywhere, providers and widgets kept apart. A
 single crate makes those boundaries advisory only.
 
 **Decision.** A workspace (DESIGN §15): binary `apps/zenith` (package
-`zenith`, exe `zenith.exe`) and libraries `zenith-core`, `zenith-render`,
+`zenith`, exe `ZenithDesklet.exe`) and libraries `zenith-core`, `zenith-render`,
 `zenith-skin`, `zenith-providers`, `zenith-platform-win`, `zenith-supervisor`,
 `zenith-log`, `zenith-settings`. The version lives once in
 `[workspace.package]`; `path` dependencies never repeat it.
@@ -44,7 +44,7 @@ single crate makes those boundaries advisory only.
 **Context.** The host must stay small and always on; the settings UI is heavy
 and rarely open; a crash must be recoverable without the user noticing.
 
-**Decision.** `zenith.exe` with no flags is the supervisor; `--host` runs the
+**Decision.** `ZenithDesklet.exe` with no flags is the supervisor; `--host` runs the
 widgets, tray and providers; `--settings` runs the egui settings app on demand
 and exits when closed. Host and settings talk over a named pipe (DESIGN §1,
 §3).

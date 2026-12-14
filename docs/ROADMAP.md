@@ -39,7 +39,7 @@
 - [ ] Perf-smoke tool and budgets in CI.
 
 ### M2 — Settings app (≈ 3 weeks)
-- [ ] `zenith.exe --settings` (egui) and the named-pipe IPC.
+- [ ] `ZenithDesklet.exe --settings` (egui) and the named-pipe IPC.
 - [ ] Desktop page: a multi-monitor preview built from live widget snapshots, with drag and resize.
 - [ ] Appearance page: accent picker, presets, background mode, opacity.
 - [ ] Font pickers per role and per widget instance: bundled and installed fonts (DirectWrite scan on a worker thread), live preview, emoji style, "Use my fonts in every skin".

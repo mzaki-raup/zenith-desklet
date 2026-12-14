@@ -127,7 +127,7 @@ Refs: FEAT-0005
 Version : v0.0.1
 Features : FEAT-0012
 Bugs : BUG-0001
-Change Request : CR-0001
+Change Request : CR-0002
 ```
 
 ---
@@ -142,7 +142,7 @@ owner asked for ahead of it on 2026-12-14.
 ### FEAT-0001 · The Cargo workspace builds and the gate runs on it
 - **State:** Pending · **Spec:** docs/DESIGN.md §15 · **Milestone:** M0
 - [ ] Root `Cargo.toml` with `[workspace.package]` (version, edition 2024, MIT licence) and `[workspace.lints]`; members `apps/zenith`, `crates/zenith-core`, `crates/zenith-render`, `crates/zenith-platform-win`, `crates/zenith-log` (the rest join in the milestone that needs them)
-- [ ] `apps/zenith` builds `zenith.exe`; release builds use the GUI subsystem, debug builds keep the console
+- [ ] `apps/zenith` builds `ZenithDesklet.exe`; release builds use the GUI subsystem, debug builds keep the console
 - [ ] `rust-toolchain.toml`, `.cargo/config.toml` (`+crt-static`) and `deny.toml` used as committed
 - [ ] Test: a manifest test fails on any `path` dependency that also carries a `version`
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
@@ -181,8 +181,9 @@ owner asked for ahead of it on 2026-12-14.
 - [ ] Release exe attaches to the parent console for `--version`, `--help` and `--self-test` output
 - [ ] Test: each flag through the real exe; no test opens a window
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `zenith.exe --version` and `--self-test` from a terminal, against the release build
+- [ ] App: `ZenithDesklet.exe --version` and `--self-test` from a terminal, against the release build
 - [ ] Docs: DESIGN §3 · README · CHANGELOG · CHECKLIST
+- **Notes:** Until the supervisor arrives in M1, a plain run (no flags) starts the host in the same process, as `--host` does (owner, 2026-12-14). No stub supervisor. `--self-test`, `--version` and `--help` never take the single-instance mutex, open a window or add a tray icon, so a gate run works while a dev copy is open.
 
 ### FEAT-0005 · Spike: the present path for per-pixel transparent widget windows
 - **State:** Pending · **Spec:** docs/DESIGN.md §5.2 (spike 1) · **Milestone:** M0
@@ -252,6 +253,19 @@ owner asked for ahead of it on 2026-12-14.
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test (from FEAT-0001; the cargo steps have nothing to run before it)
 - [x] Docs: spec · DESIGN §10 · ADR-017 amended · git and release rules · CHANGELOG · CHECKLIST
 - **Notes:** Asked for by the owner ahead of M0. CI checked 2026-12-14: Forgejo `ci.yml` run 1 green on `feat/m0-ci-cd` (40 of 40 Pester tests, Rust checks skipped with no `Cargo.toml`); after the fast-forward to `main`, GitHub `CI` green and Forgejo `release.yml` run 2 green with the notice "Releases are off", no tag and no release on either forge. Also checked 2026-12-14: key id 6556FCD453C4CF92, `keys/minisign.pub` matches the secret key, which signs without a password through the exact `Start-Process` call in `build-and-package.ps1`; `ZENITH_MINISIGN_KEY` is on GitHub; Forgejo is 9.0.3 (repository variables supported) with Actions on. Forgejo's secrets were not checked (the owner chose to skip it), so the Owner box stays open; the first push and mirror run will show them. The release path cannot run before M0 (no workspace) and must not be switched on before M4 (the update-source marker) — spec §5.
+
+### CR-0001 · The executable is `ZenithDesklet.exe`
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §3, §10 · docs/specs/ci-cd-and-releases.md §6 · **Milestone:** M0
+- **Source:** owner request, 2026-12-14
+- **Branch:** feat/m0-platform-spikes
+- [x] Every mention of `zenith.exe` and `Stop-Process -Name zenith` in docs, rules, scripts and both forges' workflows now says `ZenithDesklet.exe` / `-Name ZenithDesklet`; the Cargo package stays `zenith` (`cargo run -p zenith`)
+- [x] The release-asset contract names `ZenithDesklet.exe`; nothing was released under the old name, so no installed copy depends on it
+- [ ] `apps/zenith` builds `ZenithDesklet.exe` (`[[bin]] name`), with FEAT-0001
+- [ ] Test: the smoke test and the release build find `ZenithDesklet.exe` (CI on both forges)
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `target/release/ZenithDesklet.exe --version`, and Task Manager shows `ZenithDesklet.exe`
+- [x] Docs: DESIGN §1, §3, §10 · rules · spec · scripts · CHANGELOG
+- **Notes:** The single-instance mutex stays `Local\ZenithDesklet`, and the data folder stays `ZenithDeskletData`.
 
 ---
 

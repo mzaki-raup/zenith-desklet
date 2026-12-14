@@ -13,8 +13,8 @@ not edit a test to make it pass — you report what failed.
 If there is no `Cargo.toml` (before milestone M0), say "no code yet, nothing
 to gate" and stop.
 
-If `zenith.exe` is running it locks its own file, and the supervisor and the
-settings app mean there may be several processes — `Stop-Process -Name zenith
+If `ZenithDesklet.exe` is running it locks its own file, and the supervisor and the
+settings app mean there may be several processes — `Stop-Process -Name ZenithDesklet
 -Force` first. If CI runs on this machine and a job is running, stop and say
 so instead of starting a build.
 

@@ -16,7 +16,7 @@ the crash report under `ZenithDeskletData/crash/`.
 ## Steps
 
 1. Started with `cargo run -p zenith -- --data-dir ./tmp-data` (or the
-   packaged exe — `zenith.exe --version`).
+   packaged exe — `ZenithDesklet.exe --version`).
 2. …
 3. …
 

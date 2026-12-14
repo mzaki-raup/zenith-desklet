@@ -15,7 +15,7 @@ If there is no `Cargo.toml` yet (before M0), say "no code yet, nothing to
 gate" and stop.
 
 Work the gate in [.claude/rules/testing.md](../rules/testing.md). Stop a running
-`zenith.exe` first (`Stop-Process -Name zenith -Force`), or `cargo test` will
+`ZenithDesklet.exe` first (`Stop-Process -Name ZenithDesklet -Force`), or `cargo test` will
 quietly test the previous build.
 
 Run the long steps in the background rather than letting them time out.

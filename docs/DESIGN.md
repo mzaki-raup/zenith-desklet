@@ -9,12 +9,12 @@
 ## 1. Architecture at a glance
 
 ```
-┌──────────── zenith.exe (supervisor, ~2–3 MB; started at Windows logon if enabled) ───────────────┐
+┌──────────── ZenithDesklet.exe (supervisor, ~2–3 MB; started at Windows logon if enabled) ────────┐
 │ single-instance mutex · spawns/watches host · heartbeat check · restart with backoff · safe mode │
 └───────────────┬──────────────────────────────────────────────────────────────────────────────────┘
-                │ spawns `zenith.exe --host`, waits on process handle + heartbeat pipe
+                │ spawns `ZenithDesklet.exe --host`, waits on process handle + heartbeat pipe
                 ▼
-┌──────────────────────────── zenith.exe --host (widget process, tray-resident) ───────────────────┐
+┌──────────────────────────── ZenithDesklet.exe --host (widget process, tray-resident) ────────────┐
 │                                                                                                  │
 │  ┌─────────────┐   values    ┌──────────────┐  dirty widgets  ┌───────────────────────────────┐  │
 │  │  Providers  │ ──────────► │   Data Bus   │ ──────────────► │  Widget windows (1 per widget) │  │
@@ -31,7 +31,7 @@
 └───────────────────────────────────────────────────────────────────────────────────────┼──────────┘
                                                                                         │
                                           ┌─────────────────────────────────────────────┴──┐
-                                          │ zenith.exe --settings  (started on demand,     │
+                                          │ ZenithDesklet.exe --settings (on demand,       │
                                           │ exits when closed → zero cost when not in use) │
                                           └────────────────────────────────────────────────┘
 ```
@@ -41,7 +41,7 @@
 1. **Measures and meters are separate (the Rainmeter model).** *Providers* produce typed values. *Widgets* are made of *elements* that bind to those values. Several widgets can share one provider instance.
 2. **Rendering is event-driven, not a game loop.** A widget redraws only when a value it is bound to changes, or while an animation is running. When nothing changes, CPU and GPU stay near zero.
 3. **One process with one top-level window per widget.** We don't use a full-screen overlay. Per-widget windows are cheaper and don't block clicks on the desktop, and each window can have its own backdrop (acrylic, Mica) and z-order.
-4. **The settings UI runs in a separate process** (`zenith.exe --settings`, the same binary). The heavy UI toolkit runs only while settings are open, so the always-on host stays small. The two processes talk over a named pipe.
+4. **The settings UI runs in a separate process** (`ZenithDesklet.exe --settings`, the same binary). The heavy UI toolkit runs only while settings are open, so the always-on host stays small. The two processes talk over a named pipe.
 5. **There is a single portable executable**, plus the `ZenithDeskletData\` folder. The same exe runs in three roles: **supervisor** (the default when launched), **host** (`--host`) and **settings** (`--settings`).
 6. **A crash restarts the app instead of losing your desktop.** A tiny supervisor process restarts the host after a crash or hang ([§11](#11-startup-session-restore-and-supervisor)). The last session (skins, widgets and their settings) is restored on every start.
 7. **Everything is logged by category**: activity, errors, data fetch, animation, and more ([§12](#12-logging-and-diagnostics)).
@@ -77,15 +77,15 @@
 
 | Process | Role | Lifetime |
 |---|---|---|
-| **Supervisor** (`zenith.exe`) | Holds the single-instance mutex, starts and watches the host, restarts it after a crash or hang. Has no UI and no providers, so it stays at ~2–3 MB. | From launch (or Windows logon) until the user chooses **Exit**. |
-| **Host** (`zenith.exe --host`) | All widgets, tray, providers. | Restarted by the supervisor if it crashes. |
-| **Settings** (`zenith.exe --settings`) | Settings UI. | Only while the settings window is open. |
+| **Supervisor** (`ZenithDesklet.exe`) | Holds the single-instance mutex, starts and watches the host, restarts it after a crash or hang. Has no UI and no providers, so it stays at ~2–3 MB. | From launch (or Windows logon) until the user chooses **Exit**. |
+| **Host** (`ZenithDesklet.exe --host`) | All widgets, tray, providers. | Restarted by the supervisor if it crashes. |
+| **Settings** (`ZenithDesklet.exe --settings`) | Settings UI. | Only while the settings window is open. |
 
 **Command line**
 
 | Flag | Does |
 |---|---|
-| *(none)* | Supervisor: starts and watches the host. |
+| *(none)* | Supervisor: starts and watches the host. Until the supervisor arrives in M1, a plain run starts the host in the same process, as `--host` does. |
 | `--host` | The widget host on its own, without a supervisor. Use while debugging so a panic backtrace isn't swallowed by a restart. |
 | `--settings` | The settings window. |
 | `--data-dir <path>` | Use this data folder instead of `ZenithDeskletData\` beside the exe. |
@@ -826,10 +826,10 @@ It's started from the tray or with a double-click on the exe while the host is a
 2. **Download** to `ZenithDeskletData\update\`. Then verify the SHA-256 **and** the signature against the public key compiled into the binary. If either check fails, the update is rejected.
 3. **Apply.** The **supervisor** performs the update, so the restart logic in §11 never fights it. A running exe can't be overwritten, but it *can* be renamed:
    1. The host asks the supervisor to apply the update, then saves the session and exits cleanly.
-   2. The supervisor renames `zenith.exe` to `zenith.exe.old` and moves the new exe into place.
+   2. The supervisor renames `ZenithDesklet.exe` to `ZenithDesklet.exe.old` and moves the new exe into place.
    3. It starts the new exe (a new supervisor) with `--post-update` and exits.
    4. The new supervisor deletes `.old` once the new host has sent heartbeats for 30 s.
-4. **Rollback.** If the new host crash-loops (§11.3) or never sends a heartbeat, the new supervisor puts `zenith.exe.old` back, starts it and records the failed version so it isn't offered again.
+4. **Rollback.** If the new host crash-loops (§11.3) or never sends a heartbeat, the new supervisor puts `ZenithDesklet.exe.old` back, starts it and records the failed version so it isn't offered again.
 5. **Migrations.** `config.format` and `layout.format` numbers trigger forward migrations. A backup is taken first (`config.toml.bak-<version>`).
 6. **Built-in skins update** only if the user hasn't modified them (checked against a stored hash). Otherwise the new version is installed side by side as `<skin>-<ver>`.
 

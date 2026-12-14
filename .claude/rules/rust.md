@@ -79,10 +79,10 @@ is a requirement, measured by the perf-smoke test.
 - Delete `target/debug/incremental` after long build sessions. Never set
   `CARGO_PROFILE_DEV_DEBUG=0` on the command line.
 - Keep `.cargo/config.toml` (`+crt-static`) so the MSVC build stays portable.
-- A running `zenith.exe` locks its own file, so a build fails with "Access is
+- A running `ZenithDesklet.exe` locks its own file, so a build fails with "Access is
   denied" while an instance is open. The supervisor means there may be two or
   three processes. Stop them first:
 
 ```powershell
-Stop-Process -Name zenith -Force
+Stop-Process -Name ZenithDesklet -Force
 ```

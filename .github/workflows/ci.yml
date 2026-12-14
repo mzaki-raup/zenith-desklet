@@ -84,8 +84,8 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           cargo build --release --locked -p zenith
-          Get-Item target/release/zenith.exe | Select-Object FullName, Length
+          Get-Item target/release/ZenithDesklet.exe | Select-Object FullName, Length
 
       - name: Smoke test the executable
         if: steps.ws.outputs.has_cargo == 'true'
-        run: pwsh -NoProfile -File scripts/smoke-test.ps1 -Exe target/release/zenith.exe
+        run: pwsh -NoProfile -File scripts/smoke-test.ps1 -Exe target/release/ZenithDesklet.exe

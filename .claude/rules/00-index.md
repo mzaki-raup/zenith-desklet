@@ -2,7 +2,7 @@
 
 Zenith Desklet is a portable Windows desktop-widget engine in Rust. From
 milestone M0 it is a Cargo workspace whose binary crate is `apps/zenith`
-(package `zenith`, exe `zenith.exe`) and whose library crates each own one
+(package `zenith`, exe `ZenithDesklet.exe`) and whose library crates each own one
 concern ([DESIGN §15](../../docs/DESIGN.md#15-cargo-workspace-layout-proposed)):
 
 | Crate | Owns |

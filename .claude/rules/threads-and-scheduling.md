@@ -68,7 +68,7 @@ HTTP call look tidier. `deny.toml` bans `tokio` outright.
 
 ## Processes
 
-- `zenith.exe` with no flags is the **supervisor**. It spawns `--host`, watches
+- `ZenithDesklet.exe` with no flags is the **supervisor**. It spawns `--host`, watches
   its process handle and its heartbeat, and restarts it after a crash or hang
   with backoff (1 s, 2 s, 5 s, 10 s, 30 s). Three crashes in two minutes means
   **safe mode**, not another restart (DESIGN §11.3, ADR-011).

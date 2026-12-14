@@ -3,7 +3,7 @@
 **Before M0 there is no Cargo workspace**, so none of the commands below work
 yet. M0 creates it ([docs/ROADMAP.md](../../docs/ROADMAP.md)); the layout is
 [DESIGN §15](../../docs/DESIGN.md#15-cargo-workspace-layout-proposed). The
-binary crate is `apps/zenith` (package `zenith`, exe `zenith.exe`); the library
+binary crate is `apps/zenith` (package `zenith`, exe `ZenithDesklet.exe`); the library
 crates are listed in [00-index.md](00-index.md).
 
 ## Build and run
@@ -12,7 +12,7 @@ crates are listed in [00-index.md](00-index.md).
 cargo build --release -p zenith
 ```
 
-Produces `target/release/zenith.exe`.
+Produces `target/release/ZenithDesklet.exe`.
 
 ```bash
 cargo run -p zenith -- --data-dir ./tmp-data
@@ -43,24 +43,24 @@ workspace — see [testing.md](testing.md).
 
 | Invocation | Role |
 |---|---|
-| `zenith.exe` | **Supervisor**: starts `--host`, watches it, restarts it with backoff, safe mode after a crash loop. |
-| `zenith.exe --host` | The widgets, the tray and the providers. |
-| `zenith.exe --settings` | The settings app, started on demand. |
-| `zenith.exe --self-test` | The headless smoke check. |
+| `ZenithDesklet.exe` | **Supervisor**: starts `--host`, watches it, restarts it with backoff, safe mode after a crash loop. |
+| `ZenithDesklet.exe --host` | The widgets, the tray and the providers. |
+| `ZenithDesklet.exe --settings` | The settings app, started on demand. |
+| `ZenithDesklet.exe --self-test` | The headless smoke check. |
 
 While developing, a plain run goes through the supervisor as a user's copy
-would. Pass `--host` when you want the widgets in one process, so a debugger
+would (until M1 brings the supervisor, a plain run is the host itself). Pass `--host` when you want the widgets in one process, so a debugger
 or a panic backtrace isn't swallowed by a restart.
 
 ## Running the app while developing
 
-- A running `zenith.exe` locks its own file, so a build fails with "Access is
+- A running `ZenithDesklet.exe` locks its own file, so a build fails with "Access is
   denied" while an old instance is open — and `cargo test` quietly tests the
   previous build. The supervisor and the settings app mean there may be three
   processes to stop:
 
 ```powershell
-Stop-Process -Name zenith -Force
+Stop-Process -Name ZenithDesklet -Force
 ```
 
 - The app takes a named single-instance mutex (`Local\ZenithDesklet`), so a
@@ -75,7 +75,7 @@ Stop-Process -Name zenith -Force
 
 The numbers in [DESIGN §14](../../docs/DESIGN.md#14-performance-budget) are
 checked with the perf-smoke tool (`tools/perf-smoke`, from M1) and by eye in
-Task Manager: private working set and CPU for `zenith.exe` with the fixed
+Task Manager: private working set and CPU for `ZenithDesklet.exe` with the fixed
 layout, after a minute of idling. A release build, never a debug one — a debug
 build's numbers mean nothing.
 

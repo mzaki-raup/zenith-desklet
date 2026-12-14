@@ -47,7 +47,7 @@ OmniToaster file or id, that is where it was learned.
 ## Windows Environment and Build
 - **Paging file exhaustion.** `cargo test --workspace` can fail with "the paging file is too small" (os error 1455), then "found invalid metadata files" on every later run. Delete `target/debug` and use `-j 4`.
 - **`LNK1140: limit exceeded for program database`.** Usually a full disk or an oversized PDB, not code. Check free space first; delete `target/debug/incremental`. Don't set `CARGO_PROFILE_DEV_DEBUG=0` on the command line — it changes every fingerprint and rebuilds everything.
-- **Release build fails with "Access is denied".** A running exe keeps its own file locked. `Stop-Process -Name zenith -Force` first; with the supervisor and settings app there may be several processes.
+- **Release build fails with "Access is denied".** A running exe keeps its own file locked. `Stop-Process -Name ZenithDesklet -Force` first; with the supervisor and settings app there may be several processes.
 - **The CI runner (if it is a service) is LocalSystem, whose HKCU has no `Run` subkey.** Registry code that assumes the Run key exists works on every developer account and fails only on CI. Treat a missing key as "nothing set" and create it on write.
 - **PowerShell variable names ignore case.** `$P` and `$p` are one variable; a load script that stored processes in `$hogs` beside a `-Hogs` parameter left 32 busy loops running for an hour. Give variables names that differ by more than case, and check `Get-Process` after any load test.
 - **`pwsh -File script.ps1 -At a,b` passes one string, not an array.** Use `-Command` for array parameters.

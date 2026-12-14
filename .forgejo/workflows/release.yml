@@ -10,7 +10,7 @@ name: Release
 # Assets published per release. The in-app updater reads these exact names, so
 # they are a contract (docs/specs/ci-cd-and-releases.md):
 #
-#   zenith.exe                               bare executable, downloaded by the updater
+#   ZenithDesklet.exe                               bare executable, downloaded by the updater
 #   ZenithDesklet-<version>-windows-x64.zip  manual update (exe + README.txt + licences + notes)
 #   latest.json                              version, channel, assets with size + sha256
 #   latest.json.minisig                      Ed25519 (minisign) signature of latest.json

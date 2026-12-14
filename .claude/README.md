@@ -87,7 +87,7 @@ non-negotiables:
 ## The short version
 
 - **Zenith is (from M0) a Cargo workspace.** The binary is `apps/zenith`
-  (package `zenith`, exe `zenith.exe`); the library crates are `zenith-core`,
+  (package `zenith`, exe `ZenithDesklet.exe`); the library crates are `zenith-core`,
   `zenith-render`, `zenith-skin`, `zenith-providers`, `zenith-platform-win`,
   `zenith-supervisor`, `zenith-log` and `zenith-settings` (DESIGN §15). One
   concern per crate, and **all** Windows-only code in `zenith-platform-win`.
