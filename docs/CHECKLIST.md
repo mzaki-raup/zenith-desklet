@@ -32,7 +32,7 @@ Last updated: 2026-12-14
 
 | Item | State | Notes |
 |---|---|---|
-| CI/CD on both forges | In-Progress | FEAT-0010 — workflows and scripts written, planner tests pass; not yet run on either forge, secrets and key are the owner's to set |
+| CI/CD on both forges | In-Progress | FEAT-0010 — CI green on both forges and the release run publishes nothing while releases are off (2026-12-14); Forgejo's secrets unchecked, and the release path waits for M0 (workspace) and M4 (updater) |
 | Cargo workspace skeleton | Pending | FEAT-0001 |
 | Portable data folder | Pending | FEAT-0002 |
 | Logging and crash report | Pending | FEAT-0003 |
