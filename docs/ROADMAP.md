@@ -56,6 +56,7 @@
 - [ ] **Dock**: app/folder/file/action items, icon extraction and cache, custom icons and icon packs, magnification, running indicators, drag-in/reorder/drag-out, auto-hide, optional AppBar space reservation, dock settings page. Checked beside the Windows taskbar **and** FlexTaskbar on the same edge, including an Explorer restart.
 - [ ] **Zenith Nova** built-in skin (v1 artwork).
 - [ ] **Log Scroller**: `eventlog`, `zenith` and `file`/`folder` sources, merged timelines, filters, parsing, highlight rules, rate-limited redraws. (`command` source later.)
+- [ ] **Code Scroller**: `file`/`folder`/`text`/`sample` sources streamed through a bounded read-ahead buffer, Continuous and One Round, Smooth Scroll and Typewriter, speed in Settings and with Ctrl + wheel, built-in syntax colours, hex view for non-text files, and the frame clock stopped whenever it isn't visibly scrolling (DESIGN §7.5, §14).
 - [ ] Fuzzing of the importer and the loader.
 - [ ] **Safe mode**: crash-loop detection, suspect skin/widget named, Disable it / Restore last good / Try again.
 - [ ] `skin` log category: validation warnings, script output and errors.

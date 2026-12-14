@@ -17,13 +17,13 @@ Last updated: 2026-12-14
 | Item | State | Notes |
 |---|---|---|
 | Proposal | Completed | `docs/PROPOSAL.md`, from `Ideas.md` |
-| Design | Completed | `docs/DESIGN.md` §1–§16, including the dock (§7.2), the multi-source Log Scroller (§7.3), widget instances (§4.5), startup and supervisor (§11), logging (§12) and fonts (§13.2) |
+| Design | Completed | `docs/DESIGN.md` §1–§16, including the dock (§7.2), the multi-source Log Scroller (§7.3), the Code Scroller (§7.5), widget instances (§4.5), startup and supervisor (§11), logging (§12) and fonts (§13.2) |
 | Roadmap and open questions | Completed | `docs/ROADMAP.md`, M0–M5 |
 | Owner review of proposal and design | Pending | |
 | Open questions answered | Completed | All eleven, 2026-12-13 — `docs/ROADMAP.md` → Open questions; ADR-010 accepted, ADR-016–018 added |
 | Built-in skin display font | Completed | Orbitron (OFL) confirmed and downloaded with its licence into `assets/fonts/`; not yet embedded — no code |
 | Agent scaffolding adapted from OmniToaster | Completed | `CLAUDE.md`, `.claude/` (rules, commands, agents, templates) |
-| Ledger files | Completed | `docs/TASKS.md` (M0 filed as FEAT-0001–0010), this file, `docs/CHANGELOG.md`, `docs/GOTCHAS.md`, `docs/DECISIONS.md` (ADR-001–018) |
+| Ledger files | Completed | `docs/TASKS.md` (M0 filed as FEAT-0001–0010; the Code Scroller as FEAT-0011 in the backlog), this file, `docs/CHANGELOG.md`, `docs/GOTCHAS.md`, `docs/DECISIONS.md` (ADR-001–018) |
 | Repository config | Completed | `.gitignore`, `.gitattributes`, `rust-toolchain.toml`, `.cargo/config.toml`, `deny.toml`, `LICENSE` (MIT). Git repository on Forgejo with the GitHub mirror as a second push URL (2026-12-14) |
 | Bundled fonts with licences | Completed | `assets/fonts/` (from HyperStack), sums in `assets/fonts/README.md`; not yet embedded — no code |
 

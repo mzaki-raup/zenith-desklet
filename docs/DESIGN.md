@@ -446,6 +446,7 @@ Every widget is a **live, multi-source, interactive card** (the idea taken from 
 |---|---|---|---|
 | **System Monitor** | `cpu`, `memory`, `gpu` (`sysinfo`; GPU via PDH `\GPU Engine(*)\Utilization Percentage`, VRAM via DXGI `QueryVideoMemoryInfo`) | Segmented arcs and mini graphs | Temperatures are a *stretch goal*: Windows has no reliable unprivileged API (WMI thermal zones are often missing or need admin). |
 | **Log Scroller** 🔒 | `eventlog`, `zenith`, `file`, `folder` (see [§7.3](#73-log-scroller-multi-source)) | `console` with colour by level | Any number of instances, each with its own sources. Event-driven, no polling. |
+| **Code Scroller** | `textfile`: a file, a folder of files, pasted text or the built-in sample (see [§7.5](#75-code-scroller)) | Smooth-scrolling code with line numbers and syntax colours | Continuous or One Round; speed set per instance. Streams huge files; any non-text file is shown as a hex dump. Animated only while visibly scrolling. |
 | **Weather** 🌐 | `weather`: **Open-Meteo** (no API key) | Icon, temperature, 5-day strip | Location: manual city search (Open-Meteo geocoding), Windows Location API 🔒, or IP-based 🌐🔒. Minimum interval 15 min. Offline cache. |
 | **Prayer Times** 🌐 | `prayer`: inside Malaysia, **JAKIM e-Solat** times for the zone, with OmniToaster's fallback order; elsewhere, or when JAKIM can't be had, **computed locally** with the standard astronomical algorithm (§7.4). Methods: JAKIM (default), MWL, ISNA, Egypt, Umm al-Qura, Karachi, Kemenag, etc. Asr: **Shafi'i (default)** or Hanafi. High-latitude rules. | Next prayer countdown and a list of today's times, with the source shown | **No audio alert** (owner's decision); the prayer whose time has come is highlighted. The Hijri date is JAKIM's when JAKIM is the source, otherwise computed locally. |
 | **Disk Space** | `disks` (`sysinfo` / `GetDiskFreeSpaceExW`) plus `diskio` (PDH) | Bar per volume and read/write graph | Hot-plug aware. |
@@ -618,6 +619,75 @@ Prayer Times follows the sibling project OmniToaster's prayer spec, whose choice
 
 ---
 
+### 7.5 Code Scroller
+
+A window that scrolls through long text, source code or any file, line after line, like someone reviewing code on a hacker's screen. Unlike the Log Scroller (§7.3), which shows **new** lines as they arrive, the Code Scroller reads **existing** content from top to bottom. Add as many as you like, each with its own source, motion and speed (§4.5).
+
+**Sources** (one per instance)
+
+| Source | What it reads | Notes |
+|---|---|---|
+| `file` | Any file the user picks in Settings: source code, text, Markdown, config, a log | Opened read-only and shared (`FILE_SHARE_READ \| FILE_SHARE_WRITE \| FILE_SHARE_DELETE`), so the file is never locked. Changes on disk are picked up at the start of the next pass. |
+| `folder` | Every file in a folder matching a pattern (`*.rs;*.toml`), optionally recursive, in name or random order | Plays the files one after another, with a header line naming each one. Binary and oversized files are skipped unless hex view is on. |
+| `text` | Text pasted into the instance's settings | Stored as its own file under `ZenithDeskletData/widgets/<instance-id>/text.txt` (limit 1 MB), referenced from `layout.toml` by a relative path, so moving the widget never rewrites it. An export of the layout carries it with the instance. |
+| `sample` | A built-in demo text shipped with the skin | The default, so a new instance moves at once without asking for a file. |
+
+The user chooses files and folders in Settings, never a skin, as for the Log Scroller (§6.5). No extra permission prompt is needed, because the user picked the source. A path outside the data folder is absolute and is dropped from exports unless "include" is ticked (§6.6).
+
+**Huge files.** A file is **never read whole**. A worker thread streams it into a bounded read-ahead buffer (default 2 000 lines) and refills the buffer as lines scroll off, so a multi-gigabyte file costs the same memory as a small one. A line longer than the limit (default 1 000 characters) is truncated with an ellipsis, or wrapped if wrapping is on. Text is decoded as UTF-8, or UTF-16 when it has a BOM; invalid bytes show as `U+FFFD` instead of failing the file.
+
+**Any file.** A file that isn't text (a NUL byte or a binary magic number in its first 8 KB) is shown as a **hex dump**: offset, 16 bytes in hex and their ASCII, in `xxd` style. The `Hex View` setting is Auto (the default), Always or Never; with Never, a binary file shows "Not a text file" and a folder skips it.
+
+**Per-instance settings**
+
+| Setting | Choices | Default |
+|---|---|---|
+| **Mode** | **Continuous**: at the end, start again from the top (or the next file in the folder) after a short gap. **One Round**: scroll to the end once and stop there. | Continuous |
+| **Motion** | **Smooth Scroll**: lines glide up at an even pace. **Typewriter**: each line is typed out character by character, with a blinking cursor, then the view moves up a line. | Smooth Scroll |
+| **Speed** | Smooth Scroll: 0.5 to 30 lines per second. Typewriter: 10 to 400 characters per second. A slider with a number field. | 3 lines/s · 60 chars/s |
+| **Review Pauses** | Off, or "human-like": dwell for a moment at blank lines, function and block starts and comments, as if reading; a small random variation in pace | Off |
+| **Start At** | Top, a random line, or where it stopped last time (saved with the instance when it pauses and when Zenith exits, not on every line) | Top |
+| **Language** | Auto (from the file extension), a named language, or Plain | Auto |
+| **Display** | Line numbers, current-line highlight band, wrap or truncate, top and bottom fade, font size, tab width | Line numbers and fade on |
+| **When Hovered** | Keep scrolling, or pause until the mouse leaves | Pause |
+| **Frame Rate** | 10 to 60 fps | 30 fps |
+
+The speed is set in Settings → Widgets → the instance, and also live on the widget: **Ctrl + mouse wheel** changes it in steps and shows the new value briefly. A change made either way is saved to the instance.
+
+**One Round.** At the end the widget stops on the last screen and shows an end marker (`-- end of file --`, `theme.text_dim`). A click starts it again from the top. Nothing runs while it waits.
+
+**Interaction.** A click pauses and resumes. The mouse wheel scrolls by hand while paused. A double-click opens the file in its default app through the confirmed-action host function (§6.5). The context menu has Pause, Restart, Faster, Slower and Open File.
+
+**Syntax highlighting.** A small built-in highlighter, with no new dependency, colours keywords, strings, numbers and comments for the common languages:
+
+- Rust, C and C++, C#, Go, JavaScript and TypeScript, Python, PowerShell and shell
+- SQL, JSON, TOML, YAML, INI, XML and HTML, Markdown, and log lines (by level)
+
+Every other file is plain text. Colours come only from theme tokens:
+
+| Token | Used for |
+|---|---|
+| `theme.accent` | Keywords |
+| `theme.accent_alt` | Strings and numbers |
+| `theme.text_dim` | Comments and line numbers |
+| `theme.text` | Everything else |
+
+Lines are tokenised once on the worker thread as they are read, never per frame. `syntect` was considered and rejected: it is a large dependency for a decorative effect, and it would eat into the binary budget (§14).
+
+**Look.** The font is the **Widget mono** role (§13.2), so the digits and columns stay aligned. Optional extras: a scanline overlay, and the static layer's cached glow (§13). With animations off (the toggle, battery saver or the Windows "Show animations" setting), the widget **turns a page** every few seconds instead of scrolling, so it still reads as alive without a frame clock.
+
+**Cost.** This is the one widget whose whole purpose is an animation, so it gets its own rules:
+
+- The frame clock runs only while the widget is visibly scrolling. It stops when the widget is paused, waiting at the end of a round, hidden, on a powered-off monitor, or behind a full-screen app.
+- Battery saver halves the frame rate.
+- Visible lines are laid out once and kept in a strip a little taller than the window. A frame only shifts the strip and draws the one new line coming in, so the cost of a frame doesn't grow with the file or the window height.
+- Budget (§14): one 400×300 instance at 30 fps stays under 1.5 % CPU, and 0 % while paused.
+
+The provider is `textfile` (in `zenith-providers`). It streams lines into the instance's read-ahead buffer, the same batched path the Log Scroller's file tail uses (§7.3). It never draws anything. The widget never opens the file; it only takes lines from its buffer. Motion, speed and pauses belong to `zenith-render`'s animation clock.
+
+- **Refill.** The widget publishes how far it has read as a value on the bus (`textfile.<instance>.consumed`). The scheduler wakes the provider to refill when the buffer falls below its low mark. The widget never calls the provider.
+- **No shared cursor.** Providers are normally shared by `(type, params)` (§3). Here the instance id is one of the params, so two Code Scrollers on the same file each get their own reader and their own position.
+
 ## 8. Data folder and configuration
 
 ### 8.1 Location resolution (at startup)
@@ -644,6 +714,7 @@ ZenithDeskletData/
 ├── cache/               # weather/feeds/ip/geo cache, map tiles (safe to delete)
 ├── packs/               # imported .zdpack originals
 ├── iconpacks/           # custom icon packs for docks (one folder of PNG/ICO/SVG per pack)
+├── widgets/             # per-instance files, one folder per instance id (a Code Scroller's pasted text, §7.5)
 ├── logs/                # one folder of rolling files per category (see §12)
 ├── crash/               # crash reports (panic message, backtrace, last 200 log lines, optional minidump)
 └── update/              # staging for downloaded updates
@@ -1048,13 +1119,16 @@ Arabic a skin chooses to show.
 | Host idle RAM (6 widgets) | < 40 MB private working set |
 | Host idle CPU | < 0.5 % (4-core); the clock ticks once per second, CPU once per second |
 | Per-widget redraw (180×180) | < 1 ms CPU |
+| Code Scroller while scrolling (one 400×300 instance, 30 fps) | < 1.5 % CPU (4-core); 0 % when paused, hidden or at the end of One Round (§7.5) |
 | Settings process RAM (while open) | < 120 MB; 0 when closed |
 | Startup to widgets visible | < 300 ms (cached layouts and cached values) |
 | Supervisor RAM | < 3 MB, ~0 % CPU |
 | Restart after a crash | widgets back on screen in < 2 s (first attempt) |
 | Binary size | < 15 MB of code (release, LTO, `opt-level = "s"` evaluated, `strip = true`), plus about 20 MB of embedded bundled fonts (§13.2) |
 
-**Measuring it.** A `perf-smoke` test starts the host with a fixed layout for 60 s, then samples `GetProcessMemoryInfo` and process CPU time. CI fails if a budget is exceeded by more than 20 %. The About page shows timings for each provider.
+The idle figures are for widgets that are not visibly animating. A widget whose purpose is an animation, such as a scrolling Code Scroller, has its own row above and is measured on its own, never inside the idle layout.
+
+**Measuring it.** A `perf-smoke` test starts the host with a fixed layout for 60 s (with no Code Scroller in it; a second run measures one scrolling instance against its row), then samples `GetProcessMemoryInfo` and process CPU time. CI fails if a budget is exceeded by more than 20 %. The About page shows timings for each provider.
 
 ---
 

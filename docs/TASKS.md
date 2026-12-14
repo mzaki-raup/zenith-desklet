@@ -125,7 +125,7 @@ Refs: FEAT-0005
 
 ```
 Version : v0.0.1
-Features : FEAT-0011
+Features : FEAT-0012
 Bugs : BUG-0001
 Change Request : CR-0001
 ```
@@ -257,5 +257,18 @@ owner asked for ahead of it on 2026-12-14.
 
 ## Backlog
 
-Nothing filed yet. Milestones M1–M5 are filed with `/milestone M<n> start`
-when they begin.
+Milestones M1–M5 are filed with `/milestone M<n> start` when they begin; an
+item already here moves under that milestone's task version instead of being
+filed again.
+
+### FEAT-0011 · Code Scroller widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.5, §14 · **Milestone:** M3
+- **Source:** owner request, 2026-12-14
+- [ ] `textfile` provider: `file`, `folder`, `text` and `sample` sources through a bounded read-ahead buffer (2,000 lines), long lines cut at 1,000 characters, UTF-8 and UTF-16 with a BOM, hex view for non-text files
+- [ ] Widget: Continuous and One Round, Smooth Scroll and Typewriter, speed in Settings and with Ctrl + wheel, Review Pauses, Start At, built-in syntax colours from theme tokens
+- [ ] Frame clock stopped when paused, hidden or at the end of One Round
+- [ ] Test: buffer stays bounded on a multi-GB file; hex view for binary input; highlighter tokens; One Round stops the clock
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a large source file and a binary file in both modes and both motions; CPU under 1.5 % at 30 fps for a 400×300 instance, 0 % paused or hidden
+- [ ] Docs: DESIGN §7.5 · README · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Designed ahead of M3 (DESIGN §7.5, PROPOSAL G1 amended for animating widgets). Filed now so the design commit has an id; nothing is built before M3.

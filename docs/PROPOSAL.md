@@ -28,7 +28,7 @@ Zenith Desklet keeps the good part, a skinnable widget engine driven by data, an
 
 | # | Goal | How we measure it |
 |---|------|-------------------|
-| G1 | **Lightweight** | Idle with 6 typical widgets: **< 40 MB RAM** (private working set), **< 0.5 % CPU** on a 4-core machine, GPU ≈ 0 when nothing animates. |
+| G1 | **Lightweight** | Idle with 6 typical widgets: **< 40 MB RAM** (private working set), **< 0.5 % CPU** on a 4-core machine, GPU ≈ 0 when nothing animates. A widget that is visibly animating is outside the idle figure and has its own budget; a Code Scroller that is scrolling may use up to 1.5 % ([DESIGN.md §14](DESIGN.md#14-performance-budget)). |
 | G2 | **Redraw only on change** | A widget repaints only when its data or animation frame changes. The process never runs a "game loop". |
 | G3 | **Portable** | A single `.exe` plus a `ZenithDeskletData\` folder. No installer, no registry writes. Autostart is opt-in. |
 | G4 | **Skinnable** | Skins are declarative TOML with an optional sandboxed script, so users can make one without compiling Rust. |
@@ -84,7 +84,7 @@ From [Ideas.md](../Ideas.md), plus suggestions.
 
 Every widget type can be added **any number of times**, each copy with its own settings: for example several Log Scrollers watching different logs, or Weather for several cities ([DESIGN.md §4.5](DESIGN.md#45-widget-types-and-instances)).
 
-System Monitor · Log Scroller (Windows Event Log, Zenith's own logs or any log file; [DESIGN.md §7.3](DESIGN.md#73-log-scroller-multi-source)) · Weather · Prayer Times · Disk Space · News/Feed Ticker · Clock · Calendar · Battery · Volume · Network Monitor · World Map Location · Local and Public IP
+System Monitor · Log Scroller (Windows Event Log, Zenith's own logs or any log file; [DESIGN.md §7.3](DESIGN.md#73-log-scroller-multi-source)) · Code Scroller (any text, code or file, scrolled continuously or once at a speed you set; [DESIGN.md §7.5](DESIGN.md#75-code-scroller)) · Weather · Prayer Times · Disk Space · News/Feed Ticker · Clock · Calendar · Battery · Volume · Network Monitor · World Map Location · Local and Public IP
 
 **Suggested extras** (Claude's suggestions, not in the original idea list)
 

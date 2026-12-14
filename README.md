@@ -15,7 +15,9 @@ next. What is planned, and how far it has got, is in
 ## What it will do
 
 - **Widgets that redraw only when their data changes**, so a desktop full of
-  them stays under about 40 MB of memory and half a percent of CPU.
+  them stays under about 40 MB of memory and half a percent of CPU (a widget
+  you set to animate all the time, such as a scrolling Code Scroller, costs a
+  little more while it moves).
 - **Any widget, as many times as you like**, each copy with its own settings:
   several log scrollers watching different logs, weather for several cities,
   a dock per monitor.
@@ -34,6 +36,9 @@ next. What is planned, and how far it has got, is in
   safe mode if one skin keeps crashing it.
 - **Logs by category** — activity, errors, data fetch, animation and more —
   with an in-app viewer. Nothing is ever uploaded.
+- **A Code Scroller** that rolls through any text, source code or file — even
+  a huge one — like a hacker reviewing code: continuously or one round, smooth
+  or typed out, at the speed you set.
 - **Prayer times** from JAKIM e-Solat inside Malaysia, with a cached and a
   calculated fallback, and calculated anywhere else; no sound.
 - **Fonts:** JetBrains Mono, Fira Code and BitstromWera Nerd Fonts, Orbitron
