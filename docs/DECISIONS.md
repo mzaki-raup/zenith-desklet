@@ -227,6 +227,16 @@ coordinates and URL queries by default; nothing uploaded (DESIGN §12).
 **Consequences.** Hot paths check the level before formatting. The animation
 category is off by default.
 
+**Amended 2026-12-14 (M0, FEAT-0003).** The log thread is Zenith's own, not
+`tracing-appender`: that crate rolls files by time, while §12.3 needs a size
+limit per file, a "N lines dropped" note when the bounded channel is full, and
+a flush that waits for the line (docs/GOTCHAS.md, "Logging"). Each event is
+formatted on the calling thread by one `tracing-subscriber` layer and written
+by the `zenith-log` thread; the local UTC offset and the Windows build come
+from `zenith-platform-win`, so `zenith-log` makes no Windows calls and needs
+no date library. M0 writes six categories (activity, error, render, config,
+supervisor, perf); the others arrive with the code that logs to them.
+
 ---
 
 ## ADR-013 · Updates verified by SHA-256 and minisign, applied by the supervisor
@@ -375,3 +385,31 @@ in Settings.
 and the M0 spikes record Windows 10 results. This machine runs Windows 11, so
 Windows 10 checks need a Windows 10 machine or VM; until one is available they
 are recorded as **not made**, never implied.
+
+---
+
+## ADR-019 · The libraries M0 adds
+
+**Status:** Proposed · **Milestone:** M0 · **Date:** 2026-12-14
+
+**Context.** DESIGN §2 says to confirm each crate's version, maintenance and
+licence before relying on it. M0 is the first code, so these are the first
+dependencies; `cargo deny check` passes with all of them.
+
+**Decision.**
+
+| Crate | Version | Licence | Used by | Why |
+|---|---|---|---|---|
+| `windows` | 0.101 | MIT OR Apache-2.0 | `zenith-platform-win` | Microsoft's own bindings (DESIGN §2); only the features a module needs are turned on |
+| `thiserror` | 2.0 | MIT OR Apache-2.0 | `zenith-core`, `zenith-log` | Typed library errors (`.claude/rules/rust.md`) |
+| `tracing` | 0.1 | MIT | `zenith-log`, `apps/zenith` | Structured events with targets and spans (ADR-012) |
+| `tracing-subscriber` | 0.3, `registry` and `std` only | MIT | `zenith-log` | The span registry the category layer reads; no formatter, no env filter |
+| `toml` | 1.2 (dev only) | MIT OR Apache-2.0 | `apps/zenith` tests | The manifest test reads every `Cargo.toml` |
+
+Not added: `tracing-appender` (ADR-012 amendment), `chrono`/`time` (the
+calendar maths is 20 lines in `zenith-log`, the offset comes from Windows),
+`clap` (six flags parse by hand), `backtrace` (`std::backtrace` is enough).
+
+**Consequences.** A new crate later gets its own row here or its own ADR.
+`windows` moves fast between versions; an upgrade is a deliberate change, not
+part of an unrelated one.

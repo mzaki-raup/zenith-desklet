@@ -1,0 +1,146 @@
+//! The command line (DESIGN §3).
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+/// What the process was asked to be.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mode {
+    /// The widgets and the tray. Until the supervisor arrives in M1, a plain
+    /// run is this too (DESIGN §3).
+    Host,
+    SelfTest,
+    Version,
+    Help,
+    /// Debug builds only: start logging, then panic, to check the crash
+    /// report.
+    #[cfg(debug_assertions)]
+    DebugPanic,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Args {
+    pub mode: Mode,
+    pub data_dir: Option<PathBuf>,
+}
+
+/// A command line that could not be understood. The message names the
+/// argument.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageError(pub String);
+
+pub const HELP: &str = "\
+Zenith Desklet: desktop widgets for Windows.
+
+Usage: ZenithDesklet.exe [options]
+
+  (no options)        Start the widgets and the tray.
+  --host              The same, without a supervisor (for debugging).
+  --data-dir <path>   Keep all data in <path> instead of ZenithDeskletData
+                      beside the exe.
+  --self-test         Run the built-in checks without opening a window;
+                      exit non-zero on any failure.
+  --version           Print the version and exit.
+  --help              Print this help and exit.
+";
+
+/// Parses the arguments after the program name.
+pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, UsageError> {
+    let mut mode: Option<Mode> = None;
+    let mut data_dir = None;
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let Some(text) = arg.to_str() else {
+            return Err(UsageError(format!(
+                "unknown argument {}",
+                arg.to_string_lossy()
+            )));
+        };
+        let next_mode = match text {
+            "--host" => Mode::Host,
+            "--self-test" => Mode::SelfTest,
+            "--version" => Mode::Version,
+            "--help" | "-h" | "/?" => Mode::Help,
+            #[cfg(debug_assertions)]
+            "--debug-panic" => Mode::DebugPanic,
+            "--data-dir" => {
+                let Some(dir) = args.next() else {
+                    return Err(UsageError("--data-dir needs a folder after it".into()));
+                };
+                if data_dir.replace(PathBuf::from(dir)).is_some() {
+                    return Err(UsageError("--data-dir is given twice".into()));
+                }
+                continue;
+            }
+            other => return Err(UsageError(format!("unknown argument {other}"))),
+        };
+        if let Some(previous) = &mode
+            && *previous != next_mode
+        {
+            return Err(UsageError(format!(
+                "{text} can't be combined with the other mode given"
+            )));
+        }
+        mode = Some(next_mode);
+    }
+    Ok(Args {
+        mode: mode.unwrap_or(Mode::Host),
+        data_dir,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_strs(args: &[&str]) -> Result<Args, UsageError> {
+        parse(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn no_arguments_is_the_host() {
+        assert_eq!(
+            parse_strs(&[]).unwrap(),
+            Args {
+                mode: Mode::Host,
+                data_dir: None
+            }
+        );
+    }
+
+    #[test]
+    fn data_dir_goes_with_any_mode() {
+        let args = parse_strs(&["--self-test", "--data-dir", "tmp-data"]).unwrap();
+        assert_eq!(args.mode, Mode::SelfTest);
+        assert_eq!(args.data_dir, Some(PathBuf::from("tmp-data")));
+        let args = parse_strs(&["--data-dir", "x", "--host"]).unwrap();
+        assert_eq!(args.mode, Mode::Host);
+    }
+
+    #[test]
+    fn an_unknown_flag_is_named() {
+        let err = parse_strs(&["--self-tset"]).unwrap_err();
+        assert_eq!(err.0, "unknown argument --self-tset");
+    }
+
+    #[test]
+    fn data_dir_without_a_folder_is_an_error() {
+        assert!(
+            parse_strs(&["--data-dir"])
+                .unwrap_err()
+                .0
+                .contains("--data-dir")
+        );
+    }
+
+    #[test]
+    fn two_modes_are_refused() {
+        let err = parse_strs(&["--version", "--self-test"]).unwrap_err();
+        assert!(err.0.contains("--self-test"), "{}", err.0);
+    }
+
+    #[test]
+    fn data_dir_twice_is_refused() {
+        assert!(parse_strs(&["--data-dir", "a", "--data-dir", "b"]).is_err());
+    }
+}

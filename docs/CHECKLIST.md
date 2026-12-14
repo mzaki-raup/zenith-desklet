@@ -34,9 +34,9 @@ Last updated: 2026-12-14
 |---|---|---|
 | CI/CD on both forges | In-Progress | FEAT-0010 — CI green on both forges and the release run publishes nothing while releases are off (2026-12-14); Forgejo's secrets unchecked, and the release path waits for M0 (workspace) and M4 (updater) |
 | Cargo workspace skeleton | In-Progress | FEAT-0001 — workspace builds, fmt, clippy, tests and deny pass; `--self-test` arrives with FEAT-0004 |
-| Portable data folder | Pending | FEAT-0002 |
-| Logging and crash report | Pending | FEAT-0003 |
-| Command line and `--self-test` | Pending | FEAT-0004 |
+| Portable data folder | Completed | FEAT-0002 — refusal checked against write-denied folders (2026-12-14) |
+| Logging and crash report | Completed | FEAT-0003 — category files and a redacted crash report seen from the running exe (2026-12-14) |
+| Command line and `--self-test` | Completed | FEAT-0004 — CI smoke test passes locally on the release exe; console output checked in a real terminal (2026-12-14) |
 | Spike: present path | Pending | FEAT-0005 |
 | Spike: acrylic and Mica | Pending | FEAT-0006 |
 | Spike: on-desktop z-order | Pending | FEAT-0007 |

@@ -146,45 +146,50 @@ owner asked for ahead of it on 2026-12-14.
 - [x] `apps/zenith` builds `ZenithDesklet.exe`; release builds use the GUI subsystem, debug builds keep the console
 - [x] `rust-toolchain.toml`, `.cargo/config.toml` (`+crt-static`) and `deny.toml` used as committed
 - [x] Test: a manifest test fails on any `path` dependency that also carries a `version`
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `cargo build --release -p zenith`; the exe runs from a copied folder on a machine without the VC++ redistributable (or say it could not be checked)
 - [x] Docs: DESIGN §15 · README build section · CHANGELOG · CHECKLIST · ADR-001 status
-- **Notes:** Checked 2026-12-14: fmt, clippy -D warnings, test --workspace --locked -j 4 (manifest tests 3 of 3) and deny check pass; the Gate box waits for `--self-test` (FEAT-0004). `dumpbin /dependents target\release\ZenithDesklet.exe` lists only KERNEL32.dll, ntdll.dll and api-ms-win-core-synch-l1-2-0.dll (no VCRUNTIME140, no api-ms-win-crt-*), so the static CRT is in; not yet run on a clean machine without the redistributable, so the App box stays open. DESIGN §15 needed no change. Hosting is decided (ADR-017: Forgejo `origin`, GitHub mirror, CI on this machine); the CI workflows exist (FEAT-0010) and start running the Rust checks once this item adds `Cargo.toml`.
+- **Notes:** Checked 2026-12-14: fmt, clippy -D warnings, test --workspace --locked -j 4 (manifest tests 3 of 3) and deny check pass; the full gate with `--self-test` passed once FEAT-0004 landed. `dumpbin /dependents target\release\ZenithDesklet.exe` lists only KERNEL32.dll, ntdll.dll and api-ms-win-core-synch-l1-2-0.dll (no VCRUNTIME140, no api-ms-win-crt-*), so the static CRT is in; not yet run on a clean machine without the redistributable, so the App box stays open. DESIGN §15 needed no change. Hosting is decided (ADR-017: Forgejo `origin`, GitHub mirror, CI on this machine); the CI workflows exist (FEAT-0010) and start running the Rust checks once this item adds `Cargo.toml`.
 
 ### FEAT-0002 · The portable data folder is found, proven writable, or refused
-- **State:** Pending · **Spec:** docs/DESIGN.md §8.1 · **Milestone:** M0
+- **State:** Completed · **Spec:** docs/DESIGN.md §8.1 · **Milestone:** M0
+- **Branch:** feat/m0-platform-spikes
 - **Depends on:** FEAT-0001
-- [ ] Resolve `ZenithDeskletData/` beside the exe, or `--data-dir <path>`
-- [ ] Prove writability with a uniquely named probe file (`.zenith-write-probe-<pid>-<counter>`), deleted on success
-- [ ] Not writable → a clear message naming the folder, exit non-zero, nothing created; no fallback location
-- [ ] Strip the `\\?\` prefix from stored and shown paths (keep it past 260 characters), on both sides of every `starts_with`
-- [ ] Test: resolution, the refusal, eight threads resolving the same folder at once, and the existing-path case of containment
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: run with `--data-dir ./tmp-data` and see the subtree created; run against a folder denied by ACL and see the message and no folder contents
-- [ ] Docs: DESIGN §8.1 · CHANGELOG · CHECKLIST · GOTCHAS if anything bites
+- [x] Resolve `ZenithDeskletData/` beside the exe, or `--data-dir <path>`
+- [x] Prove writability with a uniquely named probe file (`.zenith-write-probe-<pid>-<counter>`), deleted on success
+- [x] Not writable → a clear message naming the folder, exit non-zero, nothing created; no fallback location
+- [x] Strip the `\\?\` prefix from stored and shown paths (keep it past 260 characters), on both sides of every `starts_with`
+- [x] Test: resolution, the refusal, eight threads resolving the same folder at once, and the existing-path case of containment
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: run with `--data-dir ./tmp-data` and see the subtree created; run against a folder denied by ACL and see the message and no folder contents
+- [x] Docs: DESIGN §8.1 · CHANGELOG · CHECKLIST · GOTCHAS if anything bites
+- **Notes:** Checked 2026-12-14. Tests: 10 in `zenith-core` (resolution, refusal with nothing created, eight threads at once, containment for existing, missing and `..` paths, `\\?\` both sides). App: `--data-dir ./tmp-data` creates the folder and `logs/`; a folder denied write by ACL (icacls) is refused by name in both cases, "can't create" (missing) and "can't write" (existing), exit 1, nothing inside. A plain run shows the same message in a dialog; the dialog itself was not looked at.
 
 ### FEAT-0003 · Logging by category, and a crash report on panic
-- **State:** Pending · **Spec:** docs/DESIGN.md §12, §11.3 · **Milestone:** M0
+- **State:** Completed · **Spec:** docs/DESIGN.md §12, §11.3 · **Milestone:** M0
+- **Branch:** feat/m0-platform-spikes
 - **Depends on:** FEAT-0002
-- [ ] `zenith-log`: `tracing` with one rolling file per category (start with activity, error, render, config, supervisor, perf), levels from `config.toml` or defaults
-- [ ] Background log thread through a bounded channel; dropped-lines note when it can't keep up
-- [ ] Panic hook writes `crash/<date>-<time>.txt`: version, Windows build, message, backtrace, last 200 log lines, with `<data>` and `<app>` redacted
-- [ ] Test: category routing, rotation, redaction of the data folder and the exe folder, and a flush that waits for the line rather than relying on dropping the guard
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: run, see the category files appear; force a panic in a debug-only path and read the crash report
-- [ ] Docs: DESIGN §12 · CHANGELOG · CHECKLIST
+- [x] `zenith-log`: `tracing` with one rolling file per category (start with activity, error, render, config, supervisor, perf), levels from `config.toml` or defaults
+- [x] Background log thread through a bounded channel; dropped-lines note when it can't keep up
+- [x] Panic hook writes `crash/<date>-<time>.txt`: version, Windows build, message, backtrace, last 200 log lines, with `<data>` and `<app>` redacted
+- [x] Test: category routing, rotation, redaction of the data folder and the exe folder, and a flush that waits for the line rather than relying on dropping the guard
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: run, see the category files appear; force a panic in a debug-only path and read the crash report
+- [x] Docs: DESIGN §12 · CHANGELOG · CHECKLIST
+- **Notes:** Checked 2026-12-14. Tests: 14 in `zenith-log` plus the panic test through the exe. App: a host run writes `logs/activity.log` with local times (+08:00); `--debug-panic` (debug builds only) writes `crash/2026-12-14-201500.txt` with the version, `Windows 10.0.26300`, the message, location, backtrace and the last log line, the data folder shown as `<data>`. Levels come from defaults until `config.toml` is read (M1); the newest-20 limit on crash reports and the active skin, widget and provider in the report arrive with the supervisor and providers (M1). Own writer thread instead of `tracing-appender`: ADR-012 amended.
 
 ### FEAT-0004 · The command line, including `--self-test`
-- **State:** Pending · **Spec:** docs/DESIGN.md §3 (command line) · **Milestone:** M0
+- **State:** Completed · **Spec:** docs/DESIGN.md §3 (command line) · **Milestone:** M0
+- **Branch:** feat/m0-platform-spikes
 - **Depends on:** FEAT-0002, FEAT-0003
-- [ ] `--data-dir`, `--host`, `--version`, `--help`; an unknown flag is named, not ignored
-- [ ] `--self-test`: one flushed line per check, the check's name printed before its verdict; exit non-zero on any failure; no window, no tray icon
-- [ ] Release exe attaches to the parent console for `--version`, `--help` and `--self-test` output
-- [ ] Test: each flag through the real exe; no test opens a window
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `ZenithDesklet.exe --version` and `--self-test` from a terminal, against the release build
-- [ ] Docs: DESIGN §3 · README · CHANGELOG · CHECKLIST
-- **Notes:** Until the supervisor arrives in M1, a plain run (no flags) starts the host in the same process, as `--host` does (owner, 2026-12-14). No stub supervisor. `--self-test`, `--version` and `--help` never take the single-instance mutex, open a window or add a tray icon, so a gate run works while a dev copy is open.
+- [x] `--data-dir`, `--host`, `--version`, `--help`; an unknown flag is named, not ignored
+- [x] `--self-test`: one flushed line per check, the check's name printed before its verdict; exit non-zero on any failure; no window, no tray icon
+- [x] Release exe attaches to the parent console for `--version`, `--help` and `--self-test` output
+- [x] Test: each flag through the real exe; no test opens a window
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `ZenithDesklet.exe --version` and `--self-test` from a terminal, against the release build
+- [x] Docs: DESIGN §3 · README · CHANGELOG · CHECKLIST
+- **Notes:** Checked 2026-12-14: 6 parser tests and 6 tests through the real exe (`apps/zenith/tests/cli.rs`); `scripts/smoke-test.ps1` passes on the release build; in a real terminal the release exe prints `--version`, `--help` and `--self-test` output, and piped output is still captured. Until the supervisor arrives in M1, a plain run (no flags) starts the host in the same process, as `--host` does (owner, 2026-12-14). No stub supervisor. `--self-test`, `--version` and `--help` never take the single-instance mutex, open a window or add a tray icon, so a gate run works while a dev copy is open.
 
 ### FEAT-0005 · Spike: the present path for per-pixel transparent widget windows
 - **State:** Pending · **Spec:** docs/DESIGN.md §5.2 (spike 1) · **Milestone:** M0

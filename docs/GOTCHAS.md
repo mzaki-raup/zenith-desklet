@@ -17,6 +17,7 @@ DESIGN §7.4 and ADR-016 until Zenith's own prayer code earns entries here. Wher
 OmniToaster file or id, that is where it was learned.
 
 ## Git, Merges and Releases
+- **A `!` after the commit type means a major release.** `docs!: name the executable ZenithDesklet.exe` would have made the first release a major bump for a rename nothing had shipped under. Use `!` or `BREAKING CHANGE:` only for a break an installed copy or a user would feel.
 - **Commit gates must check exit codes.** `cargo clippy ... | grep ... ; git commit` committed code with lint errors. Use `cargo clippy ... >/dev/null 2>&1 && git commit`, not a check on printed output.
 - **A merge resolution and its commit must be one `&&` chain, and the marker count a hard gate inside it.** A resolution script died, the `;` after it let `git add && git commit && git push` run anyway, and a merge with `<<<<<<<` in `CHANGELOG.md` reached `main`. Shape: `resolve && test "$(grep -c '^<<<<<<<\|^=======\|^>>>>>>>' docs/CHANGELOG.md)" = 0 && git commit …`.
 - **Never read a push's result through `| tail -1`.** A push is a gate: check its exit code and `git log -1 origin/main` after it.
@@ -62,6 +63,7 @@ OmniToaster file or id, that is where it was learned.
 - **A test must never open a window.** CI as a service in session 0 can't show one, and a test that blocks on it hangs the run until it is cancelled. Every test that runs the exe passes a flag that stops before any window.
 
 ## Clippy and Lints
+- **`allow-unwrap-in-tests` covers `#[test]` functions and `#[cfg(test)]` modules, not the helper functions of an integration test file.** `clippy::unwrap_used` failed on `fn manifests()` in `apps/zenith/tests/`. Use `expect("what must hold")` in those helpers.
 - **Don't let lints pile up.** Fix them, or use a scoped `#[allow(...)]` with a reason. Never a crate-wide allow.
 - **Clippy must pass with `-D warnings` on every crate, including Linux.** Only `zenith-platform-win` may hold Windows-only code.
 
