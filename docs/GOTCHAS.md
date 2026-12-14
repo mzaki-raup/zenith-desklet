@@ -34,6 +34,7 @@ OmniToaster file or id, that is where it was learned.
 - **A pipeline step that "skips when unconfigured" and exits 0 is indistinguishable from one that works.** Make a skip visible in the run summary, and an error once the thing has been configured.
 - **Have the signing key and `keys/minisign.pub` in place before the first `feat:` reaches `main`**, or every push re-attempts the same release and fails at signing.
 - **An out-of-memory CI failure looks like a code failure** (`could not compile <crate>`, the crate merely unlucky). If CI runs on this machine, check nothing else was building first, and pass `-j 4` in CI too.
+- **`Start-Process -ArgumentList` does not quote its entries.** Porting the signing step renamed the trusted comment to `Zenith Desklet-<version>-<channel>`, and the space split it into two arguments, so `rsign sign` would have been handed `Desklet-…` as the file to sign. Quote every path by hand and keep the comment free of spaces (`ZenithDesklet-…`); test the exact call against a scratch file before the first release (FEAT-0010).
 
 ## Patch Scripts and Text Editing
 - **Any double-quoted shell string eats backticks, not only heredocs.** `python -c "...`code`..."` ran each backtick span as a command and blanked it, and the script still printed "updated". Use the Edit or Write tool for anything containing backticks or `$`; if a script is unavoidable, write it to a file and run that.

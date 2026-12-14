@@ -3,8 +3,11 @@
 One spec per area, written from
 [.claude/templates/spec-area.md](../../.claude/templates/spec-area.md) when an
 area is about to be built and its section of [DESIGN.md](../DESIGN.md) is not
-enough to work from. None exist yet; DESIGN.md is the spec for every area until
-then.
+enough to work from. For every area without one, DESIGN.md is the spec.
+
+| Spec | Area |
+|---|---|
+| [ci-cd-and-releases.md](ci-cd-and-releases.md) | The workflows on both forges, the release pipeline, the asset contract, and the secrets and setup |
 
 Likely first specs, in roadmap order: `widget-engine.md` (M1),
 `supervisor.md` (M1), `settings-app.md` (M2), `skins-and-packs.md` (M3),

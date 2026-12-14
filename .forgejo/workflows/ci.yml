@@ -1,0 +1,139 @@
+name: CI
+
+# Runs on every branch except main/beta and on pull requests. The release
+# workflow owns main: the Forgejo instance has one runner (the owner's own
+# machine, shared with OmniToaster) whose working copy each job empties on
+# entry, so two workflows on the same commit would destroy each other's files.
+# main is only reached through branches this workflow has checked, and
+# release.yml re-runs the same checks before publishing anything.
+#
+# docs/specs/ci-cd-and-releases.md is the spec; ADR-017 the decision.
+on:
+  push:
+    branches: ['**', '!main', '!beta']
+    tags-ignore: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  CARGO_TERM_COLOR: always
+  # Outside the (wiped) working copy so builds stay incremental between jobs,
+  # and apart from OmniToaster's C:\ot-ci so the two projects never share a
+  # target folder.
+  CARGO_HOME: C:\zd-ci\cargo
+  CARGO_TARGET_DIR: C:\zd-ci\target
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      # No published actions: the runner cannot fetch them from
+      # code.forgejo.org (forgejo#2809) and has no Node. A manual checkout is a
+      # few lines and has neither problem.
+      - name: Check out this commit
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          Get-ChildItem -Force . | Remove-Item -Recurse -Force
+          git init --quiet --initial-branch=ci .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          # The credential goes on the command line only, never into .git/config.
+          $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:TOKEN"))
+          $auth = "http.extraheader=Authorization: Basic $basic"
+          git -c $auth fetch --quiet --depth=1 origin ${{ github.sha }}
+          git checkout --quiet --detach FETCH_HEAD
+          git log --oneline -1
+
+      # Until M0 creates the root Cargo.toml (the workspace manifest, members
+      # under crates/ and apps/) there is nothing to build; the job then passes
+      # after checking that the scripts parse and the release tests pass.
+      - name: Detect the Cargo workspace
+        id: ws
+        run: |
+          $ErrorActionPreference = "Stop"
+          $has = Test-Path Cargo.toml
+          "has_cargo=$($has.ToString().ToLower())" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          if (-not $has) { Write-Host "No Cargo.toml yet - no workspace; skipping Rust checks." }
+          foreach ($s in Get-ChildItem scripts -Filter *.ps1 -Recurse) {
+            # [ref] needs an existing variable; an undeclared one throws under Stop.
+            $tokens = $null; $errs = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($s.FullName, [ref]$tokens, [ref]$errs)
+            if ($errs -and $errs.Count) { throw "$($s.Name) does not parse: $($errs[0].Message)" }
+          }
+          Write-Host "PowerShell scripts parse."
+
+      # The release planner decides every version; its rules are tested
+      # against throwaway git repositories (scripts/tests/).
+      - name: Release script tests (Pester)
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not (Get-Module -ListAvailable Pester | Where-Object { $_.Version -ge [version]"5.5" })) {
+            try {
+              Install-Module Pester -MinimumVersion 5.5 -Scope CurrentUser -Force -SkipPublisherCheck
+            } catch {
+              Write-Warning "Pester 5 is not installed and could not be fetched ($_); skipping the script tests."
+              exit 0
+            }
+          }
+          Import-Module Pester -MinimumVersion 5.5
+          $r = Invoke-Pester scripts/tests -Output Detailed -PassThru
+          if ($r.FailedCount -gt 0) { throw "$($r.FailedCount) script test(s) failed" }
+
+      - name: Conflict markers
+        # A half-resolved merge of a CHANGELOG once shipped in five releases of
+        # a sister project because nothing read the file; refuse the commit
+        # outright. Only the `<<<<<<< ` / `>>>>>>> ` lines are matched: a bare
+        # `=======` is a legitimate Markdown underline.
+        run: |
+          $ErrorActionPreference = "Stop"
+          $files = git ls-files -- '*.md' '*.rs' '*.toml' '*.rhai' '*.yml' '*.yaml' '*.ps1' '*.json' '*.hbs'
+          $hits = @($files | ForEach-Object { Select-String -Path $_ -Pattern '^(<{7}|>{7}) ' })
+          if ($hits.Count -gt 0) {
+            $hits | ForEach-Object { Write-Host "$($_.Path):$($_.LineNumber): $($_.Line)" }
+            throw "conflict markers left in $($hits.Count) line(s)"
+          }
+
+      - name: Rust toolchain
+        if: steps.ws.outputs.has_cargo == 'true'
+        run: |
+          $ErrorActionPreference = "Stop"
+          rustup update stable
+          rustup default stable
+          rustup component add rustfmt clippy
+          rustc --version; cargo --version
+          if (-not (Get-Command cargo-deny -ErrorAction SilentlyContinue)) { cargo install cargo-deny --locked }
+
+      - name: Formatting
+        if: steps.ws.outputs.has_cargo == 'true'
+        run: cargo fmt --all --check
+
+      # -j 4 everywhere a whole-workspace build happens: the runner is the
+      # owner's own Windows machine, where an unbounded parallel build
+      # exhausts the page file (.claude/rules/build-and-run.md).
+      - name: Clippy
+        if: steps.ws.outputs.has_cargo == 'true'
+        run: cargo clippy --workspace --all-targets --locked -j 4 -- -D warnings
+
+      - name: Tests
+        if: steps.ws.outputs.has_cargo == 'true'
+        run: cargo test --workspace --locked -j 4
+
+      - name: Dependency audit
+        if: steps.ws.outputs.has_cargo == 'true'
+        run: cargo deny check
+
+      - name: Release build
+        if: steps.ws.outputs.has_cargo == 'true'
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo build --release --locked -j 4 -p zenith
+          Get-Item "$env:CARGO_TARGET_DIR/release/zenith.exe" | Select-Object FullName, Length, LastWriteTime
+
+      - name: Smoke test the executable
+        if: steps.ws.outputs.has_cargo == 'true'
+        run: pwsh -NoProfile -File scripts/smoke-test.ps1 -Exe "$env:CARGO_TARGET_DIR/release/zenith.exe"

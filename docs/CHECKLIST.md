@@ -9,7 +9,7 @@ criteria under each heading are that milestone's own, and no row in a
 milestone may read `Completed` until they all hold. The work itself, by id, is
 in [TASKS.md](TASKS.md).
 
-Last updated: 2026-12-13
+Last updated: 2026-12-14
 
 ## Planning
 > **Done when:** the proposal, design and roadmap are written and reviewed by the owner, the open questions are answered, and the scaffolding points only at files that exist.
@@ -23,8 +23,8 @@ Last updated: 2026-12-13
 | Open questions answered | Completed | All eleven, 2026-12-13 — `docs/ROADMAP.md` → Open questions; ADR-010 accepted, ADR-016–018 added |
 | Built-in skin display font | Completed | Orbitron (OFL) confirmed and downloaded with its licence into `assets/fonts/`; not yet embedded — no code |
 | Agent scaffolding adapted from OmniToaster | Completed | `CLAUDE.md`, `.claude/` (rules, commands, agents, templates) |
-| Ledger files | Completed | `docs/TASKS.md` (M0 filed as FEAT-0001–0009), this file, `docs/CHANGELOG.md`, `docs/GOTCHAS.md`, `docs/DECISIONS.md` (ADR-001–018) |
-| Repository config | Completed | `.gitignore`, `.gitattributes`, `rust-toolchain.toml`, `.cargo/config.toml`, `deny.toml`, `LICENSE` (MIT). Not a git repository yet |
+| Ledger files | Completed | `docs/TASKS.md` (M0 filed as FEAT-0001–0010), this file, `docs/CHANGELOG.md`, `docs/GOTCHAS.md`, `docs/DECISIONS.md` (ADR-001–018) |
+| Repository config | Completed | `.gitignore`, `.gitattributes`, `rust-toolchain.toml`, `.cargo/config.toml`, `deny.toml`, `LICENSE` (MIT). Git repository on Forgejo with the GitHub mirror as a second push URL (2026-12-14) |
 | Bundled fonts with licences | Completed | `assets/fonts/` (from HyperStack), sums in `assets/fonts/README.md`; not yet embedded — no code |
 
 ## M0 — Platform spikes
@@ -32,6 +32,7 @@ Last updated: 2026-12-13
 
 | Item | State | Notes |
 |---|---|---|
+| CI/CD on both forges | In-Progress | FEAT-0010 — workflows and scripts written, planner tests pass; not yet run on either forge, secrets and key are the owner's to set |
 | Cargo workspace skeleton | Pending | FEAT-0001 |
 | Portable data folder | Pending | FEAT-0002 |
 | Logging and crash report | Pending | FEAT-0003 |

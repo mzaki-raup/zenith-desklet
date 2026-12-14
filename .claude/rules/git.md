@@ -1,7 +1,7 @@
 # Git rules
 
-**This folder is not a git repository yet.** Don't `git init`, add remotes or
-push until the owner asks. Once it is one, these rules apply.
+The repository exists (2026-12-14): `origin` fetches from Forgejo and pushes to
+both forges. Commit, branch and push only when the owner asks.
 
 - Commit as the repository owner. Do not change the local git identity.
 - **Conventional Commits**: `feat:`, `fix:`, `perf:`, `security:`, `docs:`,
@@ -54,7 +54,19 @@ back fast-forward only. Forgejo's runner is this machine, so every
 whole-workspace build in CI is `-j 4`, and no local cargo command runs while a
 CI job does.
 
-**Neither repository exists yet.** The owner creates them and gives the URLs;
-until then don't `git init`, add remotes or write the mirror scripts, and never
-guess a URL. Never set a Forgejo push mirror while GitHub is writable — the
-two would fight.
+Both repositories exist, created by the owner:
+
+| | URL |
+|---|---|
+| Forgejo (`origin` fetch and push) | `https://git.zacx.net/owner/zenith-desklet` |
+| GitHub mirror (second push URL on `origin`) | `https://github.com/mzaki-raup/zenith-desklet` |
+
+A plain `git push origin <branch>` updates both forges; tags reach GitHub only
+through `scripts/push-to-mirror.ps1` in the Forgejo release job. Changes made on
+GitHub come back with `scripts/sync-from-github.ps1`. Never set a Forgejo push
+mirror while GitHub is writable — the two would fight. The workflows, secrets
+and setup are in
+[docs/specs/ci-cd-and-releases.md](../../docs/specs/ci-cd-and-releases.md).
+
+If git reports "dubious ownership" for this folder, the owner adds it to
+`safe.directory`; an agent never changes global git config.

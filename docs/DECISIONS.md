@@ -341,6 +341,15 @@ Never set a Forgejo push mirror while GitHub is writable. The repositories and
 their URLs come from the owner; nothing is created or pushed until then
 (`.claude/rules/git.md`).
 
+**Amended 2026-12-14.** The owner created both repositories
+(`git.zacx.net/owner/zenith-desklet`, `github.com/mzaki-raup/zenith-desklet`,
+GitHub as a second push URL on `origin`). The workflows and release scripts are
+OmniToaster's, renamed, with three changes: the update manifest is
+`latest.json` as DESIGN §10 says; Zenith has its own signing key and secret
+names (`ZENITH_*`); and releases stay off until the repository variable
+`ZENITH_RELEASES` is `on`, because before M4 there is no updater for the
+release verification to check. Spec: `docs/specs/ci-cd-and-releases.md`.
+
 ---
 
 ## ADR-018 · Windows 10 is supported in v1

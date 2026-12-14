@@ -751,7 +751,7 @@ It's started from the tray or with a double-click on the exe while the host is a
 
 ## 10. Updater
 
-1. **Check.** The app fetches a release manifest (JSON), a `latest.json` asset of the latest release on the forge this exe was built for — Forgejo or the GitHub mirror (ADR-017). The release build bakes that forge into the exe, so each copy updates from where it came from. The manifest lists the version, notes, download URL, SHA-256 and a **minisign signature**.
+1. **Check.** The app fetches a release manifest (JSON), the `latest.json` asset of the latest release on the forge this exe was built for — Forgejo or the GitHub mirror (ADR-017). The release build bakes that forge into the exe (`ZENITH_RELEASE_REPO`, read with `option_env!`, with the marker `[zenith-update-source=<url>]` that the release verification looks for), so each copy updates from where it came from. The manifest lists the version, channel, notes URL, minimum version that can update in place, and each asset's URL, size and SHA-256; its **minisign signature** is the separate asset `latest.json.minisig`. The full asset contract and the pipeline that produces it are in [specs/ci-cd-and-releases.md](specs/ci-cd-and-releases.md).
 2. **Download** to `ZenithDeskletData\update\`. Then verify the SHA-256 **and** the signature against the public key compiled into the binary. If either check fails, the update is rejected.
 3. **Apply.** The **supervisor** performs the update, so the restart logic in §11 never fights it. A running exe can't be overwritten, but it *can* be renamed:
    1. The host asks the supervisor to apply the update, then saves the session and exits cleanly.

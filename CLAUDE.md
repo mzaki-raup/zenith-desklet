@@ -75,8 +75,10 @@ icon, a settings app with a live desktop preview, and a supervisor that
 restarts it after a crash. All of its data lives in `ZenithDeskletData/`
 beside the exe.
 
-**Status: design only.** There is no code yet. The Cargo workspace, crates and
-CI arrive in milestone M0 ([docs/ROADMAP.md](docs/ROADMAP.md)). Until then,
+**Status: design only.** There is no code yet. The Cargo workspace and crates
+arrive in milestone M0 ([docs/ROADMAP.md](docs/ROADMAP.md)); the CI workflows
+exist on both forges and skip their Rust checks until then
+([docs/specs/ci-cd-and-releases.md](docs/specs/ci-cd-and-releases.md)). Until then,
 the commands below describe the gate the project *will* have; say so rather
 than pretending to run them.
 

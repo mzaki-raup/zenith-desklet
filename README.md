@@ -60,6 +60,7 @@ rather than writing anywhere else.
 | [docs/DESIGN.md](docs/DESIGN.md) | Architecture, platform layer, skins and security, widget catalogue, dock, log scroller, data folder, settings, updater, supervisor, logging, visual design, performance budget |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones M0–M5 and the open questions |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture decision records |
+| [docs/specs/ci-cd-and-releases.md](docs/specs/ci-cd-and-releases.md) | CI and releases on Forgejo and the GitHub mirror, and how to set up their secrets |
 | [docs/TASKS.md](docs/TASKS.md) | The work ledger |
 | [docs/CHECKLIST.md](docs/CHECKLIST.md) | Milestone progress |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | What changed |

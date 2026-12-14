@@ -1,0 +1,91 @@
+name: CI
+
+# The public mirror's own gate. It runs the same checks as
+# .forgejo/workflows/ci.yml so a contributor who only has GitHub still gets a
+# full verdict on a pull request, and main carries a public green badge
+# (docs/specs/ci-cd-and-releases.md).
+#
+# Unlike the Forgejo workflow this one may use published actions: it runs on
+# GitHub-hosted runners, which have Node and can reach the action registry.
+# They are not the owner's machine, so the builds here are not limited to -j 4.
+on:
+  push:
+    branches: [main, beta]
+    tags-ignore: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    # Forgejo Actions also reads .github/workflows. This job is GitHub-only, so
+    # skip it anywhere else rather than failing on the first `uses:`
+    # (the Forgejo runner cannot fetch actions - forgejo#2809).
+    if: github.server_url == 'https://github.com'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Until M0 creates the root Cargo.toml there is nothing to build: `git
+      # push origin` reaches this mirror too (GitHub is a second push URL), and
+      # the job must stay green on a documentation-only tree.
+      - name: Detect the Cargo workspace
+        id: ws
+        run: |
+          $ErrorActionPreference = "Stop"
+          $has = Test-Path Cargo.toml
+          "has_cargo=$($has.ToString().ToLower())" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          if (-not $has) { Write-Host "No Cargo.toml yet - no workspace; skipping Rust checks." }
+          foreach ($s in Get-ChildItem scripts -Filter *.ps1 -Recurse) {
+            $tokens = $null; $errs = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($s.FullName, [ref]$tokens, [ref]$errs)
+            if ($errs -and $errs.Count) { throw "$($s.Name) does not parse: $($errs[0].Message)" }
+          }
+          Write-Host "PowerShell scripts parse."
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.ws.outputs.has_cargo == 'true'
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.ws.outputs.has_cargo == 'true'
+
+      - name: Formatting
+        if: steps.ws.outputs.has_cargo == 'true'
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        if: steps.ws.outputs.has_cargo == 'true'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Tests
+        if: steps.ws.outputs.has_cargo == 'true'
+        run: cargo test --workspace --locked
+
+      - name: Dependency audit
+        if: steps.ws.outputs.has_cargo == 'true'
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not (Get-Command cargo-deny -ErrorAction SilentlyContinue)) { cargo install cargo-deny --locked }
+          cargo deny check
+
+      - name: Release build
+        if: steps.ws.outputs.has_cargo == 'true'
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo build --release --locked -p zenith
+          Get-Item target/release/zenith.exe | Select-Object FullName, Length
+
+      - name: Smoke test the executable
+        if: steps.ws.outputs.has_cargo == 'true'
+        run: pwsh -NoProfile -File scripts/smoke-test.ps1 -Exe target/release/zenith.exe

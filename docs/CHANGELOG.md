@@ -25,3 +25,4 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 - Hosting decided: Forgejo `origin` with a GitHub mirror and CI on this machine, as OmniToaster (ADR-017)
 - Orbitron (SIL OFL 1.1) added as the built-in skin's display font, with its licence (`assets/fonts/`, ADR-015 amended)
 - Repository config: `.gitignore`, `.gitattributes`, `rust-toolchain.toml`, `.cargo/config.toml`, `deny.toml`; MIT licence
+- CI/CD for Forgejo and the GitHub mirror: CI and release workflows on both forges, release scripts, the signed `latest.json` asset contract, and the setup guide for the signing key and mirror token; releases stay off until switched on (FEAT-0010, `docs/specs/ci-cd-and-releases.md`, ADR-017 amended)

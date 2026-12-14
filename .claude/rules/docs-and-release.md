@@ -79,14 +79,17 @@ DESIGN sections most often needed:
 
 ## Release mechanics (from M5)
 
-Nothing is released yet. When release work starts (ROADMAP M5), follow the
-sibling project's proven shape and write it down here and in an ADR:
+Nothing is released yet. The pipeline is written (OmniToaster's shape,
+ADR-017) and switched off until the owner sets `ZENITH_RELEASES = on` on
+Forgejo; [docs/specs/ci-cd-and-releases.md](../../docs/specs/ci-cd-and-releases.md)
+is the spec, including when it is safe to switch on. The rules:
 
 - The version lives once, in `[workspace.package] version` in the root
   `Cargo.toml`, moved only by a script — never by hand.
 - Releases publish automatically from `main`, numbered from the Conventional
   Commit types. Don't tag or publish by hand.
 - Release assets are a **contract** the in-app updater depends on (DESIGN §10):
-  the exe, the portable zip, the update manifest, SHA-256 checksums and the
-  minisign signature. Renaming one breaks every installed copy.
+  `zenith.exe`, `ZenithDesklet-<version>-windows-x64.zip`, `latest.json`,
+  `latest.json.minisig`, `SHA256SUMS.txt` and `CHANGELOG-<version>.md`.
+  Renaming one breaks every installed copy.
 - `THIRD_PARTY_NOTICES.md` is generated (cargo-about), never hand-edited.
