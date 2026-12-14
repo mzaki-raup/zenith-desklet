@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = [
+    "apps/zenith",
+    "crates/zenith-core",
+    "crates/zenith-render",
+    "crates/zenith-platform-win",
+    "crates/zenith-log",
+]
+
+# The one place the version lives (ADR-001). It is moved only by
+# scripts/update-version.ps1 in the release workflow, never by hand.
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+repository = "https://git.zacx.net/owner/zenith-desklet"
+publish = false
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+# unwrap() is for tests only (clippy.toml allows it there); outside them,
+# propagate with ? or use expect("invariant") (.claude/rules/rust.md).
+unwrap_used = "warn"
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

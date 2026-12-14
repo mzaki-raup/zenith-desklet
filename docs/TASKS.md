@@ -140,15 +140,16 @@ start until the owner says yes to M0, except FEAT-0010 (CI/CD), which the
 owner asked for ahead of it on 2026-12-14.
 
 ### FEAT-0001 · The Cargo workspace builds and the gate runs on it
-- **State:** Pending · **Spec:** docs/DESIGN.md §15 · **Milestone:** M0
-- [ ] Root `Cargo.toml` with `[workspace.package]` (version, edition 2024, MIT licence) and `[workspace.lints]`; members `apps/zenith`, `crates/zenith-core`, `crates/zenith-render`, `crates/zenith-platform-win`, `crates/zenith-log` (the rest join in the milestone that needs them)
-- [ ] `apps/zenith` builds `ZenithDesklet.exe`; release builds use the GUI subsystem, debug builds keep the console
-- [ ] `rust-toolchain.toml`, `.cargo/config.toml` (`+crt-static`) and `deny.toml` used as committed
-- [ ] Test: a manifest test fails on any `path` dependency that also carries a `version`
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §15 · **Milestone:** M0
+- **Branch:** feat/m0-platform-spikes
+- [x] Root `Cargo.toml` with `[workspace.package]` (version, edition 2024, MIT licence) and `[workspace.lints]`; members `apps/zenith`, `crates/zenith-core`, `crates/zenith-render`, `crates/zenith-platform-win`, `crates/zenith-log` (the rest join in the milestone that needs them)
+- [x] `apps/zenith` builds `ZenithDesklet.exe`; release builds use the GUI subsystem, debug builds keep the console
+- [x] `rust-toolchain.toml`, `.cargo/config.toml` (`+crt-static`) and `deny.toml` used as committed
+- [x] Test: a manifest test fails on any `path` dependency that also carries a `version`
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `cargo build --release -p zenith`; the exe runs from a copied folder on a machine without the VC++ redistributable (or say it could not be checked)
-- [ ] Docs: DESIGN §15 · README build section · CHANGELOG · CHECKLIST · ADR-001 status
-- **Notes:** Hosting is decided (ADR-017: Forgejo `origin`, GitHub mirror, CI on this machine); the CI workflows exist (FEAT-0010) and start running the Rust checks once this item adds `Cargo.toml`.
+- [x] Docs: DESIGN §15 · README build section · CHANGELOG · CHECKLIST · ADR-001 status
+- **Notes:** Checked 2026-12-14: fmt, clippy -D warnings, test --workspace --locked -j 4 (manifest tests 3 of 3) and deny check pass; the Gate box waits for `--self-test` (FEAT-0004). `dumpbin /dependents target\release\ZenithDesklet.exe` lists only KERNEL32.dll, ntdll.dll and api-ms-win-core-synch-l1-2-0.dll (no VCRUNTIME140, no api-ms-win-crt-*), so the static CRT is in; not yet run on a clean machine without the redistributable, so the App box stays open. DESIGN §15 needed no change. Hosting is decided (ADR-017: Forgejo `origin`, GitHub mirror, CI on this machine); the CI workflows exist (FEAT-0010) and start running the Rust checks once this item adds `Cargo.toml`.
 
 ### FEAT-0002 · The portable data folder is found, proven writable, or refused
 - **State:** Pending · **Spec:** docs/DESIGN.md §8.1 · **Milestone:** M0
@@ -260,7 +261,7 @@ owner asked for ahead of it on 2026-12-14.
 - **Branch:** feat/m0-platform-spikes
 - [x] Every mention of `zenith.exe` and `Stop-Process -Name zenith` in docs, rules, scripts and both forges' workflows now says `ZenithDesklet.exe` / `-Name ZenithDesklet`; the Cargo package stays `zenith` (`cargo run -p zenith`)
 - [x] The release-asset contract names `ZenithDesklet.exe`; nothing was released under the old name, so no installed copy depends on it
-- [ ] `apps/zenith` builds `ZenithDesklet.exe` (`[[bin]] name`), with FEAT-0001
+- [x] `apps/zenith` builds `ZenithDesklet.exe` (`[[bin]] name`), with FEAT-0001
 - [ ] Test: the smoke test and the release build find `ZenithDesklet.exe` (CI on both forges)
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `target/release/ZenithDesklet.exe --version`, and Task Manager shows `ZenithDesklet.exe`

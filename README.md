@@ -7,9 +7,8 @@ news ticker, log scrollers, a world map with your location, your IP addresses,
 and a macOS-style app dock — and keeps all of its data in a
 `ZenithDeskletData/` folder next to the executable.
 
-**Status: design.** No code has been written yet. The proposal, design and
-roadmap are done; milestone M0 (platform spikes and a first clock widget) is
-next. What is planned, and how far it has got, is in
+**Status: M0 in progress.** The Cargo workspace exists; milestone M0
+(platform spikes and a first clock widget) is being built. What is planned, and how far it has got, is in
 [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/CHECKLIST.md](docs/CHECKLIST.md).
 
 ## What it will do
@@ -79,13 +78,14 @@ rather than writing anywhere else.
 - English only.
 - x64.
 
-## Build and run (from M0)
-
-These commands work once the Cargo workspace exists:
+## Build and run
 
 ```powershell
 cargo build --release -p zenith
 ```
+
+This produces `target/release/ZenithDesklet.exe`, with the C runtime linked
+in, so the folder runs on a machine without the Visual C++ redistributable.
 
 ```powershell
 cargo run -p zenith -- --data-dir ./tmp-data

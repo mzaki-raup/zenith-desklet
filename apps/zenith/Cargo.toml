@@ -1,0 +1,21 @@
+[package]
+name = "zenith"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# The package is `zenith` (cargo run -p zenith); the file is ZenithDesklet.exe
+# (CR-0001).
+[[bin]]
+name = "ZenithDesklet"
+path = "src/main.rs"
+
+[dependencies]
+
+[dev-dependencies]
+toml = "1.2.3"
+
+[lints]
+workspace = true

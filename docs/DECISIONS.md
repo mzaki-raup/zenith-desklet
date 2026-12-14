@@ -19,7 +19,7 @@ the owner answered the roadmap's open questions on 2026-12-13.
 
 ## ADR-001 · A Cargo workspace of `zenith-*` crates, not a single crate
 
-**Status:** Proposed · **Milestone:** M0
+**Status:** Implemented M0 · **Milestone:** M0
 
 **Context.** The design needs strict boundaries: Windows code isolated, the
 engine and renderer testable anywhere, providers and widgets kept apart. A
@@ -34,6 +34,12 @@ single crate makes those boundaries advisory only.
 **Consequences.** More `Cargo.toml` files. Every gate command is
 `--workspace`. Clippy on Linux enforces that Windows code stays in
 `zenith-platform-win`.
+
+**Implemented (M0, FEAT-0001).** M0 creates `apps/zenith`, `zenith-core`,
+`zenith-render`, `zenith-platform-win` and `zenith-log`; the other crates join
+in the milestone that needs them. Every member says `version.workspace = true`,
+and a manifest test (`apps/zenith/tests/manifests.rs`) fails on any `path`
+dependency that also carries a `version`.
 
 ---
 
