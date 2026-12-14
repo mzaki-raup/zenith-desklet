@@ -1,0 +1,108 @@
+# Zenith Desklet — implementation checklist
+
+States: `Completed` · `In-Progress` · `Pending`. Update a line only after the
+work is verified (checks pass and the feature was exercised in the running
+app).
+
+The rows come from the milestones in [ROADMAP.md](ROADMAP.md); the exit
+criteria under each heading are that milestone's own, and no row in a
+milestone may read `Completed` until they all hold. The work itself, by id, is
+in [TASKS.md](TASKS.md).
+
+Last updated: 2026-12-13
+
+## Planning
+> **Done when:** the proposal, design and roadmap are written and reviewed by the owner, the open questions are answered, and the scaffolding points only at files that exist.
+
+| Item | State | Notes |
+|---|---|---|
+| Proposal | Completed | `docs/PROPOSAL.md`, from `Ideas.md` |
+| Design | Completed | `docs/DESIGN.md` §1–§16, including the dock (§7.2), the multi-source Log Scroller (§7.3), widget instances (§4.5), startup and supervisor (§11), logging (§12) and fonts (§13.2) |
+| Roadmap and open questions | Completed | `docs/ROADMAP.md`, M0–M5 |
+| Owner review of proposal and design | Pending | |
+| Open questions answered | Completed | All eleven, 2026-12-13 — `docs/ROADMAP.md` → Open questions; ADR-010 accepted, ADR-016–018 added |
+| Built-in skin display font | Completed | Orbitron (OFL) confirmed and downloaded with its licence into `assets/fonts/`; not yet embedded — no code |
+| Agent scaffolding adapted from OmniToaster | Completed | `CLAUDE.md`, `.claude/` (rules, commands, agents, templates) |
+| Ledger files | Completed | `docs/TASKS.md` (M0 filed as FEAT-0001–0009), this file, `docs/CHANGELOG.md`, `docs/GOTCHAS.md`, `docs/DECISIONS.md` (ADR-001–018) |
+| Repository config | Completed | `.gitignore`, `.gitattributes`, `rust-toolchain.toml`, `.cargo/config.toml`, `deny.toml`, `LICENSE` (MIT). Not a git repository yet |
+| Bundled fonts with licences | Completed | `assets/fonts/` (from HyperStack), sums in `assets/fonts/README.md`; not yet embedded — no code |
+
+## M0 — Platform spikes
+> **Exit criteria:** the clock widget idles at < 15 MB and ~0 % CPU; `--self-test` passes; the gate is green; the spike findings are recorded as ADRs in DECISIONS.md.
+
+| Item | State | Notes |
+|---|---|---|
+| Cargo workspace skeleton | Pending | FEAT-0001 |
+| Portable data folder | Pending | FEAT-0002 |
+| Logging and crash report | Pending | FEAT-0003 |
+| Command line and `--self-test` | Pending | FEAT-0004 |
+| Spike: present path | Pending | FEAT-0005 |
+| Spike: acrylic and Mica | Pending | FEAT-0006 |
+| Spike: on-desktop z-order | Pending | FEAT-0007 |
+| Clock widget (drag, lock, click-through, DPI) | Pending | FEAT-0008 |
+| Tray icon and single instance | Pending | FEAT-0009 |
+| CI skeleton | Pending | Hosting decided (ADR-017); waits for the repositories |
+
+## M1 — Engine core, system widgets, session restore and supervisor
+> **Exit criteria:** to be confirmed when M1 starts (`/milestone M1 start`).
+
+| Item | State | Notes |
+|---|---|---|
+| Values, providers, bus, scheduler, worker pool | Pending | |
+| Widget types and instances | Pending | |
+| Elements, theme tokens, accent system | Pending | |
+| Fonts: bundled, roles, fallback, emoji | Pending | |
+| Layer caching and frame clock | Pending | |
+| System widgets (System Monitor, Clock, Calendar, Disk, Network, Battery, Volume) | Pending | |
+| Session restore | Pending | |
+| Start with Windows | Pending | |
+| Supervisor | Pending | |
+| Provider fault isolation | Pending | |
+| Perf-smoke tool in CI | Pending | |
+
+## M2 — Settings app
+> **Exit criteria:** to be confirmed when M2 starts.
+
+| Item | State | Notes |
+|---|---|---|
+| Settings process and IPC | Pending | |
+| Desktop preview page | Pending | |
+| Appearance page and font pickers | Pending | |
+| Widgets gallery and instances | Pending | |
+| Startup & Recovery page | Pending | |
+| Logs page | Pending | |
+
+## M3 — Skin format, scripting, import/export, dock
+> **Exit criteria:** to be confirmed when M3 starts.
+
+| Item | State | Notes |
+|---|---|---|
+| Skin schema, validation, hot reload | Pending | |
+| Rhai sandbox and permissions | Pending | |
+| `.zdpack` export and import | Pending | |
+| Remaining elements | Pending | |
+| Zenith Nova built-in skin | Pending | |
+| Log Scroller | Pending | |
+| Safe mode | Pending | |
+| Dock | Pending | |
+
+## M4 — Network and location widgets + updater
+> **Exit criteria:** to be confirmed when M4 starts.
+
+| Item | State | Notes |
+|---|---|---|
+| Weather, Feed ticker, IPs, World Map | Pending | |
+| Prayer Times | Pending | |
+| Privacy page | Pending | |
+| Updater | Pending | |
+
+## M5 — Polish → v1.0
+> **Exit criteria:** PROPOSAL.md §10, success criteria for v1.0.
+
+| Item | State | Notes |
+|---|---|---|
+| Suggested extra widgets | Pending | |
+| Battery saver, full-screen pause, monitor hot-plug | Pending | |
+| Golden-image tests for every built-in widget | Pending | |
+| Skin-authoring guide, third-party notices | Pending | |
+| Signed release and update manifest | Pending | |

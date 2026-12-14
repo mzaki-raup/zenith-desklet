@@ -1,0 +1,362 @@
+# Decisions (ADR log)
+
+**Last updated:** 2026-12-13
+
+One record per decision a later reader would otherwise have to guess at: a new
+dependency, a wire protocol, a storage or pack format, a UI structure, a
+platform restriction, a bundled asset. Numbering continues from the last record
+in this file and is never reused. Use
+[.claude/templates/adr.md](../.claude/templates/adr.md).
+
+**Status** is `Proposed` until the owner approves it, `Accepted` once approved,
+`Implemented M<n>` once code lands against it, and `Superseded by ADR-0NN` when
+it is replaced — never silently edited. Most records below are **Proposed**:
+they restate a decision made in [DESIGN.md](DESIGN.md), and the M0 spikes may
+still change ADR-007 and ADR-008. ADR-010 and ADR-016–018 are **Accepted**:
+the owner answered the roadmap's open questions on 2026-12-13.
+
+---
+
+## ADR-001 · A Cargo workspace of `zenith-*` crates, not a single crate
+
+**Status:** Proposed · **Milestone:** M0
+
+**Context.** The design needs strict boundaries: Windows code isolated, the
+engine and renderer testable anywhere, providers and widgets kept apart. A
+single crate makes those boundaries advisory only.
+
+**Decision.** A workspace (DESIGN §15): binary `apps/zenith` (package
+`zenith`, exe `zenith.exe`) and libraries `zenith-core`, `zenith-render`,
+`zenith-skin`, `zenith-providers`, `zenith-platform-win`, `zenith-supervisor`,
+`zenith-log`, `zenith-settings`. The version lives once in
+`[workspace.package]`; `path` dependencies never repeat it.
+
+**Consequences.** More `Cargo.toml` files. Every gate command is
+`--workspace`. Clippy on Linux enforces that Windows code stays in
+`zenith-platform-win`.
+
+---
+
+## ADR-002 · One exe in three roles: supervisor, host, settings
+
+**Status:** Proposed · **Milestone:** M1, M2
+
+**Context.** The host must stay small and always on; the settings UI is heavy
+and rarely open; a crash must be recoverable without the user noticing.
+
+**Decision.** `zenith.exe` with no flags is the supervisor; `--host` runs the
+widgets, tray and providers; `--settings` runs the egui settings app on demand
+and exits when closed. Host and settings talk over a named pipe (DESIGN §1,
+§3).
+
+**Consequences.** IPC to design and test. The settings app's memory is zero
+when it is closed. Debugging uses `--host` directly so a restart doesn't
+swallow a backtrace.
+
+---
+
+## ADR-003 · Threads and channels, no async runtime
+
+**Status:** Proposed · **Milestone:** M1
+
+**Context.** The host needs a UI message loop, a scheduler, a few blocking
+fetches and file tails — not thousands of concurrent connections. An async
+runtime costs memory and complexity the budget (DESIGN §14) can't spare.
+
+**Decision.** Named threads (UI, scheduler, worker pool, IPC, log) and
+crossbeam channels; blocking `ureq` on worker threads; one `PostMessage` per
+batch of dirty widgets (DESIGN §3). `deny.toml` bans `tokio`.
+
+**Consequences.** Cancellation is explicit (flags, timeouts). Libraries that
+only offer async APIs are ruled out or wrapped on a worker thread.
+
+---
+
+## ADR-004 · Portable: one data folder beside the exe, no fallback, static CRT
+
+**Status:** Proposed · **Milestone:** M0
+
+**Context.** The idea notes ask for settings in `ZenithDeskletData` beside the
+exe. The sibling project OmniToaster refuses to fall back to another location,
+because a silent fallback breaks portability without the user noticing.
+
+**Decision.** All data under `ZenithDeskletData/` beside the exe (or
+`--data-dir`). If it isn't writable, show a clear message and exit. The single
+HKCU `Run` value for "Start with Windows" is the only write outside it.
+`+crt-static` so the exe needs no VC++ redistributable (DESIGN §8.1).
+
+**Consequences.** Running from `Program Files` is refused by design. Paths the
+user picks outside the folder (dock items, tailed logs) are stored absolute and
+left out of exports unless the user includes them.
+
+---
+
+## ADR-005 · Measures and meters: providers publish, widgets redraw only on change
+
+**Status:** Proposed · **Milestone:** M1
+
+**Context.** The performance goal (< 40 MB, < 0.5 % CPU idle with six
+widgets) rules out a render loop.
+
+**Decision.** Providers produce typed `Value`s on the scheduler's timing; the
+bus diffs each value against the last (with an epsilon) and marks only
+subscribed widgets dirty; widgets render dirty elements over a cached static
+layer; the frame clock runs only while an animation is active. Providers are
+shared by `(type, params)` (DESIGN §1, §3, §4, §13.4).
+
+**Consequences.** Every element type needs a change test. The perf-smoke test
+(DESIGN §14) guards the budget in CI.
+
+---
+
+## ADR-006 · TLS through Windows' SChannel
+
+**Status:** Proposed · **Milestone:** M4
+
+**Context.** Weather, feeds, IP lookups, JAKIM prayer times (ADR-016) and the
+update check need HTTPS. A
+C-bound OpenSSL breaks the static portable build.
+
+**Decision.** `ureq` with its native-tls backend (SChannel on Windows), as
+OmniToaster does. `deny.toml` bans `openssl-sys`.
+
+**Consequences.** Certificate handling follows Windows' trust store.
+
+---
+
+## ADR-007 · One top-level window per widget
+
+**Status:** Proposed · **Milestone:** M0
+
+**Context.** A full-screen transparent overlay blocks clicks, costs a large
+surface and can't give each widget its own backdrop or z-order.
+
+**Decision.** Each widget instance is its own `WS_POPUP`, `WS_EX_TOOLWINDOW`,
+`WS_EX_NOACTIVATE` window, per-monitor DPI aware v2 (DESIGN §5).
+
+**Consequences.** Many small windows; z-order and "on desktop" behaviour per
+window, settled by the M0 spike (FEAT-0007).
+
+---
+
+## ADR-008 · Widget rendering with `tiny-skia` and `cosmic-text`; present path from the M0 spike
+
+**Status:** Proposed · **Milestone:** M0
+
+**Context.** Widgets are small 2D surfaces redrawn rarely. `wgpu` costs driver
+memory per window; Skia bindings make the exe large.
+
+**Decision.** `tiny-skia` (CPU) for drawing and `cosmic-text` for shaping, into
+a premultiplied buffer. The present path — `UpdateLayeredWindow` or
+DirectComposition, possibly per background mode — is decided by FEAT-0005 and
+recorded as an amendment here. A Direct2D backend can come later behind the
+same `Renderer` trait (DESIGN §2, §5.2).
+
+**Consequences.** Glow and blur are implemented by us and cached.
+
+---
+
+## ADR-009 · The settings app in egui
+
+**Status:** Proposed · **Milestone:** M2
+
+**Context.** The settings app is a rich form UI that is open rarely.
+
+**Decision.** `eframe`/`egui` in the `--settings` process, with
+`default-features = false` so no unwanted bundled font or licence comes in
+(a lesson from OmniToaster's `cargo deny` failure). Continuous repaint doesn't
+matter because the process lives only while open (DESIGN §9).
+
+**Consequences.** The look is drawn to match the widget theme by hand. Font
+roles apply to it too (ADR-015).
+
+---
+
+## ADR-010 · Skins as TOML plus sandboxed Rhai; no native plugins
+
+**Status:** Accepted 2026-12-13 (owner chose Rhai over Lua) · **Milestone:** M3
+
+**Context.** Skins are shared between people, so a skin is untrusted code.
+Native DLL plugins can do anything.
+
+**Decision.** Declarative TOML widgets and themes; custom providers in `rhai`
+with operation, depth, memory and time limits; a permission manifest the user
+approves; `.zdpack` (zip) for sharing with zip-slip protection (DESIGN §6). WASM
+plugins are a possible later step.
+
+**Consequences.** Some Rainmeter-style plugins can't be written. The skin
+schema is a format others rely on, so it is versioned and migrated.
+
+---
+
+## ADR-011 · Supervisor: heartbeat, backoff, safe mode after three crashes in two minutes
+
+**Status:** Proposed · **Milestone:** M1, M3
+
+**Context.** Users asked for the app to come back by itself after a crash, but
+a broken skin must not cause a restart loop.
+
+**Decision.** The supervisor watches the host's process handle and a 5 s
+heartbeat; it restarts after a crash or a 30 s hang with 1, 2, 5, 10, 30 s
+backoff; three crashes within two minutes start the host in `--safe-mode`
+(built-in skin only, scripts and animations off) and name the suspect skin or
+widget (DESIGN §11.3).
+
+**Consequences.** Crash reports must record the active skin, widget and
+provider. Updates are applied by the supervisor (ADR-013).
+
+---
+
+## ADR-012 · Logging by category, local only, redacted
+
+**Status:** Proposed · **Milestone:** M0, M1
+
+**Context.** Users asked for activity, error, animation and data-fetch logs;
+logs must not fill the disk or leak private data.
+
+**Decision.** `tracing` with one rolling file per category and a level per
+category; a background log thread behind a bounded channel; redaction of IPs,
+coordinates and URL queries by default; nothing uploaded (DESIGN §12).
+
+**Consequences.** Hot paths check the level before formatting. The animation
+category is off by default.
+
+---
+
+## ADR-013 · Updates verified by SHA-256 and minisign, applied by the supervisor
+
+**Status:** Proposed · **Milestone:** M4
+
+**Context.** A portable exe has to replace itself while running, and an update
+channel is an attack surface.
+
+**Decision.** A release manifest with SHA-256 and a minisign signature checked
+against a public key compiled into the exe; the supervisor renames the running
+exe, moves the new one in, starts it, and rolls back if the new host
+crash-loops (DESIGN §10). Verification uses `minisign-verify`.
+
+**Consequences.** Release asset names become a contract. The signing key lives
+outside the repository.
+
+---
+
+## ADR-014 · Widget types and instances
+
+**Status:** Proposed · **Milestone:** M1
+
+**Context.** Users want several copies of any widget, each with its own
+settings — several Log Scrollers, weather for several cities.
+
+**Decision.** A `.widget.toml` is a type; the desktop holds instances
+(`<type>#<n>`) with their own position, overrides and settings in
+`layout.toml`; providers are still shared by parameters (DESIGN §4.5).
+
+**Consequences.** Every widget's settings must be per instance from the start;
+logs, faults and safe mode identify instances.
+
+---
+
+## ADR-015 · Bundled fonts plus installed fonts, chosen per role
+
+**Status:** Proposed · **Milestone:** M1, M2
+
+**Context.** The owner asked for the same bundled fonts as HyperStack, with
+their licences, and for users to pick any installed font for the settings app,
+widgets and so on separately.
+
+**Decision.** Embed JetBrains Mono, Fira Code and BitstromWera Nerd Font Mono,
+Noto Color Emoji and Twemoji (`assets/fonts/`, licences beside them). Font ids
+`default`, `bundled:<id>`, `skin:<file>`, `system:<Family>`; roles Settings,
+Widget text, Widget display, Widget mono, Dock labels, Emoji; precedence
+element → instance → skin theme → user (or user first, when the user asks);
+installed fonts listed through DirectWrite on a worker thread and loaded on
+demand; missing fonts fall back visibly (DESIGN §13.2).
+
+**Amended 2026-12-13.** The built-in skin Zenith Nova gets its own display
+font: *Orbitron* (`bundled:orbitron`), confirmed by the owner and downloaded
+unchanged from Google Fonts' repository at a pinned commit, with its OFL
+licence (`assets/fonts/README.md`). It is a 38 KB variable font (weight
+400–900), Latin only, under a Reserved Font Name, so it is never subset or
+modified under its own name. Whether `cosmic-text` selects its weights is
+checked in M1 and recorded here. No Arabic face: the app is English only.
+
+**Consequences.** About 20 MB of fonts in the exe (mapped image, not private
+memory). Exports carry font ids, never installed font files. Twemoji's CC-BY
+attribution must appear in Settings → About and the README.
+
+---
+
+## ADR-016 · Prayer times from JAKIM e-Solat in Malaysia, with OmniToaster's fallback order
+
+**Status:** Accepted 2026-12-13 · **Milestone:** M4
+
+**Context.** The owner chose the JAKIM method and Shafi'i Asr as defaults, no
+audio alert, and JAKIM's own published times inside Malaysia with the fallback
+order OmniToaster uses. That adds an external endpoint the first design did not
+have (Prayer Times was calculation only).
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **JAKIM e-Solat in Malaysia, calculated elsewhere and as fallback** | The times Malaysian users actually follow; proven in OmniToaster | An undocumented endpoint that can change; a network call for a widget that used to need none |
+| Calculation only | No network, no endpoint risk | Calculated times differ from JAKIM's by up to a few minutes, and users compare them with the mosque |
+
+**Decision.** The `prayer` provider asks JAKIM e-Solat (`takwimsolat`, one zone
+a month at a time) only in Malaysia, with the order in DESIGN §7.4: fresh cache
+→ live fetch → stale cache for today → bundled dataset (only if JAKIM's terms
+allow) → calculated (JAKIM preset Fajr 18.0°, Isha 18.0°, Shafi'i Asr) →
+last known times marked stale. The source is always shown on the widget. No
+azan and no sound.
+
+**Consequences.** Recorded responses are test fixtures, so a change of shape
+fails a test. A fetch range never crosses 31 December. Network use is
+switchable in Settings → Data & Privacy like every other fetch. Bundling a
+dataset waits on a terms check. The zone mapping from location is shared with
+the place setting of DESIGN §7.4, which uses the Windows Location API or IP
+geolocation only when the user has turned them on.
+
+---
+
+## ADR-017 · Hosting: Forgejo authoritative, GitHub mirrored, CI on this machine
+
+**Status:** Accepted 2026-12-13 · **Milestone:** M0 (CI), M5 (releases)
+
+**Context.** The owner asked for the same setup as OmniToaster (its ADR-012 and
+its update-source record).
+
+**Decision.** `origin` is the owner's Forgejo instance and holds version
+authority; its release workflow owns `main` and publishes every release from
+the Conventional Commit types. GitHub is a public mirror, fast-forwarded by the
+release job and a push-to-mirror script; changes made on GitHub come back
+fast-forward only. Forgejo's runner is this machine. Each forge builds its own
+release, and the build script bakes that forge into the exe, so a copy from
+either forge updates from the same forge. No code-signing certificate for now:
+releases carry SHA-256 checksums and a minisign signature, and the SmartScreen
+warning on first run is an accepted risk, documented in the README.
+
+**Consequences.** CI builds are `-j 4` and no local cargo command runs while a
+job does. `.github/` workflows are guarded so Forgejo Actions doesn't run them.
+Never set a Forgejo push mirror while GitHub is writable. The repositories and
+their URLs come from the owner; nothing is created or pushed until then
+(`.claude/rules/git.md`).
+
+---
+
+## ADR-018 · Windows 10 is supported in v1
+
+**Status:** Accepted 2026-12-13 · **Milestone:** M0–M5
+
+**Context.** The roadmap asked whether to target Windows 11 only to save effort.
+The owner chose to support Windows 10 too.
+
+**Decision.** Windows 11 22H2+ gets the full feature set; Windows 10 1903+ is
+supported with degraded effects: Mica falls back to acrylic, acrylic to a
+translucent solid, and system-backdrop calls are made only where the build has
+them (PROPOSAL §5, DESIGN §5.1). Every fallback is logged in `render` and shown
+in Settings.
+
+**Consequences.** Every backdrop and window behaviour needs a Windows 10 path,
+and the M0 spikes record Windows 10 results. This machine runs Windows 11, so
+Windows 10 checks need a Windows 10 machine or VM; until one is available they
+are recorded as **not made**, never implied.

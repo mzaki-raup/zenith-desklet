@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to Zenith Desklet are recorded here. Once releases exist,
+the release workflow will prepend a section for every version it publishes,
+generated from the Conventional Commit subjects since the previous tag. Do not
+edit released sections by hand.
+
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
+[Semantic Versioning](https://semver.org/).
+
+## Unreleased
+
+- Proposal, design and roadmap written from `Ideas.md` (`docs/PROPOSAL.md`, `docs/DESIGN.md`, `docs/ROADMAP.md`)
+- Design: start with Windows, last-session restore, a crash and hang supervisor with safe mode, and logging by category
+- Design: a macOS-style dock with custom icons and icon packs
+- Design: every widget type can be added any number of times; the Log Scroller reads the Windows Event Log, Zenith's own logs or any log file, one or several per instance
+- Design: bundled fonts plus any installed font, chosen per role (settings, widget text, display, mono, dock labels) and per widget
+- Design: no fallback data folder — a non-writable `ZenithDeskletData/` is refused with a clear message; `--self-test` defined
+- Bundled fonts added with their licences: JetBrains Mono, Fira Code and BitstromWera Nerd Fonts, Noto Color Emoji, Twemoji (`assets/fonts/`)
+- Agent scaffolding adapted from OmniToaster: `CLAUDE.md`, `.claude/` rules, commands, agents and templates
+- Ledger files: `docs/TASKS.md` (M0 filed as FEAT-0001–FEAT-0009), `docs/CHECKLIST.md`, `docs/GOTCHAS.md`, `docs/DECISIONS.md` (ADR-001–ADR-018)
+- Open questions answered: every widget is a live, multi-source, interactive card; Windows 10 supported (ADR-018); Rhai (ADR-010 accepted); English only; log retention defaults kept; the built-in skin gets its own display font
+- Design: Prayer Times uses JAKIM e-Solat inside Malaysia with OmniToaster's fallback order, the JAKIM method and Shafi'i Asr by default, and no audio alert (DESIGN §7.4, ADR-016)
+- Design: the dock lives alongside the Windows taskbar and FlexTaskbar as a well-behaved AppBar; no option to hide the taskbar (DESIGN §7.2)
+- Hosting decided: Forgejo `origin` with a GitHub mirror and CI on this machine, as OmniToaster (ADR-017)
+- Orbitron (SIL OFL 1.1) added as the built-in skin's display font, with its licence (`assets/fonts/`, ADR-015 amended)
+- Repository config: `.gitignore`, `.gitattributes`, `rust-toolchain.toml`, `.cargo/config.toml`, `deny.toml`; MIT licence

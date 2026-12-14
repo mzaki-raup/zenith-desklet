@@ -1,0 +1,110 @@
+# Zenith Desklet — Roadmap & Plan
+
+> Status: Draft v0.1 · 2026-12-13 · See [PROPOSAL.md](PROPOSAL.md) and [DESIGN.md](DESIGN.md)
+> Durations assume one developer working part-time. They are rough estimates, not commitments.
+
+## Milestones
+
+### M0 — Platform spikes (≈ 1–2 weeks)
+*Goal: settle the risky Windows questions before building on them.*
+
+- [ ] Cargo workspace skeleton (`zenith-core`, `zenith-render`, `zenith-platform-win` and `apps/zenith`).
+- [ ] One borderless widget window that shows a **clock** rendered with `tiny-skia` and `cosmic-text`.
+- [ ] Present-path spike: `UpdateLayeredWindow` compared with DirectComposition. Measure RAM, CPU and visual quality ([DESIGN §5.2](DESIGN.md#52-prototype-spikes-m0-all--spike)).
+- [ ] Acrylic and Mica on a non-activated popup, Windows 11 and Windows 10.
+- [ ] "On desktop" z-order that survives Win+D and an Explorer restart.
+- [ ] Click-through when locked, drag to move, per-monitor DPI.
+- [ ] Tray icon with Show, Lock and Exit.
+- [ ] Portable data-folder resolution with the writability probe; a clear error and exit when the folder isn't writable (no fallback location).
+- [ ] Command line: `--data-dir`, `--host`, `--version`, `--help`, and `--self-test` (headless smoke check used by the gate and CI).
+- [ ] Basic logging setup (`zenith-log`): category files, levels, rotation. Later work plugs into it from day one.
+- [ ] Panic hook that writes a crash report.
+
+**Exit criteria:** the clock widget idles at < 15 MB and ~0 % CPU; `--self-test` passes; the gate is green; the spike findings are recorded as ADRs in [DECISIONS.md](DECISIONS.md).
+
+### M1 — Engine core, system widgets, session restore and supervisor (≈ 4–5 weeks)
+- [ ] `Value`, `Provider`, data bus with change detection, scheduler and worker pool.
+- [ ] Element set: `text`, `bar`, `arc`, `graph`, `histogram`, `group`, `image`.
+- [ ] Theme tokens and accent system: fixed colour, Windows accent and thresholds.
+- [ ] Fonts: bundled fonts embedded, font ids (`bundled:`, `skin:`, `system:`), roles, precedence, glyph fallback chain, emoji drawing; missing system fonts fall back with a notice (DESIGN §13.2).
+- [ ] Static and dynamic layer caching, plus a frame clock for animations.
+- [ ] Widget types vs instances from the start: instance ids, per-instance settings and overrides, several instances of one type sharing providers.
+- [ ] Hard-coded widget definitions (TOML loading comes in M3) for **System Monitor, Clock, Calendar, Disk Space, Network, Battery and Volume**.
+- [ ] `config.toml` and `layout.toml` persistence, plus the widget context menu.
+- [ ] **Session restore**: debounced atomic saves, per-widget settings, `last-good` copy, cached values for instant display.
+- [ ] **Start with Windows**: Run key on/off, path fix after the exe moves, start delay, `StartupApproved` check.
+- [ ] **Supervisor**: single instance, `--host` child, heartbeat, crash and hang restart with backoff, clean exit, crash reports.
+- [ ] Provider fault isolation (`catch_unwind`, timeouts, retry with backoff).
+- [ ] Logging for all categories in use so far: activity, error, provider, render, animation, config, supervisor, perf.
+- [ ] Perf-smoke tool and budgets in CI.
+
+### M2 — Settings app (≈ 3 weeks)
+- [ ] `zenith.exe --settings` (egui) and the named-pipe IPC.
+- [ ] Desktop page: a multi-monitor preview built from live widget snapshots, with drag and resize.
+- [ ] Appearance page: accent picker, presets, background mode, opacity.
+- [ ] Font pickers per role and per widget instance: bundled and installed fonts (DirectWrite scan on a worker thread), live preview, emoji style, "Use my fonts in every skin".
+- [ ] Widgets gallery: add (always a new instance), duplicate, rename, remove; per-instance settings panel.
+- [ ] Startup & Recovery page: autostart, restore session, auto-restart, crash history.
+- [ ] **Logs page**: live viewer with category, level, widget and text filters; per-category levels; Export logs (redacted).
+
+### M3 — Skin format, scripting, import/export, dock (≈ 4–6 weeks)
+- [ ] TOML skin and widget schema with validation and helpful errors.
+- [ ] Hot reload of skins and config.
+- [ ] Rhai sandbox for custom providers, with the permission manifest enforced.
+- [ ] `.zdpack` export (skin, skin + layout, all settings) and import with the review dialog.
+- [ ] Remaining elements: `table`, `console`, `chart`, `anim`.
+- [ ] **Dock**: app/folder/file/action items, icon extraction and cache, custom icons and icon packs, magnification, running indicators, drag-in/reorder/drag-out, auto-hide, optional AppBar space reservation, dock settings page. Checked beside the Windows taskbar **and** FlexTaskbar on the same edge, including an Explorer restart.
+- [ ] **Zenith Nova** built-in skin (v1 artwork).
+- [ ] **Log Scroller**: `eventlog`, `zenith` and `file`/`folder` sources, merged timelines, filters, parsing, highlight rules, rate-limited redraws. (`command` source later.)
+- [ ] Fuzzing of the importer and the loader.
+- [ ] **Safe mode**: crash-loop detection, suspect skin/widget named, Disable it / Restore last good / Try again.
+- [ ] `skin` log category: validation warnings, script output and errors.
+
+### M4 — Network and location widgets + updater (≈ 3 weeks)
+- [ ] Weather (Open-Meteo, with geocoding search), Feed ticker, Local and Public IP, World Map with pin and day/night terminator.
+- [ ] Prayer Times (DESIGN §7.4): JAKIM e-Solat inside Malaysia with the cache → stale cache → bundled (if JAKIM's terms allow) → calculated fallback; local calculation elsewhere, JAKIM angles and Shafi'i Asr by default; Hijri date; the source shown on the widget; no audio. Validate against JAKIM's published tables for several zones and against reference tables elsewhere.
+- [ ] Privacy page with all network and location toggles.
+- [ ] Updater: manifest, SHA-256 plus minisign verification, apply through the supervisor, rollback if the new version crash-loops, migrations.
+- [ ] `fetch` and `update` log categories with redaction.
+
+### M5 — Polish → v1.0 (≈ 2–3 weeks)
+- [ ] Suggested extras, top-priority first: **Now Playing, Top Processes, World Clocks, Ping, Sunrise/Moon, Pomodoro**. Then the **HUD Cockpit** composite.
+- [ ] Battery-saver mode, pause while a full-screen app runs, multi-monitor hot-plug handling.
+- [ ] Golden-image tests for all built-in widgets.
+- [ ] Docs: a skin-authoring guide with an example skin, and third-party licence notices.
+- [ ] Signed release build and GitHub Release with the update manifest.
+
+### Later (post-1.0, unordered)
+- WASM provider plugins with a capability-based host API.
+- A Direct2D/DirectWrite renderer backend, if profiling justifies it.
+- A one-way **Rainmeter `.ini` importer** for simple skins (text, bar, roundline, line meters).
+- A skin gallery website.
+- A Linux (Wayland layer-shell) or macOS port of the host on top of the platform-agnostic crates.
+- Hardware temperatures through an optional companion service.
+
+## Suggested build order inside M1
+
+```
+zenith-core::Value ─► Bus (diff + subscribe) ─► Scheduler ─► cpu/memory providers
+        │                                                         │
+        └────► zenith-render elements ─► layer cache ─► widget window present ◄┘
+```
+
+Get **one** value flowing end to end (CPU % shown as text) before adding any more elements or providers.
+
+## Open questions
+
+All eleven are answered (2026-12-13). Each answer is recorded in the document
+it changes; nothing here is waiting on the owner.
+
+1. ~~**SitDeck.**~~ Answered: every widget is a live, multi-source, interactive card ([PROPOSAL §8](PROPOSAL.md#8-inspiration-notes), [DESIGN §7](DESIGN.md#7-widget-catalogue)). No SitDeck widget, layout or style is copied.
+2. ~~**Neon Space.**~~ Answered: an original neon/HUD skin, Zenith Nova; nothing of *Neon Space* is reused.
+3. ~~**Windows 10 support.**~~ Answered: Windows 10 is supported in v1, with degraded effects ([PROPOSAL §5](PROPOSAL.md#5-target-platform), ADR-018).
+4. ~~**Prayer Times defaults.**~~ Answered: JAKIM method and Shafi'i Asr by default; no audio alert; JAKIM e-Solat inside Malaysia with OmniToaster's fallback order ([DESIGN §7.4](DESIGN.md#74-prayer-times-sources-and-fallback), ADR-016).
+5. ~~**Plugin language.**~~ Answered: Rhai (ADR-010, accepted).
+6. ~~**Distribution and hosting.**~~ Answered: the same setup as OmniToaster — Forgejo as `origin` with version authority, a GitHub mirror, CI on this machine, releases published from `main`, each forge's build updating from its own forge, and no code-signing certificate for now (SHA-256 and minisign published instead; the SmartScreen warning is an accepted risk) (ADR-017).
+7. ~~**Log retention.**~~ Answered: the proposed defaults — 2 MB × 5 files per category, 14 days, the animation log off, a minidump only when `write_minidump` is turned on ([DESIGN §12](DESIGN.md#12-logging-and-diagnostics)).
+8. ~~**Dock and the taskbar.**~~ Answered: the dock lives alongside the Windows taskbar and the owner's FlexTaskbar; no option to hide the taskbar ([DESIGN §7.2](DESIGN.md#72-dock-macos-style-app-launcher)).
+9. ~~**Licence.**~~ Answered: **MIT** ([LICENSE](../LICENSE)). Dependencies must be permissively licensed (`deny.toml`).
+10. ~~**Languages.**~~ Answered: English only. No locale files and no translation keys.
+11. ~~**Built-in skin fonts.**~~ Answered: Zenith Nova gets its own display font, *Orbitron* (OFL), confirmed and downloaded with its licence into `assets/fonts/`; no separate Arabic face ([DESIGN §13.2](DESIGN.md#132-fonts)).

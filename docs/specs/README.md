@@ -1,0 +1,11 @@
+# Area specs
+
+One spec per area, written from
+[.claude/templates/spec-area.md](../../.claude/templates/spec-area.md) when an
+area is about to be built and its section of [DESIGN.md](../DESIGN.md) is not
+enough to work from. None exist yet; DESIGN.md is the spec for every area until
+then.
+
+Likely first specs, in roadmap order: `widget-engine.md` (M1),
+`supervisor.md` (M1), `settings-app.md` (M2), `skins-and-packs.md` (M3),
+`dock.md` (M3), `log-scroller.md` (M3), `updater.md` (M4).

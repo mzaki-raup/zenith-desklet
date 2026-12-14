@@ -1,0 +1,246 @@
+# Zenith Desklet — work ledger
+
+Every unit of work has an **id**, lives under exactly one **task version**, and
+carries its own **checklist**.
+
+```
+/dev-task v0.0.1       every item under that task version
+/dev-task FEAT-0001    that one item, and nothing else
+```
+
+## Task versions are not app versions
+
+A heading here is **the owner's batch label** — a bag of work to be done
+together. It is not the application's release number, it does not have to
+match it, and nothing in this file moves `[workspace.package] version`. The
+app's number is decided by the release pipeline from the Conventional Commit
+types, whatever this file is called.
+
+So `## v0.0.1` here means "task batch v0.0.1". A batch may ship across two app
+releases, or three batches may ship in one. Where it is worth recording which
+release carried a batch, the heading gets a `> **Shipped in:**` note after the
+fact.
+
+Companion files, and what each is for:
+
+| File | Holds |
+|---|---|
+| **TASKS.md** (this file) | what is to be done, by id and by task version, with its checklist |
+| `CHANGELOG.md` | what was done, one line per change, under Unreleased until the app releases |
+| `CHECKLIST.md` | how far the roadmap milestones have got |
+
+---
+
+## Format
+
+### Ids
+
+`FEAT-0001` · `BUG-0001` · `CR-0001` — four digits, allocated once, **never
+reused and never renumbered**, because commits, branches and `CHANGELOG` lines
+point at them.
+
+| Prefix | Means |
+|---|---|
+| `FEAT` | new capability the user can see |
+| `BUG` | behaviour that contradicts its spec or crashes |
+| `CR` | change request: a deliberate change to existing behaviour that is neither new capability nor a defect (a changed default, a renamed label, a tightened guard, a dropped option) |
+
+The next free number per prefix:
+
+```bash
+grep -oE '^### (FEAT|BUG|CR)-[0-9]{4}' docs/TASKS.md | sort | tail -5
+```
+
+### Task version headings
+
+```
+  ## v0.0.1 — Planned
+  > **Shipped in:** app v0.1.0, 2027-01-15
+```
+
+(Indented here only so this example isn't itself matched as a heading — real
+headings start at column 0.)
+
+- The label is the owner's to choose: `v0.0.1`, `v3`, `sprint-11`, `2027-01`.
+  One token, no spaces. Keep one style across the file so sorting stays sane.
+- Status is `Planned`, `In-Progress`, or `Done <YYYY-MM-DD>` — "done" meaning
+  every item in the batch is `Completed`, not that the app released.
+- The optional `> **Shipped in:**` line records which app release carried the
+  batch, filled in afterwards. The task version is **never** renamed to match
+  the app's number, and `[workspace.package] version` is never edited by hand.
+- Unscheduled work sits under `## Backlog`. An item belongs to exactly one
+  heading; moving it means moving the whole `###` block.
+
+### An item
+
+```markdown
+  ### FEAT-0012 · Acrylic and Mica backgrounds on widget windows
+  - **State:** Pending · **Spec:** docs/DESIGN.md §5.1 · **Milestone:** M1
+  - **Branch:** feat/m1-backdrops
+  - **Depends on:** FEAT-0006
+  - [ ] <step>
+  - [ ] <step>
+  - [ ] Test: <what it asserts>
+  - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+  - [ ] App: `--data-dir ./tmp-data` — <what to click or look at>
+  - [ ] Docs: DESIGN/spec · README · CHANGELOG · CHECKLIST · GOTCHAS
+  - **Notes:** <anything that would otherwise be lost>
+```
+
+Rules that keep the file honest:
+
+- **State** is `Pending`, `In-Progress`, `Completed` or `Blocked` — the same
+  vocabulary as `CHECKLIST.md`, plus `Blocked`. `Completed` only once every box
+  is ticked, with one exception: when the owner closes something with boxes
+  still open, the boxes **stay open** and the item's **Notes** says so and what
+  went unchecked. The State is the owner's call; the boxes are the record of
+  what was actually verified, and nothing may tick them on anyone's say-so.
+- The last four boxes (**Test**, **Gate**, **App**, **Docs**) are on every item
+  **that is still to be done**. A box is ticked only when that check actually
+  ran and passed. A check that cannot be made on this machine (no second
+  monitor, no Windows 10) is left unticked with the reason in **Notes** — never
+  ticked optimistically.
+- `Blocked` always has a reason in **Notes**.
+- **Depends on** names ids. A batch runs dependencies first.
+- `BUG` items get a reproducing test before the fix, so their **Test** box is
+  the first thing that goes green.
+- Optional fields: **Spec** (the DESIGN section or `docs/specs/<area>.md` the
+  item must match), **Milestone** (`M0`–`M5`, from `docs/ROADMAP.md`),
+  **Branch**, **Depends on**, **Source** (where the request came from) and
+  **Verified** (what the `Completed` claim rests on).
+- **Spike** items (M0) end in an ADR in `docs/DECISIONS.md`, not in a feature;
+  their **Test** box is the measurement the ADR records.
+
+### Commits
+
+Reference the id in the footer so history maps back to the ledger:
+
+```
+feat(zenith-platform-win): per-pixel transparent widget window
+
+Refs: FEAT-0005
+```
+
+### Latest Vacant/Free Task
+
+```
+Version : v0.0.1
+Features : FEAT-0010
+Bugs : BUG-0001
+Change Request : CR-0001
+```
+
+---
+
+## v0.0.1 — Planned
+
+Milestone M0 — platform spikes and the foundation
+([ROADMAP.md](ROADMAP.md#m0--platform-spikes--12-weeks)). Nothing here may
+start until the owner says yes to M0.
+
+### FEAT-0001 · The Cargo workspace builds and the gate runs on it
+- **State:** Pending · **Spec:** docs/DESIGN.md §15 · **Milestone:** M0
+- [ ] Root `Cargo.toml` with `[workspace.package]` (version, edition 2024, MIT licence) and `[workspace.lints]`; members `apps/zenith`, `crates/zenith-core`, `crates/zenith-render`, `crates/zenith-platform-win`, `crates/zenith-log` (the rest join in the milestone that needs them)
+- [ ] `apps/zenith` builds `zenith.exe`; release builds use the GUI subsystem, debug builds keep the console
+- [ ] `rust-toolchain.toml`, `.cargo/config.toml` (`+crt-static`) and `deny.toml` used as committed
+- [ ] Test: a manifest test fails on any `path` dependency that also carries a `version`
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `cargo build --release -p zenith`; the exe runs from a copied folder on a machine without the VC++ redistributable (or say it could not be checked)
+- [ ] Docs: DESIGN §15 · README build section · CHANGELOG · CHECKLIST · ADR-001 status
+- **Notes:** Hosting is decided (ADR-017: Forgejo `origin`, GitHub mirror, CI on this machine); the CI workflows wait for the owner to create the repositories.
+
+### FEAT-0002 · The portable data folder is found, proven writable, or refused
+- **State:** Pending · **Spec:** docs/DESIGN.md §8.1 · **Milestone:** M0
+- **Depends on:** FEAT-0001
+- [ ] Resolve `ZenithDeskletData/` beside the exe, or `--data-dir <path>`
+- [ ] Prove writability with a uniquely named probe file (`.zenith-write-probe-<pid>-<counter>`), deleted on success
+- [ ] Not writable → a clear message naming the folder, exit non-zero, nothing created; no fallback location
+- [ ] Strip the `\\?\` prefix from stored and shown paths (keep it past 260 characters), on both sides of every `starts_with`
+- [ ] Test: resolution, the refusal, eight threads resolving the same folder at once, and the existing-path case of containment
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: run with `--data-dir ./tmp-data` and see the subtree created; run against a folder denied by ACL and see the message and no folder contents
+- [ ] Docs: DESIGN §8.1 · CHANGELOG · CHECKLIST · GOTCHAS if anything bites
+
+### FEAT-0003 · Logging by category, and a crash report on panic
+- **State:** Pending · **Spec:** docs/DESIGN.md §12, §11.3 · **Milestone:** M0
+- **Depends on:** FEAT-0002
+- [ ] `zenith-log`: `tracing` with one rolling file per category (start with activity, error, render, config, supervisor, perf), levels from `config.toml` or defaults
+- [ ] Background log thread through a bounded channel; dropped-lines note when it can't keep up
+- [ ] Panic hook writes `crash/<date>-<time>.txt`: version, Windows build, message, backtrace, last 200 log lines, with `<data>` and `<app>` redacted
+- [ ] Test: category routing, rotation, redaction of the data folder and the exe folder, and a flush that waits for the line rather than relying on dropping the guard
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: run, see the category files appear; force a panic in a debug-only path and read the crash report
+- [ ] Docs: DESIGN §12 · CHANGELOG · CHECKLIST
+
+### FEAT-0004 · The command line, including `--self-test`
+- **State:** Pending · **Spec:** docs/DESIGN.md §3 (command line) · **Milestone:** M0
+- **Depends on:** FEAT-0002, FEAT-0003
+- [ ] `--data-dir`, `--host`, `--version`, `--help`; an unknown flag is named, not ignored
+- [ ] `--self-test`: one flushed line per check, the check's name printed before its verdict; exit non-zero on any failure; no window, no tray icon
+- [ ] Release exe attaches to the parent console for `--version`, `--help` and `--self-test` output
+- [ ] Test: each flag through the real exe; no test opens a window
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `zenith.exe --version` and `--self-test` from a terminal, against the release build
+- [ ] Docs: DESIGN §3 · README · CHANGELOG · CHECKLIST
+
+### FEAT-0005 · Spike: the present path for per-pixel transparent widget windows
+- **State:** Pending · **Spec:** docs/DESIGN.md §5.2 (spike 1) · **Milestone:** M0
+- **Depends on:** FEAT-0001
+- [ ] `WS_EX_LAYERED` + `UpdateLayeredWindow` from a `tiny-skia` buffer
+- [ ] `WS_EX_NOREDIRECTIONBITMAP` + DirectComposition from the same buffer
+- [ ] Measure both for a 180×180 widget redrawn once a second: private working set, CPU, GPU, visual quality at 100% and 150%
+- [ ] Test: the measurements, recorded in the ADR
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: both windows on the desktop over a light and a dark wallpaper
+- [ ] Docs: ADR in DECISIONS (amends ADR-008) · DESIGN §5.2 · CHANGELOG · CHECKLIST
+
+### FEAT-0006 · Spike: acrylic and Mica on a small borderless, non-activated window
+- **State:** Pending · **Spec:** docs/DESIGN.md §5.1, §5.2 (spike 2) · **Milestone:** M0
+- **Depends on:** FEAT-0005
+- [ ] `DWMWA_SYSTEMBACKDROP_TYPE` with `DWMSBT_TRANSIENTWINDOW` and `DWMSBT_MAINWINDOW` on a captionless, never-activated popup
+- [ ] Check whether the backdrop shows while inactive; try the fallbacks (translucent solid, a cached blurred wallpaper crop)
+- [ ] Test: what rendered on which Windows build, recorded in the ADR
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: each backdrop seen on screen, active and inactive
+- [ ] Docs: ADR in DECISIONS · DESIGN §5.1 · CHANGELOG · CHECKLIST
+- **Notes:** Windows 10 is supported (ADR-018), so its behaviour is part of this spike; it is checked only if a Windows 10 machine or VM is available, otherwise recorded as not checked.
+
+### FEAT-0007 · Spike: "on desktop" z-order that survives Win+D and an Explorer restart
+- **State:** Pending · **Spec:** docs/DESIGN.md §5.2 (spike 3) · **Milestone:** M0
+- **Depends on:** FEAT-0005
+- [ ] Try the `WorkerW` / `Progman` layer, and `HWND_BOTTOM` with `WM_WINDOWPOSCHANGING` plus the shell "show desktop" event
+- [ ] Each tried against Win+D, Win+M, Explorer restart, a full-screen app, and a second virtual desktop
+- [ ] Test: the behaviour table, recorded in the ADR
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: each case done by hand
+- [ ] Docs: ADR in DECISIONS · DESIGN §5.2 · CHANGELOG · CHECKLIST
+
+### FEAT-0008 · A clock widget on the desktop: drag, lock, click-through, per-monitor DPI
+- **State:** Pending · **Spec:** docs/DESIGN.md §5.2, §5.3 · **Milestone:** M0
+- **Depends on:** FEAT-0005, FEAT-0007
+- [ ] A borderless widget window showing the time, drawn with `tiny-skia` + `cosmic-text` and the bundled JetBrains Mono Nerd Font
+- [ ] Redraws once a second, aligned to the second boundary, and at no other time
+- [ ] Drag to move; lock; click-through when locked (Ctrl held still allows interaction)
+- [ ] `WM_DPICHANGED` handled when dragged across monitors; brought back if its monitor disappears
+- [ ] Test: tick alignment; nothing renders between ticks
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: release build idles under 15 MB private working set and ~0 % CPU in Task Manager; drag, lock and click-through by hand; DPI across monitors if a second monitor is available
+- [ ] Docs: DESIGN §5 · README status · CHANGELOG · CHECKLIST
+
+### FEAT-0009 · The tray icon and a single instance
+- **State:** Pending · **Spec:** docs/DESIGN.md §5.3, §11.3 · **Milestone:** M0
+- **Depends on:** FEAT-0008
+- [ ] `tray-icon` + `muda`: Show/Hide all, Lock all, Exit
+- [ ] Named mutex `Local\ZenithDesklet`; a second launch hands over to the first instead of starting
+- [ ] A dead run's tray icon is removed on the next start without relying on a GUID tied to the exe's path
+- [ ] Test: the single-instance guard (tests that claim it take turns)
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: the menu works; a second launch doesn't add a second icon; after killing the process the old icon is gone on the next start
+- [ ] Docs: DESIGN §5.3 · README · CHANGELOG · CHECKLIST
+
+---
+
+## Backlog
+
+Nothing filed yet. Milestones M1–M5 are filed with `/milestone M<n> start`
+when they begin.

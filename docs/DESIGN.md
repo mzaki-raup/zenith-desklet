@@ -1,0 +1,1108 @@
+# Zenith Desklet — Design
+
+> Status: Draft v0.1 · 2026-12-13
+> Read [PROPOSAL.md](PROPOSAL.md) first for goals and scope.
+> Items marked **⚗ SPIKE** are assumptions. They must be proven in a prototype before we build on them.
+
+---
+
+## 1. Architecture at a glance
+
+```
+┌──────────── zenith.exe (supervisor, ~2–3 MB; started at Windows logon if enabled) ───────────────┐
+│ single-instance mutex · spawns/watches host · heartbeat check · restart with backoff · safe mode │
+└───────────────┬──────────────────────────────────────────────────────────────────────────────────┘
+                │ spawns `zenith.exe --host`, waits on process handle + heartbeat pipe
+                ▼
+┌──────────────────────────── zenith.exe --host (widget process, tray-resident) ───────────────────┐
+│                                                                                                  │
+│  ┌─────────────┐   values    ┌──────────────┐  dirty widgets  ┌───────────────────────────────┐  │
+│  │  Providers  │ ──────────► │   Data Bus   │ ──────────────► │  Widget windows (1 per widget) │  │
+│  │ (measures)  │  (changed   │ (latest value│   PostMessage   │  layout → render → present     │  │
+│  │ cpu, net,   │   only)     │  per key +   │   WM_APP_DIRTY  │  (UI thread, Win32 msg loop)   │  │
+│  │ weather ... │             │  subscribers)│                 └───────────────────────────────┘  │
+│  └──────▲──────┘             └──────────────┘                                │                   │
+│         │ scheduled by                                                       │ user input        │
+│  ┌──────┴──────┐                          ┌───────────────┐          ┌───────▼───────┐           │
+│  │  Scheduler  │◄──── config changes ─────│ Config Store  │◄────────►│  Tray menu    │           │
+│  │ timer heap +│                          │ (TOML on disk │          └───────────────┘           │
+│  │ worker pool │                          │  + file watch)│◄──── IPC (named pipe) ────┐          │
+│  └─────────────┘                          └───────────────┘                           │          │
+└───────────────────────────────────────────────────────────────────────────────────────┼──────────┘
+                                                                                        │
+                                          ┌─────────────────────────────────────────────┴──┐
+                                          │ zenith.exe --settings  (started on demand,     │
+                                          │ exits when closed → zero cost when not in use) │
+                                          └────────────────────────────────────────────────┘
+```
+
+**Key decisions**
+
+1. **Measures and meters are separate (the Rainmeter model).** *Providers* produce typed values. *Widgets* are made of *elements* that bind to those values. Several widgets can share one provider instance.
+2. **Rendering is event-driven, not a game loop.** A widget redraws only when a value it is bound to changes, or while an animation is running. When nothing changes, CPU and GPU stay near zero.
+3. **One process with one top-level window per widget.** We don't use a full-screen overlay. Per-widget windows are cheaper and don't block clicks on the desktop, and each window can have its own backdrop (acrylic, Mica) and z-order.
+4. **The settings UI runs in a separate process** (`zenith.exe --settings`, the same binary). The heavy UI toolkit runs only while settings are open, so the always-on host stays small. The two processes talk over a named pipe.
+5. **There is a single portable executable**, plus the `ZenithDeskletData\` folder. The same exe runs in three roles: **supervisor** (the default when launched), **host** (`--host`) and **settings** (`--settings`).
+6. **A crash restarts the app instead of losing your desktop.** A tiny supervisor process restarts the host after a crash or hang ([§11](#11-startup-session-restore-and-supervisor)). The last session (skins, widgets and their settings) is restored on every start.
+7. **Everything is logged by category**: activity, errors, data fetch, animation, and more ([§12](#12-logging-and-diagnostics)).
+
+---
+
+## 2. Technology stack (recommendation)
+
+| Concern | Recommendation | Alternatives considered | Why |
+|---|---|---|---|
+| Win32 / WinRT / DWM | `windows` crate (official Microsoft bindings) | `winapi` (unmaintained), `winit` | We need raw window styles, DWM attributes, Core Audio, Event Log and WinRT media and geolocation APIs. `winit` hides too much of this. |
+| Widget rendering | **Phase 1: `tiny-skia`** (CPU 2D) into a premultiplied BGRA buffer, presented through the platform layer. **Phase 2 (optional): Direct2D plus DirectComposition** behind the same `Renderer` trait. | `wgpu` (heavy driver memory per window, overkill for 2D), `femtovg`, Skia bindings (large binary) | `tiny-skia` is pure Rust, small and fast enough for small widget surfaces. Redrawing only on change keeps CPU low. D2D/DComp gives GPU composition later if profiling says we need it. **⚗ SPIKE**: the present path, see §5. |
+| Text | `cosmic-text` (shaping and layout), drawn into the `tiny-skia` pixmap; bundled fonts embedded in the exe, installed fonts listed through DirectWrite and loaded on demand (§13.2) | DirectWrite rendering (Phase 2 with D2D) | Pure Rust, Unicode and bidi support (Arabic text for prayer times), font fallback. |
+| Settings UI | **`egui` / `eframe`** in the separate settings process | Slint (check its licence terms), WinUI through `windows` | Fast to build. Continuous repaint doesn't matter because the process only lives while settings are open. |
+| Tray icon | `tray-icon` + `muda` (menus) | raw `Shell_NotifyIconW` | Maintained and small. |
+| System metrics | `sysinfo` for CPU, RAM, processes and disks. Direct Win32 for network (`GetIfTable2`), battery (`GetSystemPowerStatus`), GPU (PDH counters / DXGI) and audio (Core Audio). | WMI everywhere (slow, heavy) | Low overhead. WMI only where nothing else works. |
+| Config | `serde` + `toml` | JSON, RON | Easy for people to edit, and comments are allowed. |
+| Scripting | **`rhai`** (sandboxed, pure Rust, operation and memory limits) | `mlua` (Lua, faster, but needs a C dependency and more sandbox work), WASM (later) | Safe by default, no FFI, easy to embed. |
+| HTTP | `ureq` (blocking, small) on worker threads | `reqwest` + `tokio` | Avoids pulling a full async runtime into the always-on host. |
+| Feeds | `feed-rs` | — | RSS and Atom parsing. |
+| Packaging | `zip`, `sha2` | — | `.zdpack` import and export. |
+| Update signature | `minisign-verify` | ed25519 crates directly | Small, auditable, verify-only. |
+| Logging | `tracing` + `tracing-subscriber` (one file layer per log category, see §12) + `tracing-appender` for rolling files | `log` + `flexi_logger` | Structured, filterable by category and level, with per-widget spans. |
+| Crash capture | `std::panic::set_hook` + `backtrace`; optional minidump through `MiniDumpWriteDump` (`windows` crate) | `sentry` (needs a server, sends data out) | Local only, no telemetry. |
+
+> Crate choices are a starting point. Before M1, confirm each crate's current version, maintenance status and licence.
+
+---
+
+## 3. Process and threading model
+
+**Processes**
+
+| Process | Role | Lifetime |
+|---|---|---|
+| **Supervisor** (`zenith.exe`) | Holds the single-instance mutex, starts and watches the host, restarts it after a crash or hang. Has no UI and no providers, so it stays at ~2–3 MB. | From launch (or Windows logon) until the user chooses **Exit**. |
+| **Host** (`zenith.exe --host`) | All widgets, tray, providers. | Restarted by the supervisor if it crashes. |
+| **Settings** (`zenith.exe --settings`) | Settings UI. | Only while the settings window is open. |
+
+**Command line**
+
+| Flag | Does |
+|---|---|
+| *(none)* | Supervisor: starts and watches the host. |
+| `--host` | The widget host on its own, without a supervisor. Use while debugging so a panic backtrace isn't swallowed by a restart. |
+| `--settings` | The settings window. |
+| `--data-dir <path>` | Use this data folder instead of `ZenithDeskletData\` beside the exe. |
+| `--autostart` | Started by Windows at logon: waits for the start delay, no window (§11.1). |
+| `--safe-mode` | Built-in skin only, scripts off, animations off (§11.3). |
+| `--self-test` | Headless smoke check for CI and the gate: resolve the data folder, start logging, load and validate `config.toml`, `layout.toml` and every built-in skin, run each built-in provider's `sample()` once, render each built-in widget to an off-screen buffer, then exit non-zero on any failure. No window, no tray icon. One flushed line per check, named before its verdict. |
+| `--version`, `--help` | Print and exit. |
+
+**Threads inside the host**
+
+| Thread | Responsibility |
+|---|---|
+| **UI thread** (main) | Win32 message loop, all widget windows, tray, input (drag, resize, lock), layout and render, present. |
+| **Scheduler thread** | Keeps a min-heap of `(next_due, provider_key)`. Runs cheap providers (CPU, RAM, clock) inline and sends blocking or network work to the pool. |
+| **Worker pool** (2–4 threads) | Network fetches (weather, feeds, public IP, JAKIM prayer times), disk scans, Event Log reads. |
+| **IPC thread** | Named-pipe server for the settings process: config edits, live preview and "identify widget" flashes. |
+
+**Data flow.** A provider emits a `Value`. The bus compares it with the last value. Only if it changed (taking a per-element epsilon into account), the bus marks the subscribed widgets dirty. Then it sends **one** `PostMessage(WM_APP_DIRTY)` to the UI thread. Several dirty marks are merged into that one message. The UI thread renders every dirty widget in one pass.
+
+**Sharing providers.** Each provider instance is keyed by `(type, params)`, for example `cpu{}` or `weather{lat,lon,units}`. Ten widgets showing CPU means one CPU sampler. The interval used is the *minimum* that any subscriber asks for.
+
+**Fault isolation inside the host.** A crash in one widget's data source must not take the whole app down:
+
+- Every `sample()` call runs inside `catch_unwind`. A provider that panics or returns errors is marked **faulted**, its widgets show an "unavailable" state, and it is retried with backoff (5 s, 30 s, 2 min, 10 min).
+- Rhai scripts already run with operation and time limits; a script that exceeds them is stopped and logged, and its widget shows an error badge.
+- A provider that takes longer than its timeout (default 10 s for network, 2 s for local) is abandoned and logged as a slow fetch.
+
+Only a failure that escapes all of this (for example a crash in the renderer or a Windows API) ends the host process. The supervisor then restarts it ([§11](#11-startup-session-restore-and-supervisor)).
+
+**Sleeping when hidden.** When a widget is hidden, on a powered-off monitor, or covered by a full-screen app, its subscriptions are paused. Providers with no active subscribers stop. **Battery saver mode** doubles all intervals and turns off animation.
+
+---
+
+## 4. Core data model
+
+### 4.1 Values
+
+```rust
+pub enum Value {
+    Number(f64),
+    Percent(f32),                 // 0.0..=1.0
+    Text(Arc<str>),
+    Series(Arc<[f32]>),           // ring buffer snapshot for graphs
+    Table(Arc<Table>),            // rows/cols for table/console widgets
+    Image(Arc<ImageRef>),
+    Geo { lat: f64, lon: f64 },
+    Time(chrono::DateTime<Local>),
+    Record(Arc<BTreeMap<Arc<str>, Value>>), // e.g. weather {temp, icon, ...}
+    Unavailable(Reason),
+}
+```
+
+### 4.2 Provider trait
+
+```rust
+pub trait Provider: Send {
+    fn kind(&self) -> &'static str;                  // "cpu", "weather", ...
+    fn permissions(&self) -> Permissions;            // network hosts, location, eventlog...
+    fn min_interval(&self) -> Duration;              // hard floor (e.g. weather ≥ 10 min)
+    fn sample(&mut self, ctx: &mut SampleCtx) -> Result<Vec<(Key, Value)>>;
+    fn is_blocking(&self) -> bool { false }          // → worker pool if true
+}
+```
+
+A provider can publish several keys. For example `cpu` publishes `cpu.total`, `cpu.core.0..N` and `cpu.history`.
+
+### 4.3 Widget and elements
+
+A **widget** is one desktop window. It contains a tree of **elements**:
+
+| Element | Purpose | Binds to |
+|---|---|---|
+| `text` | Formatted string (`"{cpu.total:%.0}%"`) | any |
+| `bar` | Horizontal or vertical meter | Percent / Number |
+| `arc` | Radial or segmented ring meter | Percent / Number |
+| `graph` | Line or area history graph | Series |
+| `histogram` | Bar history | Series |
+| `chart` | Pie or donut, stacked bar | Record / Table |
+| `table` | Rows and columns, optionally scrolling | Table |
+| `console` | Monospace log scroller with colour by severity | Table |
+| `image` | Static, tinted or bound image | Image / Text (path) |
+| `map` | Equirectangular world map with pins | Geo |
+| `group` | Layout container (stack, grid, absolute) | — |
+| `anim` | Keyframed property animation (rotate, pulse, sweep, scanline) | timeline |
+
+### 4.4 Styling and accent system
+
+All colours resolve through **tokens**, so a single accent change restyles everything.
+
+```
+theme.accent        → default stroke/fill for meters, graphs, outlines
+theme.accent_alt    → secondary series
+theme.text          → primary text
+theme.text_dim      → labels
+theme.warn / theme.crit → threshold colours
+theme.bg            → widget background tint
+theme.font_text / theme.font_display / theme.font_mono → font ids per role (§13.2)
+```
+
+The order of precedence is: **element style → widget override → skin theme → global user theme**. Thresholds such as `warn_at = 0.75` and `crit_at = 0.9` switch an element to the `warn` or `crit` token automatically.
+
+Accent modes:
+
+- **Fixed colour.**
+- **Follow the Windows accent colour** (read through `UISettings`, updated live).
+- **Gradient** between two tokens.
+- **Palette cycle**, which gives each series its own colour.
+
+### 4.5 Widget types and instances
+
+**Every widget type can be added as many times as you like.** A widget definition (`.widget.toml`) is a *type*, like a template. What appears on the desktop is an *instance* of that type, with its own id, position, look and settings.
+
+Examples:
+- Three **Log Scrollers**: one for the Windows System log, one for Zenith's own error log, one tailing a game server's log file.
+- Two **Weather** widgets for two cities, four **World Clocks**, a **Network** widget per network adapter, a **Disk** widget per drive.
+- Two **Docks**: apps at the bottom of monitor 1, folders on the left of monitor 2.
+- Two **CPU rings** with the same data but different accent colours on different monitors.
+
+**How it works**
+
+- Each instance gets a stable id: `<type>#<n>`, for example `log-scroller#1`, `log-scroller#2`. You can give it a name ("Game server log") that shows in settings and logs.
+- Instance settings **override** the type's defaults. Anything not overridden follows the type, so updating a skin still improves every instance.
+- Providers are shared by their parameters, not by widget (§3): two Weather widgets for the same city use one fetch, two different cities use two. A second CPU ring costs only its drawing, not another CPU sampler.
+- Each instance has its own log span (`[widget=log-scroller#2]`), its own fault state and its own entry in the crash-loop detector, so safe mode can name the exact instance that keeps crashing.
+- There is no fixed limit. Each instance costs roughly 0.5–1.5 MB (window, buffers, cached layers). The Settings → About page shows the cost per instance, and adding more than about 30 shows a gentle performance note.
+
+**In `layout.toml`**
+
+```toml
+[[instance]]
+id       = "log-scroller#1"
+type     = "zenith-nova/log-scroller"
+name     = "System events"
+monitor  = 0
+pos      = ["2%", "60%"]
+size     = [420, 220]
+locked   = true
+
+[instance.settings]
+sources = [{ kind = "eventlog", channel = "System", min_level = "warning" }]
+
+[[instance]]
+id       = "log-scroller#2"
+type     = "zenith-nova/log-scroller"
+name     = "Game server"
+monitor  = 1
+pos      = ["70%", "5%"]
+size     = [480, 300]
+accent   = "#2EF2A0"          # per-instance accent override
+
+[instance.settings]
+sources = [{ kind = "file", path = "D:\\Servers\\mc\\logs\\latest.log", parse = "auto" }]
+```
+
+**In the UI**
+
+- Widgets page: **Add** always creates a new instance, even if one of that type already exists. Instances are listed under their type with their names.
+- Right-click a widget → **Duplicate** creates a copy next to it with the same settings, ready to change.
+- Desktop page and log viewer: each instance appears separately, by name.
+
+---
+
+## 5. Windows platform layer
+
+Each widget is a top-level `HWND` with:
+
+- `WS_POPUP`, `WS_EX_TOOLWINDOW` (no taskbar button, not in Alt+Tab) and `WS_EX_NOACTIVATE` (doesn't take focus).
+- Per-monitor DPI awareness v2. Sizes are stored in DIPs (device-independent pixels) and scaled by the DPI of the widget's monitor.
+
+### 5.1 Backgrounds
+
+| Mode | Implementation | OS |
+|---|---|---|
+| **Transparent** | Per-pixel alpha (see the present-path spike below) | 10, 11 |
+| **Solid** | The renderer draws a rounded rectangle at user opacity | 10, 11 |
+| **Image** | The renderer draws an image with fit/fill and tint | 10, 11 |
+| **Acrylic** | Win 11: `DwmSetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW)`. Win 10: falls back to a translucent solid. | 11 (10 degraded) |
+| **Mica** | `DWMSBT_MAINWINDOW` / `DWMSBT_TABBEDWINDOW` | 11 only |
+
+Corners use `DWMWA_WINDOW_CORNER_PREFERENCE` on Win 11, and the renderer draws them otherwise.
+
+### 5.2 Prototype spikes (M0), all **⚗ SPIKE**
+
+1. **Present path for per-pixel alpha.** Compare:
+   - (a) `WS_EX_LAYERED` + `UpdateLayeredWindow` with a DIB section. Simple and CPU-only, but DWM backdrops don't apply to layered windows.
+   - (b) `WS_EX_NOREDIRECTIONBITMAP` + DirectComposition with a swap chain or `IDCompositionSurface` uploaded from the tiny-skia buffer. Needed for GPU composition, and possibly compatible with system backdrops.
+
+   *Expected outcome:* (a) for transparent, solid and image widgets, and (b) or a plain DWM-backdrop window for acrylic and Mica widgets. Pick per widget based on the background mode.
+2. **Acrylic and Mica on a small, borderless, non-activated popup.** Check whether DWM backdrops render on windows without a caption that never become active. Acrylic may only show while active. Fallback: Win 10-style translucent solid, or a blurred wallpaper crop rendered by us (a cached snapshot of the wallpaper behind the widget's rectangle).
+3. **Z-order modes.**
+   - *Normal.*
+   - *Topmost.*
+   - *On desktop.* Bottom-most, and must survive **Win+D** and `Explorer.exe` restarts. Candidates: reparent into the `WorkerW` / `Progman` layer, or handle `WM_WINDOWPOSCHANGING` to stay at `HWND_BOTTOM` and re-show on the shell-hook "show desktop" event.
+4. **Click-through when locked.** Combine `WS_EX_TRANSPARENT` and `WS_EX_LAYERED`, or return `HTTRANSPARENT` from `WM_NCHITTEST`. Locked widgets ignore the mouse unless **Ctrl** is held, which still allows hover tooltips.
+5. **Multi-monitor and DPI.** Handle `WM_DPICHANGED` when a widget is dragged across monitors. If a monitor disappears, bring the widget back onto a visible monitor.
+6. **Full-screen detection.** Use `SHQueryUserNotificationState` to pause rendering while a game or presentation is running.
+
+### 5.3 Interaction
+
+- **Drag:** left-drag anywhere when unlocked. Snap to a grid (8 DIP) and to other widgets' edges. Hold Alt to turn snapping off.
+- **Resize:** drag the corner handle when unlocked, or set the size numerically in settings. Elements lay out relative to the widget size, or scale uniformly when `scale_mode = "uniform"`.
+- **Context menu** (right-click on a widget):
+  - Lock / Unlock
+  - Click-through
+  - Z-order ▸
+  - Opacity ▸
+  - Edit in Settings…
+  - Duplicate (new instance with the same settings)
+  - Rename
+  - Show logs
+  - Refresh
+  - Hide
+  - Remove
+- **Tray menu:**
+  - Show / Hide all
+  - Lock all
+  - Skins ▸ (toggle)
+  - Settings…
+  - Pause updates
+  - Start with Windows ✓
+  - Restart Zenith
+  - Open logs folder
+  - Check for updates
+  - Exit (stops the supervisor too, so nothing restarts)
+
+---
+
+## 6. Skins, plugins and packages
+
+### 6.1 Terminology
+
+- **Widget**: one desktop window, defined in a `.widget.toml`.
+- **Skin**: a folder of widgets plus a shared theme, assets and an optional script. It's the unit you share.
+- **Plugin**: a *provider* that adds a new data source. Built-in providers are Rust. Third-party providers are **Rhai scripts** in v1, with WASM possible later.
+- **Instance**: one copy of a widget on the desktop. Any widget can have many instances, each with its own settings (§4.5).
+- **Layout**: which widget instances exist, plus their position, size, lock state and overrides. Layouts belong to the user, not the skin.
+
+### 6.2 Skin folder layout
+
+```
+ZenithDeskletData/skins/zenith-nova/
+├── skin.toml              # manifest: id, name, version, author, permissions, theme
+├── theme.toml             # tokens (accent, text, bg...), fonts
+├── widgets/
+│   ├── cpu-ring.widget.toml
+│   ├── clock.widget.toml
+│   └── ...
+├── scripts/
+│   └── uptime.rhai        # optional custom provider
+└── assets/
+    ├── fonts/  (OFL-licensed only)
+    └── images/
+```
+
+### 6.3 Example `skin.toml`
+
+```toml
+[skin]
+id       = "zenith-nova"
+name     = "Zenith Nova"
+version  = "1.0.0"
+author   = "Zenith Desklet"
+engine   = ">=0.3"            # min app version
+
+[permissions]                 # shown to the user on import
+network  = ["api.open-meteo.com"]
+location = false
+eventlog = false
+```
+
+### 6.4 Example widget: CPU ring
+
+```toml
+[widget]
+id        = "cpu-ring"
+name      = "CPU"
+size      = [180, 180]        # DIPs
+background = { mode = "acrylic", tint = "theme.bg", opacity = 0.55, radius = 14 }
+
+[[provider]]
+key      = "cpu"
+type     = "cpu"
+interval = "1s"
+
+[[element]]
+type      = "arc"
+bind      = "cpu.total"
+center    = ["50%", "50%"]
+radius    = "40%"
+thickness = 8
+segments  = 48                # neon segmented look
+start_angle = 135
+sweep     = 270
+color     = "theme.accent"
+warn_at   = 0.75
+crit_at   = 0.90
+glow      = { radius = 6, strength = 0.6 }
+animate   = { property = "value", ease = "out-cubic", ms = 400 }
+
+[[element]]
+type   = "text"
+bind   = "cpu.total"
+format = "{:.0}%"
+font   = { family = "theme.font_display", size = 32 }
+align  = "center"
+pos    = ["50%", "48%"]
+
+[[element]]
+type  = "graph"
+bind  = "cpu.history"         # 60-sample ring buffer
+rect  = ["20%", "70%", "60%", "15%"]
+style = "area"
+color = "theme.accent_alt"
+```
+
+### 6.5 Security model
+
+Imported skins are **untrusted**.
+
+- **No native code.** Skins can't load DLLs, run executables or open shells.
+- **The Rhai sandbox** has:
+  - Operation, call-depth and memory limits.
+  - No file system access except `assets/` inside its own skin, read-only.
+  - Network access only through a host function `http_get(url)`, and only to hosts listed under `[permissions].network`.
+- **Sensitive providers** (`location`, `eventlog`, `public_ip`, `clipboard`, `input_activity`) must be declared, and the user must approve them.
+- **Actions** such as "launch app" or "open URL" go through host functions that show a **one-time confirmation** for each new target.
+- **The import dialog** shows the manifest, the permission list and a file list before anything is extracted. Archive paths are normalised to block zip-slip (`..`, absolute paths).
+- **Unknown fields** in TOML produce a warning, not a silent pass.
+- **Fonts in a skin** (`assets/fonts/`) are accepted only with a licence file beside them, checked by magic bytes (TrueType, OpenType, collections), limited to 20 MB each, and parsed on a worker thread before use. A pack never carries a font copied from Windows (§13.2).
+
+### 6.6 Export and import (`.zdpack`)
+
+A `.zdpack` is a zip:
+
+```
+manifest.toml        # pack type (skin | layout | settings | bundle), app version, created, sha256 of contents
+skin/...             # optional: full skin folder
+layout.toml          # optional: every widget instance with its positions/sizes/locks/overrides/settings (monitor-relative %, not pixels)
+settings.toml        # optional: global theme/accent, behaviours (no secrets, no machine-specific paths)
+```
+
+- **Export options:**
+  - *Skin only*: for sharing.
+  - *Skin + my layout*: "my desktop".
+  - *All settings*: backup and migration.
+- **Import:** the user chooses to merge or replace. Positions are stored as a **monitor index plus a percentage**, so they map sensibly onto a different screen setup.
+- **Versioning:** `manifest.format = 1`. The importer migrates older formats forward.
+
+---
+
+## 7. Widget catalogue
+
+Every widget is a built-in skin widget backed by one or more providers. 🌐 means a network call. 🔒 means opt-in or permission-gated.
+
+Every widget is a **live, multi-source, interactive card** (the idea taken from SitDeck, PROPOSAL §8): it binds keys from as many providers as it needs, updates the moment one of them changes, and opens a detail view or runs its action on click (§5.3). A widget with one source is the simple case of the same thing, not a different kind.
+
+| Widget | Provider(s) and data source | Default display | Notes |
+|---|---|---|---|
+| **System Monitor** | `cpu`, `memory`, `gpu` (`sysinfo`; GPU via PDH `\GPU Engine(*)\Utilization Percentage`, VRAM via DXGI `QueryVideoMemoryInfo`) | Segmented arcs and mini graphs | Temperatures are a *stretch goal*: Windows has no reliable unprivileged API (WMI thermal zones are often missing or need admin). |
+| **Log Scroller** 🔒 | `eventlog`, `zenith`, `file`, `folder` (see [§7.3](#73-log-scroller-multi-source)) | `console` with colour by level | Any number of instances, each with its own sources. Event-driven, no polling. |
+| **Weather** 🌐 | `weather`: **Open-Meteo** (no API key) | Icon, temperature, 5-day strip | Location: manual city search (Open-Meteo geocoding), Windows Location API 🔒, or IP-based 🌐🔒. Minimum interval 15 min. Offline cache. |
+| **Prayer Times** 🌐 | `prayer`: inside Malaysia, **JAKIM e-Solat** times for the zone, with OmniToaster's fallback order; elsewhere, or when JAKIM can't be had, **computed locally** with the standard astronomical algorithm (§7.4). Methods: JAKIM (default), MWL, ISNA, Egypt, Umm al-Qura, Karachi, Kemenag, etc. Asr: **Shafi'i (default)** or Hanafi. High-latitude rules. | Next prayer countdown and a list of today's times, with the source shown | **No audio alert** (owner's decision); the prayer whose time has come is highlighted. The Hijri date is JAKIM's when JAKIM is the source, otherwise computed locally. |
+| **Disk Space** | `disks` (`sysinfo` / `GetDiskFreeSpaceExW`) plus `diskio` (PDH) | Bar per volume and read/write graph | Hot-plug aware. |
+| **News / Feed Ticker** 🌐 | `feed` (`feed-rs`; RSS and Atom URLs chosen by the user) | Horizontal ticker or card list | Click opens the link in the browser (confirmed once per domain). Respects caching headers. |
+| **Clock** | `time` (ticks aligned to the second or minute boundary) | Digital, analog or neon-ring seconds | A minute-only clock wakes once a minute. |
+| **Calendar** | `time` plus optional local `.ics` file | Month grid with today highlighted | Hijri and Gregorian dual display. |
+| **Battery** | `battery` (`GetSystemPowerStatus` plus `RegisterPowerSettingNotification`) | Arc, time remaining, charging glyph | Event-driven. Hidden automatically on desktops. |
+| **Volume** | `audio` (Core Audio `IAudioEndpointVolume` plus `IAudioMeterInformation` for peaks) | Volume level and live VU meter | Scroll to change volume, click to mute. The VU meter animates only while audio plays. |
+| **Network Monitor** | `network` (`GetIfTable2` deltas; per interface) | Up/down graphs and totals | Selectable interface or auto (default route). |
+| **World Map Location** 🔒🌐 | `geo` (Windows Location API, or IP geolocation as fallback) | Equirectangular map with a pulsing pin and day/night terminator | Map asset: **Natural Earth** (public domain), pre-rendered to a compact vector or PNG at build time. |
+| **Local and Public IP** 🌐(public) | `ip.local` (`GetAdaptersAddresses`) and `ip.public` 🔒 (an `ipify`-style endpoint, user-configurable) | Table: interface, IPv4, IPv6, public IP | Public IP is off until enabled. Refreshes on network change. |
+
+### 7.1 Suggested extra widgets (Claude's suggestions)
+
+| Widget | Data source | Why it fits |
+|---|---|---|
+| **Now Playing** | WinRT `GlobalSystemMediaTransportControlsSessionManager` | Album art, title, play/pause/next. Works with Spotify, browsers and anything else that reports to Windows media controls. |
+| **Top Processes** | `sysinfo` | Table of the top 5 by CPU or RAM. A good companion to System Monitor. |
+| **Pomodoro / Focus Timer** | local | A ring countdown with a session counter. |
+| **World Clocks** | `time` plus the `chrono-tz` database | Several cities, with day/night shading. |
+| **Ping / Latency** | ICMP (`IcmpSendEcho2`) to a host the user chooses | A latency sparkline with jitter. Useful for gamers. |
+| **Sunrise / Sunset / Moon phase** | computed locally | Shares the astronomy code with Prayer Times. |
+| **Countdown** | local | Days or hours until a named event. |
+| **Sticky Note** | local, Markdown-lite | Quick notes kept on the desktop. |
+| **Clipboard History** 🔒 | `AddClipboardFormatListener` | The last N text clips, click to copy again. Opt-in for privacy. |
+| **Uptime and Session** | `GetTickCount64`, last boot time | Uptime and when the session started. |
+| **Audio Visualiser** | WASAPI loopback, FFT | Neon spectrum bars, active only while audio plays. Gated by a CPU budget. |
+| **HUD "Cockpit" Composite** | several providers | A large sci-fi panel that combines CPU, RAM, network and the clock. It's the built-in skin's showpiece. |
+
+### 7.2 Dock (macOS-style app launcher)
+
+A dock is a special widget: a bar of app icons on a screen edge, with hover magnification, running-app indicators and custom icons. You can have several docks (for example one per monitor, or one for apps and one for folders).
+
+```
+            ╭──────────────────────────────────────────────────────────╮
+            │  ▢   ▢   ▣  ▇▇  ▣   ▢  │  ▢   ▢  │  ▤   🗑              │   ← icons grow under the cursor
+            │  •       •       •                                       │   ← dot = app is running
+            ╰──────────────────────────────────────────────────────────╯
+              apps ……………………………………   separator   folders/stacks
+```
+
+**Items**
+
+| Item type | What it does |
+|---|---|
+| **App** | A `.exe`, a `.lnk` shortcut, or a Store/UWP app (launched as `shell:AppsFolder\<AppUserModelID>`). Optional arguments and working folder. Option: *Run as administrator*. |
+| **Folder / Stack** | Click opens a fan or grid of the folder's contents, like macOS stacks (sorted by name, date or kind). Or opens it in Explorer. |
+| **File / URL** | Opens with its default app. URLs show the site's favicon if one is cached, otherwise a globe icon. |
+| **Action** | Built-in actions: Show desktop, Lock PC, Sleep, Recycle Bin (shows full/empty), Zenith Settings, Run a script from the skin (sandboxed). |
+| **Separator** | Splits groups. |
+
+**Custom icons**
+
+- By default, the icon is extracted from the app itself: `IShellItemImageFactory::GetImage` at 256 px, which also works for `.lnk` and Store apps. It's cached in `cache/icons/`.
+- Right-click → **Change icon…**: choose a PNG, ICO, SVG or JPG, or pick from an **icon pack**. Icon packs are folders of images (`ZenithDeskletData/iconpacks/<pack>/`) matched to apps by executable name, so a whole dock can be re-themed at once. SVG is rendered with `resvg`.
+- Per-icon options: tint with the accent colour (for monochrome icon packs), custom label, badge.
+
+**Look and behaviour**
+
+| Setting | Options |
+|---|---|
+| Position | Bottom, top, left, right; per monitor; offset along the edge |
+| Icon size | 24–128 DIP |
+| Magnification | Off, or up to 2.5×, with adjustable spread (how many neighbours grow) |
+| Background | Same modes as every widget: solid, transparent, acrylic, Mica, image. Corner radius and outline in the accent colour. |
+| Indicators | Dot, line or glow under running apps; number of windows |
+| Labels | Tooltip-style label above the hovered icon |
+| Auto-hide | Slides away; reappears when the mouse touches that screen edge (a thin invisible trigger window along the edge, so no mouse polling) |
+| Reserve space | Optional: register as an AppBar (`SHAppBarMessage`) so maximised windows stop above the dock, like the taskbar. It shares the edge with the other bars; see *Alongside the taskbars* below |
+| Animations | Launch bounce, magnification, smooth reorder; all respect the global animation toggle and battery saver |
+
+**Interaction**
+
+- **Click** an app: launch it, or bring its window to the front if it is already running. Click again: minimise it. Several windows: show a small window list.
+- **Middle-click or Ctrl+click:** start a new instance.
+- **Drag in** an exe, shortcut, folder or file from Explorer to add it. **Drag** icons to reorder. **Drag out** of the dock to remove (with a "poof" animation and Undo).
+- **Right-click:** Open, Open as administrator, Show in folder, Change icon…, Rename, Remove from dock, Dock settings…
+- **Scroll** over an icon (optional): switch between that app's windows.
+- **Running apps not pinned** can optionally appear at the end of the dock, like macOS.
+
+**How it works (Windows)**
+
+- Launch through `ShellExecuteExW`, so shortcuts, Store apps and file associations all behave as in Explorer.
+- Running indicators: a `SetWinEventHook` for window create/destroy/show, matched to dock items by process image path (`QueryFullProcessImageNameW`) or AppUserModelID. Event-driven, no polling.
+- Activate a window with `SetForegroundWindow` (allowed because the click on the dock gives us the foreground right).
+- Magnification is the only continuous animation: it runs on the frame clock only while the mouse is over the dock, and stops when it leaves.
+
+**Alongside the taskbars**
+
+The dock lives **alongside** the Windows taskbar and the owner's own FlexTaskbar (a sibling project, itself an AppBar); there is no option to hide or replace the Windows taskbar (owner's decision).
+
+- With *Reserve space* on, the dock registers with `ABM_NEW`, proposes its rectangle with `ABM_QUERYPOS` and takes the one the shell hands back with `ABM_SETPOS`, so on an edge it shares with the taskbar or FlexTaskbar it stacks beside them instead of overlapping.
+- With it off, the dock places itself inside the monitor's **work area**, which already excludes every AppBar, so it never sits under either bar.
+- It re-plans on `ABN_POSCHANGED` (another bar moved or resized), hides for a full-screen app on `ABN_FULLSCREENAPP` like the bars do, and registers again when Explorer restarts (`TaskbarCreated`), because Explorer forgets every AppBar.
+- AppBar messages and `SetWindowPos` call back into window procedures, including another bar's in the same process: nothing borrowed may be held across them, and a dock is named by its id while docking, never by "the active one" (a lesson from FlexTaskbar; GOTCHAS → Dock).
+- Default position: the bottom of the primary monitor, above whatever bars are already there.
+
+**Saving, sharing and security**
+
+- Dock items, icon choices and settings are part of the session (`layout.toml`), so they are restored at startup like every other widget.
+- In a `.zdpack` export, a dock's **look** (size, background, magnification, icon pack) is always included. **Items** are included only if the user ticks "Include my dock items", because paths are specific to one PC. On import, items whose app isn't found are shown greyed out with "Locate…".
+- An imported dock never launches anything by itself. The first launch of each item from an imported pack asks for confirmation.
+- Activity log: items added, removed and launched. Errors (missing exe, failed launch) go to the error log.
+
+### 7.3 Log Scroller (multi-source)
+
+A live, auto-scrolling log view. Add as many as you like, each with its **own sources, filters and look** (see §4.5). One instance can also **merge several sources** into one timeline, with a coloured tag showing where each line came from.
+
+**Sources**
+
+| Source kind | What it reads | How | Permission |
+|---|---|---|---|
+| `eventlog` | Any Windows Event Log channel: System, Application, Setup, Windows PowerShell, `Microsoft-Windows-*/Operational` channels, and others | `EvtSubscribe` live subscription, optional XPath query | 🔒 approved once per channel. The Security channel needs Zenith to run as admin, so it's shown as unavailable otherwise. |
+| `zenith` | Zenith's own log categories (activity, error, fetch, animation, ...) | Directly from the in-process log feed, not by reading files | None |
+| `file` | Any text log file chosen by the user (game servers, web servers, app logs) | Tail with `ReadDirectoryChangesW` change notifications; follows log rotation (file truncated or replaced) | 🔒 The file path is chosen by the user in Settings. Skins can't pick files themselves. |
+| `folder` | The newest file in a folder matching a pattern (`*.log`) | Same as `file`, switches when a newer file appears | 🔒 as above |
+| `command` *(later)* | Output of a command the user enters, for example `docker logs -f web` | Child process, stdout/stderr | 🔒 confirmed by the user when set up; never allowed from imported skins |
+
+**Per-instance settings**
+
+- **Sources:** one or more, each with an optional label and colour tag.
+- **Filters:** minimum level, include/exclude text or regex, event IDs or providers (Event Log), and per-source rules.
+- **Parsing:** `auto` (detects common timestamp + level formats), `plain`, `json` lines, or a custom regex with named groups `time`, `level`, `source`, `message`.
+- **Display:**
+  - Colour by level, using the theme's `text_dim`, `accent`, `warn` and `crit` tokens.
+  - Columns: time, level, source, message, with time format and line wrap options.
+  - Max lines kept (default 500).
+  - Scroll mode: newest at the bottom (console), newest at the top (feed), or ticker.
+  - Highlight rules: for example "lines containing `ERROR` glow red".
+- **Behaviour:**
+  - Auto-scroll pauses while the mouse is over the widget and resumes on leave, or with a "jump to latest" button.
+  - Click a line to copy it. Double-click an Event Log entry to open it in Event Viewer.
+  - Optional notification for lines matching a rule (rate-limited).
+  - Start position: last N lines, or only new lines.
+
+**Cost**
+
+Every source is event-driven (no polling). A quiet log uses no CPU. A very busy source is rate-limited to a set number of redraws per second (default 10), with lines batched between redraws, so a noisy server log can't make the widget expensive.
+
+### 7.4 Prayer Times: sources and fallback
+
+Prayer Times follows the sibling project OmniToaster's prayer spec, whose choices were checked against JAKIM's own published tables; the differences are listed at the end. Owner's decisions: the JAKIM method and Shafi'i Asr by default, JAKIM e-Solat inside Malaysia with OmniToaster's fallback order, and no audio alert.
+
+**Source setting** (per instance): *Auto* (default) · *JAKIM* · *Calculated*. Auto asks JAKIM only when the location is in Malaysia, mapped to one of JAKIM's zones (about 60); Calculated never asks.
+
+**Where the location comes from.** Each instance has a place: a city from the search, or a JAKIM zone picked from the list. With none set it uses the global `location` setting (§8.3), which is `manual` by default, so a default install never asks Windows or an IP service where it is. The Windows Location API and IP geolocation are used only when the user has turned them on (§6.5, Settings → Data & Privacy). A city in Malaysia is mapped to its JAKIM zone; a JAKIM zone needs no coordinates for JAKIM times, and uses its reference point when it has to fall back to calculation.
+
+**JAKIM e-Solat.** The `takwimsolat` endpoint of `e-solat.gov.my`, one zone a month at a time, on a worker thread, HTTPS with the usual timeout, logged in the `fetch` category (ADR-016). It is **not a documented public API**, so its path and shape can change without notice:
+
+- every field is validated, and a response without today's date is a miss, not a success;
+- a request range never crosses 31 December — JAKIM answers HTTP 500 to that once the next year is published;
+- recorded responses are kept as test fixtures, so a change of shape fails a test rather than a user's widget.
+
+**Fallback order** — one function, the only place it lives, each step logged:
+
+1. A fresh cache entry for this zone and date → use it.
+2. A live fetch succeeds → use it and update the cache.
+3. A cache entry for today older than 30 days → use it, labelled with when it was fetched (JAKIM's published times beat a calculation).
+4. A bundled dataset has the date → use it ("Offline data"). Only if JAKIM's terms allow bundling; until that is checked nothing is bundled and this step finds nothing. If data is ever bundled, the widget warns 30 days before its last date.
+5. Calculated → use it, labelled "Calculated (fallback)".
+6. Nothing → keep the last known times, marked stale, with one `error` log line a day.
+
+**Calculated mode.** The JAKIM preset uses Fajr 18.0° and Isha 18.0°: OmniToaster found that the often-quoted 20.0° puts Fajr about ten minutes early against JAKIM's tables, and 18.0° keeps every time within three minutes. Asr is Shafi'i by default, shown and documented because a mismatch silently moves Asr by about 55 minutes. Imsak is ten minutes before Fajr and Dhuha twenty-five minutes after sunrise (JAKIM's own offsets); where JAKIM is the source, its published Imsak and Dhuha are used. In Malaysia without JAKIM, times are labelled **approximate**. Outside the polar circles nothing is invented; inside them the high-latitude rule the user picked applies, and with none picked a missing time is shown as missing.
+
+**What the widget shows:** its source — "JAKIM e-Solat", "JAKIM (fetched <date>)", "Offline data", "Calculated", "Calculated (fallback)", plus "approximate" where it applies — so a fallback is never silent.
+
+**Cache:** `cache/prayer/`, one file per zone and month.
+
+**Differences from OmniToaster:** no azan and no sound at all; no toasts (failures show on the widget and in the log); English labels only; one widget per location, any number of instances.
+
+---
+
+## 8. Data folder and configuration
+
+### 8.1 Location resolution (at startup)
+
+1. If `<exe_dir>\ZenithDeskletData\` exists **and is writable**, use it (portable mode).
+2. Otherwise, if `<exe_dir>` is writable (for example the exe was just unzipped), create the folder there.
+3. Otherwise (for example the exe sits under `Program Files`), show a clear error that names the folder and says to move Zenith somewhere writable, then **exit without touching anything**. There is **no fallback** to `%LOCALAPPDATA%` or any other location: a silent fallback would break portability without the user noticing. This matches the sibling project OmniToaster.
+4. Writability is proven by writing and deleting a probe file with a unique name (`.zenith-write-probe-<pid>-<counter>`), not by reading permissions.
+5. A `--data-dir <path>` command-line override exists for development and tests. Every development run uses a scratch folder: `--data-dir ./tmp-data`.
+
+The one thing Zenith writes outside its data folder is the single HKCU `Run` value for *Start with Windows* (§11.1), and only while that option is on.
+
+### 8.2 Layout
+
+```
+ZenithDeskletData/
+├── config.toml          # global: theme, accent, behaviours, startup, logging, privacy, update channel
+├── layout.toml          # the session: active skins/widgets + positions/sizes/locks/overrides
+├── session/
+│   ├── last-good/       # copy of config + layout from the last run that stayed up ≥ 5 min
+│   ├── values.bin       # last known provider values (graph history, weather) for instant display on start
+│   └── state.toml       # run state: clean_exit flag, crash counter, safe-mode flag
+├── skins/               # built-in skins are extracted here on first run (never overwritten if user-modified)
+├── cache/               # weather/feeds/ip/geo cache, map tiles (safe to delete)
+├── packs/               # imported .zdpack originals
+├── iconpacks/           # custom icon packs for docks (one folder of PNG/ICO/SVG per pack)
+├── logs/                # one folder of rolling files per category (see §12)
+├── crash/               # crash reports (panic message, backtrace, last 200 log lines, optional minidump)
+└── update/              # staging for downloaded updates
+```
+
+- All writes are **atomic**: write to `*.tmp`, then rename.
+- The host watches `config.toml`, `layout.toml` and `skins/` and hot-reloads them. Hand edits apply live.
+
+### 8.3 `config.toml` (excerpt)
+
+```toml
+[fonts]                        # font ids: default | bundled:<id> | skin:<file> | system:<Family> (§13.2)
+settings        = "default"
+widget_text     = "default"
+widget_display  = "default"
+widget_mono     = "bundled:jetbrains-mono-nf"
+dock_labels     = "default"
+emoji           = "emoji:noto-color"   # emoji:noto-color | emoji:twemoji | plain
+use_my_fonts_in_every_skin = false
+
+[appearance]
+accent_mode = "windows"        # fixed | windows | gradient | palette
+accent      = "#00E5FF"
+theme       = "dark"
+animations  = true
+
+[behaviour]
+pause_fullscreen = true
+battery_saver    = "auto"
+
+[startup]                      # see §11
+start_with_windows = false     # HKCU Run key, written only when enabled (still no install)
+start_delay        = "5s"      # wait after logon so Windows can settle
+restore_session    = true      # reload last skins/widgets/settings
+show_cached_values = true      # show last known values until fresh data arrives
+
+[recovery]
+auto_restart       = true
+max_restarts       = 3         # within crash_window, then safe mode
+crash_window       = "2m"
+hang_timeout       = "30s"     # no heartbeat for this long = hang → restart
+write_minidump     = false
+
+[logging]                      # see §12
+level      = "info"            # default for all categories
+max_file   = "2MB"
+keep_files = 5
+keep_days  = 14
+redact     = true              # mask public IP, coordinates, URL query strings
+
+[logging.categories]           # per-category overrides; "off" disables the file
+activity  = "info"
+error     = "warn"
+fetch     = "info"
+animation = "off"              # very chatty: turn on only while debugging
+perf      = "info"
+
+[privacy]
+allow_network    = true
+public_ip        = false
+location         = "manual"    # manual | windows | ip
+manual_location  = { name = "Kuala Lumpur", lat = 3.139, lon = 101.687 }
+
+[update]
+channel   = "stable"           # stable | beta
+check     = "weekly"           # never | startup | daily | weekly
+```
+
+---
+
+## 9. Settings application
+
+It's started from the tray or with a double-click on the exe while the host is already running. It is a separate process, uses `egui` and exits when closed.
+
+```
+┌ Zenith Desklet — Settings ───────────────────────────────────────────────────────────┐
+│ ◉ Desktop      │  ┌───────────── Desktop preview (all monitors, scaled) ───────────┐ │
+│ ▢ Widgets      │  │ ┌Monitor 1──────────────────────┐ ┌Monitor 2─────────────┐    │ │
+│ ▢ Skins        │  │ │ [CPU◔] [Clock]                │ │        [Weather ☁]   │    │ │
+│ ▢ Appearance   │  │ │                [Net ▁▃▅]      │ │                      │    │ │
+│ ▢ Data & Privacy│ │ │ [Prayer ☾]         [Disk ▮▮▯] │ │ [Feed ▸▸▸▸▸▸▸▸▸▸▸]   │    │ │
+│ ▢ Import/Export│  │ └───────────────────────────────┘ └──────────────────────┘    │ │
+│ ▢ Updates      │  └────────────────────────────────────────────────────────────────┘ │
+│ ▢ About        │  Selected: CPU ring                                                 │
+│                │  Size [180]×[180]  Lock ☐  Click-through ☐  Z-order [On desktop ▾]  │
+│                │  Background [Acrylic ▾]  Opacity ━━━●━━ 55%  Accent [● theme ▾]     │
+│                │  [Identify on desktop]  [Edit widget…]  [Duplicate]  [Remove]        │
+└────────────────┴─────────────────────────────────────────────────────────────────────┘
+```
+
+| Page | Contents |
+|---|---|
+| **Desktop** | A scaled live preview of every monitor, made of **real widget snapshots** streamed from the host over IPC. Drag to move and resize. Changes apply live. "Identify" flashes the real widget. |
+| **Widgets** | A gallery of available widget types grouped by skin, with a thumbnail and description. "Add" always places a new instance. Existing instances are listed under each type by name, with Duplicate, Rename and Remove. Selecting an instance opens its own settings (for a Log Scroller: its sources, filters and display). |
+| **Skins** | Installed skins: enable or disable, permissions view, version, uninstall. "Open skin folder". |
+| **Appearance** | Global accent (colour wheel, hex, Windows-accent toggle, presets), theme tokens, default background mode, animation toggle, glow strength. **Fonts:** one picker per role (Settings, Widget text, Widget display, Widget mono, Dock labels) listing bundled and installed fonts with a live preview, the emoji style, and "Use my fonts in every skin" (§13.2). |
+| **Data & Privacy** | Network on/off, public IP, location source, feed list, weather units, prayer source and calculation method, default Event Log channels and approved log files (per-instance sources are set on the instance). |
+| **Import / Export** | Export (skin, skin + layout, or all settings) and import with the permission review dialog. |
+| **Startup & Recovery** | Start with Windows, start delay, restore last session, auto-restart on crash, crash history with "Open report", "Leave safe mode", "Restore last good session". |
+| **Logs** | Live log viewer: filter by category, level, widget and text; pause/tail; "Open folder"; "Export logs" as a zip for bug reports (redacted). Per-category level dropdowns. |
+| **Updates** | Current version, channel, "Check now", release notes, "Install and restart". |
+| **About** | Versions, licences (third-party notices), log folder, perf stats (RAM/CPU of the host, per-provider timings). |
+
+---
+
+## 10. Updater
+
+1. **Check.** The app fetches a release manifest (JSON), a `latest.json` asset of the latest release on the forge this exe was built for — Forgejo or the GitHub mirror (ADR-017). The release build bakes that forge into the exe, so each copy updates from where it came from. The manifest lists the version, notes, download URL, SHA-256 and a **minisign signature**.
+2. **Download** to `ZenithDeskletData\update\`. Then verify the SHA-256 **and** the signature against the public key compiled into the binary. If either check fails, the update is rejected.
+3. **Apply.** The **supervisor** performs the update, so the restart logic in §11 never fights it. A running exe can't be overwritten, but it *can* be renamed:
+   1. The host asks the supervisor to apply the update, then saves the session and exits cleanly.
+   2. The supervisor renames `zenith.exe` to `zenith.exe.old` and moves the new exe into place.
+   3. It starts the new exe (a new supervisor) with `--post-update` and exits.
+   4. The new supervisor deletes `.old` once the new host has sent heartbeats for 30 s.
+4. **Rollback.** If the new host crash-loops (§11.3) or never sends a heartbeat, the new supervisor puts `zenith.exe.old` back, starts it and records the failed version so it isn't offered again.
+5. **Migrations.** `config.format` and `layout.format` numbers trigger forward migrations. A backup is taken first (`config.toml.bak-<version>`).
+6. **Built-in skins update** only if the user hasn't modified them (checked against a stored hash). Otherwise the new version is installed side by side as `<skin>-<ver>`.
+
+---
+
+## 11. Startup, session restore and supervisor
+
+### 11.1 Start with Windows
+
+- **Option:** *Start with Windows* (off by default), in the tray menu and in Settings → Startup & Recovery.
+- **Mechanism:** a value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` pointing at the exe, with `--autostart`. It's per-user, needs no admin rights and is written only when the user turns the option on. Turning it off deletes the value, so the app still leaves nothing behind.
+- **Portable exe moved?** On every start, the app compares the Run value with its own path. If the option is on and the path differs, it updates the value. If the old path no longer exists, Windows just skips it, so nothing breaks.
+- **Disabled in Task Manager?** Windows records that under `...\Explorer\StartupApproved\Run`. The settings page reads it and shows "Disabled by Windows Startup settings" instead of silently re-enabling it.
+- **Start delay** (default 5 s) after logon so Zenith doesn't compete with Explorer and other startup apps. With `--autostart` the app starts straight to the tray, with no window and no splash.
+- **Alternative to evaluate in M1:** a Task Scheduler logon task allows a built-in delay and "run only on AC power", but it is harder to clean up. The Run key is the default.
+
+### 11.2 Restore the last session
+
+The session is everything needed to rebuild the desktop exactly as it was:
+
+| Saved | Where |
+|---|---|
+| Enabled skins and which of their widgets are active | `layout.toml` |
+| Each widget's position (monitor + %), size, lock, click-through, z-order, opacity, background, accent and per-widget overrides | `layout.toml` |
+| Each widget instance's own settings (log sources, feed URLs, city, prayer method, network interface, ...) | `layout.toml` (per-instance `[instance.settings]` table, see §4.5) |
+| Provider/plugin settings shared by several widgets | `config.toml` (`[providers.<key>]`) |
+| Last known values: graph histories, weather, feed items, public IP | `session/values.bin` (optional) |
+
+**When it's saved:**
+- Every change is written within 1 s (debounced, atomic write), so even a hard crash loses at most a second of changes.
+- A clean exit writes `clean_exit = true` to `session/state.toml`.
+- After the host has run for 5 minutes without a crash, `config.toml` and `layout.toml` are copied to `session/last-good/`.
+
+**On start:**
+1. Load `config.toml` and `layout.toml`. If either fails to parse, use `session/last-good/` and log an error.
+2. Create every widget window at its saved position (moved onto a visible monitor if needed) and draw it straight away with the **cached values**, dimmed slightly until fresh data arrives. The desktop looks "back" almost instantly.
+3. Start the providers. Fresh values replace the cached ones.
+
+`restore_session = false` starts with the default layout instead. The previous session stays on disk.
+
+### 11.3 Supervisor
+
+```
+          ┌──────────────┐  spawn --host   ┌──────────────┐
+ launch ─►│  Supervisor  │ ──────────────► │     Host     │
+          │ (no UI)      │ ◄── heartbeat ── │              │
+          └──────┬───────┘  every 5 s      └──────┬───────┘
+                 │  exit code / no heartbeat      │
+                 ▼                                │ clean exit (user chose Exit) → supervisor exits too
+        ┌──────────────────┐                      │
+        │ crash or hang?   │── yes ──► write crash report ─► wait backoff ─► respawn host
+        └──────────────────┘
+                 │ 3 crashes within 2 min
+                 ▼
+            SAFE MODE (see below)
+```
+
+**What it does:**
+- **Single instance.** A named mutex `Local\ZenithDesklet` stops a second copy. Launching the exe again just tells the running host to open Settings.
+- **Watches the host** through its process handle (`WaitForSingleObject`) and a heartbeat over a named pipe every 5 s.
+- **Crash:** the host exits with a non-zero code, or without the clean-exit message. The supervisor waits (1 s, 2 s, 5 s, 10 s, 30 s backoff) and starts it again with the same session.
+- **Hang:** no heartbeat for `hang_timeout` (30 s). The UI thread sends the heartbeat, so a frozen message loop counts as a hang. The supervisor terminates the host, writes a report and restarts it.
+- **The user is told**, without being nagged: a tray balloon "Zenith restarted after a problem — View report". At most one per 10 minutes.
+- **Clean exit:** *Exit* from the tray tells the supervisor first, so it doesn't restart anything. Windows logoff and shutdown (`WM_QUERYENDSESSION`) also count as clean exits.
+
+**Safe mode** stops a crash loop. If the host crashes `max_restarts` times within `crash_window` (default 3 in 2 min):
+1. The supervisor restarts the host with `--safe-mode`: built-in skin only, user skins and scripts disabled, animations off.
+2. It looks at the crash reports for the likely culprit (the skin, widget or provider active in the crashing span) and marks it.
+3. A tray notice says "Zenith is in safe mode because *<skin/widget>* kept crashing", with buttons **Disable it**, **Restore last good session** and **Try again**.
+4. Safe mode ends when the user picks one of those, or after a clean restart.
+
+**Crash reports** (`crash/<date>-<time>.txt`):
+- App version, Windows version, uptime.
+- The panic message and backtrace (from the panic hook in the host) or "hang" / exit code (from the supervisor).
+- The active skin, widget and provider at the time of the crash (from `tracing` spans).
+- The last 200 lines of the error and activity logs.
+- Optionally a minidump (`write_minidump = true`), written by the supervisor through `MiniDumpWriteDump` for hard crashes and hangs.
+- Kept: the newest 20 reports. Nothing is sent anywhere.
+
+The supervisor is deliberately tiny: no rendering, no network, no scripts, no TOML beyond `[recovery]`. It is the part of the app least likely to crash.
+
+---
+
+## 12. Logging and diagnostics
+
+### 12.1 Log categories
+
+Every log line belongs to one category, written to its own rolling file in `logs/`. Each category has its own level, so you can turn on a noisy one (like animation) without drowning the rest.
+
+| Category | File | What it records | Default level |
+|---|---|---|---|
+| **activity** | `activity.log` | What the user and app did: app start/stop, session restored, widget added/moved/resized/locked/removed, skin enabled/imported/exported, settings changed (setting name, old → new), autostart toggled, update installed | info |
+| **error** | `error.log` | Every warning and error from all categories, in one place | warn |
+| **fetch** | `fetch.log` | Data fetches: provider, URL host (query redacted), status, bytes, duration, cache hit/miss, retries, timeouts, parse errors | info |
+| **provider** | `provider.log` | Local data sampling: provider start/stop, interval changes, slow samples, faulted/recovered | info |
+| **animation** | `animation.log` | Animation start/end, frame clock start/stop, dropped frames, frame time per widget | off |
+| **render** | `render.log` | Redraws per widget, dirty-region size, static layer rebuilds, DPI/backdrop changes, present-path fallbacks | warn |
+| **skin** | `skin.log` | Skin and widget TOML loading, validation warnings, Rhai script output (`print`), script errors and limit hits | info |
+| **config** | `config.log` | Config/layout loads, migrations, hot reloads, fallbacks to last-good | info |
+| **supervisor** | `supervisor.log` | Host spawned/exited, exit codes, heartbeat misses, restarts, safe mode, update apply/rollback | info |
+| **update** | `update.log` | Update checks, downloads, checksum/signature results | info |
+| **ipc** | `ipc.log` | Settings ↔ host messages | warn |
+| **perf** | `perf.log` | Every 5 min: host RAM, CPU %, handle count, top 5 providers and widgets by time | info |
+
+### 12.2 Format
+
+Plain text, one line per event, easy to read in Notepad and easy to parse:
+
+```
+2026-12-13T21:04:05.123+08:00 INFO  fetch  [widget=weather#1 provider=weather] GET api.open-meteo.com 200 3.2KB 184ms cache=miss
+2026-12-13T21:04:05.130+08:00 WARN  fetch  [widget=feed#1 provider=feed] GET news.example.com timeout after 10s (retry 1/3 in 30s)
+2026-12-13T21:04:06.002+08:00 INFO  activity  widget moved: cpu-ring → monitor 1 (12.5%, 8.0%)
+2026-12-13T21:04:07.441+08:00 DEBUG animation [widget=cpu-ring#1] value tween 400ms, 24 frames, 0 dropped, avg 0.6ms
+```
+
+- Each line carries the `widget` and `provider` it came from, through `tracing` spans. That makes it possible to filter "everything about the weather widget" across categories.
+- A JSON-lines format can be turned on (`format = "json"`) for tools.
+
+### 12.3 Rotation, retention and cost
+
+- Each file rolls at `max_file` (default 2 MB) and keeps `keep_files` (default 5) old files. Files older than `keep_days` (default 14) are deleted at startup.
+- Worst case on disk with every category on: about 12 × 5 × 2 MB = 120 MB. With defaults (animation off), real use is far below that.
+- Writing is done by a **background log thread** through a bounded channel. If logging can't keep up, lines are dropped and a "N lines dropped" note is written, instead of slowing down widgets.
+- Hot paths (render, animation) check the level before formatting anything, so a disabled category costs almost nothing.
+
+### 12.4 Privacy
+
+With `redact = true` (default), log lines mask public IP addresses, coordinates (rounded to 1 decimal), URL query strings and anything a provider marks as sensitive. Nothing is ever uploaded. "Export logs" builds a zip of the redacted files for the user to attach to a bug report.
+
+### 12.5 Viewing logs
+
+- **Settings → Logs:** a live view that tails all categories, with filters for category, level, widget and text, a pause button, and level dropdowns per category that apply immediately.
+- **Tray → Open logs folder.**
+- **Widget context menu → Show logs** opens the viewer filtered to that widget.
+- A **"Diagnostics" widget** (optional, built in) shows the host's own RAM, CPU, error count in the last hour and the time of the last restart.
+
+---
+
+## 13. Visual design — built-in skin "Zenith Nova"
+
+An **original** neon/HUD aesthetic in the spirit of sci-fi Rainmeter suites. It copies no assets, names or layouts from any existing skin.
+
+### 13.1 Palette (dark)
+
+| Token | Value | Use |
+|---|---|---|
+| `bg` | `#0A0E1A` @ 55 % | Panel tint over acrylic |
+| `panel_line` | `#1E2A44` | Frame lines, grid |
+| `accent` | `#00E5FF` (cyan) | Primary meters and text highlights |
+| `accent_alt` | `#B44CFF` (violet) | Secondary series |
+| `accent_3` | `#FF3EA5` (magenta) | Tertiary and alerts in charts |
+| `text` | `#E6F1FF` | Primary text |
+| `text_dim` | `#7A8BA8` | Labels and units |
+| `warn` | `#FFB020` | Thresholds |
+| `crit` | `#FF4D4D` | Thresholds |
+| `ok` | `#2EF2A0` | Healthy status |
+
+Preset accent swaps: **Cyan** (default) · **Plasma Violet** · **Solar Amber** · **Matrix Green** · **Crimson** · **Ice White** · **Follow Windows**.
+
+### 13.2 Fonts
+
+Zenith ships a set of **bundled fonts** inside the exe, the same set as the
+owner's sibling project HyperStack, and also lets the user pick **any font
+installed in Windows**, separately for each place text appears.
+
+**Bundled fonts** (`assets/fonts/`, each with its licence file;
+[assets/fonts/README.md](../assets/fonts/README.md) has the files, licences
+and SHA-256 sums):
+
+| Font id | Font | Licence | Default role |
+|---|---|---|---|
+| `bundled:jetbrains-mono-nf` | JetBrainsMono Nerd Font Mono | SIL OFL 1.1 + Nerd Fonts patches (MIT) | Mono: console, Log Scroller, IP table, tables |
+| `bundled:fira-code-nf` | Fira Code Nerd Font Mono | SIL OFL 1.1 + Nerd Fonts patches (MIT) | Optional |
+| `bundled:bitstrom-wera-nf` | BitstromWera Nerd Font Mono | Bitstream Vera licence + Nerd Fonts patches (MIT) | Optional |
+| `emoji:noto-color` | Noto Color Emoji | SIL OFL 1.1 | Colour emoji (default style) |
+| `emoji:twemoji` | Twemoji (Mozilla COLR build) | Graphics CC-BY 4.0, font build Apache-2.0 | Colour emoji (other style) |
+| `bundled:orbitron` | Orbitron (variable, weight 400–900, Latin) | SIL OFL 1.1, Reserved Font Name | Widget display in the built-in skin Zenith Nova; selectable anywhere |
+
+The Nerd Font variants also carry thousands of icon glyphs (weather, battery,
+network, devices, brands). Built-in widgets use them for small icons, so most
+icons need no image files. Every icon glyph used is checked on screen, not
+assumed (`.claude/rules/ui.md`).
+
+The emoji fonts are never offered as text fonts: they draw the emoji inside
+any text (feed titles, log lines, sticky notes). Settings → Appearance →
+Emoji picks Noto, Twemoji or plain (single-colour).
+
+**Font ids** stored in config, layouts and skins:
+
+| Id | Means |
+|---|---|
+| `default` | The role's default (below) |
+| `bundled:<id>` | One of the bundled fonts |
+| `skin:<file>` | A font shipped in the skin's own `assets/fonts/` (OFL or similar, with its licence file) |
+| `system:<Family Name>` | A font installed in Windows, for example `system:Segoe UI Variable` |
+
+**Font roles**, each set on its own in Settings → Appearance → Fonts:
+
+| Role | Used for | Default |
+|---|---|---|
+| **Settings** | The settings app's interface | `system:Segoe UI Variable` (falls back to `system:Segoe UI`) |
+| **Widget text** | Labels and body text in widgets | `system:Segoe UI Variable` |
+| **Widget display** | Large numerals and titles (clock, meters) | the skin's display font; Zenith Nova's is `bundled:orbitron` |
+| **Widget mono** | Console, Log Scroller, tables, IP addresses | `bundled:jetbrains-mono-nf` |
+| **Dock labels** | The dock's hover labels | same as Widget text |
+| **Emoji** | Emoji inside any text | `emoji:noto-color` |
+
+**Where a font choice can be made, most specific wins:**
+
+1. An element's `font` in the skin TOML (for example `font = { family = "theme.font_display", size = 32 }`).
+2. A widget instance's own font override (Settings → Widgets → the instance → Fonts), per role.
+3. The skin's theme (`theme.font_text`, `theme.font_display`, `theme.font_mono`).
+4. The user's global fonts per role.
+
+The global setting **"Use my fonts in every skin"** flips 3 and 4, so a user's
+choice wins over a skin's design when they want it to.
+
+**Installed fonts**
+
+- Listed through DirectWrite's system font collection (`zenith-platform-win`),
+  which includes fonts installed for the current user only. The scan runs once
+  on a worker thread when Settings opens a font picker; until it finishes, the
+  bundled fonts are offered.
+- A chosen system font's file is loaded into the `cosmic-text` font database
+  only when something uses it. Nothing scans or loads every installed font at
+  start-up.
+- The font picker is a searchable list with each family previewed in its own
+  face, bundled fonts first, then installed fonts, with weight and size next
+  to it.
+
+**Fallback (portable copies move between PCs):**
+
+- If a `system:` font isn't installed on this PC, the role's default is used.
+  The widget still renders; Settings shows "*X* isn't installed on this PC —
+  using *Y*", and the `render` log records it once. The choice is kept, so the
+  font comes back when it is installed.
+- Missing glyphs fall back in this order: the chosen font → the role's
+  bundled default → Segoe UI Variable / Segoe UI (Arabic, CJK and other
+  scripts Windows covers) → the emoji font for emoji.
+- Arabic prayer names and the Hijri date shape right-to-left through
+  `cosmic-text` with whatever font covers Arabic; Segoe UI does.
+
+**Sharing:**
+
+- A `.zdpack` stores font **ids**, never system font files: an installed font
+  usually isn't licensed for redistribution. Export warns when a skin or
+  layout refers to `system:` fonts that the other PC may not have.
+- A skin may bundle its own fonts under `assets/fonts/` only with their
+  licence files. Import checks each font by magic bytes (TrueType, OpenType,
+  collections), a size limit (20 MB per file) and a parse on a worker thread
+  before accepting it (§6.5).
+
+**Memory:** bundled fonts are embedded in the exe, so their bytes are part of
+the mapped image, not the host's private working set, and each font is parsed
+only when first used. The emoji fonts are parsed only when an emoji is drawn.
+
+**The built-in skin's display font:** Zenith Nova's display face for numerals
+and headings is *Orbitron* (`bundled:orbitron`, OFL, confirmed by the owner
+2026-12-13), embedded like the other bundled fonts and set as the skin's
+`theme.font_display`. The user's font choices still override it (the
+precedence above). It is Latin only, so anything else falls back through the
+chain above, and it is a variable font whose weight selection is checked in
+M1 ([assets/fonts/README.md](../assets/fonts/README.md#orbitron)). There is
+no separate Arabic face: the app is English only, and Segoe UI covers any
+Arabic a skin chooses to show.
+
+### 13.3 Motifs
+
+- 1–2 px strokes with a soft glow. The glow is a cached blur of the static layer, so it isn't recomputed every frame.
+- **Segmented arcs** (gaps every 7.5°) and corner-bracket frames `⌜ ⌝ ⌞ ⌟`.
+- Thin scanline sweep on update. It's subtle and runs at most once per value change.
+- Tabular numerals, so digits don't jitter.
+- A boot animation when a widget first appears: lines draw in and numbers count up (300–600 ms, can be turned off).
+
+### 13.4 Rendering optimisations that the look relies on
+
+- Each widget has a **static layer** (frame, labels, tick marks, glow) rendered once and cached. It is rebuilt only on resize, theme or DPI change.
+- Each **dynamic layer** redraws only the dirty elements' bounding boxes. The cached static layer is composited underneath.
+- Animations run on a shared **frame clock** that starts only while at least one animation is active, capped at 60 fps (30 fps in battery saver).
+
+---
+
+## 14. Performance budget
+
+| Item | Budget |
+|---|---|
+| Host idle RAM (6 widgets) | < 40 MB private working set |
+| Host idle CPU | < 0.5 % (4-core); the clock ticks once per second, CPU once per second |
+| Per-widget redraw (180×180) | < 1 ms CPU |
+| Settings process RAM (while open) | < 120 MB; 0 when closed |
+| Startup to widgets visible | < 300 ms (cached layouts and cached values) |
+| Supervisor RAM | < 3 MB, ~0 % CPU |
+| Restart after a crash | widgets back on screen in < 2 s (first attempt) |
+| Binary size | < 15 MB of code (release, LTO, `opt-level = "s"` evaluated, `strip = true`), plus about 20 MB of embedded bundled fonts (§13.2) |
+
+**Measuring it.** A `perf-smoke` test starts the host with a fixed layout for 60 s, then samples `GetProcessMemoryInfo` and process CPU time. CI fails if a budget is exceeded by more than 20 %. The About page shows timings for each provider.
+
+---
+
+## 15. Cargo workspace layout (proposed)
+
+```
+zenith-desklet/
+├── Cargo.toml                 # [workspace]
+├── crates/
+│   ├── zenith-core/           # Value, Provider trait, Bus, Scheduler, config model (no Windows deps)
+│   ├── zenith-render/         # tiny-skia + cosmic-text: elements, layers, animation, theme tokens
+│   ├── zenith-skin/           # TOML schema, validation, Rhai sandbox, .zdpack import/export
+│   ├── zenith-providers/      # built-in providers (cpu, net, weather, prayer, ...)
+│   ├── zenith-platform-win/   # HWND, present paths, backdrops, z-order, tray, IPC, autostart (Run key)
+│   ├── zenith-supervisor/     # watchdog, heartbeat, backoff, safe mode, crash reports, updater apply
+│   ├── zenith-log/            # tracing setup: category files, rotation, redaction, log-viewer feed
+│   └── zenith-settings/       # egui settings app (library)
+├── apps/
+│   └── zenith/                # single binary: supervisor by default, `--host` → widgets, `--settings` → settings UI
+├── skins/zenith-nova/         # built-in skin source (embedded via include_dir at build)
+├── assets/                    # map data, fonts, icons
+├── docs/                      # PROPOSAL, DESIGN, ROADMAP
+└── tools/                     # map pre-render, pack signer, perf-smoke
+```
+
+`zenith-core`, `zenith-render` and `zenith-skin` stay platform-agnostic. That keeps them unit-testable everywhere, and a future macOS or Linux port possible.
+
+---
+
+## 16. Testing strategy
+
+- **Unit tests:**
+  - Value diffing and epsilon checks
+  - Scheduler ordering
+  - Prayer-time calculations against published reference tables for several cities and methods
+  - TOML schema validation
+  - Zip-slip rejection
+- **Golden image tests:** render each built-in widget with fixed values to PNG and compare against stored goldens, within a tolerance.
+- **Platform integration tests (Windows CI runner):**
+  - Create, move and destroy windows
+  - DPI change simulation
+  - Tray lifecycle
+  - Autostart: Run key written, path fixed after the exe moves, removed when turned off
+  - Session restore: kill the host at random points, restart, compare layout with what was saved
+- **Supervisor tests:** a test host that panics, hangs or exits on command, to check restart, backoff, hang detection, safe mode after a crash loop, clean exit, and update rollback.
+- **Logging tests:** category routing, level changes at runtime, rotation, and redaction of IPs, coordinates and query strings.
+- **Perf smoke test:** see §14.
+- **Fuzzing (`cargo fuzz`):**
+  - The `.zdpack` importer
+  - The TOML loader
+  - Rhai host functions

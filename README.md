@@ -1,0 +1,111 @@
+# Zenith Desklet
+
+Zenith Desklet is a portable, lightweight desktop-widget engine for Windows,
+written in Rust. It puts skinnable widgets on your desktop — system monitor,
+clock, calendar, weather, prayer times, disk space, network, battery, volume,
+news ticker, log scrollers, a world map with your location, your IP addresses,
+and a macOS-style app dock — and keeps all of its data in a
+`ZenithDeskletData/` folder next to the executable.
+
+**Status: design.** No code has been written yet. The proposal, design and
+roadmap are done; milestone M0 (platform spikes and a first clock widget) is
+next. What is planned, and how far it has got, is in
+[docs/ROADMAP.md](docs/ROADMAP.md) and [docs/CHECKLIST.md](docs/CHECKLIST.md).
+
+## What it will do
+
+- **Widgets that redraw only when their data changes**, so a desktop full of
+  them stays under about 40 MB of memory and half a percent of CPU.
+- **Any widget, as many times as you like**, each copy with its own settings:
+  several log scrollers watching different logs, weather for several cities,
+  a dock per monitor.
+- **Modern Windows looks:** solid, transparent, acrylic, Mica or image
+  backgrounds, one accent colour (or the Windows accent) for every line,
+  graph, meter and outline, and an original neon/HUD built-in skin.
+- **A macOS-style dock** with hover magnification, running-app dots, custom
+  icons and icon packs, folder stacks and auto-hide.
+- **A settings app** with a live preview of all your monitors: drag widgets
+  into place, pick colours and backgrounds, add and duplicate widgets.
+- **Skins you can share:** declarative TOML plus sandboxed Rhai scripts,
+  exported and imported as one `.zdpack` file. Imported skins can't run native
+  code or reach the network without your approval.
+- **Starts with Windows** (optional) and **restores your last session**.
+- **A supervisor** that restarts Zenith after a crash or hang, and switches to
+  safe mode if one skin keeps crashing it.
+- **Logs by category** — activity, errors, data fetch, animation and more —
+  with an in-app viewer. Nothing is ever uploaded.
+- **Prayer times** from JAKIM e-Solat inside Malaysia, with a cached and a
+  calculated fallback, and calculated anywhere else; no sound.
+- **Fonts:** JetBrains Mono, Fira Code and BitstromWera Nerd Fonts, Orbitron
+  (the built-in skin's display font) and two emoji fonts bundled, and any font installed on your PC usable for the
+  settings app, widget text, numbers, mono text and dock labels — each
+  separately, and per widget.
+- **Updates from Settings**, checked against a SHA-256 checksum and a
+  minisign signature before the exe is replaced.
+
+## Portable
+
+Everything lives in `ZenithDeskletData/` beside the exe: settings, layouts,
+skins, caches and logs. Copy the folder to another PC and your desktop comes
+with it. The one thing written outside it is the HKCU `Run` value for *Start
+with Windows*, and only while that option is on. If the folder is not
+writable (for example under `Program Files`), Zenith says so and exits
+rather than writing anywhere else.
+
+## Documents
+
+| Document | What it covers |
+|---|---|
+| [docs/PROPOSAL.md](docs/PROPOSAL.md) | Goals, non-goals, features, risks |
+| [docs/DESIGN.md](docs/DESIGN.md) | Architecture, platform layer, skins and security, widget catalogue, dock, log scroller, data folder, settings, updater, supervisor, logging, visual design, performance budget |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones M0–M5 and the open questions |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture decision records |
+| [docs/TASKS.md](docs/TASKS.md) | The work ledger |
+| [docs/CHECKLIST.md](docs/CHECKLIST.md) | Milestone progress |
+| [docs/CHANGELOG.md](docs/CHANGELOG.md) | What changed |
+| [docs/GOTCHAS.md](docs/GOTCHAS.md) | Known traps and their fixes |
+| [CLAUDE.md](CLAUDE.md) and [.claude/](.claude/README.md) | Instructions for Claude Code sessions working on this repository |
+
+## Requirements (planned)
+
+- Windows 11 22H2 or later for the full feature set; Windows 10 1903 or later
+  is supported too, with simpler effects (no Mica).
+- English only.
+- x64.
+
+## Build and run (from M0)
+
+These commands work once the Cargo workspace exists:
+
+```powershell
+cargo build --release -p zenith
+```
+
+```powershell
+cargo run -p zenith -- --data-dir ./tmp-data
+```
+
+```powershell
+cargo run -p zenith -- --self-test
+```
+
+Always develop against a scratch `--data-dir`, so a real
+`ZenithDeskletData/` is never touched.
+
+## Restrictions and non-goals
+
+- No Rainmeter `.ini` / `.rmskin` compatibility in v1.
+- No native (DLL) third-party plugins; extensions are sandboxed scripts.
+- Windows only in v1.
+- No telemetry, no analytics, no crash upload.
+- The built-in skin is original work in a neon/HUD style; it copies no
+  artwork, layout or name from any existing Rainmeter skin.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE).
+
+The bundled fonts keep their own licences, listed in
+[assets/fonts/README.md](assets/fonts/README.md). Emoji graphics from
+Twemoji are © Twitter, Inc. and other contributors, licensed under
+[CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/).
