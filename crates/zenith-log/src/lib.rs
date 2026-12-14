@@ -1,2 +1,513 @@
-//! Logging by category with rotation and redaction, and the crash report
-//! written on panic (DESIGN §12, §11.3).
+//! Logging by category with rotation, and the crash report written on panic
+//! (DESIGN §12, §11.3).
+//!
+//! Events pick their category with the `tracing` target:
+//! `tracing::info!(target: "activity", "widget moved")`. Every warning and
+//! error, whatever its target, is also copied to `error.log`. Lines are
+//! formatted on the calling thread and written by one background thread, so
+//! a slow disk never slows a widget down.
+
+mod crash;
+mod time;
+mod writer;
+
+use std::collections::VecDeque;
+use std::fmt::{self, Write as _};
+use std::io;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime};
+
+use tracing::field::{Field, Visit};
+use tracing::level_filters::LevelFilter;
+use tracing::span::{Attributes, Id, Record};
+use tracing::{Event, Level, Metadata, Subscriber};
+use tracing_subscriber::Layer;
+use tracing_subscriber::layer::{Context, SubscriberExt};
+use tracing_subscriber::registry::LookupSpan;
+
+pub use crash::{CrashContext, install_panic_hook, redact};
+pub use time::LocalTime;
+
+/// The local time's offset from UTC in minutes, asked for each line. The
+/// platform layer supplies it, so this crate makes no Windows calls.
+pub type OffsetSource = Arc<dyn Fn() -> i32 + Send + Sync>;
+
+/// How many recent lines a crash report carries (DESIGN §11.3).
+pub const CRASH_TAIL_LINES: usize = 200;
+
+/// The log categories M0 writes (DESIGN §12.1). Each has its own file and
+/// its own level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category {
+    Activity,
+    Error,
+    Render,
+    Config,
+    Supervisor,
+    Perf,
+}
+
+impl Category {
+    pub const COUNT: usize = 6;
+    pub const ALL: [Category; Self::COUNT] = [
+        Category::Activity,
+        Category::Error,
+        Category::Render,
+        Category::Config,
+        Category::Supervisor,
+        Category::Perf,
+    ];
+
+    /// The file stem and the `tracing` target: `activity` → `activity.log`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Category::Activity => "activity",
+            Category::Error => "error",
+            Category::Render => "render",
+            Category::Config => "config",
+            Category::Supervisor => "supervisor",
+            Category::Perf => "perf",
+        }
+    }
+
+    /// The category a `tracing` target names, if any.
+    pub fn from_target(target: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.name() == target)
+    }
+
+    /// The default level from DESIGN §12.1.
+    pub fn default_level(self) -> LevelFilter {
+        match self {
+            Category::Error | Category::Render => LevelFilter::WARN,
+            _ => LevelFilter::INFO,
+        }
+    }
+}
+
+/// Logging settings. `config.toml`'s `[logging]` table fills these from M1;
+/// until then the defaults of DESIGN §12 apply.
+#[derive(Debug, Clone)]
+pub struct LogConfig {
+    pub levels: [LevelFilter; Category::COUNT],
+    /// Bytes before a file rolls over.
+    pub max_file: u64,
+    /// Old files kept per category.
+    pub keep_files: usize,
+    /// Files older than this are deleted at startup.
+    pub keep_days: u64,
+    /// Lines that may wait for the log thread before new ones are dropped.
+    pub channel_capacity: usize,
+}
+
+impl Default for LogConfig {
+    fn default() -> Self {
+        Self {
+            levels: Category::ALL.map(Category::default_level),
+            max_file: 2 * 1024 * 1024,
+            keep_files: 5,
+            keep_days: 14,
+            channel_capacity: 4096,
+        }
+    }
+}
+
+impl LogConfig {
+    pub fn level(&self, category: Category) -> LevelFilter {
+        self.levels[category as usize]
+    }
+}
+
+/// The last lines logged, kept in memory for a crash report.
+#[derive(Clone, Default)]
+pub struct Tail(Arc<Mutex<VecDeque<String>>>);
+
+impl Tail {
+    fn push(&self, line: &str) {
+        let mut lines = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if lines.len() == CRASH_TAIL_LINES {
+            lines.pop_front();
+        }
+        lines.push_back(line.to_owned());
+    }
+
+    /// The lines, oldest first.
+    pub fn lines(&self) -> Vec<String> {
+        let lines = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        lines.iter().cloned().collect()
+    }
+}
+
+/// A handle on the running log thread.
+#[derive(Clone)]
+pub struct LogHandle {
+    tx: SyncSender<writer::Msg>,
+    tail: Tail,
+}
+
+impl LogHandle {
+    /// Waits until every line logged before this call is written, or until
+    /// `timeout` passes. Returns whether it got there. Dropping a guard is
+    /// not a flush to rely on (docs/GOTCHAS.md, "Logging").
+    pub fn flush(&self, timeout: Duration) -> bool {
+        let (ack_tx, ack_rx) = mpsc::sync_channel(1);
+        if self.tx.send(writer::Msg::Flush(ack_tx)).is_err() {
+            return false;
+        }
+        ack_rx.recv_timeout(timeout).is_ok()
+    }
+
+    /// The recent lines a crash report would carry.
+    pub fn tail(&self) -> Tail {
+        self.tail.clone()
+    }
+}
+
+/// Why logging could not start.
+#[derive(Debug, thiserror::Error)]
+pub enum LogError {
+    #[error("can't open the log folder: {0}")]
+    Io(#[from] io::Error),
+    #[error("a global logger is already installed")]
+    AlreadyInstalled,
+}
+
+/// The `tracing` layer that formats lines and hands them to the log thread.
+pub struct CategoryLayer {
+    config: LogConfig,
+    tx: SyncSender<writer::Msg>,
+    tail: Tail,
+    dropped: Arc<AtomicU64>,
+    offset: OffsetSource,
+}
+
+/// Starts the log thread writing into `logs_dir` and returns the layer that
+/// feeds it. Use [`init`] for the process-wide logger; tests install the
+/// layer locally with `tracing::subscriber::with_default`.
+pub fn build(
+    logs_dir: &Path,
+    config: LogConfig,
+    offset: OffsetSource,
+) -> io::Result<(CategoryLayer, LogHandle)> {
+    std::fs::create_dir_all(logs_dir)?;
+    writer::delete_old_logs(logs_dir, config.keep_days)?;
+    let (tx, rx) = mpsc::sync_channel(config.channel_capacity);
+    let dropped = Arc::new(AtomicU64::new(0));
+    let w = writer::Writer::new(
+        logs_dir.to_path_buf(),
+        config.max_file,
+        config.keep_files,
+        Arc::clone(&dropped),
+        Arc::clone(&offset),
+    );
+    std::thread::Builder::new()
+        .name("zenith-log".into())
+        .spawn(move || w.run(rx))?;
+    let tail = Tail::default();
+    let handle = LogHandle {
+        tx: tx.clone(),
+        tail: tail.clone(),
+    };
+    let layer = CategoryLayer {
+        config,
+        tx,
+        tail,
+        dropped,
+        offset,
+    };
+    Ok((layer, handle))
+}
+
+/// Installs the process-wide logger writing into `logs_dir`.
+pub fn init(
+    logs_dir: &Path,
+    config: LogConfig,
+    offset: OffsetSource,
+) -> Result<LogHandle, LogError> {
+    let (layer, handle) = build(logs_dir, config, offset)?;
+    let subscriber = tracing_subscriber::registry().with(layer);
+    tracing::subscriber::set_global_default(subscriber).map_err(|_| LogError::AlreadyInstalled)?;
+    Ok(handle)
+}
+
+impl CategoryLayer {
+    /// The files an event at `level` with `target` goes to.
+    fn destinations(&self, target: &str, level: &Level) -> (Option<Category>, bool) {
+        let own = Category::from_target(target).filter(|&c| self.config.level(c) >= *level);
+        let to_error = own != Some(Category::Error)
+            && self.config.level(Category::Error) >= *level
+            && *level <= Level::WARN;
+        (own, to_error)
+    }
+
+    fn send(&self, category: Category, text: String) {
+        if let Err(TrySendError::Full(_)) = self.tx.try_send(writer::Msg::Line { category, text }) {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// The fields of a span, formatted once when the span is created.
+struct SpanFields(String);
+
+impl<S> Layer<S> for CategoryLayer
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+{
+    fn enabled(&self, metadata: &Metadata<'_>, _ctx: Context<'_, S>) -> bool {
+        if metadata.is_span() {
+            return true;
+        }
+        let (own, to_error) = self.destinations(metadata.target(), metadata.level());
+        own.is_some() || to_error
+    }
+
+    fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, ctx: Context<'_, S>) {
+        let mut fields = FieldText::default();
+        attrs.record(&mut fields);
+        if let Some(span) = ctx.span(id) {
+            span.extensions_mut().insert(SpanFields(fields.rest));
+        }
+    }
+
+    fn on_record(&self, id: &Id, values: &Record<'_>, ctx: Context<'_, S>) {
+        let mut fields = FieldText::default();
+        values.record(&mut fields);
+        if let Some(span) = ctx.span(id)
+            && let Some(existing) = span.extensions_mut().get_mut::<SpanFields>()
+        {
+            existing.0.push_str(&fields.rest);
+        }
+    }
+
+    fn on_event(&self, event: &Event<'_>, ctx: Context<'_, S>) {
+        let meta = event.metadata();
+        let (own, to_error) = self.destinations(meta.target(), meta.level());
+        if own.is_none() && !to_error {
+            return;
+        }
+        let mut fields = FieldText::default();
+        event.record(&mut fields);
+        let mut spans = String::new();
+        if let Some(scope) = ctx.event_scope(event) {
+            for span in scope.from_root() {
+                if let Some(f) = span.extensions().get::<SpanFields>() {
+                    spans.push_str(f.0.trim_start());
+                    spans.push(' ');
+                }
+            }
+        }
+        let ts = LocalTime::new(SystemTime::now(), (self.offset)()).rfc3339();
+        let category = own.map_or(meta.target(), Category::name);
+        let mut line = format!("{ts} {:<5} {category} ", meta.level());
+        if !spans.is_empty() {
+            let _ = write!(line, "[{}] ", spans.trim_end());
+        }
+        line.push_str(&fields.message);
+        line.push_str(&fields.rest);
+        self.tail.push(&line);
+        match (own, to_error) {
+            (Some(c), true) => {
+                self.send(c, line.clone());
+                self.send(Category::Error, line);
+            }
+            (Some(c), false) => self.send(c, line),
+            (None, _) => self.send(Category::Error, line),
+        }
+    }
+}
+
+/// An event's or span's fields as text: the message, then ` key=value` for
+/// the rest.
+#[derive(Default)]
+struct FieldText {
+    message: String,
+    rest: String,
+}
+
+impl Visit for FieldText {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        if field.name() == "message" {
+            self.message.push_str(value);
+        } else {
+            let _ = write!(self.rest, " {}={value}", field.name());
+        }
+    }
+
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        if field.name() == "message" {
+            let _ = write!(self.message, "{value:?}");
+        } else {
+            let _ = write!(self.rest, " {}={value:?}", field.name());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+    use tracing::{error, info, info_span, warn};
+
+    const SCRATCH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/test-scratch");
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::path::absolute(Path::new(SCRATCH))
+            .unwrap()
+            .join(format!("log-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn utc() -> OffsetSource {
+        Arc::new(|| 0)
+    }
+
+    /// Runs `f` with a logger local to this thread writing into `dir`.
+    fn with_logger(dir: &Path, config: LogConfig, f: impl FnOnce()) -> LogHandle {
+        let (layer, handle) = build(dir, config, utc()).unwrap();
+        let subscriber = tracing_subscriber::registry().with(layer);
+        tracing::subscriber::with_default(subscriber, f);
+        assert!(
+            handle.flush(Duration::from_secs(5)),
+            "the log thread never answered"
+        );
+        handle
+    }
+
+    fn read(dir: &Path, name: &str) -> String {
+        fs::read_to_string(dir.join(name)).unwrap_or_default()
+    }
+
+    #[test]
+    fn lines_go_to_their_category_and_warnings_also_to_error() {
+        let dir = scratch("routing");
+        with_logger(&dir, LogConfig::default(), || {
+            info!(target: "activity", "app started");
+            info!(target: "render", "below render's warn level");
+            warn!(target: "render", "backdrop fell back");
+            error!(target: "config", "layout.toml is broken");
+            info!(target: "some_crate::module", "not a category");
+        });
+        let activity = read(&dir, "activity.log");
+        assert!(
+            activity.contains(" INFO  activity app started"),
+            "{activity}"
+        );
+        let render = read(&dir, "render.log");
+        assert!(render.contains("backdrop fell back"), "{render}");
+        assert!(!render.contains("below render"), "{render}");
+        let error = read(&dir, "error.log");
+        assert!(error.contains("WARN  render backdrop fell back"), "{error}");
+        assert!(
+            error.contains("ERROR config layout.toml is broken"),
+            "{error}"
+        );
+        assert!(!error.contains("app started"), "{error}");
+        assert!(!dir.join("supervisor.log").exists());
+        assert!(!activity.contains("not a category") && !error.contains("not a category"));
+    }
+
+    #[test]
+    fn the_line_has_the_timestamp_level_category_span_fields_and_fields() {
+        let dir = scratch("format");
+        with_logger(&dir, LogConfig::default(), || {
+            let span = info_span!("widget", widget = "clock#1");
+            let _entered = span.enter();
+            info!(target: "activity", moved_to = "monitor 1", "widget moved");
+        });
+        let line = read(&dir, "activity.log");
+        let line = line.trim_end();
+        // 2026-12-14T01:02:03.456+00:00 INFO  activity [widget=clock#1] widget moved moved_to=monitor 1
+        assert_eq!(&line[23..29], "+00:00", "{line}");
+        assert!(
+            line[29..]
+                .starts_with(" INFO  activity [widget=clock#1] widget moved moved_to=monitor 1"),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn a_full_file_rolls_over_and_old_files_are_capped() {
+        let dir = scratch("rotate");
+        let config = LogConfig {
+            max_file: 300,
+            keep_files: 2,
+            ..LogConfig::default()
+        };
+        with_logger(&dir, config, || {
+            for i in 0..40 {
+                info!(target: "activity", "line number {i:03} with some padding text");
+            }
+        });
+        assert!(dir.join("activity.log").is_file());
+        assert!(dir.join("activity.1.log").is_file());
+        assert!(dir.join("activity.2.log").is_file());
+        assert!(!dir.join("activity.3.log").exists());
+        for name in ["activity.log", "activity.1.log", "activity.2.log"] {
+            let len = fs::metadata(dir.join(name)).unwrap().len();
+            assert!(len <= 300, "{name} is {len} bytes");
+        }
+        // The newest line is in the live file.
+        assert!(read(&dir, "activity.log").contains("line number 039"));
+    }
+
+    #[test]
+    fn dropped_lines_are_noted_in_the_error_log() {
+        let dir = scratch("dropped");
+        let (layer, handle) = build(&dir, LogConfig::default(), utc()).unwrap();
+        // The layer counts lines it could not queue; pretend three were lost.
+        layer.dropped.store(3, Ordering::Relaxed);
+        assert!(handle.flush(Duration::from_secs(5)));
+        let error = read(&dir, "error.log");
+        assert!(error.contains("WARN  error 3 log lines dropped"), "{error}");
+    }
+
+    #[test]
+    fn flush_returns_only_after_the_line_is_on_disk() {
+        let dir = scratch("flush");
+        let (layer, handle) = build(&dir, LogConfig::default(), utc()).unwrap();
+        let subscriber = tracing_subscriber::registry().with(layer);
+        tracing::subscriber::with_default(subscriber, || {
+            for i in 0..500 {
+                info!(target: "perf", "sample {i}");
+            }
+        });
+        assert!(handle.flush(Duration::from_secs(5)));
+        // No sleep, no retry: the flush is the wait.
+        assert!(read(&dir, "perf.log").contains("sample 499"));
+    }
+
+    #[test]
+    fn the_tail_keeps_the_last_200_lines() {
+        let dir = scratch("tail");
+        let handle = with_logger(&dir, LogConfig::default(), || {
+            for i in 0..250 {
+                info!(target: "activity", "event {i}");
+            }
+        });
+        let tail = handle.tail().lines();
+        assert_eq!(tail.len(), CRASH_TAIL_LINES);
+        assert!(tail[0].ends_with("event 50"), "{}", tail[0]);
+        assert!(tail[199].ends_with("event 249"), "{}", tail[199]);
+    }
+
+    #[test]
+    fn old_logs_are_deleted_at_startup() {
+        let dir = scratch("old");
+        fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("activity.3.log");
+        fs::write(&old, "old").unwrap();
+        let file = fs::File::options().write(true).open(&old).unwrap();
+        file.set_modified(SystemTime::now() - Duration::from_secs(15 * 86_400))
+            .unwrap();
+        drop(file);
+        fs::write(dir.join("notes.txt"), "not a log").unwrap();
+        let _ = build(&dir, LogConfig::default(), utc()).unwrap();
+        assert!(!old.exists());
+        assert!(dir.join("notes.txt").exists());
+    }
+}

@@ -1,0 +1,240 @@
+//! The crash report written by the panic hook (DESIGN §11.3).
+//!
+//! It stays on this machine. The data folder and the exe's folder are
+//! replaced with `<data>` and `<app>`, because the exe's folder is the data
+//! folder's parent and names the user (docs/GOTCHAS.md, "Tray, Startup and
+//! Supervisor").
+
+use std::backtrace::Backtrace;
+use std::fmt::Write as _;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::panic::PanicHookInfo;
+use std::path::{Path, PathBuf};
+use std::time::{Instant, SystemTime};
+
+use crate::time::LocalTime;
+use crate::{OffsetSource, Tail};
+
+/// What the panic hook needs to know, gathered at startup so the hook asks
+/// nothing of the system while the process is falling over.
+pub struct CrashContext {
+    /// The app version, `[workspace.package] version`.
+    pub version: String,
+    /// The Windows version and build, from the platform layer.
+    pub windows: String,
+    /// Where reports go: `<data>/crash`.
+    pub crash_dir: PathBuf,
+    /// The data folder, replaced with `<data>`.
+    pub data_dir: PathBuf,
+    /// The exe's folder, replaced with `<app>`.
+    pub app_dir: PathBuf,
+    pub offset: OffsetSource,
+    pub started: Instant,
+    pub tail: Tail,
+}
+
+/// Installs a panic hook that writes a crash report, then runs the hook that
+/// was there before (which prints the panic in a debug build).
+pub fn install_panic_hook(ctx: CrashContext) {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = write_report(&ctx, info);
+        previous(info);
+    }));
+}
+
+fn write_report(ctx: &CrashContext, info: &PanicHookInfo<'_>) -> io::Result<PathBuf> {
+    let message = info
+        .payload_as_str()
+        .unwrap_or("(a panic without a message)");
+    let location = info
+        .location()
+        .map_or_else(|| "unknown".to_string(), ToString::to_string);
+    let thread = std::thread::current();
+    let text = report_text(
+        ctx,
+        message,
+        &location,
+        thread.name().unwrap_or("unnamed"),
+        &Backtrace::force_capture().to_string(),
+    );
+    fs::create_dir_all(&ctx.crash_dir)?;
+    let now = LocalTime::new(SystemTime::now(), (ctx.offset)());
+    write_new(&ctx.crash_dir, &now.file_stamp(), text.as_bytes())
+}
+
+/// The report, redacted.
+pub(crate) fn report_text(
+    ctx: &CrashContext,
+    message: &str,
+    location: &str,
+    thread: &str,
+    backtrace: &str,
+) -> String {
+    let now = LocalTime::new(SystemTime::now(), (ctx.offset)());
+    let mut text = String::with_capacity(16 * 1024);
+    let _ = writeln!(text, "Zenith Desklet crash report");
+    let _ = writeln!(text, "Version: {}", ctx.version);
+    let _ = writeln!(text, "Windows: {}", ctx.windows);
+    let _ = writeln!(text, "Time: {}", now.rfc3339());
+    let _ = writeln!(text, "Uptime: {:.1} s", ctx.started.elapsed().as_secs_f64());
+    let _ = writeln!(text, "Thread: {thread}");
+    let _ = writeln!(text, "Panic: {message}");
+    let _ = writeln!(text, "Location: {location}");
+    let _ = writeln!(text, "\nBacktrace:\n{backtrace}");
+    let lines = ctx.tail.lines();
+    let _ = writeln!(text, "\nLast {} log lines:", lines.len());
+    for line in &lines {
+        let _ = writeln!(text, "{line}");
+    }
+    redact(&text, &[(&ctx.data_dir, "<data>"), (&ctx.app_dir, "<app>")])
+}
+
+/// Writes `crash/<stamp>.txt`, or `<stamp>-2.txt` and so on if two panics
+/// land in the same second. Never overwrites a report.
+fn write_new(dir: &Path, stamp: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    for n in 1..100 {
+        let name = if n == 1 {
+            format!("{stamp}.txt")
+        } else {
+            format!("{stamp}-{n}.txt")
+        };
+        let path = dir.join(name);
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                file.write_all(bytes)?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::other("100 crash reports in one second"))
+}
+
+/// Replaces every occurrence of each path with its placeholder, ignoring
+/// ASCII case (Windows paths are case-insensitive). Longer paths go first,
+/// so a data folder inside the exe's folder becomes `<data>`, not
+/// `<app>\ZenithDeskletData`.
+pub fn redact(text: &str, paths: &[(&Path, &str)]) -> String {
+    let mut sorted: Vec<(String, &str)> = paths
+        .iter()
+        .map(|(p, placeholder)| {
+            (
+                p.to_string_lossy()
+                    .trim_end_matches(['\\', '/'])
+                    .to_string(),
+                *placeholder,
+            )
+        })
+        .filter(|(p, _)| !p.is_empty())
+        .collect();
+    sorted.sort_by_key(|(p, _)| std::cmp::Reverse(p.len()));
+    let mut out = text.to_string();
+    for (path, placeholder) in sorted {
+        out = replace_ignore_ascii_case(&out, &path, placeholder);
+    }
+    out
+}
+
+fn replace_ignore_ascii_case(haystack: &str, needle: &str, with: &str) -> String {
+    let (h, n) = (haystack.as_bytes(), needle.as_bytes());
+    let mut out = String::with_capacity(haystack.len());
+    let mut start = 0;
+    let mut i = 0;
+    while i + n.len() <= h.len() {
+        if h[i..i + n.len()].eq_ignore_ascii_case(n) {
+            out.push_str(&haystack[start..i]);
+            out.push_str(with);
+            i += n.len();
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    out.push_str(&haystack[start..]);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn ctx(data: &str, app: &str) -> CrashContext {
+        CrashContext {
+            version: "0.0.0".into(),
+            windows: "Windows 10.0.26300".into(),
+            crash_dir: PathBuf::from(data).join("crash"),
+            data_dir: PathBuf::from(data),
+            app_dir: PathBuf::from(app),
+            offset: Arc::new(|| 480),
+            started: Instant::now(),
+            tail: Tail::default(),
+        }
+    }
+
+    #[test]
+    fn the_data_folder_and_the_exe_folder_are_redacted() {
+        let text = r"opened C:\Users\Siti\Tools\Zenith\ZenithDeskletData\layout.toml from c:\users\siti\tools\zenith\ZenithDesklet.exe";
+        let out = redact(
+            text,
+            &[
+                (Path::new(r"C:\Users\Siti\Tools\Zenith"), "<app>"),
+                (
+                    Path::new(r"C:\Users\Siti\Tools\Zenith\ZenithDeskletData\"),
+                    "<data>",
+                ),
+            ],
+        );
+        assert_eq!(
+            out,
+            r"opened <data>\layout.toml from <app>\ZenithDesklet.exe"
+        );
+        assert!(!out.to_lowercase().contains("siti"));
+    }
+
+    #[test]
+    fn the_report_carries_the_facts_and_the_tail_redacted() {
+        let c = ctx(r"D:\Apps\Zenith\ZenithDeskletData", r"D:\Apps\Zenith");
+        c.tail.push(r"2026-12-14T10:00:00.000+08:00 INFO  activity loaded D:\Apps\Zenith\ZenithDeskletData\config.toml");
+        let text = report_text(
+            &c,
+            r"can't open D:\Apps\Zenith\ZenithDeskletData\x",
+            "apps/zenith/src/main.rs:10:5",
+            "main",
+            r"   0: zenith::main at D:\Apps\Zenith\src\main.rs",
+        );
+        for expected in [
+            "Version: 0.0.0",
+            "Windows: Windows 10.0.26300",
+            "+08:00",
+            "Thread: main",
+            r"Panic: can't open <data>\x",
+            "Location: apps/zenith/src/main.rs:10:5",
+            r"zenith::main at <app>\src\main.rs",
+            "Last 1 log lines:",
+            r"loaded <data>\config.toml",
+        ] {
+            assert!(text.contains(expected), "missing {expected:?} in:\n{text}");
+        }
+        assert!(!text.contains(r"D:\Apps"), "{text}");
+    }
+
+    #[test]
+    fn two_reports_in_one_second_do_not_overwrite_each_other() {
+        let dir = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../target/test-scratch"
+        ))
+        .join(format!("crash-same-second-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let a = write_new(&dir, "2026-12-14-100000", b"one").unwrap();
+        let b = write_new(&dir, "2026-12-14-100000", b"two").unwrap();
+        assert_eq!(a, dir.join("2026-12-14-100000.txt"));
+        assert_eq!(b, dir.join("2026-12-14-100000-2.txt"));
+        assert_eq!(fs::read_to_string(a).unwrap(), "one");
+    }
+}
