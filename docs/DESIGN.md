@@ -283,6 +283,8 @@ DWM system backdrops are not used on widgets: they don't apply to layered window
    - *Normal.*
    - *Topmost.*
    - *On desktop.* Bottom-most, and must survive **Win+D** and `Explorer.exe` restarts. Candidates: reparent into the `WorkerW` / `Progman` layer, or handle `WM_WINDOWPOSCHANGING` to stay at `HWND_BOTTOM` and re-show on the shell-hook "show desktop" event.
+
+   *Result (FEAT-0007, ADR-022):* a top-level window kept at `HWND_BOTTOM` through `WM_WINDOWPOSCHANGING` stays under app windows, stays visible through Win+D and Win+M, shows on every virtual desktop and survives an Explorer restart. A layered child of `Progman` or of the wallpaper `WorkerW` is never drawn, so widgets sit above the desktop icons. No show-desktop hook is needed.
 4. **Click-through when locked.** Combine `WS_EX_TRANSPARENT` and `WS_EX_LAYERED`, or return `HTTRANSPARENT` from `WM_NCHITTEST`. Locked widgets ignore the mouse unless **Ctrl** is held, which still allows hover tooltips.
 5. **Multi-monitor and DPI.** Handle `WM_DPICHANGED` when a widget is dragged across monitors. If a monitor disappears, bring the widget back onto a visible monitor.
 6. **Full-screen detection.** Use `SHQueryUserNotificationState` to pause rendering while a game or presentation is running.

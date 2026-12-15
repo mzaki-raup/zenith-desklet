@@ -39,7 +39,7 @@ Last updated: 2026-12-14
 | Command line and `--self-test` | Completed | FEAT-0004 — CI smoke test passes locally on the release exe; console output checked in a real terminal (2026-12-14) |
 | Spike: present path | Completed | FEAT-0005 — `UpdateLayeredWindow` chosen (ADR-020); Windows 10 and a second monitor not checked (2026-12-15) |
 | Spike: acrylic and Mica | Completed | FEAT-0006 — widgets draw both from the wallpaper (ADR-021); Windows 10 not checked (2026-12-15) |
-| Spike: on-desktop z-order | Pending | FEAT-0007 |
+| Spike: on-desktop z-order | Completed | FEAT-0007 — top-level window kept at `HWND_BOTTOM` (ADR-022); Windows 10, a second monitor and a real full-screen game not checked (2026-12-15) |
 | Clock widget (drag, lock, click-through, DPI) | Pending | FEAT-0008 |
 | Tray icon and single instance | Pending | FEAT-0009 |
 | CI skeleton | Pending | Hosting decided (ADR-017); waits for the repositories |

@@ -115,7 +115,7 @@ System Monitor · Log Scroller (Windows Event Log, Zenith's own logs or any log 
 | Risk | Mitigation |
 |------|------------|
 | Acrylic or Mica may conflict with per-pixel transparent windows | Prototyped in **M0**: system backdrops don't show on widget windows, so widgets draw both from the wallpaper (ADR-021, [DESIGN.md §5.1](DESIGN.md#51-backgrounds)). |
-| "Pin to desktop" behaviour (surviving Win+D, Explorer restarts) | Prototype in M0 and fall back to the bottom-most z-order. |
+| "Pin to desktop" behaviour (surviving Win+D, Explorer restarts) | Prototyped in **M0**: a top-level window kept at the bottom survives both; reparenting into the desktop draws nothing (ADR-022). |
 | Shared skins become a malware vector | No native code. Script sandbox, permission manifest and an import confirmation dialog ([DESIGN.md §6.5](DESIGN.md#65-security-model)). |
 | Portable folder isn't writable (for example under `Program Files`) | Detect at startup with a probe write, show a clear error naming the folder, and exit without touching anything. No fallback location, so portability never breaks silently ([DESIGN.md §8.1](DESIGN.md#81-location-resolution-at-startup)). |
 | The supervisor restarts a broken skin forever | Crash-loop detection: 3 crashes in 2 min → safe mode with the suspect skin or widget named. |

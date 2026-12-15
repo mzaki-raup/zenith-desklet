@@ -217,14 +217,15 @@ owner asked for ahead of it on 2026-12-14.
 - **Notes:** Windows 10 is supported (ADR-018), so its behaviour is part of this spike; it is checked only if a Windows 10 machine or VM is available, otherwise recorded as not checked. Checked 2026-12-15 on Windows 11 26300 (examples `spike_backdrop`, `spike_wallcrop`). Acrylic, Mica and Tabbed showed a flat fill in every variant (inactive, active, framed, non-tool); the owner looked and confirmed that only the undocumented accent blur blurs. Windows' own Mica also looked flat on this machine, so a machine where Mica renders was not observed. Fallbacks tried: the translucent solid (FEAT-0005's disc) and the blurred wallpaper crop, which matched the wallpaper over light and dark, re-cropped after a drag, rebuilt in 5–17 ms and idled at 1.7 MB. Chosen: the crop (ADR-021). "Test" is the measurements and the owner's look, recorded in ADR-021; the spikes have no unit tests. Not checked: Windows 10.
 
 ### FEAT-0007 · Spike: "on desktop" z-order that survives Win+D and an Explorer restart
-- **State:** Pending · **Spec:** docs/DESIGN.md §5.2 (spike 3) · **Milestone:** M0
+- **State:** Completed · **Spec:** docs/DESIGN.md §5.2 (spike 3) · **Milestone:** M0
 - **Depends on:** FEAT-0005
-- [ ] Try the `WorkerW` / `Progman` layer, and `HWND_BOTTOM` with `WM_WINDOWPOSCHANGING` plus the shell "show desktop" event
-- [ ] Each tried against Win+D, Win+M, Explorer restart, a full-screen app, and a second virtual desktop
-- [ ] Test: the behaviour table, recorded in the ADR
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: each case done by hand
-- [ ] Docs: ADR in DECISIONS · DESIGN §5.2 · CHANGELOG · CHECKLIST
+- [x] Try the `WorkerW` / `Progman` layer, and `HWND_BOTTOM` with `WM_WINDOWPOSCHANGING` plus the shell "show desktop" event
+- [x] Each tried against Win+D, Win+M, Explorer restart, a full-screen app, and a second virtual desktop
+- [x] Test: the behaviour table, recorded in the ADR
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: each case done by hand
+- [x] Docs: ADR in DECISIONS · DESIGN §5.2 · CHANGELOG · CHECKLIST
+- **Notes:** Checked 2026-12-15 on Windows 11 26300, one monitor at 100 %, with example `spike_zorder` (modes `bottom`, `owned`, `progman`, `workerw`, `normal`, and `--cover` for a monitor-sized window standing in for a full-screen app). The table is in ADR-022. The shell "show desktop" event was not built: the top-level widget stayed visible through Win+D without it. Explorer was restarted once, with the owner's OK; on the first Win+D after it the widgets vanished from the screen for a while and came back by themselves, not reproduced. Not checked: Windows 10, a second monitor, a real full-screen game.
 
 ### FEAT-0008 · A clock widget on the desktop: drag, lock, click-through, per-monitor DPI
 - **State:** Pending · **Spec:** docs/DESIGN.md §5.2, §5.3 · **Milestone:** M0
