@@ -1,5 +1,7 @@
 # Zenith Desklet
 
+<img src="assets/icon/png/zenithdesklet-128.png" alt="Zenith Desklet icon" width="128" height="128">
+
 Zenith Desklet is a portable, lightweight desktop-widget engine for Windows,
 written in Rust. It puts skinnable widgets on your desktop — system monitor,
 clock, calendar, weather, prayer times, disk space, network, battery, volume,

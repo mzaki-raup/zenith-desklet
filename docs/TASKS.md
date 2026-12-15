@@ -125,7 +125,7 @@ Refs: FEAT-0005
 
 ```
 Version : v0.0.1
-Features : FEAT-0012
+Features : FEAT-0013
 Bugs : BUG-0001
 Change Request : CR-0002
 ```
@@ -274,6 +274,18 @@ owner asked for ahead of it on 2026-12-14.
 - [ ] App: `target/release/ZenithDesklet.exe --version`, and Task Manager shows `ZenithDesklet.exe`
 - [x] Docs: DESIGN §1, §3, §10 · rules · spec · scripts · CHANGELOG
 - **Notes:** The single-instance mutex stays `Local\ZenithDesklet`, and the data folder stays `ZenithDeskletData`.
+
+### FEAT-0012 · The app icon in every size it is used at
+- **State:** Completed · **Spec:** .claude/rules/build-and-run.md (Assets) · **Milestone:** M0
+- **Branch:** feat/m0-platform-spikes
+- **Source:** owner request, 2026-12-14 (master `assets/icon/zenithdesklet.png`, 512×512 RGBA)
+- [x] `scripts/generate-icons.ps1` regenerates every size from the master; sizes are never edited by hand
+- [x] `assets/icon/ZenithDesklet.ico`: 16, 20, 24, 32, 40, 48, 64, 96, 128, 256 for the exe and the tray (16 DIP at 100–250 %)
+- [x] `assets/icon/png/zenithdesklet-<n>.png`, 16–512, for the settings window and the README
+- [x] README shows the 128 px icon
+- [x] App: every size looked at on a light and a dark background, enlarged
+- [x] Docs: README · CHANGELOG
+- **Notes:** Checked 2026-12-14. Edges are clean on both backgrounds. At 16–24 px the illustration reads as a colourful tile, not as widgets; a simpler small-size master would need the owner's artwork. The icon goes into the exe and the tray with FEAT-0009, which needs a resource step in the build.
 
 ---
 

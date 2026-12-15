@@ -100,4 +100,6 @@ its [README](../../assets/fonts/README.md) lists every font, its licence and
 its SHA-256, and how to add one. `skins/zenith-nova/` is the built-in skin source, embedded
 into the exe at build time and extracted to `ZenithDeskletData/skins/` on first
 run. Generated sizes of an icon are regenerated from the master by a script,
-never edited by hand.
+never edited by hand: the app icon's master is `assets/icon/zenithdesklet.png`
+(512×512), and `scripts/generate-icons.ps1` writes `assets/icon/ZenithDesklet.ico`
+and `assets/icon/png/` from it (ImageMagick 7).
