@@ -205,15 +205,16 @@ owner asked for ahead of it on 2026-12-14.
 - **Notes:** Checked 2026-12-15 with release builds of `spike_layered` and `spike_dcomp` (examples in `zenith-platform-win`). Measured: 1.4 MB vs 16.7 MB private working set, CPU 0.005 % vs 0.002 %, GPU 0 vs 3.7 MB shared. Seen: identical over dark and light wallpaper, no edge fringe; both drag, survive Win+D and Win+M, and redraw sharp at 150 % and back at 100 % while running. Not checked: Windows 10, a second monitor. "Test" is the measurement script run, recorded in ADR-020; the spikes have no unit tests.
 
 ### FEAT-0006 · Spike: acrylic and Mica on a small borderless, non-activated window
-- **State:** Pending · **Spec:** docs/DESIGN.md §5.1, §5.2 (spike 2) · **Milestone:** M0
+- **State:** Completed · **Spec:** docs/DESIGN.md §5.1, §5.2 (spike 2) · **Milestone:** M0
+- **Branch:** feat/m0-platform-spikes
 - **Depends on:** FEAT-0005
-- [ ] `DWMWA_SYSTEMBACKDROP_TYPE` with `DWMSBT_TRANSIENTWINDOW` and `DWMSBT_MAINWINDOW` on a captionless, never-activated popup
-- [ ] Check whether the backdrop shows while inactive; try the fallbacks (translucent solid, a cached blurred wallpaper crop)
-- [ ] Test: what rendered on which Windows build, recorded in the ADR
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: each backdrop seen on screen, active and inactive
-- [ ] Docs: ADR in DECISIONS · DESIGN §5.1 · CHANGELOG · CHECKLIST
-- **Notes:** Windows 10 is supported (ADR-018), so its behaviour is part of this spike; it is checked only if a Windows 10 machine or VM is available, otherwise recorded as not checked.
+- [x] `DWMWA_SYSTEMBACKDROP_TYPE` with `DWMSBT_TRANSIENTWINDOW` and `DWMSBT_MAINWINDOW` on a captionless, never-activated popup
+- [x] Check whether the backdrop shows while inactive; try the fallbacks (translucent solid, a cached blurred wallpaper crop)
+- [x] Test: what rendered on which Windows build, recorded in the ADR
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: each backdrop seen on screen, active and inactive
+- [x] Docs: ADR in DECISIONS · DESIGN §5.1 · CHANGELOG · CHECKLIST
+- **Notes:** Windows 10 is supported (ADR-018), so its behaviour is part of this spike; it is checked only if a Windows 10 machine or VM is available, otherwise recorded as not checked. Checked 2026-12-15 on Windows 11 26300 (examples `spike_backdrop`, `spike_wallcrop`). Acrylic, Mica and Tabbed showed a flat fill in every variant (inactive, active, framed, non-tool); the owner looked and confirmed that only the undocumented accent blur blurs. Windows' own Mica also looked flat on this machine, so a machine where Mica renders was not observed. Fallbacks tried: the translucent solid (FEAT-0005's disc) and the blurred wallpaper crop, which matched the wallpaper over light and dark, re-cropped after a drag, rebuilt in 5–17 ms and idled at 1.7 MB. Chosen: the crop (ADR-021). "Test" is the measurements and the owner's look, recorded in ADR-021; the spikes have no unit tests. Not checked: Windows 10.
 
 ### FEAT-0007 · Spike: "on desktop" z-order that survives Win+D and an Explorer restart
 - **State:** Pending · **Spec:** docs/DESIGN.md §5.2 (spike 3) · **Milestone:** M0

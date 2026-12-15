@@ -41,9 +41,10 @@ This rule keeps the settings preview honest.
 
 - Solid, transparent, image, acrylic and Mica (DESIGN §5.1). Every built-in
   widget must be readable on each, over a light and a dark wallpaper.
-- Acrylic and Mica degrade on Windows 10 (acrylic → translucent solid) and on
-  failure. The fallback is logged in the `render` category and shown in
-  settings, never silent.
+- Acrylic and Mica are a blurred crop of the wallpaper drawn by the renderer,
+  on Windows 10 and 11 alike (ADR-021). When the crop fails they fall back to a
+  translucent solid, logged in the `render` category and shown in settings,
+  never silent.
 
 ## Redraw cost
 

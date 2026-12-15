@@ -76,7 +76,7 @@ rather than writing anywhere else.
 ## Requirements (planned)
 
 - Windows 11 22H2 or later for the full feature set; Windows 10 1903 or later
-  is supported too, with simpler effects (no Mica).
+  is supported too.
 - English only.
 - x64.
 

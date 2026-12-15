@@ -262,10 +262,10 @@ Each widget is a top-level `HWND` with:
 | **Transparent** | Per-pixel alpha (see the present-path spike below) | 10, 11 |
 | **Solid** | The renderer draws a rounded rectangle at user opacity | 10, 11 |
 | **Image** | The renderer draws an image with fit/fill and tint | 10, 11 |
-| **Acrylic** | Win 11: `DwmSetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW)`. Win 10: falls back to a translucent solid. | 11 (10 degraded) |
-| **Mica** | `DWMSBT_MAINWINDOW` / `DWMSBT_TABBEDWINDOW` | 11 only |
+| **Acrylic** | The renderer draws a blurred, darkened crop of the wallpaper behind the widget, cached and rebuilt after a move or a wallpaper change (ADR-021). If the crop fails: a translucent solid, logged and shown in Settings. | 10, 11 |
+| **Mica** | As acrylic, with a stronger blur and a lighter tint (ADR-021). | 10, 11 |
 
-Corners use `DWMWA_WINDOW_CORNER_PREFERENCE` on Win 11, and the renderer draws them otherwise.
+DWM system backdrops are not used on widgets: they don't apply to layered windows, and a never-activated popup showed them as a flat fill (FEAT-0006). The renderer draws the corners, since `DWMWA_WINDOW_CORNER_PREFERENCE` doesn't apply to layered windows either.
 
 ### 5.2 Prototype spikes (M0), all **⚗ SPIKE**
 
@@ -277,6 +277,8 @@ Corners use `DWMWA_WINDOW_CORNER_PREFERENCE` on Win 11, and the renderer draws t
 
    *Result (FEAT-0005, ADR-020):* (a). One widget costs 1.4 MB with (a) and 16.7 MB with (b), and the two look the same. Acrylic and Mica are left to spike 2.
 2. **Acrylic and Mica on a small, borderless, non-activated popup.** Check whether DWM backdrops render on windows without a caption that never become active. Acrylic may only show while active. Fallback: Win 10-style translucent solid, or a blurred wallpaper crop rendered by us (a cached snapshot of the wallpaper behind the widget's rectangle).
+
+   *Result (FEAT-0006, ADR-021):* the system backdrops showed as a flat fill on the popup, active or not; the blurred wallpaper crop works, costs 1.7 MB and is chosen for both modes on Windows 10 and 11.
 3. **Z-order modes.**
    - *Normal.*
    - *Topmost.*

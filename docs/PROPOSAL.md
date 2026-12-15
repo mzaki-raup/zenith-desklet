@@ -49,8 +49,8 @@ Zenith Desklet keeps the good part, a skinnable widget engine driven by data, an
 
 ## 5. Target platform
 
-- **Windows 11 22H2+**: full feature set, including Mica, `DWMSBT_*` system backdrops and rounded corners.
-- **Windows 10 1903+**: **supported in v1** (owner's decision, ADR-018), with degraded effects. Mica falls back to acrylic, which falls back to a translucent solid. Every built-in widget must work and stay readable there.
+- **Windows 11 22H2+**: full feature set.
+- **Windows 10 1903+**: **supported in v1** (owner's decision, ADR-018). Widgets draw acrylic and Mica themselves from the wallpaper (ADR-021), so they look the same as on Windows 11. Every built-in widget must work and stay readable there.
 - x64 first. ARM64 is a build target after M2.
 
 ## 6. Users
@@ -114,7 +114,7 @@ System Monitor · Log Scroller (Windows Event Log, Zenith's own logs or any log 
 
 | Risk | Mitigation |
 |------|------------|
-| Acrylic or Mica may conflict with per-pixel transparent windows | Prototype in **M0** before committing to a renderer ([DESIGN.md §5](DESIGN.md#5-windows-platform-layer)). |
+| Acrylic or Mica may conflict with per-pixel transparent windows | Prototyped in **M0**: system backdrops don't show on widget windows, so widgets draw both from the wallpaper (ADR-021, [DESIGN.md §5.1](DESIGN.md#51-backgrounds)). |
 | "Pin to desktop" behaviour (surviving Win+D, Explorer restarts) | Prototype in M0 and fall back to the bottom-most z-order. |
 | Shared skins become a malware vector | No native code. Script sandbox, permission manifest and an import confirmation dialog ([DESIGN.md §6.5](DESIGN.md#65-security-model)). |
 | Portable folder isn't writable (for example under `Program Files`) | Detect at startup with a probe write, show a clear error naming the folder, and exit without touching anything. No fallback location, so portability never breaks silently ([DESIGN.md §8.1](DESIGN.md#81-location-resolution-at-startup)). |

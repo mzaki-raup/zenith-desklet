@@ -389,6 +389,11 @@ and the M0 spikes record Windows 10 results. This machine runs Windows 11, so
 Windows 10 checks need a Windows 10 machine or VM; until one is available they
 are recorded as **not made**, never implied.
 
+**Amended 2026-12-15 (FEAT-0006).** Widgets draw acrylic and Mica themselves
+from the wallpaper (ADR-021), so Windows 10 gets the same backgrounds as
+Windows 11; the degraded path is now only the failure fallback, a translucent
+solid.
+
 ---
 
 ## ADR-019 · The libraries M0 adds
@@ -462,6 +467,70 @@ RGBA→BGRA copy; `zenith-render` keeps drawing into a premultiplied `tiny-skia`
 pixmap. Only the DirectComposition device's fixed cost was measured, not what a
 second window adds; it is moot unless FEAT-0006 brings DirectComposition back.
 Not checked: Windows 10 (no machine, ADR-018) and a second monitor. Found on
-the way, for the z-order spike (FEAT-0007): another process can minimize a
-widget window (`ShowWindow`), and a new widget window opens above other
+the way, for the z-order spike (FEAT-0007): both widget windows ended up
+minimized while the screenshot tool hid windows it had not been allowed to
+show (by what call was not seen), and a new widget window opens above other
 apps' windows, so neither "on desktop" nor "can't be minimized" comes free.
+FEAT-0007 allows its spike windows in the screenshot tool before testing, so
+the tool's own hiding isn't taken for a z-order failure.
+
+---
+
+## ADR-021 · Acrylic and Mica on widgets are drawn by us from the wallpaper
+
+**Status:** Proposed · **Milestone:** M0 · **Date:** 2026-12-15
+
+**Context.** DESIGN §5.1 planned acrylic and Mica through DWM system backdrops
+(`DWMWA_SYSTEMBACKDROP_TYPE`). A widget window is a small captionless popup
+that never becomes active, and ADR-020 made it a layered window, which DWM
+backdrops don't apply to at all. The FEAT-0006 spike checked whether a
+non-layered popup would get them.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **A blurred, tinted crop of the wallpaper behind the widget, drawn by `zenith-render` into the layered window** | Looks like acrylic on every widget, active or not, on Windows 10 and 11 alike; keeps one present path (ADR-020); 1.7 MB idle | Blurs only the wallpaper, not windows behind the widget; must follow wallpaper changes, styles and monitors |
+| DWM system backdrop (`DWMSBT_TRANSIENTWINDOW`, `MAINWINDOW`, `TABBEDWINDOW`) on a non-layered popup | The system's own material | Flat fill on a never-activated popup in every variant tried; needs a second present path; Windows 11 only |
+| `SetWindowCompositionAttribute` accent blur | Blurs while inactive, on Windows 10 too | Undocumented; can change or vanish in any Windows update |
+
+**Measured** (2026-12-15, Windows 11 26300, examples `spike_backdrop` and
+`spike_wallcrop` in `zenith-platform-win`):
+
+- Every DWM call returns OK, and a popup with its frame extended into the
+  client area composites client alpha drawn with `BitBlt` (mode `none` is
+  clear glass).
+- Acrylic, Mica and Tabbed show as a flat grey or black fill while the popup
+  is inactive, and also when it is active, framed or not a tool window. The
+  owner looked at the screen and confirmed that only the accent blur blurs.
+  Windows' own Mica (Notepad's and Settings' title bars) also looked flat on
+  this machine, with transparency effects on and Energy saver off, so how a
+  machine where Mica does render treats these popups was not observed.
+- The wallpaper crop: the wallpaper decoded with WIC (no new dependency),
+  stretched to the monitor, cropped to the widget, blurred (three box passes,
+  radius 1/12 of the size), darkened 55 %, clipped to a rounded rectangle.
+  Rebuilt in 5–17 ms, only at start and after a drag; 1.7 MB private working
+  set idle (2.2 MB right after the decode), CPU 0.003 %. It matched the
+  wallpaper behind it over a light and a dark area and re-cropped after a drag.
+
+**Decision.** A widget's Acrylic and Mica backgrounds are a blurred, tinted
+crop of the wallpaper behind it, drawn by `zenith-render` and presented
+through the layered window like every other background. Mica uses a stronger
+blur and a lighter tint than Acrylic. If the crop fails (no wallpaper, an
+unreadable file, a solid-colour desktop), the widget falls back to a
+translucent solid, logged in `render` and shown in Settings. The settings app
+is an ordinary activated window and may still use the system Mica.
+
+**Consequences.**
+
+- Windows 10 gets the same acrylic and Mica as Windows 11, which amends
+  ADR-018's "Mica falls back to acrylic, acrylic to a translucent solid".
+- Window corners are drawn by the renderer on both versions:
+  `DWMWA_WINDOW_CORNER_PREFERENCE` doesn't apply to layered windows.
+- To build in M1: every wallpaper style (fill, fit, stretch, tile, center,
+  span), a different wallpaper per monitor (`IDesktopWallpaper`), a new crop
+  on `WM_SETTINGCHANGE` with `SPI_SETDESKWALLPAPER` (slideshows included), a
+  solid-colour desktop, and the decode on a worker thread, never the UI thread.
+- Other windows behind a widget are not blurred; on the desktop layer only the
+  wallpaper is behind it, which is where widgets live.
+- Not checked: Windows 10 (no machine, ADR-018).
