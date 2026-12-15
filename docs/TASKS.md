@@ -217,7 +217,7 @@ owner asked for ahead of it on 2026-12-14.
 - **Notes:** Windows 10 is supported (ADR-018), so its behaviour is part of this spike; it is checked only if a Windows 10 machine or VM is available, otherwise recorded as not checked. Checked 2026-12-15 on Windows 11 26300 (examples `spike_backdrop`, `spike_wallcrop`). Acrylic, Mica and Tabbed showed a flat fill in every variant (inactive, active, framed, non-tool); the owner looked and confirmed that only the undocumented accent blur blurs. Windows' own Mica also looked flat on this machine, so a machine where Mica renders was not observed. Fallbacks tried: the translucent solid (FEAT-0005's disc) and the blurred wallpaper crop, which matched the wallpaper over light and dark, re-cropped after a drag, rebuilt in 5–17 ms and idled at 1.7 MB. Chosen: the crop (ADR-021). "Test" is the measurements and the owner's look, recorded in ADR-021; the spikes have no unit tests. Not checked: Windows 10.
 
 ### FEAT-0007 · Spike: "on desktop" z-order that survives Win+D and an Explorer restart
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §5.2 (spike 3) · **Milestone:** M0
+- **State:** Completed · **Spec:** docs/DESIGN.md §5.2 (spike 3) · **Milestone:** M0
 - **Depends on:** FEAT-0005
 - [ ] Try the `WorkerW` / `Progman` layer, and `HWND_BOTTOM` with `WM_WINDOWPOSCHANGING` plus the shell "show desktop" event
 - [x] Each tried against Win+D, Win+M, Explorer restart, a full-screen app, and a second virtual desktop
@@ -226,9 +226,10 @@ owner asked for ahead of it on 2026-12-14.
 - [x] App: each case done by hand
 - [x] Docs: ADR in DECISIONS · DESIGN §5.2 · CHANGELOG · CHECKLIST
 - **Notes:** Checked 2026-12-15 on Windows 11 26300, one monitor at 100 %, with example `spike_zorder` (modes `bottom`, `owned`, `progman`, `workerw`, `normal`, and `--cover` for a monitor-sized window standing in for a full-screen app). The table is in ADR-022. The first box stays open: the `WorkerW`/`Progman` layer and `HWND_BOTTOM` were tried, the shell "show desktop" event was not built, because the widgets stayed visible through Win+D without it. The first round sent the `WorkerW` message in every mode; a second round without it found `HWND_BOTTOM` once below `Progman`, so the decision is a window owned by `Progman`. Explorer was restarted twice, each time with the owner's OK. Once, after the first restart, all widgets vanished for a while on Win+D and came back; cause unknown, not seen again. Not checked: Windows 10, a second monitor, a real full-screen game.
+  Closed by the owner on 2026-12-15 with the first box still open: the shell "show desktop" event was never built or tried. If on-desktop widgets vanish on Win+D in M1's long sessions, ADR-022's `EVENT_SYSTEM_FOREGROUND` fallback is the next step.
 
 ### FEAT-0008 · A clock widget on the desktop: drag, lock, click-through, per-monitor DPI
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §5.2, §5.3 · **Milestone:** M0
+- **State:** Completed · **Spec:** docs/DESIGN.md §5.2, §5.3 · **Milestone:** M0
 - **Depends on:** FEAT-0005, FEAT-0007
 - [x] A borderless widget window showing the time, drawn with `tiny-skia` + `cosmic-text` and the bundled JetBrains Mono Nerd Font
 - [x] Redraws once a second, aligned to the second boundary, and at no other time
@@ -240,7 +241,7 @@ owner asked for ahead of it on 2026-12-14.
 - [x] Docs: DESIGN §5 · README status · CHANGELOG · CHECKLIST
 - **Notes:**
   - App (2026-12-15, release build, one 1920×1080 monitor): 1.6 MB private working set and 47 ms of CPU in 60 s idle. The clock's own pixels (PrintWindow) showed it ticking in Windows' 12-hour format with the locale's PM. Started at (5000, −400), it was brought to (1711, 0). A sent `WM_SETTINGCHANGE "intl"` re-read the format; a sent `WM_TIMECHANGE` redrew. The owner checked by hand and reported all working: drag and snap, Alt for freeform, the menu closing on a click away and on Esc, lock, click-through with Ctrl, Z-order, Exit, and 150 % scaling.
-  - The DPI box stays open: there is one monitor, so `WM_DPICHANGED` was exercised by a scaling change, not by a drag across monitors, and bring-back by an off-screen start, not by unplugging a monitor. Neither cross-monitor check could be made on this machine.
+  - The DPI box stays open: there is one monitor, so `WM_DPICHANGED` was exercised by a scaling change, not by a drag across monitors, and bring-back by an off-screen start, not by unplugging a monitor. Neither cross-monitor check could be made on this machine. Closed by the owner on 2026-12-15 with this box still open; both checks wait for a machine with a second monitor.
   - The widget reads the clock on its own timer until M1's bus and scheduler; Exit in its menu is temporary and moves to the tray in FEAT-0009; its position, lock and z-order are not saved until `layout.toml` (M1); `[snap]` is not read from `config.toml` until M1.
   - `RUSTSEC-2026-0192` (ttf-parser unmaintained, through cosmic-text 0.19) is ignored in `deny.toml` until M3, by the owner's choice: until skins can bring fonts, only the bundled, hash-checked fonts are parsed (ADR-019).
 
