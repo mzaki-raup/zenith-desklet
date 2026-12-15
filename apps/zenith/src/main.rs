@@ -14,7 +14,7 @@ mod startup;
 use std::process::ExitCode;
 
 use cli::Mode;
-use zenith_platform_win::console;
+use zenith_platform_win::{console, instance};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -42,14 +42,26 @@ fn main() -> ExitCode {
             console::attach_parent_console();
             self_test::run(args.data_dir.as_deref())
         }
-        Mode::Host => match startup::start(args.data_dir.as_deref()) {
-            Ok(started) => {
-                let code = host::run();
-                started.finish();
-                code
+        Mode::Host => {
+            // Claimed before logging starts, so a second copy never writes
+            // to the first one's logs; held until the host returns.
+            let _instance = match instance::SingleInstance::claim(instance::MUTEX_NAME) {
+                Ok(Some(guard)) => guard,
+                Ok(None) => {
+                    instance::hand_over();
+                    return ExitCode::SUCCESS;
+                }
+                Err(e) => return startup::refuse(&format!("can't check for a running copy: {e}")),
+            };
+            match startup::start(args.data_dir.as_deref()) {
+                Ok(started) => {
+                    let code = host::run(&started.data);
+                    started.finish();
+                    code
+                }
+                Err(message) => startup::refuse(&message),
             }
-            Err(message) => startup::refuse(&message),
-        },
+        }
         #[cfg(debug_assertions)]
         Mode::DebugPanic => match startup::start(args.data_dir.as_deref()) {
             Ok(_started) => panic!("forced by --debug-panic to check the crash report"),

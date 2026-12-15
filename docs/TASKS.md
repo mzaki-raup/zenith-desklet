@@ -246,15 +246,22 @@ owner asked for ahead of it on 2026-12-14.
   - `RUSTSEC-2026-0192` (ttf-parser unmaintained, through cosmic-text 0.19) is ignored in `deny.toml` until M3, by the owner's choice: until skins can bring fonts, only the bundled, hash-checked fonts are parsed (ADR-019).
 
 ### FEAT-0009 · The tray icon and a single instance
-- **State:** Pending · **Spec:** docs/DESIGN.md §5.3, §11.3 · **Milestone:** M0
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §5.3, §11.3 · **Milestone:** M0
 - **Depends on:** FEAT-0008
-- [ ] `tray-icon` + `muda`: Show/Hide all, Lock all, Exit
-- [ ] Named mutex `Local\ZenithDesklet`; a second launch hands over to the first instead of starting
+- [x] `tray-icon` + `muda`: Show/Hide all, Lock all, Exit
+- [x] Named mutex `Local\ZenithDesklet`; a second launch hands over to the first instead of starting
 - [ ] A dead run's tray icon is removed on the next start without relying on a GUID tied to the exe's path
-- [ ] Test: the single-instance guard (tests that claim it take turns)
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: the menu works; a second launch doesn't add a second icon; after killing the process the old icon is gone on the next start
-- [ ] Docs: DESIGN §5.3 · README · CHANGELOG · CHECKLIST
+- [x] Test: the single-instance guard (tests that claim it take turns)
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: the menu works; a second launch doesn't add a second icon; after killing the process the old icon is gone on the next start
+- [x] Docs: DESIGN §5.3 · README · CHANGELOG · CHECKLIST
+- **Notes:**
+  - Checked 2026-12-15 (release build, `--data-dir ./tmp-data`): the exe carries the app icon (resource 1, `apps/zenith/zenith.rc`). A second launch exits 0 and the first logs `HandedOver`; the notification area, listed through UI Automation, held one Zenith Desklet button. 1.9 MB private working set idle with the clock and the tray. The owner checked the tray menu by hand; the log shows Hide All, Show All, Lock All, Unlock All and Exit.
+  - Unlock All was added at the owner's request: the item reads Unlock All once every widget is locked (DESIGN §5.3).
+  - The tests claim mutexes with a name of their own per process and test, so they don't need to take turns and a running copy never collides with them.
+  - The dead-icon box stays open. The tray records its window and icon id in `session/state.toml` and sends `NIM_DELETE` for them on the next start. On this machine Explorer dropped a killed run's icon by itself within a second (UI Automation: one button running, none after the kill, one after the restart), so the next start logged "already gone" and the removal itself never ran against a real leftover. This taskbar runs Windhawk mods, so stock Windows 11 and Windows 10 may still leave the icon; not checked.
+  - `tray-icon` 0.24 gives the icon id 2, not 1 (the builder spends the counter's first value); the tray finds its id with `NIM_MODIFY` instead of assuming it.
+  - The host does not exit on a polite close request (`taskkill` without `/F` left it running). Logoff and shutdown as clean exits are DESIGN §11.3 work for M1.
 
 ### FEAT-0010 · CI/CD on Forgejo and the GitHub mirror
 - **State:** In-Progress · **Spec:** docs/specs/ci-cd-and-releases.md · **Milestone:** M0

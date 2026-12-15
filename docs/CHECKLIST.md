@@ -42,7 +42,7 @@ Last updated: 2026-12-14
 | Spike: on-desktop z-order | Completed | FEAT-0007 — closed by the owner (2026-12-15) with the shell "show desktop" hook not built (not needed so far); top-level window owned by `Progman`, kept at the bottom (ADR-022); Windows 10, a second monitor and a real full-screen game not checked (2026-12-15) |
 | Drag snapping | Completed | FEAT-0013 — grid, work-area edges and widgets, with gaps, tried on `spike_snap`; Alt-drag checked by the owner (2026-12-15); `config.toml` reading waits for M1's config model |
 | Clock widget (drag, lock, click-through, DPI) | Completed | FEAT-0008 — closed by the owner (2026-12-15); 1.6 MB and ~0 % CPU idle; drag, lock, click-through with Ctrl, z-order and 150 % scaling checked by the owner (2026-12-15); a drag across monitors and an unplugged monitor not checked: one monitor here |
-| Tray icon and single instance | Pending | FEAT-0009 |
+| Tray icon and single instance | In-Progress | FEAT-0009 — menu checked by the owner; second launch hands over, one tray button; idle 1.9 MB (2026-12-15); removing a killed run's icon not exercised: Explorer here drops it by itself |
 | CI skeleton | Pending | Hosting decided (ADR-017); waits for the repositories |
 
 ## M1 — Engine core, system widgets, session restore and supervisor

@@ -18,24 +18,23 @@ use windows::Win32::Graphics::Gdi::{
     MONITORINFO, MonitorFromRect, ReleaseDC, SelectObject,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
-};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     DestroyWindow, DispatchMessageW, FindWindowW, GWL_EXSTYLE, GWLP_HWNDPARENT, GetCursorPos,
     GetMessageW, GetWindowLongPtrW, GetWindowRect, HC_ACTION, HHOOK, HTCAPTION, HTCLIENT,
     HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED,
-    MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, MSLLHOOKSTRUCT, PBT_APMRESUMEAUTOMATIC,
-    PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SC_MINIMIZE,
+    MF_GRAYED, MF_POPUP, MF_STRING, MSG, MSLLHOOKSTRUCT, PBT_APMRESUMEAUTOMATIC, PostMessageW,
+    PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SC_MINIMIZE, SW_HIDE,
     SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
     SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, TPM_RETURNCMD,
     TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx,
-    UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_MOUSEMOVE, WM_MOVING, WM_NCHITTEST, WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST,
-    WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING,
-    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS, WM_APP, WM_DESTROY, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_MOUSEMOVE, WM_MOVING, WM_NCHITTEST, WM_NCRBUTTONUP, WM_NULL,
+    WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER,
+    WM_WINDOWPOSCHANGING, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{PCWSTR, Result, w};
 
@@ -108,15 +107,60 @@ pub enum WidgetEvent {
     Locked(bool),
     ClickThrough(bool),
     ZOrder(ZOrder),
+    /// Shown or hidden from outside (the tray, a second launch).
+    Visible(bool),
+    /// The user launched the exe again; it handed over to this copy.
+    HandedOver,
+}
+
+/// What the tray (or anything else on this thread) can ask of the widgets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WidgetCommand {
+    Show,
+    Hide,
+    LockAll,
+    UnlockAll,
+    Exit,
+}
+
+impl WidgetCommand {
+    fn code(self) -> usize {
+        match self {
+            Self::Show => 1,
+            Self::Hide => 2,
+            Self::LockAll => 3,
+            Self::Exit => 4,
+            Self::UnlockAll => 5,
+        }
+    }
+}
+
+/// Queues `command` for the widget window on this thread. `false` if there
+/// is none (it has not been created yet, or it has closed).
+pub fn post(command: WidgetCommand) -> bool {
+    let hwnd = HWND(WINDOW.get() as *mut _);
+    if hwnd.is_invalid() {
+        return false;
+    }
+    // SAFETY: a message with no pointers in it, to our own window.
+    unsafe {
+        PostMessageW(
+            Some(hwnd),
+            WM_APP_COMMAND,
+            WPARAM(command.code()),
+            LPARAM(0),
+        )
+    }
+    .is_ok()
 }
 
 const TICK: usize = 1;
+const WM_APP_COMMAND: u32 = WM_APP + 1;
 const CMD_LOCK: usize = 1;
 const CMD_CLICK_THROUGH: usize = 2;
 const CMD_ON_DESKTOP: usize = 3;
 const CMD_NORMAL: usize = 4;
 const CMD_TOPMOST: usize = 5;
-const CMD_EXIT: usize = 9;
 
 struct Surface {
     dc: HDC,
@@ -179,7 +223,6 @@ struct State {
     surface: Option<Surface>,
     click_through: bool,
     hook: Option<HHOOK>,
-    taskbar_created: u32,
 }
 
 thread_local! {
@@ -189,19 +232,24 @@ thread_local! {
     // live outside it.
     static Z_ORDER: Cell<ZOrder> = const { Cell::new(ZOrder::Normal) };
     static LOCKED: Cell<bool> = const { Cell::new(false) };
+    static VISIBLE: Cell<bool> = const { Cell::new(true) };
+    static WINDOW: Cell<usize> = const { Cell::new(0) };
+    static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
+    static HAND_OVER: Cell<u32> = const { Cell::new(0) };
 }
 
-/// Runs one widget window on this thread until its menu's Exit, reporting
-/// what happens through `events`.
+/// Runs one widget window on this thread until `WidgetCommand::Exit`,
+/// reporting what happens through `events`. Other windows created on this
+/// thread beforehand (the tray) are served by the same message loop.
 pub fn run(
     content: Box<dyn WidgetContent>,
     options: WidgetOptions,
     events: Box<dyn FnMut(WidgetEvent)>,
 ) -> Result<()> {
-    // SAFETY: a process-wide setting made before any window exists; the
-    // window is created, driven and destroyed on this thread.
+    // SAFETY: the window is created, driven and destroyed on this thread.
+    // The process declared its DPI awareness first
+    // (`system::set_per_monitor_dpi_aware`).
     unsafe {
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let instance = GetModuleHandleW(None)?;
         let class = WNDCLASSW {
             lpfnWndProc: Some(wndproc),
@@ -235,9 +283,11 @@ pub fn run(
                 surface: None,
                 click_through: options.click_through,
                 hook: None,
-                taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")),
             })
         });
+        WINDOW.set(hwnd.0 as usize);
+        TASKBAR_CREATED.set(RegisterWindowMessageW(w!("TaskbarCreated")));
+        HAND_OVER.set(crate::instance::hand_over_message());
         redraw(hwnd, true);
         bring_onto_a_monitor(hwnd);
         apply_z_order(hwnd);
@@ -256,6 +306,7 @@ pub fn run(
         }
         *s = None;
     });
+    WINDOW.set(0);
     Ok(())
 }
 
@@ -270,6 +321,9 @@ fn emit(event: WidgetEvent) {
 /// Asks the content for a frame (forced with `redraw`), presents it, and
 /// sets the timer for the next tick.
 fn redraw(hwnd: HWND, redraw: bool) {
+    if !VISIBLE.get() {
+        return;
+    }
     STATE.with_borrow_mut(|s| {
         let Some(state) = s.as_mut() else { return };
         // SAFETY: the DPI of our own window.
@@ -508,8 +562,6 @@ fn show_menu(hwnd: HWND) {
             w!("Topmost"),
         );
         let _ = AppendMenuW(menu, MF_POPUP, z.0 as usize, w!("Z-Order"));
-        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        let _ = AppendMenuW(menu, MF_STRING, CMD_EXIT, w!("Exit"));
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
         let _ = SetForegroundWindow(hwnd);
@@ -554,10 +606,6 @@ fn run_command(hwnd: HWND, cmd: usize) {
     match event {
         Some(WidgetEvent::ZOrder(_)) => apply_z_order(hwnd),
         Some(_) => apply_click_through(hwnd),
-        None if cmd == CMD_EXIT => {
-            // SAFETY: our own window, from its own thread.
-            let _ = unsafe { DestroyWindow(hwnd) };
-        }
         None => {}
     }
     if let Some(e) = event {
@@ -565,9 +613,59 @@ fn run_command(hwnd: HWND, cmd: usize) {
     }
 }
 
+fn set_visible(hwnd: HWND, visible: bool) {
+    if VISIBLE.get() == visible {
+        return;
+    }
+    VISIBLE.set(visible);
+    if visible {
+        // SAFETY: shows our own window without activating it.
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+        apply_z_order(hwnd);
+        redraw(hwnd, true);
+    } else {
+        // SAFETY: hides our own window and stops its tick.
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+            let _ = KillTimer(Some(hwnd), TICK);
+        }
+    }
+    emit(WidgetEvent::Visible(visible));
+}
+
+fn set_locked(hwnd: HWND, locked: bool) {
+    if LOCKED.get() != locked {
+        LOCKED.set(locked);
+        apply_click_through(hwnd);
+        emit(WidgetEvent::Locked(locked));
+    }
+}
+
+fn run_widget_command(hwnd: HWND, code: usize) {
+    match code {
+        c if c == WidgetCommand::Show.code() => set_visible(hwnd, true),
+        c if c == WidgetCommand::Hide.code() => set_visible(hwnd, false),
+        c if c == WidgetCommand::LockAll.code() => set_locked(hwnd, true),
+        c if c == WidgetCommand::UnlockAll.code() => set_locked(hwnd, false),
+        c if c == WidgetCommand::Exit.code() => {
+            // SAFETY: our own window, from its own thread.
+            let _ = unsafe { DestroyWindow(hwnd) };
+        }
+        _ => {}
+    }
+}
+
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    let taskbar_created = STATE.with_borrow(|s| s.as_ref().map(|s| s.taskbar_created));
-    if taskbar_created == Some(msg) {
+    if msg == WM_APP_COMMAND {
+        run_widget_command(hwnd, wparam.0);
+        return LRESULT(0);
+    }
+    if msg != 0 && msg == HAND_OVER.get() {
+        set_visible(hwnd, true);
+        emit(WidgetEvent::HandedOver);
+        return LRESULT(0);
+    }
+    if msg != 0 && msg == TASKBAR_CREATED.get() {
         // Explorer restarted (a new Progman to belong to) or the display
         // changed; re-owning and re-pinning is right for both.
         apply_z_order(hwnd);

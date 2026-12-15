@@ -1,14 +1,45 @@
-//! The host's widgets (DESIGN §3). In M0 that is one clock; the layout,
-//! the tray and the scheduler arrive with FEAT-0009 and M1.
+//! The host's widgets and tray (DESIGN §3). In M0 that is one clock; the
+//! layout and the scheduler arrive in M1.
 
+use std::path::Path;
 use std::process::ExitCode;
 
-use zenith_platform_win::widget::{self, WidgetOptions, ZOrder};
+use zenith_platform_win::system;
+use zenith_platform_win::tray::{self, Leftover, Tray};
+use zenith_platform_win::widget::{self, WidgetEvent, WidgetOptions, ZOrder};
 
 use crate::clock_widget::ClockWidget;
 
-/// Shows the clock until its menu's Exit.
-pub fn run() -> ExitCode {
+/// The app icon's resource id (`zenith.rc`).
+const ICON_RESOURCE: u16 = 1;
+
+/// Shows the clock and the tray icon until Exit in the tray menu.
+pub fn run(data: &Path) -> ExitCode {
+    system::set_per_monitor_dpi_aware();
+    let record = data.join("session").join("state.toml");
+    match tray::remove_leftover(&record) {
+        Leftover::None => {}
+        Leftover::Removed => {
+            tracing::info!(target: "activity", "removed the tray icon a previous run left behind")
+        }
+        Leftover::NotFound => {
+            tracing::info!(target: "activity", "a previous run's tray icon was already gone")
+        }
+        Leftover::WindowAlive => tracing::info!(
+            target: "activity",
+            "a previous run's tray window handle is in use again; its icons were left alone"
+        ),
+    }
+    // Lives until the loop ends: dropping it removes the icon.
+    let tray = match Tray::new(ICON_RESOURCE, &record) {
+        Ok(tray) => Some(tray),
+        Err(e) => {
+            // The widgets still work; the user is told in the log, and in
+            // M0 the clock is closed with Stop-Process.
+            tracing::error!(target: "error", "no tray icon: {e}");
+            None
+        }
+    };
     let (x, y) = start_position();
     let options = WidgetOptions {
         x,
@@ -18,10 +49,21 @@ pub fn run() -> ExitCode {
         click_through: false,
     };
     tracing::info!(target: "activity", "clock widget starting at ({x}, {y})");
-    let events = Box::new(|e| tracing::info!(target: "activity", "clock widget: {e:?}"));
+    let events = Box::new(move |e: WidgetEvent| {
+        if let (WidgetEvent::Visible(shown), Some(tray)) = (&e, &tray) {
+            tray.set_shown(*shown);
+        }
+        if let (WidgetEvent::Locked(locked), Some(tray)) = (&e, &tray) {
+            tray.set_locked(*locked);
+        }
+        if let (WidgetEvent::HandedOver, Some(tray)) = (&e, &tray) {
+            tray.set_shown(true);
+        }
+        tracing::info!(target: "activity", "clock widget: {e:?}");
+    });
     match widget::run(Box::new(ClockWidget::new()), options, events) {
         Ok(()) => {
-            tracing::info!(target: "activity", "clock widget closed from its menu");
+            tracing::info!(target: "activity", "clock widget closed from the tray");
             ExitCode::SUCCESS
         }
         Err(e) => {

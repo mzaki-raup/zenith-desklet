@@ -2,5 +2,7 @@
 //! backdrops, z-order, the tray, the single-instance mutex (DESIGN §5).
 
 pub mod console;
+pub mod instance;
 pub mod system;
+pub mod tray;
 pub mod widget;

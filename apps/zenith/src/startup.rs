@@ -13,6 +13,8 @@ use zenith_platform_win::{console, system};
 /// A process that got its data folder and its logs.
 pub struct Started {
     pub log: LogHandle,
+    /// The data folder (`ZenithDeskletData/` or `--data-dir`).
+    pub data: PathBuf,
 }
 
 impl Started {
@@ -62,7 +64,10 @@ pub fn start(data_dir: Option<&Path>) -> Result<Started, String> {
         data = %data.root().display(),
         "Zenith started"
     );
-    Ok(Started { log })
+    Ok(Started {
+        log,
+        data: data.root().to_path_buf(),
+    })
 }
 
 /// Tells the user why Zenith can't start, then exits non-zero. A release

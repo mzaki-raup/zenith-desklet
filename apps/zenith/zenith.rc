@@ -1,0 +1,4 @@
+// The app icon, resource 1: Explorer shows it for the exe, and the tray
+// loads it at its own size (FEAT-0009). Generated from the master by
+// scripts/generate-icons.ps1; never edited by hand.
+1 ICON "../../assets/icon/ZenithDesklet.ico"

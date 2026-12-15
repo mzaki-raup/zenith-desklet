@@ -7,6 +7,9 @@ use windows::Win32::Globalization::{
 };
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+};
 use windows::core::PCWSTR;
 
 /// `TIME_ZONE_ID_STANDARD` and `TIME_ZONE_ID_DAYLIGHT` from `GetTimeZoneInformation`.
@@ -69,6 +72,13 @@ pub fn time_format() -> Option<(String, String, String)> {
         read(LOCALE_S1159).unwrap_or_default(),
         read(LOCALE_S2359).unwrap_or_default(),
     ))
+}
+
+/// Declares per-monitor v2 DPI awareness (ADR-024), before any window or
+/// tray icon is made: Windows takes the first declaration only.
+pub fn set_per_monitor_dpi_aware() {
+    // SAFETY: a process-wide setting with no pointers.
+    let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 }
 
 #[cfg(test)]

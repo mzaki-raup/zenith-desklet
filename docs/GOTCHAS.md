@@ -100,7 +100,11 @@ OmniToaster file or id, that is where it was learned.
 - **Explorer forgets every AppBar when it restarts.** Register again on `TaskbarCreated`, or maximised windows start covering the dock.
 
 ## Tray, Startup and Supervisor
+- **`tray-icon` 0.24 gives its first icon id 2, not 1.** `TrayIconBuilder::new()` spends the first value of the same counter on a default `TrayIconId`, so a `NIM_DELETE` for id 1 finds nothing. Find the id with `NIM_MODIFY` (no flags) on the icon's own window instead of assuming it.
+- **`Shell_NotifyIconW` from another process works** for a live icon when the window and id are right; a wrong id looks exactly like Explorer refusing the call. Probe with ids 1..n before concluding anything.
+- **`tray-icon` and `muda` queue every event on an unbounded channel until a handler is set**, and the icon sends one per pointer move over it. Set `TrayIconEvent::set_event_handler` and `MenuEvent::set_event_handler`, even to a no-op.
 - **A tray GUID is tied to the exe's path, which a portable app does not keep.** Windows refuses the GUID from a moved exe. Record the icon's window instead and delete that window's icons on the next start, checking `IsWindow` first.
+- **A killed process's icon may vanish by itself.** On this machine (Windows 11 26300 with Windhawk) Explorer dropped it within a second, so a kill-and-restart check can pass without the cleanup running. Log the cleanup's outcome (removed, already gone, window alive) and judge by that.
 - **Tests that claim a process-wide name must take turns.** Two tests claiming the single-instance mutex collide about one run in twenty. Serialise them; don't retry the run.
 - **Redacting one folder is not redacting the user's paths.** A crash report replaced the data folder but the supervisor's log line held the exe's full path, which is the data folder's parent. Redact both, and test with the real exe path.
 - **A hidden window may still be "visible".** A window parked off-screen at -32000 reads true from `IsWindowVisible`; check its rect.

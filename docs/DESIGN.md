@@ -316,7 +316,7 @@ DWM system backdrops are not used on widgets: they don't apply to layered window
   - Remove
 - **Tray menu:**
   - Show / Hide all
-  - Lock all
+  - Lock / Unlock all (Unlock once every widget is locked)
   - Skins ▸ (toggle)
   - Settings…
   - Pause updates
@@ -724,7 +724,7 @@ ZenithDeskletData/
 ├── session/
 │   ├── last-good/       # copy of config + layout from the last run that stayed up ≥ 5 min
 │   ├── values.bin       # last known provider values (graph history, weather) for instant display on start
-│   └── state.toml       # run state: clean_exit flag, crash counter, safe-mode flag
+│   └── state.toml       # run state: clean_exit flag, crash counter, safe-mode flag; the tray icon's window and id (a killed run's icon is removed on the next start)
 ├── skins/               # built-in skins are extracted here on first run (never overwritten if user-modified)
 ├── cache/               # weather/feeds/ip/geo cache, map tiles (safe to delete)
 ├── packs/               # imported .zdpack originals
@@ -912,7 +912,7 @@ The session is everything needed to rebuild the desktop exactly as it was:
 ```
 
 **What it does:**
-- **Single instance.** A named mutex `Local\ZenithDesklet` stops a second copy. Launching the exe again just tells the running host to open Settings.
+- **Single instance.** A named mutex `Local\ZenithDesklet` stops a second copy. Launching the exe again just tells the running host to open Settings. Until the supervisor exists (M1) the host holds the mutex, claimed before logging starts, and a second launch shows the widgets instead, since there is no Settings yet.
 - **Watches the host** through its process handle (`WaitForSingleObject`) and a heartbeat over a named pipe every 5 s.
 - **Crash:** the host exits with a non-zero code, or without the clean-exit message. The supervisor waits (1 s, 2 s, 5 s, 10 s, 30 s backoff) and starts it again with the same session.
 - **Hang:** no heartbeat for `hang_timeout` (30 s). The UI thread sends the heartbeat, so a frozen message loop counts as a hang. The supervisor terminates the host, writes a report and restarts it.

@@ -19,6 +19,9 @@ zenith-log = { path = "../../crates/zenith-log" }
 zenith-platform-win = { path = "../../crates/zenith-platform-win" }
 zenith-render = { path = "../../crates/zenith-render" }
 
+[build-dependencies]
+embed-resource = "3.0.12"
+
 [dev-dependencies]
 toml = "1.2.3"
 
