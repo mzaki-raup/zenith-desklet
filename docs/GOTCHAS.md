@@ -59,6 +59,7 @@ OmniToaster file or id, that is where it was learned.
 - **Edition 2024 reserved keyword.** `gen` fails to parse; name it `generate`.
 - **Items after a test module.** Appending functions after `#[cfg(test)] mod tests` fails clippy. Insert before the test module.
 - **A running app makes `cargo test` test the previous build, and it reports green.** The only sign is one `Access is denied (os error 5)` line in the build log. Stop the app before testing, and treat any "Access is denied" from cargo as "these results are from the last build".
+- **The `windows` crate has no `LOCALE_NAME_USER_DEFAULT`.** It is a null string in the SDK; pass `PCWSTR::null()` to `GetLocaleInfoEx` for the user's locale.
 - **Setting `[workspace.package] version` back to one already built leaves a stale exe**; `touch` the binary's `main.rs` and rebuild.
 - **A test must never open a window.** CI as a service in session 0 can't show one, and a test that blocks on it hangs the run until it is cancelled. Every test that runs the exe passes a flag that stops before any window.
 
@@ -72,8 +73,10 @@ OmniToaster file or id, that is where it was learned.
 - **Broadcast messages never reach a message-only window.** `WM_TIMECHANGE`, `WM_POWERBROADCAST` and `WM_SETTINGCHANGE` go to top-level windows; an `HWND_MESSAGE` window waits for ever without an error. Use a hidden zero-sized `WS_POPUP` top-level window on its own thread for system events.
 - **A Rust exe is a console program unless it says otherwise.** Set `#![windows_subsystem = "windows"]` for release builds only, attach to the parent console for `--version`/`--help`/`--self-test`, and show startup failures in a message box when there is no console.
 - **`HWND_BOTTOM` can put a widget below `Progman`, which covers the whole screen.** Seen once, right after an Explorer restart. Make an "on desktop" widget owned by `Progman` (an owned window stays above its owner) and re-own it on `TaskbarCreated` (ADR-022).
+- **`TaskbarCreated` also arrives when the display mode changes**, not only after an Explorer restart (seen when the screen went from 3840×2160 to 1920×1080). Name the event after the message; re-owning and re-pinning is right for both.
 - **Our layered child windows of `Progman` and the wallpaper `WorkerW` were never drawn** on Windows 11 26300, though `SetParent` succeeded, the style was `WS_CHILD`, the manifest was loaded and the window reported itself visible. The cause wasn't found; widgets stay top-level (ADR-022).
 - **The computer-use screenshot tool hides or minimizes windows of programs it isn't allowed to show.** Allow a spike's exe before the first screenshot, and check a window's state with `IsWindowVisible`/`IsIconic`/`DWMWA_CLOAKED` and a capture of your own before calling it a failure.
+- **An on-desktop widget can't be seen by a screen capture while any window covers it**, and the computer-use screenshot is grey under a maximized Claude window. `PrintWindow(hwnd, PW_RENDERFULLCONTENT)` reads a layered widget's own pixels whatever covers it; in PowerShell, pass `[NullString]::Value`, not `$null`, as `FindWindowW`'s window name, or the lookup fails.
 - **`GetKeyState` in a widget never sees Alt.** A widget window never takes the keyboard focus, so its thread's key state never changes; read a modifier during a drag with `GetAsyncKeyState` (FEAT-0013).
 - **`egui_kittest` reports bounds in physical pixels; panes are in points.** Divide by the scale before comparing, and prove a layout test can fail.
 

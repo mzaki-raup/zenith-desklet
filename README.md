@@ -10,7 +10,8 @@ and a macOS-style app dock — and keeps all of its data in a
 `ZenithDeskletData/` folder next to the executable.
 
 **Status: M0 in progress.** The Cargo workspace exists; milestone M0
-(platform spikes and a first clock widget) is being built. What is planned, and how far it has got, is in
+(platform spikes and a first clock widget) is being built. The clock widget runs
+(`ZenithDesklet.exe --host`); it has no tray icon yet and closes from its own menu. What is planned, and how far it has got, is in
 [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/CHECKLIST.md](docs/CHECKLIST.md).
 
 ## What it will do

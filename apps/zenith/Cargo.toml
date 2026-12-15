@@ -17,6 +17,7 @@ tracing = "0.1.44"
 zenith-core = { path = "../../crates/zenith-core" }
 zenith-log = { path = "../../crates/zenith-log" }
 zenith-platform-win = { path = "../../crates/zenith-platform-win" }
+zenith-render = { path = "../../crates/zenith-render" }
 
 [dev-dependencies]
 toml = "1.2.3"

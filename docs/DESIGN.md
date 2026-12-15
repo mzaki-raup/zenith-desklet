@@ -286,7 +286,11 @@ DWM system backdrops are not used on widgets: they don't apply to layered window
 
    *Result (FEAT-0007, ADR-022):* a top-level window owned by `Progman` and kept at `HWND_BOTTOM` through `WM_WINDOWPOSCHANGING` stays under app windows, stays visible through Win+D and Win+M, shows on every virtual desktop and survives an Explorer restart (re-owned on `TaskbarCreated`). Without the owner, `HWND_BOTTOM` once put a widget below `Progman`, out of sight. Our layered child of `Progman` or the wallpaper `WorkerW` never drew, so widgets sit above the desktop icons. No show-desktop hook is needed.
 4. **Click-through when locked.** Combine `WS_EX_TRANSPARENT` and `WS_EX_LAYERED`, or return `HTTRANSPARENT` from `WM_NCHITTEST`. Locked widgets ignore the mouse unless **Ctrl** is held, which still allows hover tooltips.
+
+   *Result (FEAT-0008, ADR-023):* `WS_EX_TRANSPARENT` on the layered window, set while the widget is locked and click-through. A low-level mouse hook, installed only while some widget is click-through, clears it while the pointer is over the widget with Ctrl down. `HTTRANSPARENT` was not used: it only passes clicks to windows of the same thread, never to the desktop. Hover tooltips on a click-through widget need Ctrl.
 5. **Multi-monitor and DPI.** Handle `WM_DPICHANGED` when a widget is dragged across monitors. If a monitor disappears, bring the widget back onto a visible monitor.
+
+   *Result (FEAT-0008, ADR-024):* per-monitor v2 DPI awareness; on `WM_DPICHANGED` the widget is drawn again at the new DPI and moved to the suggested rectangle. At start and on `WM_DISPLAYCHANGE`, a widget on no monitor is moved into the nearest monitor's work area. Checked with a 150 % scaling change and an off-screen start on one monitor; a drag across monitors and an unplugged monitor were not checked.
 6. **Full-screen detection.** Use `SHQueryUserNotificationState` to pause rendering while a game or presentation is running.
 
 ### 5.3 Interaction

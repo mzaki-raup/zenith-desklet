@@ -6,6 +6,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cli;
+mod clock_widget;
+mod host;
 mod self_test;
 mod startup;
 
@@ -42,9 +44,9 @@ fn main() -> ExitCode {
         }
         Mode::Host => match startup::start(args.data_dir.as_deref()) {
             Ok(started) => {
-                tracing::info!(target: "activity", "host running; no widgets yet");
+                let code = host::run();
                 started.finish();
-                ExitCode::SUCCESS
+                code
             }
             Err(message) => startup::refuse(&message),
         },

@@ -58,6 +58,22 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
         }
     })
     .is_some();
+    ok &= check("clock widget", || {
+        // Rendered off-screen, as the host would, in Windows' time format.
+        let format = crate::clock_widget::windows_time_format();
+        let mut fonts = zenith_render::Fonts::bundled();
+        let theme = zenith_render::Theme::nova();
+        let mut clock =
+            zenith_render::ClockRenderer::new(&mut fonts, &theme, 1.0, &format.widest());
+        let frame = clock.render(&mut fonts, &theme, &format.format(12, 34, 56));
+        let inked = frame.pixels().iter().filter(|p| p.alpha() > 200).count();
+        if inked > 100 {
+            Ok(())
+        } else {
+            Err(format!("the clock drew only {inked} opaque pixels"))
+        }
+    })
+    .is_some();
     ok &= check("crash folder", || {
         data.subdir("crash").map(|_| ()).map_err(|e| e.to_string())
     })

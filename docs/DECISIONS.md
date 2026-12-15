@@ -423,6 +423,20 @@ calendar maths is 20 lines in `zenith-log`, the offset comes from Windows),
 `windows` moves fast between versions; an upgrade is a deliberate change, not
 part of an unrelated one.
 
+**Amended 2026-12-15 (FEAT-0008).** Two rows change with the clock widget:
+
+| Crate | Version | Licence | Used by | Why |
+|---|---|---|---|---|
+| `tiny-skia` | 0.12 | BSD-3-Clause | `zenith-render` | Now a normal dependency: the clock's panel and its cached static layer |
+| `cosmic-text` | 0.19, `std` and `swash` only | MIT OR Apache-2.0 | `zenith-render` | Shaping and drawing text (ADR-008); the bundled JetBrains Mono Nerd Font is embedded and loaded from memory, so no installed font is scanned |
+
+`cosmic-text` 0.19 brings `fontdb` 0.23 and with it `ttf-parser`, which
+RustSec marks unmaintained (`RUSTSEC-2026-0192`, an "unmaintained" notice, no
+known vulnerability). The owner chose to ignore it in `deny.toml` until M3:
+until skins can bring their own fonts, only the bundled fonts, whose SHA-256
+is listed in `assets/fonts/README.md`, are parsed. Revisit before M3 opens
+font loading to skins.
+
 ---
 
 ## ADR-020 · Widgets present through `UpdateLayeredWindow`
@@ -605,3 +619,57 @@ pinning; "Topmost" uses `HWND_TOPMOST`.
   foreground window (`EVENT_SYSTEM_FOREGROUND`).
 - Not checked: Windows 10 (ADR-018), a second monitor, a real full-screen
   game (a borderless monitor-sized window stood in for it).
+
+---
+
+## ADR-023 · Click-through is `WS_EX_TRANSPARENT`, with a mouse hook only for Ctrl
+
+**Status:** Proposed · **Milestone:** M0 · **Date:** 2026-12-15
+
+**Context.** DESIGN §5.2 spike 4: a locked widget can be click-through, and
+holding Ctrl over it must still let the user reach its menu. The two
+candidates were `WS_EX_TRANSPARENT` on the layered window and `HTTRANSPARENT`
+from `WM_NCHITTEST`.
+
+**Decision.** `WS_EX_TRANSPARENT`, set while the widget is locked and
+click-through. `HTTRANSPARENT` passes a click only to windows of the same
+thread (as Windows documents it), so it can never let a click reach the desktop
+or another program. Because a transparent window gets no mouse messages at all,
+Ctrl is watched by a `WH_MOUSE_LL` hook: on each mouse move it clears the style
+while the pointer is over the widget with Ctrl down, and sets it again
+otherwise. The hook is installed only while some widget is click-through and
+removed as soon as none is, and it reads positions only, never keys
+(Ctrl comes from `GetAsyncKeyState`, as Alt does for snapping).
+
+**Consequences.**
+
+- A low-level hook runs in our UI thread for every mouse move in the session
+  while it is installed; its handler is a rectangle test and a key-state read,
+  and it must stay that cheap (Windows drops a hook that takes too long).
+- A hover tooltip on a click-through widget needs Ctrl.
+- Checked by the owner on the clock (FEAT-0008); not checked on Windows 10.
+
+---
+
+## ADR-024 · Per-monitor DPI v2, and widgets brought back onto a monitor
+
+**Status:** Proposed · **Milestone:** M0 · **Date:** 2026-12-15
+
+**Context.** DESIGN §5.2 spike 5: widgets must be sharp at 100–250 % and
+survive a monitor that disappears.
+
+**Decision.** The host declares per-monitor v2 DPI awareness. A widget draws
+at its window's DPI; on `WM_DPICHANGED` it is drawn again at the new DPI and
+moved to the rectangle Windows suggests. At start and on `WM_DISPLAYCHANGE`, a
+widget that is on no monitor is moved into the nearest monitor's work area.
+
+**Consequences.**
+
+- Sizes are DIPs times the DPI scale, measured from the text, so nothing is a
+  fixed pixel size.
+- `TaskbarCreated` also arrives on a display change, not only after an
+  Explorer restart; the widget re-owns and re-pins on either (ADR-022).
+- Checked on one monitor: a 150 % scaling change (the owner) and an
+  off-screen start, (5000, −400) → (1711, 0). Not checked: a drag across two
+  monitors with different scales, and unplugging a monitor. Both wait for a
+  machine with a second monitor.

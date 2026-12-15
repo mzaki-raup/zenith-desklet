@@ -12,7 +12,13 @@ version = 2
 yanked = "deny"
 # Every entry needs a reason, and a reason that says why the code does not
 # reach the problem — not merely that it is inconvenient to fix.
-ignore = []
+ignore = [
+    # ttf-parser is unmaintained (no fix will come), not vulnerable. It reads
+    # font metadata through fontdb, and until M3 the only fonts parsed are the
+    # bundled ones, whose SHA-256 sums are in assets/fonts/README.md. Skin
+    # fonts are untrusted input: revisit before M3 (FEAT-0008, ADR-019).
+    { id = "RUSTSEC-2026-0192", reason = "unmaintained only; only bundled, hash-checked fonts are parsed until M3" },
+]
 
 [licenses]
 version = 2

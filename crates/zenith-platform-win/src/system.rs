@@ -2,8 +2,12 @@
 //! Windows for themselves.
 
 use windows::Wdk::System::SystemServices::RtlGetVersion;
+use windows::Win32::Globalization::{
+    GetLocaleInfoEx, LOCALE_S1159, LOCALE_S2359, LOCALE_STIMEFORMAT,
+};
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+use windows::core::PCWSTR;
 
 /// `TIME_ZONE_ID_STANDARD` and `TIME_ZONE_ID_DAYLIGHT` from `GetTimeZoneInformation`.
 const TIME_ZONE_ID_STANDARD: u32 = 1;
@@ -48,6 +52,25 @@ pub fn utc_offset_minutes() -> i32 {
     -bias
 }
 
+/// The user's time format from Windows' region settings: the long time
+/// pattern (`h:mm:ss tt`, `HH:mm:ss`, ...) and the AM and PM designators.
+/// `None` if Windows doesn't answer.
+pub fn time_format() -> Option<(String, String, String)> {
+    let read = |kind: u32| -> Option<String> {
+        let mut buf = [0u16; 80];
+        // SAFETY: a null name means the user's default locale; a writable buffer; the call
+        // returns how many UTF-16 units it wrote, counting the terminator.
+        let n = unsafe { GetLocaleInfoEx(PCWSTR::null(), kind, Some(&mut buf)) };
+        let n = usize::try_from(n).ok().filter(|&n| n > 0)?;
+        Some(String::from_utf16_lossy(&buf[..n - 1]))
+    };
+    Some((
+        read(LOCALE_STIMEFORMAT)?,
+        read(LOCALE_S1159).unwrap_or_default(),
+        read(LOCALE_S2359).unwrap_or_default(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,5 +88,11 @@ mod tests {
         // UTC-12:00 to UTC+14:00 are the extremes in use.
         let offset = utc_offset_minutes();
         assert!((-12 * 60..=14 * 60).contains(&offset), "{offset}");
+    }
+
+    #[test]
+    fn the_time_format_is_a_pattern_with_hours() {
+        let (pattern, _, _) = time_format().expect("Windows answers");
+        assert!(pattern.contains('h') || pattern.contains('H'), "{pattern}");
     }
 }

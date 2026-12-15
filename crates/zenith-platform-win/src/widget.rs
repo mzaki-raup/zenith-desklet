@@ -1,0 +1,688 @@
+//! One widget window (DESIGN §5): a layered popup presented with
+//! `UpdateLayeredWindow` (ADR-020), on the desktop by being owned by `Progman`
+//! and kept at the bottom (ADR-022), dragged with snapping through the
+//! content's `snap` (§5.3), lockable and click-through, with a right-click
+//! menu, and redrawn at the next tick its content asks for.
+//!
+//! The content (what to draw, when, where a drag lands) comes from the
+//! caller, so this crate knows nothing about clocks, themes or snapping rules.
+
+use std::cell::{Cell, RefCell};
+use std::time::Duration;
+
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
+    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC,
+    GetMonitorInfoW, HBITMAP, HDC, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL,
+    MONITORINFO, MonitorFromRect, ReleaseDC, SelectObject,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
+use windows::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+    DestroyWindow, DispatchMessageW, FindWindowW, GWL_EXSTYLE, GWLP_HWNDPARENT, GetCursorPos,
+    GetMessageW, GetWindowLongPtrW, GetWindowRect, HC_ACTION, HHOOK, HTCAPTION, HTCLIENT,
+    HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED,
+    MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, MSLLHOOKSTRUCT, PBT_APMRESUMEAUTOMATIC,
+    PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SC_MINIMIZE,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
+    SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx,
+    UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_MOUSEMOVE, WM_MOVING, WM_NCHITTEST, WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST,
+    WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+};
+use windows::core::{PCWSTR, Result, w};
+
+/// A rectangle in physical pixels; `right` and `bottom` are exclusive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PxRect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// Premultiplied RGBA pixels, row by row, top row first.
+pub struct Frame<'a> {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: &'a [u8],
+}
+
+/// What a tick produced: a new frame if anything changed, and how long to
+/// wait before the next one.
+pub struct Tick<'a> {
+    pub frame: Option<Frame<'a>>,
+    pub next: Duration,
+}
+
+/// What the widget shows and how it behaves; supplied by the caller.
+pub trait WidgetContent {
+    /// Called at each tick. With `redraw` the content must return a frame
+    /// (at `dpi`, which may have changed); otherwise only if it changed.
+    fn tick(&mut self, dpi: u32, redraw: bool) -> Tick<'_>;
+    /// Where a drag should put the widget, given the rectangle Windows
+    /// proposes and the work area of the monitor it is on.
+    fn snap(&mut self, proposed: PxRect, work_area: PxRect, dpi: u32) -> PxRect;
+    /// Windows' region settings changed.
+    fn locale_changed(&mut self);
+}
+
+/// Where a widget sits among other windows (DESIGN §5.2 spike 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZOrder {
+    OnDesktop,
+    Normal,
+    Topmost,
+}
+
+/// How a widget starts.
+#[derive(Clone, Copy, Debug)]
+pub struct WidgetOptions {
+    /// Top-left corner, in physical pixels.
+    pub x: i32,
+    pub y: i32,
+    pub z_order: ZOrder,
+    pub locked: bool,
+    pub click_through: bool,
+}
+
+/// What the widget window reports back as it runs, for the caller to log.
+#[derive(Debug)]
+pub enum WidgetEvent {
+    /// The widget was off every monitor and was moved onto one.
+    BroughtBack {
+        from: (i32, i32),
+        to: (i32, i32),
+    },
+    DpiChanged(u32),
+    /// `TaskbarCreated` arrived: Explorer restarted, or the display changed;
+    /// the widget was re-owned and re-pinned either way.
+    TaskbarCreated,
+    Locked(bool),
+    ClickThrough(bool),
+    ZOrder(ZOrder),
+}
+
+const TICK: usize = 1;
+const CMD_LOCK: usize = 1;
+const CMD_CLICK_THROUGH: usize = 2;
+const CMD_ON_DESKTOP: usize = 3;
+const CMD_NORMAL: usize = 4;
+const CMD_TOPMOST: usize = 5;
+const CMD_EXIT: usize = 9;
+
+struct Surface {
+    dc: HDC,
+    bitmap: HBITMAP,
+    old: HGDIOBJ,
+    bits: *mut u8,
+    width: u32,
+    height: u32,
+}
+
+impl Surface {
+    fn new(width: u32, height: u32) -> Option<Self> {
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width as i32,
+                biHeight: -(height as i32),
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        // SAFETY: a memory DC and a 32-bit top-down DIB section selected into
+        // it; `bits` stays valid until Drop deletes the bitmap.
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            let bitmap =
+                CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+            let old = SelectObject(dc, bitmap.into());
+            Some(Self {
+                dc,
+                bitmap,
+                old,
+                bits: bits.cast(),
+                width,
+                height,
+            })
+        }
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        // SAFETY: undoes exactly what `new` did, once.
+        unsafe {
+            SelectObject(self.dc, self.old);
+            let _ = DeleteObject(self.bitmap.into());
+            let _ = DeleteDC(self.dc);
+        }
+    }
+}
+
+struct State {
+    hwnd: HWND,
+    content: Box<dyn WidgetContent>,
+    events: Box<dyn FnMut(WidgetEvent)>,
+    surface: Option<Surface>,
+    click_through: bool,
+    hook: Option<HHOOK>,
+    taskbar_created: u32,
+}
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+    // Read from the window procedure while STATE may be borrowed (a present
+    // that resizes the window sends WM_WINDOWPOSCHANGING at once), so they
+    // live outside it.
+    static Z_ORDER: Cell<ZOrder> = const { Cell::new(ZOrder::Normal) };
+    static LOCKED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs one widget window on this thread until its menu's Exit, reporting
+/// what happens through `events`.
+pub fn run(
+    content: Box<dyn WidgetContent>,
+    options: WidgetOptions,
+    events: Box<dyn FnMut(WidgetEvent)>,
+) -> Result<()> {
+    // SAFETY: a process-wide setting made before any window exists; the
+    // window is created, driven and destroyed on this thread.
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let instance = GetModuleHandleW(None)?;
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(wndproc),
+            hInstance: instance.into(),
+            lpszClassName: w!("ZenithWidget"),
+            hCursor: LoadCursorW(None, IDC_ARROW)?,
+            ..Default::default()
+        };
+        RegisterClassW(&class);
+        Z_ORDER.set(options.z_order);
+        LOCKED.set(options.locked);
+        let hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            w!("ZenithWidget"),
+            w!("Zenith Desklet widget"),
+            WS_POPUP,
+            options.x,
+            options.y,
+            1,
+            1,
+            None,
+            None,
+            Some(instance.into()),
+            None,
+        )?;
+        STATE.with_borrow_mut(|s| {
+            *s = Some(State {
+                hwnd,
+                content,
+                events,
+                surface: None,
+                click_through: options.click_through,
+                hook: None,
+                taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")),
+            })
+        });
+        redraw(hwnd, true);
+        bring_onto_a_monitor(hwnd);
+        apply_z_order(hwnd);
+        apply_click_through(hwnd);
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    STATE.with_borrow_mut(|s| {
+        if let Some(hook) = s.as_mut().and_then(|s| s.hook.take()) {
+            // SAFETY: our own hook, installed on this thread.
+            let _ = unsafe { UnhookWindowsHookEx(hook) };
+        }
+        *s = None;
+    });
+    Ok(())
+}
+
+fn emit(event: WidgetEvent) {
+    STATE.with_borrow_mut(|s| {
+        if let Some(s) = s.as_mut() {
+            (s.events)(event);
+        }
+    });
+}
+
+/// Asks the content for a frame (forced with `redraw`), presents it, and
+/// sets the timer for the next tick.
+fn redraw(hwnd: HWND, redraw: bool) {
+    STATE.with_borrow_mut(|s| {
+        let Some(state) = s.as_mut() else { return };
+        // SAFETY: the DPI of our own window.
+        let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+        let tick = state.content.tick(dpi, redraw);
+        if let Some(frame) = tick.frame {
+            let fits = state
+                .surface
+                .as_ref()
+                .is_some_and(|s| s.width == frame.width && s.height == frame.height);
+            if !fits {
+                state.surface = Surface::new(frame.width, frame.height);
+            }
+            if let Some(surface) = &state.surface {
+                present(hwnd, surface, &frame);
+            }
+        }
+        let ms = u32::try_from(tick.next.as_millis())
+            .unwrap_or(u32::MAX)
+            .max(1);
+        // SAFETY: replaces this window's one timer.
+        unsafe { SetTimer(Some(hwnd), TICK, ms, None) };
+    });
+}
+
+fn present(hwnd: HWND, surface: &Surface, frame: &Frame<'_>) {
+    let len = (surface.width * surface.height * 4) as usize;
+    // SAFETY: the DIB section holds exactly width × height 32-bit pixels.
+    let dst = unsafe { std::slice::from_raw_parts_mut(surface.bits, len) };
+    for (d, s) in dst
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(frame.rgba.as_chunks::<4>().0)
+    {
+        *d = [s[2], s[1], s[0], s[3]];
+    }
+    // SAFETY: Win32 calls on our window and DCs; no destination point, so
+    // the window keeps its position and only its size follows the frame.
+    unsafe {
+        let screen = GetDC(None);
+        let size = SIZE {
+            cx: surface.width as i32,
+            cy: surface.height as i32,
+        };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        let _ = UpdateLayeredWindow(
+            hwnd,
+            Some(screen),
+            None,
+            Some(&size),
+            Some(surface.dc),
+            Some(&POINT::default()),
+            COLORREF(0),
+            Some(&blend),
+            ULW_ALPHA,
+        );
+        ReleaseDC(None, screen);
+    }
+}
+
+fn window_rect(hwnd: HWND) -> RECT {
+    let mut r = RECT::default();
+    // SAFETY: our own window and a RECT to fill.
+    let _ = unsafe { GetWindowRect(hwnd, &mut r) };
+    r
+}
+
+fn work_area(r: &RECT) -> RECT {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: monitor lookups with valid pointers.
+    unsafe {
+        let _ = GetMonitorInfoW(MonitorFromRect(r, MONITOR_DEFAULTTONEAREST), &mut info);
+    }
+    info.rcWork
+}
+
+/// Moves the widget onto the nearest monitor's work area if it is on none
+/// (a start position off screen, a monitor unplugged).
+fn bring_onto_a_monitor(hwnd: HWND) {
+    let r = window_rect(hwnd);
+    // SAFETY: a monitor lookup by rectangle.
+    if !unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONULL) }.is_invalid() {
+        return;
+    }
+    let work = work_area(&r);
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let x = r.left.clamp(work.left, (work.right - w).max(work.left));
+    let y = r.top.clamp(work.top, (work.bottom - h).max(work.top));
+    // SAFETY: moves our own window.
+    let _ = unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    };
+    emit(WidgetEvent::BroughtBack {
+        from: (r.left, r.top),
+        to: (x, y),
+    });
+}
+
+fn apply_z_order(hwnd: HWND) {
+    let mode = Z_ORDER.get();
+    // SAFETY: changes the owner and z-order of our own window; Progman is
+    // only looked up.
+    unsafe {
+        let owner = match mode {
+            ZOrder::OnDesktop => FindWindowW(w!("Progman"), None).map_or(0, |p| p.0 as isize),
+            _ => 0,
+        };
+        SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner);
+        let after = match mode {
+            ZOrder::OnDesktop => HWND_BOTTOM,
+            ZOrder::Normal => HWND_NOTOPMOST,
+            ZOrder::Topmost => HWND_TOPMOST,
+        };
+        let _ = SetWindowPos(
+            hwnd,
+            Some(after),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+}
+
+/// Sets `WS_EX_TRANSPARENT` when the widget is locked and click-through,
+/// and keeps the Ctrl hook installed exactly while it is.
+fn apply_click_through(hwnd: HWND) {
+    let wanted = LOCKED.get() && STATE.with_borrow(|s| s.as_ref().is_some_and(|s| s.click_through));
+    set_transparent(hwnd, wanted);
+    STATE.with_borrow_mut(|s| {
+        let Some(state) = s.as_mut() else { return };
+        match (wanted, state.hook) {
+            (true, None) => {
+                // SAFETY: a low-level mouse hook for this thread's message
+                // loop; it sees mouse positions only, never keys.
+                state.hook =
+                    unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0) }.ok();
+            }
+            (false, Some(hook)) => {
+                // SAFETY: our own hook.
+                let _ = unsafe { UnhookWindowsHookEx(hook) };
+                state.hook = None;
+            }
+            _ => {}
+        }
+    });
+}
+
+fn set_transparent(hwnd: HWND, on: bool) {
+    // SAFETY: reads and changes our own window's extended style.
+    unsafe {
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let flag = WS_EX_TRANSPARENT.0 as isize;
+        let new = if on { ex | flag } else { ex & !flag };
+        if new != ex {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new);
+        }
+    }
+}
+
+/// While a widget is click-through, Ctrl held with the mouse over it makes
+/// it take clicks again (DESIGN §5.2 spike 4); anywhere else it lets them
+/// through.
+extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 && wparam.0 == WM_MOUSEMOVE as usize {
+        // SAFETY: lParam is an MSLLHOOKSTRUCT for HC_ACTION.
+        let pt = unsafe { (*(lparam.0 as *const MSLLHOOKSTRUCT)).pt };
+        if let Some(hwnd) = STATE.with_borrow(|s| s.as_ref().map(|s| s.hwnd)) {
+            let r = window_rect(hwnd);
+            let inside = pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom;
+            // SAFETY: a key-state query.
+            let ctrl = unsafe { GetAsyncKeyState(i32::from(VK_CONTROL.0)) } < 0;
+            set_transparent(hwnd, !(inside && ctrl));
+        }
+    }
+    // SAFETY: passes the event on, as every hook must.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+fn show_menu(hwnd: HWND) {
+    let (locked, mode) = (LOCKED.get(), Z_ORDER.get());
+    let click_through = STATE.with_borrow(|s| s.as_ref().is_some_and(|s| s.click_through));
+    let check = |on: bool| if on { MF_CHECKED } else { Default::default() };
+    // SAFETY: a popup menu built, shown and destroyed here. The widget is
+    // made the foreground window first, so a click elsewhere or Esc closes
+    // the menu, and a WM_NULL afterwards lets it close properly.
+    unsafe {
+        let Ok(menu) = CreatePopupMenu() else { return };
+        let Ok(z) = CreatePopupMenu() else {
+            let _ = DestroyMenu(menu);
+            return;
+        };
+        let _ = AppendMenuW(menu, MF_STRING | check(locked), CMD_LOCK, w!("Lock"));
+        let through_flags = MF_STRING
+            | check(click_through)
+            | if locked {
+                Default::default()
+            } else {
+                MF_GRAYED
+            };
+        let _ = AppendMenuW(menu, through_flags, CMD_CLICK_THROUGH, w!("Click-Through"));
+        let _ = AppendMenuW(
+            z,
+            MF_STRING | check(mode == ZOrder::OnDesktop),
+            CMD_ON_DESKTOP,
+            w!("On Desktop"),
+        );
+        let _ = AppendMenuW(
+            z,
+            MF_STRING | check(mode == ZOrder::Normal),
+            CMD_NORMAL,
+            w!("Normal"),
+        );
+        let _ = AppendMenuW(
+            z,
+            MF_STRING | check(mode == ZOrder::Topmost),
+            CMD_TOPMOST,
+            w!("Topmost"),
+        );
+        let _ = AppendMenuW(menu, MF_POPUP, z.0 as usize, w!("Z-Order"));
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(menu, MF_STRING, CMD_EXIT, w!("Exit"));
+        let mut pt = POINT::default();
+        let _ = GetCursorPos(&mut pt);
+        let _ = SetForegroundWindow(hwnd);
+        let cmd = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON,
+            pt.x,
+            pt.y,
+            None,
+            hwnd,
+            None,
+        );
+        let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+        let _ = DestroyMenu(menu);
+        run_command(hwnd, cmd.0 as usize);
+    }
+}
+
+fn run_command(hwnd: HWND, cmd: usize) {
+    let event = STATE.with_borrow_mut(|s| {
+        let state = s.as_mut()?;
+        match cmd {
+            CMD_LOCK => {
+                LOCKED.set(!LOCKED.get());
+                Some(WidgetEvent::Locked(LOCKED.get()))
+            }
+            CMD_CLICK_THROUGH => {
+                state.click_through = !state.click_through;
+                Some(WidgetEvent::ClickThrough(state.click_through))
+            }
+            CMD_ON_DESKTOP | CMD_NORMAL | CMD_TOPMOST => {
+                Z_ORDER.set(match cmd {
+                    CMD_ON_DESKTOP => ZOrder::OnDesktop,
+                    CMD_NORMAL => ZOrder::Normal,
+                    _ => ZOrder::Topmost,
+                });
+                Some(WidgetEvent::ZOrder(Z_ORDER.get()))
+            }
+            _ => None,
+        }
+    });
+    match event {
+        Some(WidgetEvent::ZOrder(_)) => apply_z_order(hwnd),
+        Some(_) => apply_click_through(hwnd),
+        None if cmd == CMD_EXIT => {
+            // SAFETY: our own window, from its own thread.
+            let _ = unsafe { DestroyWindow(hwnd) };
+        }
+        None => {}
+    }
+    if let Some(e) = event {
+        emit(e);
+    }
+}
+
+extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let taskbar_created = STATE.with_borrow(|s| s.as_ref().map(|s| s.taskbar_created));
+    if taskbar_created == Some(msg) {
+        // Explorer restarted (a new Progman to belong to) or the display
+        // changed; re-owning and re-pinning is right for both.
+        apply_z_order(hwnd);
+        emit(WidgetEvent::TaskbarCreated);
+        return LRESULT(0);
+    }
+    match msg {
+        WM_TIMER => {
+            redraw(hwnd, false);
+            LRESULT(0)
+        }
+        WM_TIMECHANGE => {
+            redraw(hwnd, true);
+            LRESULT(0)
+        }
+        WM_POWERBROADCAST => {
+            if wparam.0 == PBT_APMRESUMEAUTOMATIC as usize {
+                redraw(hwnd, true);
+            }
+            LRESULT(1)
+        }
+        WM_SETTINGCHANGE => {
+            // SAFETY: lParam is null or a NUL-terminated string for this message.
+            let area = (lparam.0 != 0)
+                .then(|| unsafe { PCWSTR(lparam.0 as *const u16).to_string() }.unwrap_or_default());
+            if area.as_deref() == Some("intl") {
+                STATE.with_borrow_mut(|s| {
+                    if let Some(s) = s.as_mut() {
+                        s.content.locale_changed();
+                    }
+                });
+                redraw(hwnd, true);
+            }
+            LRESULT(0)
+        }
+        WM_DPICHANGED => {
+            // SAFETY: lParam is the suggested RECT for the new DPI.
+            let r = unsafe { *(lparam.0 as *const RECT) };
+            redraw(hwnd, true);
+            // SAFETY: moves our own window to the suggested place.
+            let _ = unsafe {
+                SetWindowPos(
+                    hwnd,
+                    None,
+                    r.left,
+                    r.top,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            };
+            emit(WidgetEvent::DpiChanged((wparam.0 & 0xFFFF) as u32));
+            LRESULT(0)
+        }
+        WM_DISPLAYCHANGE => {
+            bring_onto_a_monitor(hwnd);
+            LRESULT(0)
+        }
+        WM_MOVING => {
+            // SAFETY: lParam is the proposed window RECT for this message.
+            let proposed = unsafe { &mut *(lparam.0 as *mut RECT) };
+            // A widget never has the keyboard focus, so read Alt itself.
+            // SAFETY: a key-state query.
+            let alt = unsafe { GetAsyncKeyState(i32::from(VK_MENU.0)) } < 0;
+            if !alt {
+                let work = work_area(proposed);
+                // SAFETY: the DPI of our own window.
+                let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+                let px = |r: &RECT| PxRect {
+                    left: r.left,
+                    top: r.top,
+                    right: r.right,
+                    bottom: r.bottom,
+                };
+                let to = STATE.with_borrow_mut(|s| {
+                    s.as_mut()
+                        .map(|s| s.content.snap(px(proposed), px(&work), dpi))
+                });
+                if let Some(to) = to {
+                    *proposed = RECT {
+                        left: to.left,
+                        top: to.top,
+                        right: to.right,
+                        bottom: to.bottom,
+                    };
+                }
+            }
+            LRESULT(1)
+        }
+        WM_WINDOWPOSCHANGING => {
+            if Z_ORDER.get() == ZOrder::OnDesktop {
+                // SAFETY: lParam is a WINDOWPOS for this message.
+                let pos = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
+                if !pos.flags.contains(SWP_NOZORDER) {
+                    pos.hwndInsertAfter = HWND_BOTTOM;
+                }
+            }
+            // SAFETY: the default handler, with the WINDOWPOS as adjusted.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_SYSCOMMAND if (wparam.0 & 0xFFF0) == SC_MINIMIZE as usize => LRESULT(0),
+        WM_NCHITTEST => LRESULT(if LOCKED.get() { HTCLIENT } else { HTCAPTION } as isize),
+        WM_NCRBUTTONUP | WM_RBUTTONUP => {
+            show_menu(hwnd);
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            // SAFETY: our timer on our window; then end the loop.
+            unsafe {
+                let _ = KillTimer(Some(hwnd), TICK);
+                PostQuitMessage(0);
+            }
+            LRESULT(0)
+        }
+        // SAFETY: the default handler for everything else.
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}

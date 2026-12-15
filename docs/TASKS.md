@@ -228,16 +228,21 @@ owner asked for ahead of it on 2026-12-14.
 - **Notes:** Checked 2026-12-15 on Windows 11 26300, one monitor at 100 %, with example `spike_zorder` (modes `bottom`, `owned`, `progman`, `workerw`, `normal`, and `--cover` for a monitor-sized window standing in for a full-screen app). The table is in ADR-022. The first box stays open: the `WorkerW`/`Progman` layer and `HWND_BOTTOM` were tried, the shell "show desktop" event was not built, because the widgets stayed visible through Win+D without it. The first round sent the `WorkerW` message in every mode; a second round without it found `HWND_BOTTOM` once below `Progman`, so the decision is a window owned by `Progman`. Explorer was restarted twice, each time with the owner's OK. Once, after the first restart, all widgets vanished for a while on Win+D and came back; cause unknown, not seen again. Not checked: Windows 10, a second monitor, a real full-screen game.
 
 ### FEAT-0008 · A clock widget on the desktop: drag, lock, click-through, per-monitor DPI
-- **State:** Pending · **Spec:** docs/DESIGN.md §5.2, §5.3 · **Milestone:** M0
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §5.2, §5.3 · **Milestone:** M0
 - **Depends on:** FEAT-0005, FEAT-0007
-- [ ] A borderless widget window showing the time, drawn with `tiny-skia` + `cosmic-text` and the bundled JetBrains Mono Nerd Font
-- [ ] Redraws once a second, aligned to the second boundary, and at no other time
-- [ ] Drag to move; lock; click-through when locked (Ctrl held still allows interaction)
+- [x] A borderless widget window showing the time, drawn with `tiny-skia` + `cosmic-text` and the bundled JetBrains Mono Nerd Font
+- [x] Redraws once a second, aligned to the second boundary, and at no other time
+- [x] Drag to move; lock; click-through when locked (Ctrl held still allows interaction)
 - [ ] `WM_DPICHANGED` handled when dragged across monitors; brought back if its monitor disappears
-- [ ] Test: tick alignment; nothing renders between ticks
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: release build idles under 15 MB private working set and ~0 % CPU in Task Manager; drag, lock and click-through by hand; DPI across monitors if a second monitor is available
-- [ ] Docs: DESIGN §5 · README status · CHANGELOG · CHECKLIST
+- [x] Test: tick alignment; nothing renders between ticks
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: release build idles under 15 MB private working set and ~0 % CPU in Task Manager; drag, lock and click-through by hand; DPI across monitors if a second monitor is available
+- [x] Docs: DESIGN §5 · README status · CHANGELOG · CHECKLIST
+- **Notes:**
+  - App (2026-12-15, release build, one 1920×1080 monitor): 1.6 MB private working set and 47 ms of CPU in 60 s idle. The clock's own pixels (PrintWindow) showed it ticking in Windows' 12-hour format with the locale's PM. Started at (5000, −400), it was brought to (1711, 0). A sent `WM_SETTINGCHANGE "intl"` re-read the format; a sent `WM_TIMECHANGE` redrew. The owner checked by hand and reported all working: drag and snap, Alt for freeform, the menu closing on a click away and on Esc, lock, click-through with Ctrl, Z-order, Exit, and 150 % scaling.
+  - The DPI box stays open: there is one monitor, so `WM_DPICHANGED` was exercised by a scaling change, not by a drag across monitors, and bring-back by an off-screen start, not by unplugging a monitor. Neither cross-monitor check could be made on this machine.
+  - The widget reads the clock on its own timer until M1's bus and scheduler; Exit in its menu is temporary and moves to the tray in FEAT-0009; its position, lock and z-order are not saved until `layout.toml` (M1); `[snap]` is not read from `config.toml` until M1.
+  - `RUSTSEC-2026-0192` (ttf-parser unmaintained, through cosmic-text 0.19) is ignored in `deny.toml` until M3, by the owner's choice: until skins can bring fonts, only the bundled, hash-checked fonts are parsed (ADR-019).
 
 ### FEAT-0009 · The tray icon and a single instance
 - **State:** Pending · **Spec:** docs/DESIGN.md §5.3, §11.3 · **Milestone:** M0

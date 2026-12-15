@@ -2,6 +2,7 @@
 //! the config and layout model (DESIGN §4). No Windows dependencies, so it
 //! builds and tests anywhere.
 
+pub mod clock;
 pub mod data_dir;
 pub mod snap;
 
