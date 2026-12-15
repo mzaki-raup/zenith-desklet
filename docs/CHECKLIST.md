@@ -40,7 +40,7 @@ Last updated: 2026-12-14
 | Spike: present path | Completed | FEAT-0005 — `UpdateLayeredWindow` chosen (ADR-020); Windows 10 and a second monitor not checked (2026-12-15) |
 | Spike: acrylic and Mica | Completed | FEAT-0006 — widgets draw both from the wallpaper (ADR-021); Windows 10 not checked (2026-12-15) |
 | Spike: on-desktop z-order | In-Progress | FEAT-0007 — the shell "show desktop" hook not built (not needed so far); top-level window owned by `Progman`, kept at the bottom (ADR-022); Windows 10, a second monitor and a real full-screen game not checked (2026-12-15) |
-| Drag snapping | In-Progress | FEAT-0013 — grid, work-area edges and widgets, with gaps, tried on `spike_snap` (2026-12-15); Alt not checked by hand yet |
+| Drag snapping | Completed | FEAT-0013 — grid, work-area edges and widgets, with gaps, tried on `spike_snap`; Alt-drag checked by the owner (2026-12-15); `config.toml` reading waits for M1's config model |
 | Clock widget (drag, lock, click-through, DPI) | Pending | FEAT-0008 |
 | Tray icon and single instance | Pending | FEAT-0009 |
 | CI skeleton | Pending | Hosting decided (ADR-017); waits for the repositories |
