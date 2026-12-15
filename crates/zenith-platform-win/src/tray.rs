@@ -249,7 +249,7 @@ mod tests {
         .unwrap()
         .join(format!("tray-record-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let record = dir.join("session").join("state.toml");
+        let record = dir.join("session").join("tray.toml");
         write_record(&record, 99, 2).unwrap();
         assert_eq!(
             parse_record(&std::fs::read_to_string(&record).unwrap()),

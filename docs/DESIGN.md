@@ -724,7 +724,8 @@ ZenithDeskletData/
 ├── session/
 │   ├── last-good/       # copy of config + layout from the last run that stayed up ≥ 5 min
 │   ├── values.bin       # last known provider values (graph history, weather) for instant display on start
-│   └── state.toml       # run state: clean_exit flag, crash counter, safe-mode flag; the tray icon's window and id (a killed run's icon is removed on the next start)
+│   ├── state.toml       # run state: clean_exit flag, crash counter, safe-mode flag
+│   └── tray.toml        # the tray icon's window and id while running, so a killed run's icon is removed on the next start
 ├── skins/               # built-in skins are extracted here on first run (never overwritten if user-modified)
 ├── cache/               # weather/feeds/ip/geo cache, map tiles (safe to delete)
 ├── packs/               # imported .zdpack originals

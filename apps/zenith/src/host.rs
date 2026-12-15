@@ -16,7 +16,7 @@ const ICON_RESOURCE: u16 = 1;
 /// Shows the clock and the tray icon until Exit in the tray menu.
 pub fn run(data: &Path) -> ExitCode {
     system::set_per_monitor_dpi_aware();
-    let record = data.join("session").join("state.toml");
+    let record = data.join("session").join("tray.toml");
     match tray::remove_leftover(&record) {
         Leftover::None => {}
         Leftover::Removed => {

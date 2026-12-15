@@ -430,19 +430,19 @@ part of an unrelated one.
 | `tiny-skia` | 0.12 | BSD-3-Clause | `zenith-render` | Now a normal dependency: the clock's panel and its cached static layer |
 | `cosmic-text` | 0.19, `std` and `swash` only | MIT OR Apache-2.0 | `zenith-render` | Shaping and drawing text (ADR-008); the bundled JetBrains Mono Nerd Font is embedded and loaded from memory, so no installed font is scanned |
 
-FEAT-0009 adds:
-
-| Crate | Version | Licence | Used by | Why |
-|---|---|---|---|---|
-| `tray-icon` | 0.24, no default features | MIT OR Apache-2.0 | `zenith-platform-win` | The tray icon (DESIGN §2); brings `muda` for the menu and `windows-sys` beside `windows`. No GUID: it keys the icon by its window and a per-process id, which the dead-icon cleanup records |
-| `embed-resource` | 3.0 (build only) | MIT | `apps/zenith` | Compiles `zenith.rc` so the exe carries the app icon; does nothing when the target isn't Windows |
-
 `cosmic-text` 0.19 brings `fontdb` 0.23 and with it `ttf-parser`, which
 RustSec marks unmaintained (`RUSTSEC-2026-0192`, an "unmaintained" notice, no
 known vulnerability). The owner chose to ignore it in `deny.toml` until M3:
 until skins can bring their own fonts, only the bundled fonts, whose SHA-256
 is listed in `assets/fonts/README.md`, are parsed. Revisit before M3 opens
 font loading to skins.
+
+**Amended 2026-12-15 (FEAT-0009).** Two more crates:
+
+| Crate | Version | Licence | Used by | Why |
+|---|---|---|---|---|
+| `tray-icon` | 0.24, no default features | MIT OR Apache-2.0 | `zenith-platform-win` | The tray icon (DESIGN §2); brings `muda` for the menu and `windows-sys` beside `windows`. No GUID: it keys the icon by its window and a per-process id, which the dead-icon cleanup records |
+| `embed-resource` | 3.0 (build only) | MIT | `apps/zenith` | Compiles `zenith.rc` so the exe carries the app icon; does nothing when the target isn't Windows |
 
 ---
 
