@@ -535,7 +535,7 @@ is an ordinary activated window and may still use the system Mica.
   wallpaper is behind it, which is where widgets live.
 - Not checked: Windows 10 (no machine, ADR-018).
 
-## ADR-022 · "On desktop" is a top-level window kept at `HWND_BOTTOM`
+## ADR-022 · "On desktop" is a top-level window owned by `Progman`, kept at the bottom
 
 **Status:** Proposed · **Milestone:** M0 · **Date:** 2026-12-15
 
@@ -545,53 +545,63 @@ restart. The candidates were reparenting into the shell's desktop windows
 (`Progman`, or the wallpaper `WorkerW` that wallpaper apps use) and a
 top-level window held at `HWND_BOTTOM`. The FEAT-0007 spike checked them with
 the ADR-020 widget window (`WS_EX_LAYERED | WS_EX_TOOLWINDOW |
-WS_EX_NOACTIVATE`, `WS_POPUP`).
+WS_EX_NOACTIVATE`).
 
 **Measured** (2026-12-15, Windows 11 26300, one monitor at 100 %, example
 `spike_zorder` in `zenith-platform-win`; each case done by hand, with the
-spike windows allowed in the screenshot tool, and checked against the
-windows' own state and a screen capture where the two disagreed):
+spike windows allowed in the screenshot tool, and checked with the windows'
+own state, the z-order and a pixel check of each widget on a capture of the
+screen):
 
 | Mode | Shows | Under app windows | Win+D | Win+M | Full-screen app | Second virtual desktop | Explorer restart |
 |---|---|---|---|---|---|---|---|
-| `bottom`: top-level, `HWND_BOTTOM` forced in `WM_WINDOWPOSCHANGING` | yes | yes, also after a drag | visible | not minimized | covered by it, back after | on every desktop | survives |
-| `owned`: as `bottom`, owned by `Progman` | yes | yes | visible | not minimized | covered | on every desktop | survives, owner gone |
-| `normal`: top-level, no pinning | yes | yes (never activates) | visible | not minimized | covered | on every desktop | survives |
-| child of `Progman` | **never drawn** | — | — | — | — | — | not tried |
-| child of the wallpaper `WorkerW` | **never drawn** | — | — | — | — | — | not tried |
+| `owned`: top-level, owned by `Progman`, `HWND_BOTTOM` forced in `WM_WINDOWPOSCHANGING` | yes | yes | visible | not minimized | covered by it, back after | on every desktop | survives; re-owned to the new `Progman` on `TaskbarCreated` |
+| `bottom`: the same without the owner | **once below `Progman`, hidden** | yes, also after a drag | visible | not minimized | covered | on every desktop | survives |
+| `normal`: top-level, no pinning | yes | yes, also after a drag (it never activates) | visible | not minimized | covered | on every desktop | survives |
+| child (`WS_CHILD`) of `Progman` | **never drawn** | — | — | — | — | — | not tried |
+| child (`WS_CHILD`) of the wallpaper `WorkerW` | **never drawn** | — | — | — | — | — | not tried |
 
-- On this build the wallpaper `WorkerW` is a child of `Progman` (the 24H2
-  layout), created on request with message `0x052C`. `SetParent` into either
-  window succeeds and the window reports itself visible at the right place,
-  but a layered child there never appears, with or without a manifest that
-  declares Windows 8 and later.
-- `owned` had to be pushed back to the bottom more often than `bottom` (3
-  times against once in a minute): something raises windows owned by the
-  desktop. It gains nothing over `bottom`.
-- Every top-level mode received `TaskbarCreated` when Explorer restarted.
-- Once, on the first Win+D after the Explorer restart, all three top-level
-  widgets disappeared from the screen for at least 10 s while staying
-  visible, uncloaked, not minimized and above `Progman` in the z-order; they
-  came back without any action. The next Win+D kept them visible. Not
-  reproduced; the restart was made once.
+- The first round sent `0x052C` (the message that makes Explorer create the
+  wallpaper `WorkerW`) in every mode, which the product never does. In a
+  later round it went only to the child modes, and Explorer was restarted
+  twice in all.
+- `HWND_BOTTOM` is the very bottom of the z-order, below `Progman`, which
+  covers the whole screen. Usually Explorer keeps `Progman` lowest and the
+  widget ends up just above it, but once a freshly started `bottom` widget,
+  in an Explorer that had just restarted and had not been sent `0x052C`, sat
+  below `Progman` and was invisible while `normal` beside it showed. An owned
+  window is always kept above its owner, so `owned` can't fall below
+  `Progman`; it was pushed back to the bottom more often than `bottom` for
+  the same reason.
+- Once, on the first Win+D after the first Explorer restart, all three
+  top-level widgets, `normal` included, disappeared from the screen for at
+  least 10 s while visible, uncloaked, not minimized and above `Progman` in
+  the z-order, and were back by the next look, during which the screenshot
+  tool had hidden and restored other windows. The cause is not known. It did
+  not happen on later Win+D presses or after the second restart.
+- Children: `SetParent` into either window succeeds, the window reports
+  itself visible at the right place, `UpdateLayeredWindow` returns no error
+  and Windows reports version 10.0 to the exe (its manifest is loaded), but
+  the widget never appears. Not pursued further, since a top-level window
+  passes.
 
-**Decision.** "On desktop" is a top-level widget window created at
-`HWND_BOTTOM`, which forces `hwndInsertAfter = HWND_BOTTOM` in
-`WM_WINDOWPOSCHANGING` whenever the z-order changes and refuses
-`SC_MINIMIZE`. No reparenting into the shell's windows and no shell-hook
-"show desktop" handler: the tool-window, non-activating popup already stays
-visible through Win+D and Win+M. "Normal" is the same window without the
+**Decision.** "On desktop" is a top-level widget window owned by `Progman`
+(`GWLP_HWNDPARENT`), created at `HWND_BOTTOM`, forcing `hwndInsertAfter =
+HWND_BOTTOM` in `WM_WINDOWPOSCHANGING` whenever its z-order changes and
+refusing `SC_MINIMIZE`. On `TaskbarCreated` it takes the new `Progman` as its
+owner and goes back to the bottom. No reparenting and no shell-hook "show
+desktop" handler: the tool-window, non-activating popup already stays visible
+through Win+D and Win+M. "Normal" is the same window without owner and
 pinning; "Topmost" uses `HWND_TOPMOST`.
 
 **Consequences.**
 
-- Nothing has to be re-created after an Explorer restart. The host still
-  listens for `TaskbarCreated` to re-add the tray icon (FEAT-0009) and to
-  put the "on desktop" widgets back at the bottom.
-- Widgets sit above the desktop icons, as Rainmeter's do; widgets behind the
-  icons would need the `WorkerW` child, which doesn't draw.
-- The disappearance after the restart is a risk to watch in M1's long
-  sessions: if it comes back, re-assert the z-order and re-present on
-  `TaskbarCreated` and on the desktop becoming the foreground window.
+- Nothing is re-created after an Explorer restart; the host handles
+  `TaskbarCreated` (re-own, re-pin, and the tray icon in FEAT-0009).
+- Widgets sit above the desktop icons, as Rainmeter's do; behind the icons
+  would need the `WorkerW` child, which doesn't draw.
+- The unexplained disappearance is a risk to watch in M1's long sessions: if
+  it comes back, re-present and re-pin when the desktop becomes the
+  foreground window (`EVENT_SYSTEM_FOREGROUND`).
 - Not checked: Windows 10 (ADR-018), a second monitor, a real full-screen
   game (a borderless monitor-sized window stood in for it).

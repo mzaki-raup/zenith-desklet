@@ -31,19 +31,21 @@ use windows::Win32::Graphics::Gdi::{
     HBRUSH, HDC, HGDIOBJ, ReleaseDC, SelectObject,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::SystemInformation::{GetVersionExW, OSVERSIONINFOW};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW,
-    FindWindowW, GWLP_HWNDPARENT, GetMessageW, GetSystemMetrics, HTCAPTION, HWND_BOTTOM,
-    HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MSG, PostQuitMessage, RegisterClassW,
-    RegisterWindowMessageW, SC_MINIMIZE, SM_CXSCREEN, SM_CYSCREEN, SMTO_NORMAL, SW_SHOW,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW,
-    SetParent, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, ULW_ALPHA,
-    UpdateLayeredWindow, WINDOWPOS, WM_DESTROY, WM_NCHITTEST, WM_NCRBUTTONUP, WM_RBUTTONUP,
-    WM_SHOWWINDOW, WM_SIZE, WM_SYSCOMMAND, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    FindWindowW, GWL_STYLE, GWLP_HWNDPARENT, GetMessageW, GetSystemMetrics, GetWindowLongPtrW,
+    HTCAPTION, HWND_BOTTOM, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MSG, PostQuitMessage,
+    RegisterClassW, RegisterWindowMessageW, SC_MINIMIZE, SM_CXSCREEN, SM_CYSCREEN, SMTO_NORMAL,
+    SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SendMessageTimeoutW, SetParent, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WINDOWPOS, WM_DESTROY, WM_NCHITTEST,
+    WM_NCRBUTTONUP, WM_RBUTTONUP, WM_SHOWWINDOW, WM_SIZE, WM_SYSCOMMAND, WM_TIMER,
+    WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_POPUP,
 };
 use windows::core::{BOOL, Result, w};
 
@@ -200,6 +202,54 @@ fn wallpaper_workerw(progman: HWND) -> Option<HWND> {
     }
 }
 
+/// Asks Explorer to create the wallpaper `WorkerW`, as wallpaper apps do.
+/// Only the child modes send it, so the top-level modes see Explorer as the
+/// product will.
+fn spawn_workerw(progman: HWND) {
+    let mut result = 0usize;
+    // SAFETY: a message with plain integer arguments to a shell window, with
+    // a timeout.
+    let r = unsafe {
+        SendMessageTimeoutW(
+            progman,
+            0x052C,
+            WPARAM(0xD),
+            LPARAM(1),
+            SMTO_NORMAL,
+            1000,
+            Some(&raw mut result),
+        )
+    };
+    log(&format!("0x052C to Progman returned {}", r.0));
+}
+
+/// Turns the popup into a child window before it is reparented.
+fn make_child(hwnd: HWND) {
+    // SAFETY: our own window; swaps WS_POPUP for WS_CHILD.
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+        let style = (style & !WS_POPUP.0) | WS_CHILD.0;
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style as isize);
+    }
+    log("style set to WS_CHILD");
+}
+
+/// The version Windows reports to this exe: 6.2 means the manifest was not
+/// loaded, 10.0 means it was.
+fn log_reported_version() {
+    let mut info = OSVERSIONINFOW {
+        dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: a correctly sized OSVERSIONINFOW.
+    #[allow(deprecated, reason = "the manifest-dependent answer is the point")]
+    let ok = unsafe { GetVersionExW(&mut info) }.is_ok();
+    log(&format!(
+        "GetVersionExW ok={ok}: {}.{} build {}",
+        info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber
+    ));
+}
+
 fn present(hwnd: HWND, state: &mut State) {
     draw_gauge(&mut state.pixmap, state.ticks);
     let len = (SIZE_PX * SIZE_PX * 4) as usize;
@@ -242,10 +292,34 @@ fn present(hwnd: HWND, state: &mut State) {
 
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let mode = STATE.with_borrow(|s| s.as_ref().map(|s| (s.mode, s.taskbar_created)));
-    if let Some((_, tc)) = mode
+    if let Some((mode, tc)) = mode
         && msg == tc
     {
         log("TaskbarCreated: Explorer restarted");
+        // SAFETY: our own window; the new Progman is only looked up.
+        unsafe {
+            if mode == Mode::Owned {
+                let progman = FindWindowW(w!("Progman"), None).ok();
+                if let Some(p) = progman {
+                    SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, p.0 as isize);
+                }
+                log(&format!(
+                    "owner set to the new Progman: {}",
+                    progman.is_some()
+                ));
+            }
+            if matches!(mode, Mode::Bottom | Mode::Owned) {
+                let _ = SetWindowPos(
+                    hwnd,
+                    Some(HWND_BOTTOM),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
+        }
     }
     match msg {
         WM_TIMER => {
@@ -386,6 +460,7 @@ fn main() -> Result<()> {
         return cover();
     }
     log(&format!("mode {:?}", a.mode));
+    log_reported_version();
     // SAFETY: this thread's one widget window, created, placed and driven
     // here; the shell windows are only looked up and messaged.
     unsafe {
@@ -414,36 +489,28 @@ fn main() -> Result<()> {
         )?;
         let progman = FindWindowW(w!("Progman"), None).ok();
         log(&format!("Progman found: {}", progman.is_some()));
-        if let Some(p) = progman {
-            // Asks Explorer to create the wallpaper WorkerW, as wallpaper apps do.
-            let mut result = 0usize;
-            let r = SendMessageTimeoutW(
-                p,
-                0x052C,
-                WPARAM(0xD),
-                LPARAM(1),
-                SMTO_NORMAL,
-                1000,
-                Some(&raw mut result),
-            );
-            log(&format!("0x052C to Progman returned {}", r.0));
-        }
         match (a.mode, progman) {
             (Mode::Owned, Some(p)) => {
                 SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, p.0 as isize);
                 log("owner set to Progman");
             }
             (Mode::Progman, Some(p)) => {
+                spawn_workerw(p);
+                make_child(hwnd);
                 let r = SetParent(hwnd, Some(p));
                 log(&format!("SetParent(Progman): {}", r.is_ok()));
             }
-            (Mode::WorkerW, Some(p)) => match wallpaper_workerw(p) {
-                Some(ww) => {
-                    let r = SetParent(hwnd, Some(ww));
-                    log(&format!("SetParent(WorkerW): {}", r.is_ok()));
+            (Mode::WorkerW, Some(p)) => {
+                spawn_workerw(p);
+                match wallpaper_workerw(p) {
+                    Some(ww) => {
+                        make_child(hwnd);
+                        let r = SetParent(hwnd, Some(ww));
+                        log(&format!("SetParent(WorkerW): {}", r.is_ok()));
+                    }
+                    None => log("no wallpaper WorkerW found"),
                 }
-                None => log("no wallpaper WorkerW found"),
-            },
+            }
             _ => {}
         }
         STATE.with_borrow_mut(|s| {
