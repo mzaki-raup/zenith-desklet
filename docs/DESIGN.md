@@ -274,6 +274,8 @@ Corners use `DWMWA_WINDOW_CORNER_PREFERENCE` on Win 11, and the renderer draws t
    - (b) `WS_EX_NOREDIRECTIONBITMAP` + DirectComposition with a swap chain or `IDCompositionSurface` uploaded from the tiny-skia buffer. Needed for GPU composition, and possibly compatible with system backdrops.
 
    *Expected outcome:* (a) for transparent, solid and image widgets, and (b) or a plain DWM-backdrop window for acrylic and Mica widgets. Pick per widget based on the background mode.
+
+   *Result (FEAT-0005, ADR-020):* (a). One widget costs 1.4 MB with (a) and 16.7 MB with (b), and the two look the same. Acrylic and Mica are left to spike 2.
 2. **Acrylic and Mica on a small, borderless, non-activated popup.** Check whether DWM backdrops render on windows without a caption that never become active. Acrylic may only show while active. Fallback: Win 10-style translucent solid, or a blurred wallpaper crop rendered by us (a cached snapshot of the wallpaper behind the widget's rectangle).
 3. **Z-order modes.**
    - *Normal.*

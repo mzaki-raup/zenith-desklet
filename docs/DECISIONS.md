@@ -160,6 +160,9 @@ same `Renderer` trait (DESIGN §2, §5.2).
 
 **Consequences.** Glow and blur are implemented by us and cached.
 
+**Amended 2026-12-15 (FEAT-0005).** The present path is `UpdateLayeredWindow`
+for solid, transparent and image backgrounds: ADR-020.
+
 ---
 
 ## ADR-009 · The settings app in egui
@@ -405,6 +408,7 @@ dependencies; `cargo deny check` passes with all of them.
 | `tracing` | 0.1 | MIT | `zenith-log`, `apps/zenith` | Structured events with targets and spans (ADR-012) |
 | `tracing-subscriber` | 0.3, `registry` and `std` only | MIT | `zenith-log` | The span registry the category layer reads; no formatter, no env filter |
 | `toml` | 1.2 (dev only) | MIT OR Apache-2.0 | `apps/zenith` tests | The manifest test reads every `Cargo.toml` |
+| `tiny-skia` | 0.12 (dev only, for now) | BSD-3-Clause | `zenith-platform-win` spikes | The drawing library ADR-008 chose; becomes a normal dependency of `zenith-render` in FEAT-0008 |
 
 Not added: `tracing-appender` (ADR-012 amendment), `chrono`/`time` (the
 calendar maths is 20 lines in `zenith-log`, the offset comes from Windows),
@@ -413,3 +417,51 @@ calendar maths is 20 lines in `zenith-log`, the offset comes from Windows),
 **Consequences.** A new crate later gets its own row here or its own ADR.
 `windows` moves fast between versions; an upgrade is a deliberate change, not
 part of an unrelated one.
+
+---
+
+## ADR-020 · Widgets present through `UpdateLayeredWindow`
+
+**Status:** Proposed · **Milestone:** M0 · **Date:** 2026-12-15
+
+**Context.** ADR-008 left the present path to the FEAT-0005 spike: a layered
+window fed by `UpdateLayeredWindow`, or a `WS_EX_NOREDIRECTIONBITMAP` window
+fed by DirectComposition. DESIGN §14 gives the whole host 15 MB of private
+working set at idle.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **`WS_EX_LAYERED` + `UpdateLayeredWindow` from a DIB section** | 1.4 MB, no GPU memory; the tiny-skia buffer is copied straight in; per-pixel alpha and hit-testing come free | DWM backdrops (acrylic, Mica) don't apply to layered windows |
+| DirectComposition: a premultiplied swap chain for composition | GPU composition; may take system backdrops | 16.7 MB for one widget, more than the whole idle budget, before any other code; a D3D device per process |
+
+**Measured** (2026-12-15, Windows 11 26300, release builds of
+`crates/zenith-platform-win/examples/spike_layered.rs` and `spike_dcomp.rs`):
+a 180×180 DIP widget with a translucent disc, a ring and a hand, redrawn once
+a second, sampled for 60 s after 10 s of warm-up.
+
+| | Private working set | CPU (16 cores) | GPU memory | GPU engines |
+|---|---|---|---|---|
+| Layered | 1.4 MB | 0.005 % (47 ms in 60 s) | 0 | 0 % |
+| DirectComposition | 16.7 MB | 0.002 % (16 ms in 60 s) | 3.7 MB shared | 0.04 % |
+
+Seen on screen: the two are indistinguishable over a dark and a light
+wallpaper, with no fringe or halo at the anti-aliased edges (premultiplied
+alpha is right on both). Both drag with the left button, both stay on the
+desktop through Win+D and Win+M, and both redraw sharp at 270 px when scaling
+changes to 150 % while they run (`WM_DPICHANGED`), and back to 180 px at 100 %.
+
+**Decision.** Every widget with a solid, transparent or image background is a
+layered window presented with `UpdateLayeredWindow`. Acrylic and Mica, which a
+layered window can't have, are decided by the FEAT-0006 spike, as DESIGN §5.2
+expected; DirectComposition is not used unless that spike needs it.
+
+**Consequences.** `zenith-platform-win` owns the DIB section and the
+RGBA→BGRA copy; `zenith-render` keeps drawing into a premultiplied `tiny-skia`
+pixmap. Only the DirectComposition device's fixed cost was measured, not what a
+second window adds; it is moot unless FEAT-0006 brings DirectComposition back.
+Not checked: Windows 10 (no machine, ADR-018) and a second monitor. Found on
+the way, for the z-order spike (FEAT-0007): another process can minimize a
+widget window (`ShowWindow`), and a new widget window opens above other
+apps' windows, so neither "on desktop" nor "can't be minimized" comes free.

@@ -37,7 +37,7 @@ Last updated: 2026-12-14
 | Portable data folder | Completed | FEAT-0002 — refusal checked against write-denied folders (2026-12-14) |
 | Logging and crash report | Completed | FEAT-0003 — category files and a redacted crash report seen from the running exe (2026-12-14) |
 | Command line and `--self-test` | Completed | FEAT-0004 — CI smoke test passes locally on the release exe; console output checked in a real terminal (2026-12-14) |
-| Spike: present path | Pending | FEAT-0005 |
+| Spike: present path | Completed | FEAT-0005 — `UpdateLayeredWindow` chosen (ADR-020); Windows 10 and a second monitor not checked (2026-12-15) |
 | Spike: acrylic and Mica | Pending | FEAT-0006 |
 | Spike: on-desktop z-order | Pending | FEAT-0007 |
 | Clock widget (drag, lock, click-through, DPI) | Pending | FEAT-0008 |

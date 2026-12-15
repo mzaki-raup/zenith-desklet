@@ -192,15 +192,17 @@ owner asked for ahead of it on 2026-12-14.
 - **Notes:** Checked 2026-12-14: 6 parser tests and 6 tests through the real exe (`apps/zenith/tests/cli.rs`); `scripts/smoke-test.ps1` passes on the release build; in a real terminal the release exe prints `--version`, `--help` and `--self-test` output, and piped output is still captured. Until the supervisor arrives in M1, a plain run (no flags) starts the host in the same process, as `--host` does (owner, 2026-12-14). No stub supervisor. `--self-test`, `--version` and `--help` never take the single-instance mutex, open a window or add a tray icon, so a gate run works while a dev copy is open.
 
 ### FEAT-0005 · Spike: the present path for per-pixel transparent widget windows
-- **State:** Pending · **Spec:** docs/DESIGN.md §5.2 (spike 1) · **Milestone:** M0
+- **State:** Completed · **Spec:** docs/DESIGN.md §5.2 (spike 1) · **Milestone:** M0
+- **Branch:** feat/m0-platform-spikes
 - **Depends on:** FEAT-0001
-- [ ] `WS_EX_LAYERED` + `UpdateLayeredWindow` from a `tiny-skia` buffer
-- [ ] `WS_EX_NOREDIRECTIONBITMAP` + DirectComposition from the same buffer
-- [ ] Measure both for a 180×180 widget redrawn once a second: private working set, CPU, GPU, visual quality at 100% and 150%
-- [ ] Test: the measurements, recorded in the ADR
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: both windows on the desktop over a light and a dark wallpaper
-- [ ] Docs: ADR in DECISIONS (amends ADR-008) · DESIGN §5.2 · CHANGELOG · CHECKLIST
+- [x] `WS_EX_LAYERED` + `UpdateLayeredWindow` from a `tiny-skia` buffer
+- [x] `WS_EX_NOREDIRECTIONBITMAP` + DirectComposition from the same buffer
+- [x] Measure both for a 180×180 widget redrawn once a second: private working set, CPU, GPU, visual quality at 100% and 150%
+- [x] Test: the measurements, recorded in the ADR
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: both windows on the desktop over a light and a dark wallpaper
+- [x] Docs: ADR in DECISIONS (amends ADR-008) · DESIGN §5.2 · CHANGELOG · CHECKLIST
+- **Notes:** Checked 2026-12-15 with release builds of `spike_layered` and `spike_dcomp` (examples in `zenith-platform-win`). Measured: 1.4 MB vs 16.7 MB private working set, CPU 0.005 % vs 0.002 %, GPU 0 vs 3.7 MB shared. Seen: identical over dark and light wallpaper, no edge fringe; both drag, survive Win+D and Win+M, and redraw sharp at 150 % and back at 100 % while running. Not checked: Windows 10, a second monitor. "Test" is the measurement script run, recorded in ADR-020; the spikes have no unit tests.
 
 ### FEAT-0006 · Spike: acrylic and Mica on a small borderless, non-activated window
 - **State:** Pending · **Spec:** docs/DESIGN.md §5.1, §5.2 (spike 2) · **Milestone:** M0
