@@ -538,6 +538,7 @@ version = "0.0.0"
 dependencies = [
  "tiny-skia",
  "windows",
+ "zenith-core",
 ]
 
 [[package]]

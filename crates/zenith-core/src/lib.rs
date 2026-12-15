@@ -3,5 +3,6 @@
 //! builds and tests anywhere.
 
 pub mod data_dir;
+pub mod snap;
 
 pub use data_dir::{DATA_FOLDER_NAME, DataDir, DataDirError};

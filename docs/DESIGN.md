@@ -291,7 +291,12 @@ DWM system backdrops are not used on widgets: they don't apply to layered window
 
 ### 5.3 Interaction
 
-- **Drag:** left-drag anywhere when unlocked. Snap to a grid (8 DIP) and to other widgets' edges. Hold Alt to turn snapping off.
+- **Drag:** left-drag anywhere when unlocked. Three kinds of snapping, each on or off (`[snap]`, §8.3):
+  - **Grid:** 8 DIP by default, counted from the top-left of the monitor's work area.
+  - **Screen edges:** the edges of the monitor's work area (the monitor minus the taskbar and app bars), kept `edge_gap` away.
+  - **Other widgets:** side by side with a neighbour, `widget_gap` apart, or lined up with the edges of a neighbour above or below.
+
+  A gap of 0 is flush. Edge and widget snaps apply only within `threshold` (10 DIP) and win over the grid; each axis takes its nearest snap on its own. Everything off is freeform, and holding **Alt** makes one drag freeform. Sizes are DIPs, scaled by the monitor's DPI.
 - **Resize:** drag the corner handle when unlocked, or set the size numerically in settings. Elements lay out relative to the widget size, or scale uniformly when `scale_mode = "uniform"`.
 - **Context menu** (right-click on a widget):
   - Lock / Unlock
@@ -750,6 +755,15 @@ animations  = true
 [behaviour]
 pause_fullscreen = true
 battery_saver    = "auto"
+
+[snap]                         # dragging a widget (§5.3); everything off = freeform
+grid       = true
+grid_size  = 8                 # DIP
+edges      = true              # the monitor's work area
+edge_gap   = 8                 # DIP; 0 = flush
+widgets    = true
+widget_gap = 8                 # DIP; 0 = flush
+threshold  = 10                # DIP; how close an edge or widget pulls
 
 [startup]                      # see §11
 start_with_windows = false     # HKCU Run key, written only when enabled (still no install)

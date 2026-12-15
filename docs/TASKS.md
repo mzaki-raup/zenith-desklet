@@ -125,7 +125,7 @@ Refs: FEAT-0005
 
 ```
 Version : v0.0.1
-Features : FEAT-0013
+Features : FEAT-0014
 Bugs : BUG-0001
 Change Request : CR-0002
 ```
@@ -290,6 +290,20 @@ owner asked for ahead of it on 2026-12-14.
 - **Notes:** Checked 2026-12-14. Edges are clean on both backgrounds. At 16–24 px the illustration reads as a colourful tile, not as widgets; a simpler small-size master would need the owner's artwork. The icon goes into the exe and the tray with FEAT-0009, which needs a resource step in the build.
 
 ---
+
+### FEAT-0013 · Drag snapping: freeform, grid, screen edges and other widgets, with gaps
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §5.3, §8.3 · **Milestone:** M0
+- **Branch:** feat/m0-platform-spikes
+- **Depends on:** FEAT-0005
+- **Source:** owner request, 2026-12-15
+- [x] Snap geometry in `zenith-core` (`snap`): grid, the work area's edges and other widgets' edges, each on or off; an edge gap and a widget gap (0 = flush); edge and widget snaps win over the grid inside the threshold; all off = freeform
+- [ ] Alt held during a drag = freeform for that drag
+- [x] Wired into a widget window through `WM_MOVING` (example `spike_snap`, three widgets in one process); FEAT-0008's clock uses the same code
+- [x] Test: each rule in `snap`, the gaps, the threshold, the precedence, DPI scale, freeform
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: drag a spike widget to each work-area edge and against another widget, with gap 0 and gap 8, on the grid, freeform, and with Alt held
+- [x] Docs: DESIGN §5.3, §8.3 · CHANGELOG · CHECKLIST
+- **Notes:** Owner's choices, 2026-12-15: separate toggles, two gap sizes, the work area (not the whole monitor) as the screen edge, a new M0 item tried on a spike. The settings are `[snap]` keys in `config.toml`, read once the config model exists (M1); until then the spike takes them as flags. Checked by hand 2026-12-15 on `spike_snap` (three widgets, `--topmost` so drops land over Notepad, which the screenshot tool allows): with the defaults, the top-left edge gap (8), a widget 8 px beside another and 8 px from the top, the right and bottom edges of the work area (3652 and 1876 on a 3840 x 2064 work area), the grid (1003, 604 -> 1000, 608) and a drop past the threshold falling to the grid; with both gaps 0, flush to the corner and to the neighbour; with all three off, the exact drop point. The display switched between 1920 x 1080 and 3840 x 2160 by itself during the session; the checks ran at both. Alt is read with `GetAsyncKeyState` (the widget's thread never sees the key, GOTCHAS), but the screenshot tool doesn't hold a modifier through a drag, so Alt was not tried: the Alt and App boxes wait for the owner's own drag.
 
 ## Backlog
 

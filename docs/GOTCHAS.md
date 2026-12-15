@@ -74,6 +74,7 @@ OmniToaster file or id, that is where it was learned.
 - **`HWND_BOTTOM` can put a widget below `Progman`, which covers the whole screen.** Seen once, right after an Explorer restart. Make an "on desktop" widget owned by `Progman` (an owned window stays above its owner) and re-own it on `TaskbarCreated` (ADR-022).
 - **Our layered child windows of `Progman` and the wallpaper `WorkerW` were never drawn** on Windows 11 26300, though `SetParent` succeeded, the style was `WS_CHILD`, the manifest was loaded and the window reported itself visible. The cause wasn't found; widgets stay top-level (ADR-022).
 - **The computer-use screenshot tool hides or minimizes windows of programs it isn't allowed to show.** Allow a spike's exe before the first screenshot, and check a window's state with `IsWindowVisible`/`IsIconic`/`DWMWA_CLOAKED` and a capture of your own before calling it a failure.
+- **`GetKeyState` in a widget never sees Alt.** A widget window never takes the keyboard focus, so its thread's key state never changes; read a modifier during a drag with `GetAsyncKeyState` (FEAT-0013).
 - **`egui_kittest` reports bounds in physical pixels; panes are in points.** Divide by the scale before comparing, and prove a layout test can fail.
 
 ## Settings App (egui)
