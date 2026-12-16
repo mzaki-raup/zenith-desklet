@@ -351,8 +351,8 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
 - [x] `Value`, `Key`, the `Provider` trait in `zenith-core`
 - [x] Bus: compares each value with the last (per-element epsilon), marks subscribed widgets dirty, merges dirty marks into one `PostMessage` per batch through a bounded channel that coalesces
 - [x] Scheduler thread: each instance's next due time (scanned; no heap needed at this size), interval = minimum of subscribers and never below `min_interval()`, bounded waits (≤ 60 s) with a clock re-check, re-plan on resume and on a clock change (the midnight re-plan moved to FEAT-0024)
-- [x] Worker pool (2–4 named threads) for `is_blocking()` providers; providers shared by `(type, params)`; a provider with no active subscribers stops
-- [x] Hide All (and a hidden widget) unsubscribes, so its providers stop
+- [x] Worker pool (2 named threads, started with the first blocking provider) for `is_blocking()` providers; providers shared by `(type, params)`; a provider with no active subscribers stops
+- [x] Hide All (and a hidden widget) pauses its subscriptions, so its providers stop sampling (they keep their state until the last unsubscribe)
 - [x] The M0 clock moves onto the bus and the scheduler (no timer of its own)
 - [x] Test: epsilon diffing, dirty-mark merging, scheduler order, sharing by `(type, params)`, interval = minimum, pause and resume, a stopped provider with no subscribers
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
@@ -363,7 +363,10 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - The bus clears its "notified" flag before taking the dirty marks, so a publish in between is never lost; a notification that can't be sent (no window yet) is tried again. The host subscribes only once the window reports `Ready`, and a new or resumed subscription samples at once.
   - `zenith-providers` joined the workspace with `time` only (DESIGN §15); the Windows UTC offset is passed in as a function, so the crate has no Windows dependency. The `provider` log category was added here (FEAT-0029 keeps `animation`). `Value::Time` is an instant and an offset, not `chrono`.
   - Tests: 17 new (value 2, provider 1, bus 4, scheduler 8 with a fake clock plus two thread tests with 10 s limits, time 2). The self-test samples the `time` provider.
-  - Checked 2026-12-16, release build, `--data-dir ./tmp-app`: two window captures read 2:24:01 PM and 2:24:04 PM; Hide (posted tray command) logged "WidgetId(1)'s subscriptions paused" in `provider.log`, Show "resumed", and captures after Show read 2:24:37 PM and 2:24:42 PM; Exit returned 0. Perf-smoke: 2.4 MB private working set (M0: 1.9 MB; the scheduler thread), 62 ms of CPU in 60 s (0.026 % on a 4-core basis), first present 50 ms.
+  - Checked 2026-12-16, release build, `--data-dir ./tmp-app`: two window captures read 2:24:01 PM and 2:24:04 PM; Hide (posted tray command) logged "WidgetId(1)'s subscriptions paused" in `provider.log`, Show "resumed", and captures after Show read 2:24:37 PM and 2:24:42 PM; Exit returned 0. Perf-smoke: 2.4 MB private working set (M0: 1.9 MB; the scheduler thread), 62 ms of CPU in 60 s (0.026 % on a 4-core basis), first present 50 ms. Idle CPU against M0: M0 read 0–47 ms in 60 s on this machine, this build 62 ms, one 15.6 ms step above M0's highest; both round to ~0 %.
+  - Bring-back regressed and was fixed before closing (advisor's catch): with the clock waiting for its first bus value, bring-back placed a 1×1 window. Reproduced with the debug build and `ZENITH_DEBUG_AT=5000,-400` on the 3840-wide display: back at (3839, 0) to (4048, 59), almost all off-screen. Fixed by drawing a full-size placeholder (dashes in the widest text) until the first sample: back at (3631, 0) to (3840, 59). GOTCHAS has the entry.
+  - The re-plan wiring was checked in the running app: a posted `WM_TIMECHANGE` and a `WM_POWERBROADCAST` with `PBT_APMRESUMEAUTOMATIC` each logged `ClockChanged` / `Resumed` in `activity.log` and "every provider sampled now" in `provider.log`.
+  - Known and left: after Show All the layered window shows its last bitmap for the few milliseconds until the resumed sample arrives.
 
 ### FEAT-0017 · Provider fault isolation
 - **State:** Pending · **Spec:** docs/DESIGN.md §3 (fault isolation) · **Milestone:** M1
@@ -432,6 +435,7 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
 - **Depends on:** FEAT-0016
 - [ ] Types (definitions) and instances with stable ids `<type>#<n>`, names, per-instance settings and overrides
 - [ ] Several instances of one type share providers by `(type, params)`
+- [ ] The control window takes the bus's dirty marks whatever each widget's visibility; today a hidden clock returns before `take_dirty`, which leaves the bus's "notified" flag set until Show (harmless with one widget, blocking with several) (from FEAT-0016)
 - [ ] Widget state per window instead of M0's thread-local single window; one message-only control window receives tray commands, Exit and the single-instance hand-over (M0 found the window by class name, which picks an arbitrary widget once there are several)
 - [ ] Test: id allocation, override resolution, provider sharing between two instances
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test

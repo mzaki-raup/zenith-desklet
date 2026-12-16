@@ -60,11 +60,6 @@ impl WidgetContent for ClockWidget {
         // them per instance).
         self.bus.take_dirty();
         let next = None;
-        let Some(Value::Time(t)) = self.bus.get(zenith_providers::time::NOW) else {
-            return Tick { frame: None, next };
-        };
-        let when = UNIX_EPOCH + Duration::from_millis(u64::try_from(t.unix_ms).unwrap_or(0));
-        let now = LocalTime::new(when, t.offset_minutes);
         if self.renderer.as_ref().is_none_or(|(d, _)| *d != dpi) {
             let widest = self.face.format().widest();
             let scale = dpi as f32 / 96.0;
@@ -75,8 +70,31 @@ impl WidgetContent for ClockWidget {
         if redraw {
             self.face.invalidate();
         }
-        let Some(text) = self.face.update(now.hour, now.minute, now.second) else {
-            return Tick { frame: None, next };
+        let placeholder;
+        let text = match self.bus.get(zenith_providers::time::NOW) {
+            Some(Value::Time(t)) => {
+                let when =
+                    UNIX_EPOCH + Duration::from_millis(u64::try_from(t.unix_ms).unwrap_or(0));
+                let now = LocalTime::new(when, t.offset_minutes);
+                match self.face.update(now.hour, now.minute, now.second) {
+                    Some(text) => text,
+                    None => return Tick { frame: None, next },
+                }
+            }
+            // No time yet (the first frame, before the first sample): draw
+            // the widest text with dashes, so the window has its real size
+            // when it is placed and brought onto a monitor.
+            _ if redraw => {
+                placeholder = self
+                    .face
+                    .format()
+                    .widest()
+                    .chars()
+                    .map(|c| if c.is_ascii_digit() { '-' } else { c })
+                    .collect::<String>();
+                &placeholder
+            }
+            _ => return Tick { frame: None, next },
         };
         let Some((_, renderer)) = self.renderer.as_mut() else {
             return Tick { frame: None, next };

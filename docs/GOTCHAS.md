@@ -78,6 +78,7 @@ OmniToaster file or id, that is where it was learned.
 - **The computer-use screenshot tool hides or minimizes windows of programs it isn't allowed to show.** Allow a spike's exe before the first screenshot, and check a window's state with `IsWindowVisible`/`IsIconic`/`DWMWA_CLOAKED` and a capture of your own before calling it a failure.
 - **An on-desktop widget can't be seen by a screen capture while any window covers it**, and the computer-use screenshot is grey under a maximized Claude window. `PrintWindow(hwnd, PW_RENDERFULLCONTENT)` reads a layered widget's own pixels whatever covers it; in PowerShell, pass `[NullString]::Value`, not `$null`, as `FindWindowW`'s window name, or the lookup fails.
 - **`GetKeyState` in a widget never sees Alt.** A widget window never takes the keyboard focus, so its thread's key state never changes; read a modifier during a drag with `GetAsyncKeyState` (FEAT-0013).
+- **A widget must have its real size before it is placed.** Once the clock waited for its first value from the bus, its first present came after bring-back had placed a 1×1 window, and `UpdateLayeredWindow` then grew it right and down: started at (5000, −400) on a 3840-wide screen, it came back at (3839, 0) with 208 of its 209 pixels off-screen. A widget with no value yet draws a placeholder of its full size (dashes in its widest text), the same path cached values use (FEAT-0016).
 - **`egui_kittest` reports bounds in physical pixels; panes are in points.** Divide by the scale before comparing, and prove a layout test can fail.
 
 ## Settings App (egui)
