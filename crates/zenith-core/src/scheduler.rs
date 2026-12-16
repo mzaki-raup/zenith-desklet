@@ -26,6 +26,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -324,19 +325,29 @@ type Sampled = (
 pub struct Scheduler {
     commands: Option<Sender<Command>>,
     thread: Option<JoinHandle<()>>,
+    /// Worker threads running now, stuck ones included.
+    workers: Arc<AtomicUsize>,
 }
 
 impl Scheduler {
     /// Starts the scheduler thread, publishing to `bus`.
     pub fn start(bus: Arc<Bus>) -> std::io::Result<Self> {
         let (tx, rx) = crossbeam_channel::unbounded();
+        let workers = Arc::new(AtomicUsize::new(0));
+        let live = Arc::clone(&workers);
         let thread = std::thread::Builder::new()
             .name("scheduler".into())
-            .spawn(move || run(&bus, &rx))?;
+            .spawn(move || run(&bus, &rx, &live))?;
         Ok(Self {
             commands: Some(tx),
             thread: Some(thread),
+            workers,
         })
+    }
+
+    /// Worker threads running now, stuck ones included.
+    pub fn workers(&self) -> usize {
+        self.workers.load(Ordering::SeqCst)
     }
 
     fn send(&self, command: Command) {
@@ -391,7 +402,8 @@ impl Drop for Scheduler {
     }
 }
 
-type Job = (ProviderKey, Box<dyn Provider>, SampleCtx);
+/// A sample for the pool, with the flag set if it is abandoned.
+type Job = (ProviderKey, Box<dyn Provider>, SampleCtx, Arc<AtomicBool>);
 
 /// The worker threads. They are never joined: one stuck in an abandoned
 /// sample would hold up the exit.
@@ -400,16 +412,18 @@ struct Pool {
     queue: Receiver<Job>,
     done: Sender<Sampled>,
     started: usize,
+    live: Arc<AtomicUsize>,
 }
 
 impl Pool {
-    fn start(done: &Sender<Sampled>) -> std::io::Result<Self> {
+    fn start(done: &Sender<Sampled>, live: &Arc<AtomicUsize>) -> std::io::Result<Self> {
         let (jobs, queue) = crossbeam_channel::unbounded::<Job>();
         let mut pool = Self {
             jobs,
             queue,
             done: done.clone(),
             started: 0,
+            live: Arc::clone(live),
         };
         for _ in 0..WORKERS {
             pool.add_worker()?;
@@ -418,30 +432,39 @@ impl Pool {
     }
 
     /// One more worker: at the start, and in place of one stuck in an
-    /// abandoned sample. A provider still out is never sent again, so there
-    /// are at most [`WORKERS`] plus one per blocking provider.
+    /// abandoned sample. The stuck one exits once its sample returns, so
+    /// there are [`WORKERS`] plus the ones stuck right now.
     fn add_worker(&mut self) -> std::io::Result<()> {
         let rx = self.queue.clone();
         let done = self.done.clone();
-        std::thread::Builder::new()
+        let live = Arc::clone(&self.live);
+        live.fetch_add(1, Ordering::SeqCst);
+        let spawned = std::thread::Builder::new()
             .name(format!("worker-{}", self.started))
             .spawn(move || {
-                for (key, mut p, mut ctx) in rx {
+                for (key, mut p, mut ctx, abandoned) in rx {
                     let result = sample_caught(p.as_mut(), &mut ctx);
-                    if done.send((key, p, result)).is_err() {
-                        break;
+                    if done.send((key, p, result)).is_err() || abandoned.load(Ordering::SeqCst) {
+                        break; // replaced while it was stuck
                     }
                 }
-            })?;
+                live.fetch_sub(1, Ordering::SeqCst);
+            });
+        if let Err(e) = spawned {
+            self.live.fetch_sub(1, Ordering::SeqCst);
+            return Err(e);
+        }
         self.started += 1;
         Ok(())
     }
 }
 
-fn run(bus: &Bus, commands: &Receiver<Command>) {
+fn run(bus: &Bus, commands: &Receiver<Command>, live: &Arc<AtomicUsize>) {
     let mut schedule = Schedule::default();
     let (done_tx, done_rx) = crossbeam_channel::unbounded::<Sampled>();
     let mut pool: Option<Pool> = None;
+    // The abandoned flag of each sample out on the pool.
+    let mut out: HashMap<ProviderKey, Arc<AtomicBool>> = HashMap::new();
     loop {
         let now = Instant::now();
         for (key, mut provider) in schedule.take_due(now) {
@@ -450,22 +473,25 @@ fn run(bus: &Bus, commands: &Receiver<Command>) {
             };
             if provider.is_blocking() {
                 if pool.is_none() {
-                    match Pool::start(&done_tx) {
+                    match Pool::start(&done_tx, live) {
                         Ok(p) => pool = Some(p),
                         Err(e) => {
                             tracing::error!(target: "error", "the worker pool could not start: {e}");
                         }
                     }
                 }
+                let flag = Arc::new(AtomicBool::new(false));
+                out.insert(key.clone(), Arc::clone(&flag));
                 let unsent = match &pool {
                     Some(p) => p
                         .jobs
-                        .send((key, provider, ctx))
+                        .send((key, provider, ctx, flag))
                         .err()
                         .map(|e| e.into_inner()),
-                    None => Some((key, provider, ctx)),
+                    None => Some((key, provider, ctx, flag)),
                 };
-                if let Some((key, provider, _)) = unsent {
+                if let Some((key, provider, _, _)) = unsent {
+                    out.remove(&key);
                     let error = ProviderError("the worker pool is not running".into());
                     deliver(bus, &mut schedule, (key, provider, Err(error)));
                 }
@@ -477,6 +503,9 @@ fn run(bus: &Bus, commands: &Receiver<Command>) {
         for (key, keys) in schedule.take_overdue(Instant::now()) {
             tracing::warn!(target: "provider", "{key} is slow: abandoned after its timeout");
             unavailable(bus, keys, TIMED_OUT);
+            if let Some(flag) = out.get(&key) {
+                flag.store(true, Ordering::SeqCst);
+            }
             if let Some(p) = &mut pool
                 && let Err(e) = p.add_worker()
             {
@@ -493,6 +522,7 @@ fn run(bus: &Bus, commands: &Receiver<Command>) {
                 Err(_) => break,
             },
             recv(done_rx) -> d => if let Ok(d) = d {
+                out.remove(&d.0);
                 deliver(bus, &mut schedule, d);
             },
             default(wait) => {}
@@ -985,6 +1015,66 @@ mod tests {
             "got {:?}",
             bus.get("bad.slow")
         );
+    }
+
+    /// A blocking provider that overruns its 50 ms timeout by 50 ms.
+    struct Late {
+        returned: Arc<AtomicUsize>,
+    }
+
+    impl Provider for Late {
+        fn kind(&self) -> &'static str {
+            "late"
+        }
+        fn min_interval(&self) -> Duration {
+            Duration::from_millis(10)
+        }
+        fn sample(&mut self, _: &mut SampleCtx) -> Result<Vec<(Key, Value)>, ProviderError> {
+            std::thread::sleep(Duration::from_millis(100));
+            self.returned.fetch_add(1, Ordering::SeqCst);
+            Ok(Vec::new())
+        }
+        fn is_blocking(&self) -> bool {
+            true
+        }
+        fn timeout(&self) -> Duration {
+            Duration::from_millis(50)
+        }
+    }
+
+    #[test]
+    fn a_worker_replaced_while_stuck_exits_when_its_sample_returns() {
+        let bus = Arc::new(Bus::new(Box::new(|| true)));
+        let scheduler = Scheduler::start(Arc::clone(&bus)).expect("a thread");
+        let returned = Arc::new(AtomicUsize::new(0));
+        let p = Box::new(Late {
+            returned: Arc::clone(&returned),
+        });
+        scheduler.subscribe(
+            w(1),
+            ProviderKey::plain("late"),
+            p,
+            S,
+            vec![("late".into(), 0.0)],
+        );
+        let until = |what: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !what() {
+                assert!(Instant::now() < deadline, "not within 10 s");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        for cycle in 1..=5 {
+            until(&|| returned.load(Ordering::SeqCst) >= cycle);
+            std::thread::sleep(Duration::from_millis(50)); // delivered
+            assert!(
+                scheduler.workers() <= WORKERS + 1,
+                "cycle {cycle}: {} workers",
+                scheduler.workers()
+            );
+            scheduler.replan(); // retry now instead of after the backoff
+        }
+        until(&|| scheduler.workers() == WORKERS);
     }
 
     #[test]

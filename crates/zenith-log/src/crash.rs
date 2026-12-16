@@ -48,7 +48,13 @@ pub fn install_panic_hook(ctx: CrashContext) {
                 .location()
                 .map_or_else(|| "unknown".to_string(), ToString::to_string);
             let message = info.payload_as_str().unwrap_or("(no message)");
-            tracing::error!(target: "provider", "a provider panicked at {location}: {message}");
+            // Redacted as a crash report would be: a panic message can hold
+            // a path.
+            let line = redact(
+                &format!("a provider panicked at {location}: {message}"),
+                &[(&ctx.data_dir, "<data>"), (&ctx.app_dir, "<app>")],
+            );
+            tracing::error!(target: "provider", "{line}");
         } else {
             let _ = write_report(&ctx, info);
         }
