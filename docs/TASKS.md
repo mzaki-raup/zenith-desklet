@@ -125,14 +125,14 @@ Refs: FEAT-0005
 
 ```
 Version : v0.0.1
-Features : FEAT-0014
+Features : FEAT-0015
 Bugs : BUG-0001
 Change Request : CR-0002
 ```
 
 ---
 
-## v0.0.1 — Planned
+## v0.0.1 — Done 2026-12-16
 
 Milestone M0 — platform spikes and the foundation
 ([ROADMAP.md](ROADMAP.md#m0--platform-spikes--12-weeks)). Nothing here may
@@ -140,7 +140,7 @@ start until the owner says yes to M0, except FEAT-0010 (CI/CD), which the
 owner asked for ahead of it on 2026-12-14.
 
 ### FEAT-0001 · The Cargo workspace builds and the gate runs on it
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §15 · **Milestone:** M0
+- **State:** Completed · **Spec:** docs/DESIGN.md §15 · **Milestone:** M0
 - **Branch:** feat/m0-platform-spikes
 - [x] Root `Cargo.toml` with `[workspace.package]` (version, edition 2024, MIT licence) and `[workspace.lints]`; members `apps/zenith`, `crates/zenith-core`, `crates/zenith-render`, `crates/zenith-platform-win`, `crates/zenith-log` (the rest join in the milestone that needs them)
 - [x] `apps/zenith` builds `ZenithDesklet.exe`; release builds use the GUI subsystem, debug builds keep the console
@@ -149,7 +149,7 @@ owner asked for ahead of it on 2026-12-14.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `cargo build --release -p zenith`; the exe runs from a copied folder on a machine without the VC++ redistributable (or say it could not be checked)
 - [x] Docs: DESIGN §15 · README build section · CHANGELOG · CHECKLIST · ADR-001 status
-- **Notes:** Checked 2026-12-14: fmt, clippy -D warnings, test --workspace --locked -j 4 (manifest tests 3 of 3) and deny check pass; the full gate with `--self-test` passed once FEAT-0004 landed. `dumpbin /dependents target\release\ZenithDesklet.exe` lists only KERNEL32.dll, ntdll.dll and api-ms-win-core-synch-l1-2-0.dll (no VCRUNTIME140, no api-ms-win-crt-*), so the static CRT is in; not yet run on a clean machine without the redistributable, so the App box stays open. DESIGN §15 needed no change. Hosting is decided (ADR-017: Forgejo `origin`, GitHub mirror, CI on this machine); the CI workflows exist (FEAT-0010) and start running the Rust checks once this item adds `Cargo.toml`.
+- **Notes:** Checked 2026-12-14: fmt, clippy -D warnings, test --workspace --locked -j 4 (manifest tests 3 of 3) and deny check pass; the full gate with `--self-test` passed once FEAT-0004 landed. `dumpbin /dependents target\release\ZenithDesklet.exe` lists only KERNEL32.dll, ntdll.dll and api-ms-win-core-synch-l1-2-0.dll (no VCRUNTIME140, no api-ms-win-crt-*), so the static CRT is in; not yet run on a clean machine without the redistributable, so the App box stays open. DESIGN §15 needed no change. Hosting is decided (ADR-017: Forgejo `origin`, GitHub mirror, CI on this machine); the CI workflows exist (FEAT-0010) and start running the Rust checks once this item adds `Cargo.toml`. Closed by the owner on 2026-12-16 with the App box still open: the exe was never run on a machine without the VC++ redistributable, and the `dumpbin` list above is the evidence it needs none.
 
 ### FEAT-0002 · The portable data folder is found, proven writable, or refused
 - **State:** Completed · **Spec:** docs/DESIGN.md §8.1 · **Milestone:** M0
@@ -265,7 +265,7 @@ owner asked for ahead of it on 2026-12-14.
   - The host does not exit on a polite close request (`taskkill` without `/F` left it running). Logoff and shutdown as clean exits are DESIGN §11.3 work for M1.
 
 ### FEAT-0010 · CI/CD on Forgejo and the GitHub mirror
-- **State:** In-Progress · **Spec:** docs/specs/ci-cd-and-releases.md · **Milestone:** M0
+- **State:** Completed · **Spec:** docs/specs/ci-cd-and-releases.md · **Milestone:** M0
 - **Branch:** feat/m0-ci-cd
 - [x] `.forgejo/workflows/ci.yml` and `release.yml`, `.github/workflows/ci.yml` and `release.yml`, adapted from OmniToaster; cargo steps skipped until `Cargo.toml` exists
 - [x] Release scripts: plan, version, notes, build and package, verify, smoke test, mirror push, sync back, notices (`scripts/`, `about.toml`, `about.hbs`)
@@ -274,22 +274,22 @@ owner asked for ahead of it on 2026-12-14.
 - [x] Test: every script parses; the planner's Pester tests pass (40 of 40); the four workflows parse as YAML
 - [ ] Owner: signing key generated, `keys/minisign.pub` committed, `ZENITH_MINISIGN_KEY` on both forges, mirror token and URL on Forgejo, Actions enabled, runner serving this repository at capacity 1
 - [x] CI: a branch push runs Forgejo's `ci.yml` green; GitHub's `ci.yml` is green on a pull request or on `main`; a merge to `main` posts "Releases are off" and publishes nothing
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test (from FEAT-0001; the cargo steps have nothing to run before it)
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test (from FEAT-0001; the cargo steps have nothing to run before it)
 - [x] Docs: spec · DESIGN §10 · ADR-017 amended · git and release rules · CHANGELOG · CHECKLIST
-- **Notes:** Asked for by the owner ahead of M0. CI checked 2026-12-14: Forgejo `ci.yml` run 1 green on `feat/m0-ci-cd` (40 of 40 Pester tests, Rust checks skipped with no `Cargo.toml`); after the fast-forward to `main`, GitHub `CI` green and Forgejo `release.yml` run 2 green with the notice "Releases are off", no tag and no release on either forge. Also checked 2026-12-14: key id 6556FCD453C4CF92, `keys/minisign.pub` matches the secret key, which signs without a password through the exact `Start-Process` call in `build-and-package.ps1`; `ZENITH_MINISIGN_KEY` is on GitHub; Forgejo is 9.0.3 (repository variables supported) with Actions on. Forgejo's secrets were not checked (the owner chose to skip it), so the Owner box stays open; the first push and mirror run will show them. The release path cannot run before M0 (no workspace) and must not be switched on before M4 (the update-source marker) — spec §5.
+- **Notes:** Asked for by the owner ahead of M0. CI checked 2026-12-14: Forgejo `ci.yml` run 1 green on `feat/m0-ci-cd` (40 of 40 Pester tests, Rust checks skipped with no `Cargo.toml`); after the fast-forward to `main`, GitHub `CI` green and Forgejo `release.yml` run 2 green with the notice "Releases are off", no tag and no release on either forge. Also checked 2026-12-14: key id 6556FCD453C4CF92, `keys/minisign.pub` matches the secret key, which signs without a password through the exact `Start-Process` call in `build-and-package.ps1`; `ZENITH_MINISIGN_KEY` is on GitHub; Forgejo is 9.0.3 (repository variables supported) with Actions on. Forgejo's secrets were not checked (the owner chose to skip it), so the Owner box stays open; the first push and mirror run will show them. The release path cannot run before M0 (no workspace) and must not be switched on before M4 (the update-source marker) — spec §5. Gate checked 2026-12-16: Forgejo `ci.yml` run 15 on `f62540a` ran the cargo steps and the smoke test (`self-test: passed`). Closed by the owner on 2026-12-16 with the Owner box still open; checking Forgejo's secrets moved to FEAT-0014 (M4), where the first release run exercises them.
 
 ### CR-0001 · The executable is `ZenithDesklet.exe`
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §3, §10 · docs/specs/ci-cd-and-releases.md §6 · **Milestone:** M0
+- **State:** Completed · **Spec:** docs/DESIGN.md §3, §10 · docs/specs/ci-cd-and-releases.md §6 · **Milestone:** M0
 - **Source:** owner request, 2026-12-14
 - **Branch:** feat/m0-platform-spikes
 - [x] Every mention of `zenith.exe` and `Stop-Process -Name zenith` in docs, rules, scripts and both forges' workflows now says `ZenithDesklet.exe` / `-Name ZenithDesklet`; the Cargo package stays `zenith` (`cargo run -p zenith`)
 - [x] The release-asset contract names `ZenithDesklet.exe`; nothing was released under the old name, so no installed copy depends on it
 - [x] `apps/zenith` builds `ZenithDesklet.exe` (`[[bin]] name`), with FEAT-0001
-- [ ] Test: the smoke test and the release build find `ZenithDesklet.exe` (CI on both forges)
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `target/release/ZenithDesklet.exe --version`, and Task Manager shows `ZenithDesklet.exe`
+- [x] Test: the smoke test and the release build find `ZenithDesklet.exe` (CI on both forges)
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `target/release/ZenithDesklet.exe --version`, and Task Manager shows `ZenithDesklet.exe`
 - [x] Docs: DESIGN §1, §3, §10 · rules · spec · scripts · CHANGELOG
-- **Notes:** The single-instance mutex stays `Local\ZenithDesklet`, and the data folder stays `ZenithDeskletData`.
+- **Notes:** The single-instance mutex stays `Local\ZenithDesklet`, and the data folder stays `ZenithDeskletData`. Checked 2026-12-16: Forgejo `ci.yml` run 15 and GitHub CI on pull request 1 built `target/release/ZenithDesklet.exe` and its smoke test passed; the gate passed locally; `ZenithDesklet.exe --version` printed `Zenith Desklet 0.0.0`, and the running host's process name was `ZenithDesklet` (read through `Get-Process`, the name Task Manager shows, not by eye in Task Manager).
 
 ### FEAT-0012 · The app icon in every size it is used at
 - **State:** Completed · **Spec:** .claude/rules/build-and-run.md (Assets) · **Milestone:** M0
@@ -324,6 +324,18 @@ owner asked for ahead of it on 2026-12-14.
 Milestones M1–M5 are filed with `/milestone M<n> start` when they begin; an
 item already here moves under that milestone's task version instead of being
 filed again.
+
+### FEAT-0014 · Forgejo's release secrets work on the first release run
+- **State:** Pending · **Spec:** docs/specs/ci-cd-and-releases.md §8–§9 · **Milestone:** M4
+- **Source:** FEAT-0010's Owner box, moved here by the owner on 2026-12-16
+- **Depends on:** FEAT-0010
+- [ ] `ZENITH_MINISIGN_KEY` on Forgejo signs `latest.json` in the release job, and the signature verifies against `keys/minisign.pub`
+- [ ] The mirror token and URL on Forgejo let the release job fast-forward GitHub and push the tag
+- [ ] Test: the first release run with `ZENITH_RELEASES = on` publishes every asset in the contract on both forges
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: the in-app updater (M4) finds and verifies that release
+- [ ] Docs: spec · CHANGELOG · CHECKLIST
+- **Notes:** The secrets can only be exercised once releases are switched on, which the spec forbids before M4 (the update-source marker).
 
 ### FEAT-0011 · Code Scroller widget
 - **State:** Pending · **Spec:** docs/DESIGN.md §7.5, §14 · **Milestone:** M3

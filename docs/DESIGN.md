@@ -293,6 +293,8 @@ DWM system backdrops are not used on widgets: they don't apply to layered window
    *Result (FEAT-0008, ADR-024):* per-monitor v2 DPI awareness; on `WM_DPICHANGED` the widget is drawn again at the new DPI and moved to the suggested rectangle. At start and on `WM_DISPLAYCHANGE`, a widget on no monitor is moved into the nearest monitor's work area. Checked with a 150 % scaling change and an off-screen start on one monitor; a drag across monitors and an unplugged monitor were not checked.
 6. **Full-screen detection.** Use `SHQueryUserNotificationState` to pause rendering while a game or presentation is running.
 
+   *Result:* not run in M0. The owner deferred it on 2026-12-16 to M5, which builds the pause it serves (ROADMAP M5); its ADR comes with that work.
+
 ### 5.3 Interaction
 
 - **Drag:** left-drag anywhere when unlocked. Three kinds of snapping, each on or off (`[snap]`, §8.3):

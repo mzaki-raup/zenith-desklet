@@ -40,3 +40,4 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 - Command line: `--data-dir`, `--host`, `--version`, `--help`, `--self-test`; an unknown argument is named; the release exe prints to the terminal that started it without breaking captured output (FEAT-0004)
 - ADR-019: the libraries M0 adds (`windows`, `thiserror`, `tracing`, `tracing-subscriber`, `toml` for tests)
 - The executable is named `ZenithDesklet.exe` (was `zenith.exe`), including the release asset the updater downloads; until the supervisor arrives in M1, a plain run starts the host (CR-0001, DESIGN §3)
+- Milestone M0 closed: its exit criteria met on the final build (1.9 MB and ~0 % CPU idle, self-test and gate green, spikes 1–5 in ADR-020–ADR-024); spike 6, full-screen detection, deferred to M5; checking Forgejo's release secrets filed as FEAT-0014 for M4

@@ -8,19 +8,21 @@
 ### M0 — Platform spikes (≈ 1–2 weeks)
 *Goal: settle the risky Windows questions before building on them.*
 
-- [ ] Cargo workspace skeleton (`zenith-core`, `zenith-render`, `zenith-platform-win` and `apps/zenith`).
-- [ ] One borderless widget window that shows a **clock** rendered with `tiny-skia` and `cosmic-text`.
-- [ ] Present-path spike: `UpdateLayeredWindow` compared with DirectComposition. Measure RAM, CPU and visual quality ([DESIGN §5.2](DESIGN.md#52-prototype-spikes-m0-all--spike)).
-- [ ] Acrylic and Mica on a non-activated popup, Windows 11 and Windows 10.
-- [ ] "On desktop" z-order that survives Win+D and an Explorer restart.
-- [ ] Click-through when locked, drag to move, per-monitor DPI.
-- [ ] Tray icon with Show, Lock and Exit.
-- [ ] Portable data-folder resolution with the writability probe; a clear error and exit when the folder isn't writable (no fallback location).
-- [ ] Command line: `--data-dir`, `--host`, `--version`, `--help`, and `--self-test` (headless smoke check used by the gate and CI).
-- [ ] Basic logging setup (`zenith-log`): category files, levels, rotation. Later work plugs into it from day one.
-- [ ] Panic hook that writes a crash report.
+- [x] Cargo workspace skeleton (`zenith-core`, `zenith-render`, `zenith-platform-win` and `apps/zenith`).
+- [x] One borderless widget window that shows a **clock** rendered with `tiny-skia` and `cosmic-text`.
+- [x] Present-path spike: `UpdateLayeredWindow` compared with DirectComposition. Measure RAM, CPU and visual quality ([DESIGN §5.2](DESIGN.md#52-prototype-spikes-m0-all--spike)).
+- [x] Acrylic and Mica on a non-activated popup, Windows 11 and Windows 10. *(Windows 11 checked; Windows 10 not checked on this machine — ADR-021.)*
+- [x] "On desktop" z-order that survives Win+D and an Explorer restart.
+- [x] Click-through when locked, drag to move, per-monitor DPI.
+- [x] Tray icon with Show, Lock and Exit.
+- [x] Portable data-folder resolution with the writability probe; a clear error and exit when the folder isn't writable (no fallback location).
+- [x] Command line: `--data-dir`, `--host`, `--version`, `--help`, and `--self-test` (headless smoke check used by the gate and CI).
+- [x] Basic logging setup (`zenith-log`): category files, levels, rotation. Later work plugs into it from day one.
+- [x] Panic hook that writes a crash report.
 
 **Exit criteria:** the clock widget idles at < 15 MB and ~0 % CPU; `--self-test` passes; the gate is green; the spike findings are recorded as ADRs in [DECISIONS.md](DECISIONS.md).
+
+*Met 2026-12-16; the evidence is in [CHECKLIST.md](CHECKLIST.md). Spike 6 (full-screen detection) was not run in M0 and moves to M5.*
 
 ### M1 — Engine core, system widgets, session restore and supervisor (≈ 4–5 weeks)
 - [ ] `Value`, `Provider`, data bus with change detection, scheduler and worker pool.

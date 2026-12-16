@@ -9,7 +9,7 @@ criteria under each heading are that milestone's own, and no row in a
 milestone may read `Completed` until they all hold. The work itself, by id, is
 in [TASKS.md](TASKS.md).
 
-Last updated: 2026-12-14
+Last updated: 2026-12-16
 
 ## Planning
 > **Done when:** the proposal, design and roadmap are written and reviewed by the owner, the open questions are answered, and the scaffolding points only at files that exist.
@@ -29,11 +29,13 @@ Last updated: 2026-12-14
 
 ## M0 — Platform spikes
 > **Exit criteria:** the clock widget idles at < 15 MB and ~0 % CPU; `--self-test` passes; the gate is green; the spike findings are recorded as ADRs in DECISIONS.md.
+>
+> **Met 2026-12-16**, on `f62540a`: the release clock host idled at 1.9 MB private working set and 0.005 % CPU (47 ms of CPU in 60 s, `--data-dir ./tmp-data`); `--self-test` passed locally and in CI on both forges; fmt, clippy -D warnings, test (71 tests), deny check and the self-test passed. Spikes and their ADRs (DESIGN §5.2): 1 present path → ADR-020; 2 acrylic and Mica → ADR-021; 3 z-order → ADR-022; 4 click-through → ADR-023; 5 multi-monitor and DPI → ADR-024; 6 full-screen detection was not run in M0 and is deferred to M5 with the pause it serves (the owner, 2026-12-16).
 
 | Item | State | Notes |
 |---|---|---|
-| CI/CD on both forges | In-Progress | FEAT-0010 — CI green on both forges and the release run publishes nothing while releases are off (2026-12-14); Forgejo's secrets unchecked, and the release path waits for M0 (workspace) and M4 (updater) |
-| Cargo workspace skeleton | In-Progress | FEAT-0001 — workspace builds, fmt, clippy, tests and deny pass; `--self-test` arrives with FEAT-0004 |
+| CI/CD on both forges | Completed | FEAT-0010 — CI green on both forges and the release run publishes nothing while releases are off (2026-12-14); the cargo steps and smoke test run in CI (2026-12-16); closed by the owner with Forgejo's secrets unchecked, moved to FEAT-0014 (M4) |
+| Cargo workspace skeleton | Completed | FEAT-0001 — workspace builds and the full gate passes (2026-12-16); closed by the owner with a run on a machine without the VC++ redistributable not made (`dumpbin` shows no VC runtime import) |
 | Portable data folder | Completed | FEAT-0002 — refusal checked against write-denied folders (2026-12-14) |
 | Logging and crash report | Completed | FEAT-0003 — category files and a redacted crash report seen from the running exe (2026-12-14) |
 | Command line and `--self-test` | Completed | FEAT-0004 — CI smoke test passes locally on the release exe; console output checked in a real terminal (2026-12-14) |
@@ -43,7 +45,7 @@ Last updated: 2026-12-14
 | Drag snapping | Completed | FEAT-0013 — grid, work-area edges and widgets, with gaps, tried on `spike_snap`; Alt-drag checked by the owner (2026-12-15); `config.toml` reading waits for M1's config model |
 | Clock widget (drag, lock, click-through, DPI) | Completed | FEAT-0008 — closed by the owner (2026-12-15); 1.6 MB and ~0 % CPU idle; drag, lock, click-through with Ctrl, z-order and 150 % scaling checked by the owner (2026-12-15); a drag across monitors and an unplugged monitor not checked: one monitor here |
 | Tray icon and single instance | Completed | FEAT-0009 — menu checked by the owner; second launch hands over, one tray button; idle 1.9 MB (2026-12-15); removing a killed run's icon not exercised: Explorer here drops it by itself; closed by the owner 2026-12-16 with that check not made |
-| CI skeleton | Pending | Hosting decided (ADR-017); waits for the repositories |
+| CI skeleton | Completed | FEAT-0010 — both repositories exist; Forgejo run 15 and GitHub CI on pull request 1 ran the gate and the smoke test on `ZenithDesklet.exe` (2026-12-16) |
 
 ## M1 — Engine core, system widgets, session restore and supervisor
 > **Exit criteria:** to be confirmed when M1 starts (`/milestone M1 start`).
