@@ -12,7 +12,7 @@ HTTP call look tidier. `deny.toml` bans `tokio` outright.
 | Thread | Owns |
 |---|---|
 | **UI thread** (main) | The Win32 message loop, every widget window, the tray, input, layout, render and present. Never blocks. |
-| **Scheduler thread** | A min-heap of `(next_due, provider_key)`. Runs cheap providers inline, sends blocking ones to the pool. |
+| **Scheduler thread** | Each provider instance's next due time, earliest first (DESIGN §3). Runs cheap providers inline, sends blocking ones to the pool. |
 | **Worker pool** (2–4) | Network fetches, disk scans, Event Log reads, file tails, icon extraction, image decode. |
 | **IPC thread** | The named-pipe server for the settings process and the supervisor heartbeat. |
 | **Log thread** | Writes log lines from a bounded channel (DESIGN §12.3). |

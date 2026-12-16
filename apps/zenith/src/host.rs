@@ -1,14 +1,20 @@
-//! The host's widgets and tray (DESIGN §3). In M0 that is one clock; the
-//! layout and the scheduler arrive in M1.
+//! The host's widgets and tray (DESIGN §3): one clock fed by the bus and
+//! the scheduler; the layout arrives later in M1.
 
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use zenith_core::bus::Bus;
+use zenith_core::scheduler::Scheduler;
+use zenith_providers::time::{self as time_provider, TimeProvider};
 
 use zenith_platform_win::system;
 use zenith_platform_win::tray::{self, Leftover, Tray};
 use zenith_platform_win::widget::{self, WidgetEvent, WidgetOptions, ZOrder};
 
-use crate::clock_widget::ClockWidget;
+use crate::clock_widget::{CLOCK_ID, ClockWidget};
 
 /// The app icon's resource id (`zenith.rc`).
 const ICON_RESOURCE: u16 = 1;
@@ -40,6 +46,14 @@ pub fn run(data: &Path) -> ExitCode {
             None
         }
     };
+    let bus = Arc::new(Bus::new(Box::new(widget::notify_dirty)));
+    let scheduler = match Scheduler::start(Arc::clone(&bus)) {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::error!(target: "error", "the scheduler could not start: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let (x, y) = start_position();
     let options = WidgetOptions {
         x,
@@ -59,9 +73,23 @@ pub fn run(data: &Path) -> ExitCode {
         if let (WidgetEvent::HandedOver, Some(tray)) = (&e, &tray) {
             tray.set_shown(true);
         }
+        match e {
+            // The window can be notified now, so the first sample reaches it.
+            WidgetEvent::Ready => scheduler.subscribe(
+                CLOCK_ID,
+                time_provider::key(),
+                Box::new(TimeProvider::new(system::utc_offset_minutes)),
+                Duration::from_secs(1),
+                vec![(time_provider::NOW.into(), 0.0)],
+            ),
+            // A hidden clock stops the time provider; shown, it samples at once.
+            WidgetEvent::Visible(shown) => scheduler.set_active(CLOCK_ID, shown),
+            WidgetEvent::ClockChanged | WidgetEvent::Resumed => scheduler.replan(),
+            _ => {}
+        }
         tracing::info!(target: "activity", "clock widget: {e:?}");
     });
-    match widget::run(Box::new(ClockWidget::new()), options, events) {
+    match widget::run(Box::new(ClockWidget::new(bus)), options, events) {
         Ok(()) => {
             tracing::info!(target: "activity", "clock widget closed from the tray");
             ExitCode::SUCCESS

@@ -52,7 +52,7 @@ Last updated: 2026-12-16
 
 | Item | State | Notes |
 |---|---|---|
-| Values, providers, bus, scheduler, worker pool | Pending | |
+| Values, providers, bus, scheduler, worker pool | In-Progress | FEAT-0016 Completed — the clock runs on the bus and the scheduler; Hide pauses its provider; 2.4 MB idle (2026-12-16) |
 | Widget types and instances | Pending | |
 | Elements, theme tokens, accent system | Pending | |
 | Fonts: bundled, roles, fallback, emoji | Pending | |

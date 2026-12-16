@@ -6,6 +6,7 @@ members = [
     "crates/zenith-render",
     "crates/zenith-platform-win",
     "crates/zenith-log",
+    "crates/zenith-providers",
 ]
 
 # The one place the version lives (ADR-001). It is moved only by

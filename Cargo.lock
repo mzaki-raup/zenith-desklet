@@ -1154,6 +1154,7 @@ dependencies = [
  "zenith-core",
  "zenith-log",
  "zenith-platform-win",
+ "zenith-providers",
  "zenith-render",
 ]
 
@@ -1161,7 +1162,9 @@ dependencies = [
 name = "zenith-core"
 version = "0.0.0"
 dependencies = [
+ "crossbeam-channel",
  "thiserror",
+ "tracing",
 ]
 
 [[package]]
@@ -1182,6 +1185,13 @@ dependencies = [
  "tracing",
  "tray-icon",
  "windows",
+ "zenith-core",
+]
+
+[[package]]
+name = "zenith-providers"
+version = "0.0.0"
+dependencies = [
  "zenith-core",
 ]
 

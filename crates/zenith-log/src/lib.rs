@@ -38,7 +38,7 @@ pub type OffsetSource = Arc<dyn Fn() -> i32 + Send + Sync>;
 /// How many recent lines a crash report carries (DESIGN §11.3).
 pub const CRASH_TAIL_LINES: usize = 200;
 
-/// The log categories M0 writes (DESIGN §12.1). Each has its own file and
+/// The log categories written so far (DESIGN §12.1). Each has its own file and
 /// its own level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
@@ -48,10 +48,11 @@ pub enum Category {
     Config,
     Supervisor,
     Perf,
+    Provider,
 }
 
 impl Category {
-    pub const COUNT: usize = 6;
+    pub const COUNT: usize = 7;
     pub const ALL: [Category; Self::COUNT] = [
         Category::Activity,
         Category::Error,
@@ -59,6 +60,7 @@ impl Category {
         Category::Config,
         Category::Supervisor,
         Category::Perf,
+        Category::Provider,
     ];
 
     /// The file stem and the `tracing` target: `activity` → `activity.log`.
@@ -70,6 +72,7 @@ impl Category {
             Category::Config => "config",
             Category::Supervisor => "supervisor",
             Category::Perf => "perf",
+            Category::Provider => "provider",
         }
     }
 

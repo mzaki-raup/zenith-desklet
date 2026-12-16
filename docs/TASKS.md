@@ -345,19 +345,25 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - CI, 2026-12-16 (`e924007`): GitHub 1.7 MB, 16 ms of CPU in 60 s (0.007 %), first present 16 ms; Forgejo run 21 1.6 MB, 62 ms (0.026 %), 37 ms, and 44 of 44 Pester tests. Each later item runs perf-smoke for its own App check; testing.md needed no change.
 
 ### FEAT-0016 · Values, the data bus, the scheduler and the worker pool
-- **State:** Pending · **Spec:** docs/DESIGN.md §3, §4.1, §4.2 · **Milestone:** M1
+- **State:** Completed · **Spec:** docs/DESIGN.md §3, §4.1, §4.2 · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0015
-- [ ] `Value`, `Key`, the `Provider` trait in `zenith-core`
-- [ ] Bus: compares each value with the last (per-element epsilon), marks subscribed widgets dirty, merges dirty marks into one `PostMessage` per batch through a bounded channel that coalesces
-- [ ] Scheduler thread: min-heap of `(next_due, provider_key)`, interval = minimum of subscribers and never below `min_interval()`, condvar waits with a bounded timeout and a clock re-check, re-plan on resume, clock or time-zone change and midnight
-- [ ] Worker pool (2–4 named threads) for `is_blocking()` providers; providers shared by `(type, params)`; a provider with no active subscribers stops
-- [ ] Hide All (and a hidden widget) unsubscribes, so its providers stop
-- [ ] The M0 clock moves onto the bus and the scheduler (no timer of its own)
-- [ ] Test: epsilon diffing, dirty-mark merging, scheduler order, sharing by `(type, params)`, interval = minimum, pause and resume, a stopped provider with no subscribers
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the clock still ticks on the second; Hide All stops the time provider (log); idle CPU unchanged from M0
-- [ ] Docs: DESIGN §3, §4 · ADR (crossbeam, chrono if used) · CHANGELOG · CHECKLIST
+- [x] `Value`, `Key`, the `Provider` trait in `zenith-core`
+- [x] Bus: compares each value with the last (per-element epsilon), marks subscribed widgets dirty, merges dirty marks into one `PostMessage` per batch through a bounded channel that coalesces
+- [x] Scheduler thread: min-heap of `(next_due, provider_key)`, interval = minimum of subscribers and never below `min_interval()`, condvar waits with a bounded timeout and a clock re-check, re-plan on resume, clock or time-zone change and midnight
+- [x] Worker pool (2–4 named threads) for `is_blocking()` providers; providers shared by `(type, params)`; a provider with no active subscribers stops
+- [x] Hide All (and a hidden widget) unsubscribes, so its providers stop
+- [x] The M0 clock moves onto the bus and the scheduler (no timer of its own)
+- [x] Test: epsilon diffing, dirty-mark merging, scheduler order, sharing by `(type, params)`, interval = minimum, pause and resume, a stopped provider with no subscribers
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — the clock still ticks on the second; Hide All stops the time provider (log); idle CPU unchanged from M0
+- [x] Docs: DESIGN §3, §4 · ADR (crossbeam, chrono if used) · CHANGELOG · CHECKLIST
+- **Notes:**
+  - Built as planned with the advisor's corrections, and differing from the boxes' wording in four places, each written into DESIGN §3: the scheduler keeps each instance's due time and scans for the earliest (dozens at most, so no heap); it waits with crossbeam's `select!` timeout, at most 60 s, instead of a condvar; the pool has 2 threads and starts with the first blocking provider; Hide pauses the subscription rather than unsubscribing, so a provider keeps its state, and only the last unsubscribe drops it. The midnight re-plan has nothing to serve yet (`time` samples every second) and comes with the Calendar (FEAT-0024); a time-zone change reaches the clock within a second because `time` reads the offset at each sample.
+  - The bus clears its "notified" flag before taking the dirty marks, so a publish in between is never lost; a notification that can't be sent (no window yet) is tried again. The host subscribes only once the window reports `Ready`, and a new or resumed subscription samples at once.
+  - `zenith-providers` joined the workspace with `time` only (DESIGN §15); the Windows UTC offset is passed in as a function, so the crate has no Windows dependency. The `provider` log category was added here (FEAT-0029 keeps `animation`). `Value::Time` is an instant and an offset, not `chrono`.
+  - Tests: 17 new (value 2, provider 1, bus 4, scheduler 8 with a fake clock plus two thread tests with 10 s limits, time 2). The self-test samples the `time` provider.
+  - Checked 2026-12-16, release build, `--data-dir ./tmp-app`: two window captures read 2:24:01 PM and 2:24:04 PM; Hide (posted tray command) logged "WidgetId(1)'s subscriptions paused" in `provider.log`, Show "resumed", and captures after Show read 2:24:37 PM and 2:24:42 PM; Exit returned 0. Perf-smoke: 2.4 MB private working set (M0: 1.9 MB; the scheduler thread), 62 ms of CPU in 60 s (0.026 % on a 4-core basis), first present 50 ms.
 
 ### FEAT-0017 · Provider fault isolation
 - **State:** Pending · **Spec:** docs/DESIGN.md §3 (fault isolation) · **Milestone:** M1

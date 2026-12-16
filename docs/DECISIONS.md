@@ -444,6 +444,14 @@ font loading to skins.
 | `tray-icon` | 0.24, no default features | MIT OR Apache-2.0 | `zenith-platform-win` | The tray icon (DESIGN §2); brings `muda` for the menu and `windows-sys` beside `windows`. No GUID: it keys the icon by its window and a per-process id, which the dead-icon cleanup records |
 | `embed-resource` | 3.0 (build only) | MIT | `apps/zenith` | Compiles `zenith.rc` so the exe carries the app icon; does nothing when the target isn't Windows |
 
+**Amended 2026-12-16 (FEAT-0016, M1).** The bus and the scheduler add one crate, the channel ADR-003 already chose:
+
+| Crate | Version | Licence | Used by | Why |
+|---|---|---|---|---|
+| `crossbeam-channel` | 0.5 | MIT OR Apache-2.0 | `zenith-core` | The scheduler's command channel and the worker pool's job and result channels, with `select!` and a timeout for the scheduler's bounded wait (ADR-003). `std::sync::mpsc` has no `select` |
+
+`tracing` is now also used by `zenith-core` (the `provider` log category). Still no `chrono`: `Value::Time` is an instant and an offset, and `zenith-log`'s calendar maths breaks it down.
+
 ---
 
 ## ADR-020 · Widgets present through `UpdateLayeredWindow`

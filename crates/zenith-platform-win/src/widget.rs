@@ -8,6 +8,7 @@
 //! caller, so this crate knows nothing about clocks, themes or snapping rules.
 
 use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
@@ -55,10 +56,10 @@ pub struct Frame<'a> {
 }
 
 /// What a tick produced: a new frame if anything changed, and how long to
-/// wait before the next one.
+/// wait before the next one; `None` waits for [`notify_dirty`] instead.
 pub struct Tick<'a> {
     pub frame: Option<Frame<'a>>,
-    pub next: Duration,
+    pub next: Option<Duration>,
 }
 
 /// What the widget shows and how it behaves; supplied by the caller.
@@ -111,6 +112,12 @@ pub enum WidgetEvent {
     Visible(bool),
     /// The user launched the exe again; it handed over to this copy.
     HandedOver,
+    /// The window exists, so [`notify_dirty`] can reach it: subscribe now.
+    Ready,
+    /// The system clock or time zone changed.
+    ClockChanged,
+    /// Windows resumed from sleep.
+    Resumed,
 }
 
 /// What the tray (or anything else on this thread) can ask of the widgets.
@@ -154,8 +161,26 @@ pub fn post(command: WidgetCommand) -> bool {
     .is_ok()
 }
 
+/// Tells the widget window that the bus has dirty widgets for it, from any
+/// thread. `false` if there is no window (yet, or any more); the bus then
+/// tries again with its next publish.
+pub fn notify_dirty() -> bool {
+    let hwnd = HWND(DIRTY_TARGET.load(Ordering::Acquire) as *mut _);
+    if hwnd.is_invalid() {
+        return false;
+    }
+    // SAFETY: a message with no pointers in it; a window handle that has
+    // been destroyed makes the call fail, nothing more.
+    unsafe { PostMessageW(Some(hwnd), WM_APP_DIRTY, WPARAM(0), LPARAM(0)) }.is_ok()
+}
+
+/// The widget window, for [`notify_dirty`] on other threads. One window
+/// until widget instances (FEAT-0022) bring a control window.
+static DIRTY_TARGET: AtomicUsize = AtomicUsize::new(0);
+
 const TICK: usize = 1;
 const WM_APP_COMMAND: u32 = WM_APP + 1;
+const WM_APP_DIRTY: u32 = WM_APP + 2;
 const CMD_LOCK: usize = 1;
 const CMD_CLICK_THROUGH: usize = 2;
 const CMD_ON_DESKTOP: usize = 3;
@@ -291,6 +316,7 @@ pub fn run(
             })
         });
         WINDOW.set(hwnd.0 as usize);
+        DIRTY_TARGET.store(hwnd.0 as usize, Ordering::Release);
         TASKBAR_CREATED.set(RegisterWindowMessageW(w!("TaskbarCreated")));
         HAND_OVER.set(crate::instance::hand_over_message());
         redraw(hwnd, true);
@@ -298,6 +324,7 @@ pub fn run(
         apply_z_order(hwnd);
         apply_click_through(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        emit(WidgetEvent::Ready);
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&msg);
@@ -312,6 +339,7 @@ pub fn run(
         *s = None;
     });
     WINDOW.set(0);
+    DIRTY_TARGET.store(0, Ordering::Release);
     Ok(())
 }
 
@@ -360,11 +388,17 @@ fn redraw(hwnd: HWND, redraw: bool) {
                 _ => {}
             }
         }
-        let ms = u32::try_from(tick.next.as_millis())
-            .unwrap_or(u32::MAX)
-            .max(1);
-        // SAFETY: replaces this window's one timer.
-        unsafe { SetTimer(Some(hwnd), TICK, ms, None) };
+        match tick.next {
+            Some(next) => {
+                let ms = u32::try_from(next.as_millis()).unwrap_or(u32::MAX).max(1);
+                // SAFETY: replaces this window's one timer.
+                unsafe { SetTimer(Some(hwnd), TICK, ms, None) };
+            }
+            // SAFETY: our own window's timer; fails harmlessly if none is set.
+            None => unsafe {
+                let _ = KillTimer(Some(hwnd), TICK);
+            },
+        }
     });
 }
 
@@ -638,6 +672,9 @@ fn set_visible(hwnd: HWND, visible: bool) {
         return;
     }
     VISIBLE.set(visible);
+    // First, so a resumed subscription is already sampling while the
+    // window comes back.
+    emit(WidgetEvent::Visible(visible));
     if visible {
         // SAFETY: shows our own window without activating it.
         let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
@@ -650,7 +687,6 @@ fn set_visible(hwnd: HWND, visible: bool) {
             let _ = KillTimer(Some(hwnd), TICK);
         }
     }
-    emit(WidgetEvent::Visible(visible));
 }
 
 fn set_locked(hwnd: HWND, locked: bool) {
@@ -697,13 +733,17 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             redraw(hwnd, false);
             LRESULT(0)
         }
+        WM_APP_DIRTY => {
+            redraw(hwnd, false);
+            LRESULT(0)
+        }
         WM_TIMECHANGE => {
-            redraw(hwnd, true);
+            emit(WidgetEvent::ClockChanged);
             LRESULT(0)
         }
         WM_POWERBROADCAST => {
             if wparam.0 == PBT_APMRESUMEAUTOMATIC as usize {
-                redraw(hwnd, true);
+                emit(WidgetEvent::Resumed);
             }
             LRESULT(1)
         }

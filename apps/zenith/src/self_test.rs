@@ -58,6 +58,25 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
         }
     })
     .is_some();
+    ok &= check("time provider", || {
+        // Every built-in provider samples once; Unavailable would pass, an
+        // error fails (DESIGN §3, M1 exit criteria).
+        use zenith_core::provider::{Provider, SampleCtx};
+        let mut p = zenith_providers::time::TimeProvider::new(
+            zenith_platform_win::system::utc_offset_minutes,
+        );
+        let mut ctx = SampleCtx {
+            now: std::time::SystemTime::now(),
+        };
+        match p.sample(&mut ctx).map_err(|e| e.to_string())?.first() {
+            Some((
+                _,
+                zenith_core::value::Value::Time(_) | zenith_core::value::Value::Unavailable(_),
+            )) => Ok(()),
+            other => Err(format!("unexpected sample {other:?}")),
+        }
+    })
+    .is_some();
     ok &= check("clock widget", || {
         // Rendered off-screen, as the host would, in Windows' time format.
         let format = crate::clock_widget::windows_time_format();

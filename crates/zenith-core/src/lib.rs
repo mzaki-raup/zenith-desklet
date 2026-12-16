@@ -2,8 +2,12 @@
 //! the config and layout model (DESIGN §4). No Windows dependencies, so it
 //! builds and tests anywhere.
 
+pub mod bus;
 pub mod clock;
 pub mod data_dir;
+pub mod provider;
+pub mod scheduler;
 pub mod snap;
+pub mod value;
 
 pub use data_dir::{DATA_FOLDER_NAME, DataDir, DataDirError};

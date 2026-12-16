@@ -17,6 +17,7 @@ tracing = "0.1.44"
 zenith-core = { path = "../../crates/zenith-core" }
 zenith-log = { path = "../../crates/zenith-log" }
 zenith-platform-win = { path = "../../crates/zenith-platform-win" }
+zenith-providers = { path = "../../crates/zenith-providers" }
 zenith-render = { path = "../../crates/zenith-render" }
 
 [build-dependencies]

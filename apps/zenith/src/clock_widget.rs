@@ -1,18 +1,26 @@
 //! The M0 clock widget: `zenith-core` decides what it shows and when,
 //! `zenith-render` draws it, `zenith-platform-win` puts it on the desktop.
-//! It reads the time on its own timer until the bus and the scheduler arrive
-//! in M1 (DESIGN §3).
+//! The time comes from the bus: the scheduler samples the `time` provider
+//! just past each second and the widget redraws when the bus says the value
+//! changed (DESIGN §3). It has no timer of its own.
 
-use std::time::SystemTime;
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
 
-use zenith_core::clock::{ClockFace, TimeFormat, next_tick_delay};
+use zenith_core::bus::{Bus, WidgetId};
+use zenith_core::clock::{ClockFace, TimeFormat};
 use zenith_core::snap::{Rect, SnapSettings, snap};
+use zenith_core::value::Value;
 use zenith_log::LocalTime;
 use zenith_platform_win::system;
 use zenith_platform_win::widget::{Frame, PxRect, Tick, WidgetContent};
 use zenith_render::{ClockRenderer, Fonts, Theme};
 
+/// The one clock's id on the bus, until widget instances (FEAT-0022).
+pub const CLOCK_ID: WidgetId = WidgetId(1);
+
 pub struct ClockWidget {
+    bus: Arc<Bus>,
     fonts: Fonts,
     theme: Theme,
     face: ClockFace,
@@ -22,8 +30,9 @@ pub struct ClockWidget {
 }
 
 impl ClockWidget {
-    pub fn new() -> Self {
+    pub fn new(bus: Arc<Bus>) -> Self {
         Self {
+            bus,
             fonts: Fonts::bundled(),
             theme: Theme::nova(),
             face: ClockFace::new(windows_time_format()),
@@ -47,8 +56,15 @@ pub fn windows_time_format() -> TimeFormat {
 
 impl WidgetContent for ClockWidget {
     fn tick(&mut self, dpi: u32, redraw: bool) -> Tick<'_> {
-        let now = LocalTime::new(SystemTime::now(), system::utc_offset_minutes());
-        let next = next_tick_delay(now.millis);
+        // Only one widget yet, so the marks are all ours (FEAT-0022 sorts
+        // them per instance).
+        self.bus.take_dirty();
+        let next = None;
+        let Some(Value::Time(t)) = self.bus.get(zenith_providers::time::NOW) else {
+            return Tick { frame: None, next };
+        };
+        let when = UNIX_EPOCH + Duration::from_millis(u64::try_from(t.unix_ms).unwrap_or(0));
+        let now = LocalTime::new(when, t.offset_minutes);
         if self.renderer.as_ref().is_none_or(|(d, _)| *d != dpi) {
             let widest = self.face.format().widest();
             let scale = dpi as f32 / 96.0;

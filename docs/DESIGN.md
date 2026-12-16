@@ -99,13 +99,15 @@
 | Thread | Responsibility |
 |---|---|
 | **UI thread** (main) | Win32 message loop, all widget windows, tray, input (drag, resize, lock), layout and render, present. |
-| **Scheduler thread** | Keeps a min-heap of `(next_due, provider_key)`. Runs cheap providers (CPU, RAM, clock) inline and sends blocking or network work to the pool. |
-| **Worker pool** (2–4 threads) | Network fetches (weather, feeds, public IP, JAKIM prayer times), disk scans, Event Log reads. |
+| **Scheduler thread** | Keeps each provider instance's next due time and wakes for the earliest (a scan: there are dozens at most, so no heap). Runs cheap providers (CPU, RAM, clock) inline and sends blocking or network work to the pool. Waits at most 60 s before reading the clock again. |
+| **Worker pool** (2 threads, started with the first blocking provider) | Network fetches (weather, feeds, public IP, JAKIM prayer times), disk scans, Event Log reads. |
 | **IPC thread** | Named-pipe server for the settings process: config edits, live preview and "identify widget" flashes. |
 
 **Data flow.** A provider emits a `Value`. The bus compares it with the last value. Only if it changed (taking a per-element epsilon into account), the bus marks the subscribed widgets dirty. Then it sends **one** `PostMessage(WM_APP_DIRTY)` to the UI thread. Several dirty marks are merged into that one message. The UI thread renders every dirty widget in one pass.
 
-**Sharing providers.** Each provider instance is keyed by `(type, params)`, for example `cpu{}` or `weather{lat,lon,units}`. Ten widgets showing CPU means one CPU sampler. The interval used is the *minimum* that any subscriber asks for.
+**Sharing providers.** Each provider instance is keyed by `(type, params)`, for example `cpu{}` or `weather{lat,lon,units}`; the parameters are text in a sorted map, so equal settings give equal keys. Ten widgets showing CPU means one CPU sampler. The interval used is the *minimum* that any active subscriber asks for, never below the provider's `min_interval()`; a provider tied to the wall clock (`time`) instead names its next due time itself, just past the boundary. A new or resumed subscription samples at once.
+
+**Dirty marks.** Each subscription remembers the value it last made its widget redraw for, so a value creeping up inside the epsilon still redraws once it has moved far enough. The bus notifies the UI thread once and not again until the UI thread has taken the marks (it clears the flag before taking them, so a publish in between is never lost); at most one `WM_APP_DIRTY` is ever waiting. A notification that can't be sent yet (no window) is tried again with the next publish.
 
 **Fault isolation inside the host.** A crash in one widget's data source must not take the whole app down:
 
@@ -115,7 +117,7 @@
 
 Only a failure that escapes all of this (for example a crash in the renderer or a Windows API) ends the host process. The supervisor then restarts it ([§11](#11-startup-session-restore-and-supervisor)).
 
-**Sleeping when hidden.** When a widget is hidden, on a powered-off monitor, or covered by a full-screen app, its subscriptions are paused. Providers with no active subscribers stop. **Battery saver mode** doubles all intervals and turns off animation.
+**Sleeping when hidden.** When a widget is hidden, on a powered-off monitor, or covered by a full-screen app, its subscriptions are paused. Providers with no active subscribers stop sampling but keep their state (a CPU provider needs its last reading to compute the next); the last *unsubscribe* drops the instance. A resume from sleep and a clock or time-zone change sample every provider at once. **Battery saver mode** doubles all intervals and turns off animation.
 
 ---
 
@@ -132,11 +134,13 @@ pub enum Value {
     Table(Arc<Table>),            // rows/cols for table/console widgets
     Image(Arc<ImageRef>),
     Geo { lat: f64, lon: f64 },
-    Time(chrono::DateTime<Local>),
+    Time(Time),                   // { unix_ms, offset_minutes }; no chrono (ADR-019)
     Record(Arc<BTreeMap<Arc<str>, Value>>), // e.g. weather {temp, icon, ...}
-    Unavailable(Reason),
+    Unavailable(Arc<str>),        // the reason, shown on the widget
 }
 ```
+
+Built so far (`zenith-core::value`): every variant except `Table`, `Image` and `Geo`, which arrive with the first widget that needs them. Numbers and percents compare with the subscriber's epsilon; everything else changes when it is no longer equal.
 
 ### 4.2 Provider trait
 
@@ -147,8 +151,11 @@ pub trait Provider: Send {
     fn min_interval(&self) -> Duration;              // hard floor (e.g. weather ≥ 10 min)
     fn sample(&mut self, ctx: &mut SampleCtx) -> Result<Vec<(Key, Value)>>;
     fn is_blocking(&self) -> bool { false }          // → worker pool if true
+    fn next_due(&self, now: SystemTime, interval: Duration) -> Option<Duration> { None } // wall-clock alignment
 }
 ```
+
+`SampleCtx` carries the wall-clock time read just before the sample. Built so far (`zenith-core::provider`): everything above but `permissions()`, which arrives with M3's permission manifest.
 
 A provider can publish several keys. For example `cpu` publishes `cpu.total`, `cpu.core.0..N` and `cpu.history`.
 
@@ -756,7 +763,7 @@ use_my_fonts_in_every_skin = false
 [appearance]
 accent_mode = "windows"        # fixed | windows | gradient | palette
 accent      = "#00E5FF"
-theme       = "dark"
+theme       = "dark"           # dark | light | system: Zenith's menus and the settings window; widgets keep their skin's palette
 animations  = true
 
 [behaviour]
