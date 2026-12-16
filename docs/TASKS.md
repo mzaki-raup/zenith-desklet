@@ -350,7 +350,7 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
 - **Depends on:** FEAT-0015
 - [x] `Value`, `Key`, the `Provider` trait in `zenith-core`
 - [x] Bus: compares each value with the last (per-element epsilon), marks subscribed widgets dirty, merges dirty marks into one `PostMessage` per batch through a bounded channel that coalesces
-- [x] Scheduler thread: min-heap of `(next_due, provider_key)`, interval = minimum of subscribers and never below `min_interval()`, condvar waits with a bounded timeout and a clock re-check, re-plan on resume, clock or time-zone change and midnight
+- [x] Scheduler thread: each instance's next due time (scanned; no heap needed at this size), interval = minimum of subscribers and never below `min_interval()`, bounded waits (≤ 60 s) with a clock re-check, re-plan on resume and on a clock change (the midnight re-plan moved to FEAT-0024)
 - [x] Worker pool (2–4 named threads) for `is_blocking()` providers; providers shared by `(type, params)`; a provider with no active subscribers stops
 - [x] Hide All (and a hidden widget) unsubscribes, so its providers stop
 - [x] The M0 clock moves onto the bus and the scheduler (no timer of its own)
@@ -456,6 +456,7 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
 - **Depends on:** FEAT-0020, FEAT-0021, FEAT-0022, FEAT-0023
 - [ ] System Monitor, Clock (digital), Calendar (Gregorian month grid), Disk Space, Network, Battery (hidden on a desktop) and Volume, as hard-coded definitions of the same type M3's TOML loader will produce, outside `apps/zenith` so golden tests and the single resolve function reach them
 - [ ] Volume: scroll changes the volume, click mutes (owner, 2026-12-16); the VU meter animates only while audio plays
+- [ ] The scheduler re-plans at local midnight, so the Calendar turns over on time (moved from FEAT-0016)
 - [ ] Test: golden images of every widget at 1.0, 1.5 and 2.0 with fixed values, normal, warn, crit and unavailable
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — ui.md's screen checklist for each widget except item 7 (settings preview, M2); checks this machine can't make noted
