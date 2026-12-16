@@ -89,7 +89,9 @@ OmniToaster file or id, that is where it was learned.
 ## Providers and Data Sources
 - **A test's HTTP server that serves one connection at a time can time out the next request**, only sometimes, when the client holds a keep-alive connection. Serve each connection on its own thread.
 - **A pane (or widget) that builds its rows once must rebuild them when a setting changes which rows exist**, not only when the data changes.
-- Nothing else recorded yet.
+- **Don't publish a slow sample's values.** A time sample that hung for 4 s came back with the second it started at, and the clock showed that stale time, unchanging, until the 30 s retry (4:17:02 at 4:17:05). A sample past its timeout publishes "timed out" instead (FEAT-0017).
+- **The panic hook runs before `catch_unwind` catches anything**, so every caught provider panic wrote a crash report. Ask the scheduler whether the thread is inside `sample()` (`scheduler::sampling`) and log instead (FEAT-0017).
+- **`panic = "abort"` in a profile would silently end fault isolation**: `catch_unwind` catches nothing then. The release profile must not set it.
 
 ## Skins, Scripts and Packs
 - **serde reads a struct from a JSON array as well as from an object**, and `deny_unknown_fields` doesn't stop it. Where a field must be a table or object, check the shape first.

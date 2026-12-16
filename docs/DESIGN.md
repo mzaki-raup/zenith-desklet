@@ -111,9 +111,10 @@
 
 **Fault isolation inside the host.** A crash in one widget's data source must not take the whole app down:
 
-- Every `sample()` call runs inside `catch_unwind`. A provider that panics or returns errors is marked **faulted**, its widgets show an "unavailable" state, and it is retried with backoff (5 s, 30 s, 2 min, 10 min).
+- Every `sample()` call runs inside `catch_unwind`. A provider that panics or returns errors is marked **faulted**, its widgets show an "unavailable" state, and it is retried with backoff (5 s, 30 s, 2 min, 10 min, then every 10 min while it keeps failing). A retry is never sooner than the provider's normal next sample, so a backoff never samples more often than the schedule would. A good sample resets the count and is logged as recovered. Hiding and showing a widget, or a new subscriber, waits for the retry; a resume from sleep or a clock change retries at once (a network often comes back on resume), keeping the count.
+- A caught panic writes no crash report (nothing crashed): the panic hook asks the scheduler whether the thread is inside a `sample()` and writes a `provider` log line with the message and location instead.
 - Rhai scripts already run with operation and time limits; a script that exceeds them is stopped and logged, and its widget shows an error badge.
-- A provider that takes longer than its timeout (default 10 s for network, 2 s for local) is abandoned and logged as a slow fetch.
+- A provider that takes longer than its timeout (`Provider::timeout()`, default 10 s for a blocking provider, 2 s for a local one) counts as a fault and its widgets show "timed out". A blocking sample on the pool is abandoned when the timeout passes, and its worker is replaced so the pool keeps its size; a local sample runs on the scheduler thread and can't be abandoned, only measured when it returns. Either way the slow sample's values are dropped: they were already stale when they arrived, and would stand unchanging until the retry.
 
 Only a failure that escapes all of this (for example a crash in the renderer or a Windows API) ends the host process. The supervisor then restarts it ([§11](#11-startup-session-restore-and-supervisor)).
 

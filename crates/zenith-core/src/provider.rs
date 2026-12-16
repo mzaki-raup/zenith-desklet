@@ -40,6 +40,15 @@ pub trait Provider: Send {
     fn next_due(&self, _now: SystemTime, _interval: Duration) -> Option<Duration> {
         None
     }
+    /// How long a sample may take before it counts as slow (DESIGN §3): a
+    /// blocking sample past it is abandoned, a local one only logged.
+    fn timeout(&self) -> Duration {
+        if self.is_blocking() {
+            Duration::from_secs(10)
+        } else {
+            Duration::from_secs(2)
+        }
+    }
 }
 
 /// Which provider instance a subscription means: its kind and parameters.

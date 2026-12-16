@@ -81,10 +81,14 @@ impl WidgetContent for ClockWidget {
                     None => return Tick { frame: None, next },
                 }
             }
-            // No time yet (the first frame, before the first sample): draw
-            // the widest text with dashes, so the window has its real size
-            // when it is placed and brought onto a monitor.
-            _ if redraw => {
+            // No time yet (the first frame, before the first sample), or the
+            // provider faulted (DESIGN §3): the widest text with dashes, so
+            // the window has its real size when it is placed and a stopped
+            // clock never shows a time that looks right.
+            v @ (Some(Value::Unavailable(_)) | None) if redraw || v.is_some() => {
+                // The time that comes back must be drawn, even if it's the
+                // second the face last showed.
+                self.face.invalidate();
                 placeholder = self
                     .face
                     .format()

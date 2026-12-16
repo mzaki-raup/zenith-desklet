@@ -369,16 +369,24 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - Known and left: after Show All the layered window shows its last bitmap for the few milliseconds until the resumed sample arrives.
 
 ### FEAT-0017 · Provider fault isolation
-- **State:** Pending · **Spec:** docs/DESIGN.md §3 (fault isolation) · **Milestone:** M1
+- **State:** Completed · **Spec:** docs/DESIGN.md §3 (fault isolation) · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0016
-- [ ] Every `sample()` inside `catch_unwind`; a panicking or failing provider is marked faulted, its widgets show "unavailable"
-- [ ] Retry with backoff 5 s, 30 s, 2 min, 10 min, then the normal schedule
-- [ ] A provider over its timeout (2 s local, 10 s network) is abandoned and logged as slow
-- [ ] Test: a test provider that panics, errors and hangs: faulted, backoff timings, abandoned after the timeout, the others keep sampling
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — a debug-only faulty provider shows "unavailable" on its widget while the others update
-- [ ] Docs: DESIGN §3 · CHANGELOG · CHECKLIST · GOTCHAS
+- [x] Every `sample()` inside `catch_unwind`; a panicking or failing provider is marked faulted, its widgets show "unavailable"
+- [x] Retry with backoff 5 s, 30 s, 2 min, 10 min, then the normal schedule
+- [x] A provider over its timeout (2 s local, 10 s network) is abandoned and logged as slow
+- [x] Test: a test provider that panics, errors and hangs: faulted, backoff timings, abandoned after the timeout, the others keep sampling
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — a debug-only faulty provider shows "unavailable" on its widget and recovers (the others updating meanwhile moved to FEAT-0024: the clock is the only widget yet)
+- [x] Docs: DESIGN §3 · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:**
+  - The backoff box read as: the n-th fault in a row waits 5 s, 30 s, 2 min, then 10 min for every later one, and never less than the normal next sample; a good sample goes back to the normal schedule (and logs "recovered"). Hide/Show and a new subscriber wait for the retry; Replan (resume, clock change) retries at once and keeps the count.
+  - The timeout box as built: `Provider::timeout()` (2 s local, 10 s blocking). Only a blocking sample can be abandoned, its worker replaced; a local one runs on the scheduler thread and is measured when it returns. Either way it counts as a fault, its widgets show "timed out" and its values are dropped.
+  - A caught panic writes no crash report: `CrashContext::caught` asks `zenith_core::scheduler::sampling()`, and the hook logs the message and location under `provider` instead.
+  - The clock draws dashes (`--:--:-- PM`) for "unavailable"; the reason is not drawn (a panic message can hold paths, and redaction covers logs, not the desktop).
+  - Tests: 6 new in `scheduler` (backoff steps and reset, never sooner than normal, resume waits but replan retries, abandon and late return, a panicking, failing and hung provider beside a good one, a slow sample's values dropped). The last was written to reproduce a bug found in the app check, failed on the earlier code and passes now.
+  - App, 2026-12-16, debug build, `ZENITH_DEBUG_FAULT=panic:2`, `error:2` and `hang:2`, captures at 3 s, 12 s and 42 s: dashes while faulted, the right time after "recovered after 2 fault(s)" in `provider.log` (faults at 0 s and 5 s, recovery 30 s later), and no file in `crash/` after the panics. The first hang run showed a stale 4:17:02 at 4:17:05: the late sample's values were published and stood until the retry. Fixed (values dropped, GOTCHAS); the rerun showed dashes in six captures over 13 s, then 4:50:48 at 16:50:49.
+  - "While the others update" can't be shown in the app with one widget; the thread test proves it, and the app check moved to FEAT-0024.
 
 ### FEAT-0018 · Theme tokens and the accent system
 - **State:** Pending · **Spec:** docs/DESIGN.md §4.4, §13.1 · **Milestone:** M1
@@ -461,6 +469,7 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
 - [ ] System Monitor, Clock (digital), Calendar (Gregorian month grid), Disk Space, Network, Battery (hidden on a desktop) and Volume, as hard-coded definitions of the same type M3's TOML loader will produce, outside `apps/zenith` so golden tests and the single resolve function reach them
 - [ ] Volume: scroll changes the volume, click mutes (owner, 2026-12-16); the VU meter animates only while audio plays
 - [ ] The scheduler re-plans at local midnight, so the Calendar turns over on time (moved from FEAT-0016)
+- [ ] App: one provider made to fail (`ZENITH_DEBUG_FAULT`, extended to name the provider) shows "unavailable" on its widget while the other widgets keep updating (moved from FEAT-0017)
 - [ ] Test: golden images of every widget at 1.0, 1.5 and 2.0 with fixed values, normal, warn, crit and unavailable
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — ui.md's screen checklist for each widget except item 7 (settings preview, M2); checks this machine can't make noted

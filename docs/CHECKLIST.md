@@ -61,7 +61,7 @@ Last updated: 2026-12-16
 | Session restore | Pending | |
 | Start with Windows | Pending | |
 | Supervisor | Pending | |
-| Provider fault isolation | Pending | |
+| Provider fault isolation | Completed | FEAT-0017 — panics, errors and hangs show "unavailable", backoff and recovery seen in the app; "others keep updating" shown by test only, one widget so far (2026-12-16) |
 | Perf-smoke tool in CI | In-Progress | FEAT-0015 Completed — `scripts/perf-smoke.ps1` runs windowed in CI on both forges (2026-12-16); the fixed six-widget layout joins with FEAT-0025, the supervisor measure with FEAT-0028 |
 
 ## M2 — Settings app

@@ -57,6 +57,7 @@ pub fn start(data_dir: Option<&Path>) -> Result<Started, String> {
         offset: offset_source(),
         started: started_at,
         tail: log.tail(),
+        caught: zenith_core::scheduler::sampling,
     });
     tracing::info!(
         target: "activity",

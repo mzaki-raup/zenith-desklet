@@ -32,6 +32,10 @@ pub struct CrashContext {
     pub offset: OffsetSource,
     pub started: Instant,
     pub tail: Tail,
+    /// True while the panicking thread will catch the panic itself (a
+    /// provider's `sample()`, DESIGN §3): no report then, a `provider` log
+    /// line instead, since nothing crashed.
+    pub caught: fn() -> bool,
 }
 
 /// Installs a panic hook that writes a crash report, then runs the hook that
@@ -39,7 +43,15 @@ pub struct CrashContext {
 pub fn install_panic_hook(ctx: CrashContext) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let _ = write_report(&ctx, info);
+        if (ctx.caught)() {
+            let location = info
+                .location()
+                .map_or_else(|| "unknown".to_string(), ToString::to_string);
+            let message = info.payload_as_str().unwrap_or("(no message)");
+            tracing::error!(target: "provider", "a provider panicked at {location}: {message}");
+        } else {
+            let _ = write_report(&ctx, info);
+        }
         previous(info);
     }));
 }
@@ -172,6 +184,7 @@ mod tests {
             offset: Arc::new(|| 480),
             started: Instant::now(),
             tail: Tail::default(),
+            caught: || false,
         }
     }
 

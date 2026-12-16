@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use zenith_core::bus::Bus;
+use zenith_core::provider::Provider;
 use zenith_core::scheduler::Scheduler;
 use zenith_providers::time::{self as time_provider, TimeProvider};
 
@@ -75,13 +76,19 @@ pub fn run(data: &Path) -> ExitCode {
         }
         match e {
             // The window can be notified now, so the first sample reaches it.
-            WidgetEvent::Ready => scheduler.subscribe(
-                CLOCK_ID,
-                time_provider::key(),
-                Box::new(TimeProvider::new(system::utc_offset_minutes)),
-                Duration::from_secs(1),
-                vec![(time_provider::NOW.into(), 0.0)],
-            ),
+            WidgetEvent::Ready => {
+                let provider: Box<dyn Provider> =
+                    Box::new(TimeProvider::new(system::utc_offset_minutes));
+                #[cfg(debug_assertions)]
+                let provider = crate::debug_fault::wrap(provider);
+                scheduler.subscribe(
+                    CLOCK_ID,
+                    time_provider::key(),
+                    provider,
+                    Duration::from_secs(1),
+                    vec![(time_provider::NOW.into(), 0.0)],
+                );
+            }
             // A hidden clock stops the time provider; shown, it samples at once.
             WidgetEvent::Visible(shown) => scheduler.set_active(CLOCK_ID, shown),
             WidgetEvent::ClockChanged | WidgetEvent::Resumed => scheduler.replan(),

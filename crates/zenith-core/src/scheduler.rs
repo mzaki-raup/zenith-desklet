@@ -13,8 +13,18 @@
 //! Waits are bounded ([`MAX_WAIT`]) and the clock is read again on waking,
 //! and [`Scheduler::replan`] samples everything now, for a resume from sleep
 //! or a clock change.
+//!
+//! Faults (DESIGN §3): every sample runs inside `catch_unwind`. A sample
+//! that panics, fails or overruns its timeout publishes "unavailable" to its
+//! keys and is retried after [`BACKOFF`], never sooner than it would have
+//! been sampled anyway; a good sample resets it. A blocking sample past its
+//! timeout is abandoned (its worker is replaced); a local one can't be, so
+//! it is only measured. Either way a slow sample's values are dropped: they
+//! were stale before they arrived.
 
-use std::collections::{BTreeMap, HashMap};
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
@@ -31,17 +41,58 @@ pub const MAX_WAIT: Duration = Duration::from_secs(60);
 /// Threads in the worker pool.
 const WORKERS: usize = 2;
 
+/// The retry delays after the 1st, 2nd, 3rd and 4th-or-later fault in a
+/// row (DESIGN §3).
+pub const BACKOFF: [Duration; 4] = [
+    Duration::from_secs(5),
+    Duration::from_secs(30),
+    Duration::from_secs(120),
+    Duration::from_secs(600),
+];
+
+/// What a widget shows for a provider that faulted or overran.
+pub const UNAVAILABLE: &str = "unavailable";
+pub const TIMED_OUT: &str = "timed out";
+
+thread_local! {
+    static SAMPLING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// True while this thread is inside a provider's `sample()`, whose panic
+/// the scheduler catches: the crash hook writes no report for it.
+pub fn sampling() -> bool {
+    SAMPLING.with(Cell::get)
+}
+
+/// Samples `provider`, turning a panic into an error.
+fn sample_caught(
+    provider: &mut dyn Provider,
+    ctx: &mut SampleCtx,
+) -> Result<Vec<(Key, Value)>, ProviderError> {
+    SAMPLING.with(|s| s.set(true));
+    let result = catch_unwind(AssertUnwindSafe(|| provider.sample(ctx)));
+    SAMPLING.with(|s| s.set(false));
+    result.unwrap_or_else(|_| Err(ProviderError("panicked".into())))
+}
+
 struct Sub {
     interval: Duration,
     active: bool,
+    keys: Vec<Key>,
 }
 
 struct Entry {
     /// `None` while it is being sampled.
     provider: Option<Box<dyn Provider>>,
     min_interval: Duration,
+    timeout: Duration,
     subs: HashMap<WidgetId, Sub>,
     due: Option<Instant>,
+    /// When the sample now out started; `None` once abandoned.
+    out_since: Option<Instant>,
+    /// Faults in a row, and when the next retry is.
+    failures: u32,
+    retry_at: Option<Instant>,
 }
 
 impl Entry {
@@ -53,6 +104,35 @@ impl Entry {
             .min()
             .map(|i| i.max(self.min_interval))
     }
+
+    /// Due now, or at the pending retry while it is faulted; `None` when no
+    /// active subscriber wants it.
+    fn due_from(&self, now: Instant) -> Option<Instant> {
+        self.interval()
+            .map(|_| self.retry_at.map_or(now, |r| r.max(now)))
+    }
+
+    fn keys(&self) -> Vec<Key> {
+        let keys: BTreeSet<&Key> = self.subs.values().flat_map(|s| &s.keys).collect();
+        keys.into_iter().cloned().collect()
+    }
+}
+
+/// How a sample went, as [`Schedule::finish`] saw it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Health {
+    Fine,
+    /// A good sample after `after` faults in a row.
+    Recovered {
+        after: u32,
+    },
+    /// The `failures`-th fault in a row; retried in `retry_in`.
+    Faulted {
+        failures: u32,
+        retry_in: Duration,
+    },
+    /// Nobody wants it any more.
+    Gone,
 }
 
 /// The timing of every provider instance.
@@ -62,31 +142,38 @@ pub struct Schedule {
 }
 
 impl Schedule {
-    /// `widget` wants `key` every `interval`. The first subscriber's
-    /// `provider` becomes the instance; later ones are dropped. A new or
-    /// changed subscription is due at once, so the widget isn't left empty.
+    /// `widget` wants `key` every `interval`, for the values `keys`. The
+    /// first subscriber's `provider` becomes the instance; later ones are
+    /// dropped. A new or changed subscription is due at once, so the widget
+    /// isn't left empty, unless the provider is waiting out a fault.
     pub fn subscribe(
         &mut self,
         widget: WidgetId,
         key: ProviderKey,
         provider: Box<dyn Provider>,
         interval: Duration,
+        keys: Vec<Key>,
         now: Instant,
     ) {
         let entry = self.entries.entry(key).or_insert_with(|| Entry {
             min_interval: provider.min_interval(),
+            timeout: provider.timeout(),
             provider: Some(provider),
             subs: HashMap::new(),
             due: None,
+            out_since: None,
+            failures: 0,
+            retry_at: None,
         });
         entry.subs.insert(
             widget,
             Sub {
                 interval,
                 active: true,
+                keys,
             },
         );
-        entry.due = Some(now);
+        entry.due = entry.due_from(now);
     }
 
     /// Drops every subscription of `widget`; instances left with none are
@@ -99,30 +186,36 @@ impl Schedule {
     }
 
     /// Stops or restarts `widget`'s subscriptions (a hidden widget). A
-    /// provider nobody active wants is not sampled, but keeps its state.
+    /// provider nobody active wants is not sampled, but keeps its state; a
+    /// faulted one resumes at its retry, not at once.
     pub fn set_active(&mut self, widget: WidgetId, active: bool, now: Instant) {
         for entry in self.entries.values_mut() {
             if let Some(sub) = entry.subs.get_mut(&widget) {
                 sub.active = active;
-                entry.due = entry.interval().map(|_| now);
+                entry.due = entry.due_from(now);
             }
         }
     }
 
-    /// Everything wanted is due now: after a resume from sleep or a clock
-    /// change.
+    /// Everything wanted is due now, faulted or not: after a resume from
+    /// sleep (when a network comes back) or a clock change.
     pub fn replan(&mut self, now: Instant) {
         for entry in self.entries.values_mut() {
+            entry.retry_at = None;
             entry.due = entry.interval().map(|_| now);
         }
     }
 
-    /// When the scheduler next has something to do.
+    /// When the scheduler next has something to do: a provider due, or a
+    /// sample out that will overrun its timeout.
     pub fn next_wake(&self) -> Option<Instant> {
         self.entries
             .values()
-            .filter(|e| e.provider.is_some())
-            .filter_map(|e| e.due)
+            .filter_map(|e| match (&e.provider, e.out_since) {
+                (Some(_), _) => e.due,
+                (None, Some(since)) => Some(since + e.timeout),
+                (None, None) => None,
+            })
             .min()
     }
 
@@ -133,28 +226,73 @@ impl Schedule {
             if entry.due.is_some_and(|d| d <= now)
                 && let Some(p) = entry.provider.take()
             {
+                entry.out_since = Some(now);
                 due.push((key.clone(), p));
             }
         }
         due
     }
 
-    /// Puts a sampled provider back and sets its next due time: its own
-    /// `next_due` if it has one, else its interval from `now`.
+    /// Abandons every sample out past its timeout, returning each one's key
+    /// and the values to mark unavailable. It stays out until it comes back.
+    pub fn take_overdue(&mut self, now: Instant) -> Vec<(ProviderKey, Vec<Key>)> {
+        let mut late = Vec::new();
+        for (key, entry) in &mut self.entries {
+            if entry.out_since.is_some_and(|t| t + entry.timeout <= now) {
+                entry.out_since = None;
+                late.push((key.clone(), entry.keys()));
+            }
+        }
+        late
+    }
+
+    /// The values `key` publishes to, to mark unavailable.
+    pub fn keys(&self, key: &ProviderKey) -> Vec<Key> {
+        self.entries.get(key).map(Entry::keys).unwrap_or_default()
+    }
+
+    /// Puts a sampled provider back and sets its next due time. A good
+    /// sample (`ok`) is next due at its own `next_due` if it has one, else
+    /// its interval from `now`. A fault waits [`BACKOFF`], or the normal
+    /// time if that is later; a sample that took longer than its timeout is
+    /// a fault whatever it returned.
     pub fn finish(
         &mut self,
         key: &ProviderKey,
         provider: Box<dyn Provider>,
+        ok: bool,
         now: Instant,
         wall: SystemTime,
-    ) {
+    ) -> Health {
         let Some(entry) = self.entries.get_mut(key) else {
-            return; // unsubscribed while it was out
+            return Health::Gone; // unsubscribed while it was out
         };
-        entry.due = entry
+        let slow = entry.out_since.is_none_or(|t| now >= t + entry.timeout);
+        entry.out_since = None;
+        let normal = entry
             .interval()
-            .map(|i| now + provider.next_due(wall, i).unwrap_or(i));
+            .map(|i| provider.next_due(wall, i).unwrap_or(i));
         entry.provider = Some(provider);
+        if ok && !slow {
+            let after = std::mem::take(&mut entry.failures);
+            entry.retry_at = None;
+            entry.due = normal.map(|d| now + d);
+            if after > 0 {
+                Health::Recovered { after }
+            } else {
+                Health::Fine
+            }
+        } else {
+            entry.failures += 1;
+            let step = BACKOFF[(entry.failures as usize - 1).min(BACKOFF.len() - 1)];
+            let retry_in = normal.map_or(step, |d| d.max(step));
+            entry.retry_at = Some(now + retry_in);
+            entry.due = normal.map(|_| now + retry_in);
+            Health::Faulted {
+                failures: entry.failures,
+                retry_in,
+            }
+        }
     }
 
     /// How many provider instances exist (sampled or paused).
@@ -253,29 +391,50 @@ impl Drop for Scheduler {
     }
 }
 
+type Job = (ProviderKey, Box<dyn Provider>, SampleCtx);
+
+/// The worker threads. They are never joined: one stuck in an abandoned
+/// sample would hold up the exit.
 struct Pool {
-    jobs: Sender<(ProviderKey, Box<dyn Provider>, SampleCtx)>,
+    jobs: Sender<Job>,
+    queue: Receiver<Job>,
+    done: Sender<Sampled>,
+    started: usize,
 }
 
 impl Pool {
     fn start(done: &Sender<Sampled>) -> std::io::Result<Self> {
-        let (jobs, rx) =
-            crossbeam_channel::unbounded::<(ProviderKey, Box<dyn Provider>, SampleCtx)>();
-        for i in 0..WORKERS {
-            let rx = rx.clone();
-            let done = done.clone();
-            std::thread::Builder::new()
-                .name(format!("worker-{i}"))
-                .spawn(move || {
-                    for (key, mut p, mut ctx) in rx {
-                        let result = p.sample(&mut ctx);
-                        if done.send((key, p, result)).is_err() {
-                            break;
-                        }
-                    }
-                })?;
+        let (jobs, queue) = crossbeam_channel::unbounded::<Job>();
+        let mut pool = Self {
+            jobs,
+            queue,
+            done: done.clone(),
+            started: 0,
+        };
+        for _ in 0..WORKERS {
+            pool.add_worker()?;
         }
-        Ok(Self { jobs })
+        Ok(pool)
+    }
+
+    /// One more worker: at the start, and in place of one stuck in an
+    /// abandoned sample. A provider still out is never sent again, so there
+    /// are at most [`WORKERS`] plus one per blocking provider.
+    fn add_worker(&mut self) -> std::io::Result<()> {
+        let rx = self.queue.clone();
+        let done = self.done.clone();
+        std::thread::Builder::new()
+            .name(format!("worker-{}", self.started))
+            .spawn(move || {
+                for (key, mut p, mut ctx) in rx {
+                    let result = sample_caught(p.as_mut(), &mut ctx);
+                    if done.send((key, p, result)).is_err() {
+                        break;
+                    }
+                }
+            })?;
+        self.started += 1;
+        Ok(())
     }
 }
 
@@ -298,18 +457,30 @@ fn run(bus: &Bus, commands: &Receiver<Command>) {
                         }
                     }
                 }
-                match &pool {
-                    Some(p) => {
-                        if let Err(e) = p.jobs.send((key.clone(), provider, ctx)) {
-                            let (k, p, _) = e.into_inner();
-                            schedule.finish(&k, p, Instant::now(), SystemTime::now());
-                        }
-                    }
-                    None => schedule.finish(&key, provider, Instant::now(), SystemTime::now()),
+                let unsent = match &pool {
+                    Some(p) => p
+                        .jobs
+                        .send((key, provider, ctx))
+                        .err()
+                        .map(|e| e.into_inner()),
+                    None => Some((key, provider, ctx)),
+                };
+                if let Some((key, provider, _)) = unsent {
+                    let error = ProviderError("the worker pool is not running".into());
+                    deliver(bus, &mut schedule, (key, provider, Err(error)));
                 }
             } else {
-                let result = provider.sample(&mut ctx);
+                let result = sample_caught(provider.as_mut(), &mut ctx);
                 deliver(bus, &mut schedule, (key, provider, result));
+            }
+        }
+        for (key, keys) in schedule.take_overdue(Instant::now()) {
+            tracing::warn!(target: "provider", "{key} is slow: abandoned after its timeout");
+            unavailable(bus, keys, TIMED_OUT);
+            if let Some(p) = &mut pool
+                && let Err(e) = p.add_worker()
+            {
+                tracing::error!(target: "error", "no worker could replace a stuck one: {e}");
             }
         }
         let wait = schedule
@@ -339,12 +510,13 @@ fn apply(bus: &Bus, schedule: &mut Schedule, command: Command) {
             interval,
             values,
         } => {
+            let keys = values.iter().map(|(k, _)| k.clone()).collect();
             for (value, epsilon) in values {
                 bus.subscribe(widget, value, epsilon);
             }
             let fresh = schedule.instances();
             tracing::debug!(target: "provider", "{widget:?} subscribes to {key} every {interval:?}");
-            schedule.subscribe(widget, key.clone(), provider, interval, now);
+            schedule.subscribe(widget, key.clone(), provider, interval, keys, now);
             if schedule.instances() > fresh {
                 tracing::info!(target: "provider", "{key} started");
             }
@@ -371,12 +543,46 @@ fn apply(bus: &Bus, schedule: &mut Schedule, command: Command) {
 }
 
 fn deliver(bus: &Bus, schedule: &mut Schedule, (key, provider, result): Sampled) {
-    match result {
-        Ok(values) => bus.publish(values),
-        // Fault isolation, backoff and the unavailable state are FEAT-0017.
-        Err(e) => tracing::warn!(target: "provider", "{key} failed to sample: {e}"),
+    let health = schedule.finish(
+        &key,
+        provider,
+        result.is_ok(),
+        Instant::now(),
+        SystemTime::now(),
+    );
+    match (health, result) {
+        (Health::Fine, Ok(values)) => bus.publish(values),
+        (Health::Recovered { after }, Ok(values)) => {
+            tracing::info!(target: "provider", "{key} recovered after {after} fault(s)");
+            bus.publish(values);
+        }
+        // A slow sample's values were stale before they arrived, and would
+        // stand unchanging until the retry: show it timed out instead.
+        (Health::Faulted { failures, retry_in }, result) => {
+            let (why, reason) = match &result {
+                Ok(_) => ("too slow".to_string(), TIMED_OUT),
+                Err(e) => (e.to_string(), UNAVAILABLE),
+            };
+            tracing::warn!(
+                target: "provider",
+                "{key} faulted ({why}), {failures} in a row; retried in {retry_in:?}"
+            );
+            unavailable(bus, schedule.keys(&key), reason);
+        }
+        // Not faulted, but failed: impossible, `finish` saw the error.
+        (Health::Fine | Health::Recovered { .. } | Health::Gone, _) => {}
     }
-    schedule.finish(&key, provider, Instant::now(), SystemTime::now());
+}
+
+/// Marks `keys` unavailable, so their widgets say so instead of showing a
+/// value that has stopped changing.
+fn unavailable(bus: &Bus, keys: Vec<Key>, reason: &str) {
+    let reason: Arc<str> = Arc::from(reason);
+    bus.publish(
+        keys.into_iter()
+            .map(|k| (k, Value::Unavailable(Arc::clone(&reason))))
+            .collect(),
+    );
 }
 
 #[cfg(test)]
@@ -439,11 +645,14 @@ mod tests {
     fn key() -> ProviderKey {
         ProviderKey::plain("fake")
     }
+    fn keys() -> Vec<Key> {
+        vec!["fake.n".into()]
+    }
     fn cycle(s: &mut Schedule, now: Instant) -> usize {
         let due = s.take_due(now);
         let n = due.len();
         for (k, p) in due {
-            s.finish(&k, p, now, SystemTime::UNIX_EPOCH);
+            s.finish(&k, p, true, now, SystemTime::UNIX_EPOCH);
         }
         n
     }
@@ -452,7 +661,7 @@ mod tests {
     fn a_new_subscription_is_due_at_once_then_every_interval() {
         let t0 = Instant::now();
         let mut s = Schedule::default();
-        s.subscribe(w(1), key(), Fake::boxed(S).0, 5 * S, t0);
+        s.subscribe(w(1), key(), Fake::boxed(S).0, 5 * S, keys(), t0);
         assert_eq!(s.next_wake(), Some(t0));
         assert_eq!(cycle(&mut s, t0), 1);
         assert_eq!(s.next_wake(), Some(t0 + 5 * S));
@@ -470,8 +679,8 @@ mod tests {
         let mut s = Schedule::default();
         let (first, first_dropped) = Fake::boxed(2 * S);
         let (second, second_dropped) = Fake::boxed(2 * S);
-        s.subscribe(w(1), key(), first, 10 * S, t0);
-        s.subscribe(w(2), key(), second, S, t0);
+        s.subscribe(w(1), key(), first, 10 * S, keys(), t0);
+        s.subscribe(w(2), key(), second, S, keys(), t0);
         assert_eq!(s.instances(), 1);
         assert!(
             second_dropped.load(Ordering::SeqCst),
@@ -487,8 +696,8 @@ mod tests {
         let t0 = Instant::now();
         let mut s = Schedule::default();
         let (p, dropped) = Fake::boxed(S);
-        s.subscribe(w(1), key(), p, S, t0);
-        s.subscribe(w(2), key(), Fake::boxed(S).0, 3 * S, t0);
+        s.subscribe(w(1), key(), p, S, keys(), t0);
+        s.subscribe(w(2), key(), Fake::boxed(S).0, 3 * S, keys(), t0);
         cycle(&mut s, t0);
         s.set_active(w(1), false, t0);
         cycle(&mut s, t0);
@@ -513,7 +722,7 @@ mod tests {
     fn replan_makes_everything_wanted_due_now() {
         let t0 = Instant::now();
         let mut s = Schedule::default();
-        s.subscribe(w(1), key(), Fake::boxed(S).0, 60 * S, t0);
+        s.subscribe(w(1), key(), Fake::boxed(S).0, 60 * S, keys(), t0);
         cycle(&mut s, t0);
         s.replan(t0 + S);
         assert_eq!(s.next_wake(), Some(t0 + S));
@@ -530,7 +739,7 @@ mod tests {
             dropped: Arc::default(),
             samples: Arc::default(),
         });
-        s.subscribe(w(1), key(), p, S, t0);
+        s.subscribe(w(1), key(), p, S, keys(), t0);
         cycle(&mut s, t0);
         assert_eq!(s.next_wake(), Some(t0 + Duration::from_millis(7)));
     }
@@ -540,15 +749,242 @@ mod tests {
         let t0 = Instant::now();
         let mut s = Schedule::default();
         let (p, dropped) = Fake::boxed(S);
-        s.subscribe(w(1), key(), p, S, t0);
+        s.subscribe(w(1), key(), p, S, keys(), t0);
         let mut out = s.take_due(t0);
         assert_eq!(out.len(), 1);
         assert!(s.take_due(t0 + 5 * S).is_empty());
-        assert_eq!(s.next_wake(), None);
+        assert_eq!(
+            s.next_wake(),
+            Some(t0 + 2 * S),
+            "while it is out, only its timeout wakes the scheduler"
+        );
         s.unsubscribe(w(1));
         let (k, p) = out.remove(0);
-        s.finish(&k, p, t0, SystemTime::UNIX_EPOCH);
+        s.finish(&k, p, true, t0, SystemTime::UNIX_EPOCH);
         assert!(dropped.load(Ordering::SeqCst));
+    }
+
+    fn fault(s: &mut Schedule, now: Instant) -> Health {
+        let mut due = s.take_due(now);
+        assert_eq!(due.len(), 1, "one provider due at {now:?}");
+        let (k, p) = due.remove(0);
+        s.finish(&k, p, false, now, SystemTime::UNIX_EPOCH)
+    }
+
+    #[test]
+    fn faults_back_off_5_s_30_s_2_min_then_10_min_and_a_good_sample_resets() {
+        let t0 = Instant::now();
+        let mut s = Schedule::default();
+        s.subscribe(w(1), key(), Fake::boxed(S).0, S, keys(), t0);
+        let mut now = t0;
+        for (n, secs) in [5, 30, 120, 600, 600].into_iter().enumerate() {
+            let h = fault(&mut s, now);
+            let retry_in = Duration::from_secs(secs);
+            assert_eq!(
+                h,
+                Health::Faulted {
+                    failures: n as u32 + 1,
+                    retry_in
+                }
+            );
+            assert_eq!(s.next_wake(), Some(now + retry_in));
+            assert_eq!(cycle(&mut s, now + retry_in - S), 0, "not before its retry");
+            now += retry_in;
+        }
+        let mut due = s.take_due(now);
+        let (k, p) = due.remove(0);
+        assert_eq!(
+            s.finish(&k, p, true, now, SystemTime::UNIX_EPOCH),
+            Health::Recovered { after: 5 }
+        );
+        assert_eq!(s.next_wake(), Some(now + S), "back on the normal schedule");
+        assert_eq!(
+            fault(&mut s, now + S),
+            Health::Faulted {
+                failures: 1,
+                retry_in: 5 * S
+            },
+            "the count starts again"
+        );
+    }
+
+    #[test]
+    fn a_backoff_never_samples_sooner_than_the_normal_interval() {
+        let t0 = Instant::now();
+        let mut s = Schedule::default();
+        s.subscribe(w(1), key(), Fake::boxed(S).0, 60 * S, keys(), t0);
+        assert_eq!(
+            fault(&mut s, t0),
+            Health::Faulted {
+                failures: 1,
+                retry_in: 60 * S
+            }
+        );
+    }
+
+    #[test]
+    fn a_resume_waits_out_a_fault_but_replan_retries_at_once_and_keeps_the_count() {
+        let t0 = Instant::now();
+        let mut s = Schedule::default();
+        s.subscribe(w(1), key(), Fake::boxed(S).0, S, keys(), t0);
+        fault(&mut s, t0);
+        s.set_active(w(1), false, t0);
+        s.set_active(w(1), true, t0 + S);
+        assert_eq!(s.next_wake(), Some(t0 + 5 * S), "resumed at its retry");
+        s.subscribe(w(2), key(), Fake::boxed(S).0, S, keys(), t0 + S);
+        assert_eq!(
+            s.next_wake(),
+            Some(t0 + 5 * S),
+            "a new subscriber waits too"
+        );
+        s.replan(t0 + 2 * S);
+        assert_eq!(s.next_wake(), Some(t0 + 2 * S));
+        assert_eq!(
+            fault(&mut s, t0 + 2 * S),
+            Health::Faulted {
+                failures: 2,
+                retry_in: 30 * S
+            }
+        );
+    }
+
+    #[test]
+    fn a_sample_past_its_timeout_is_abandoned_and_a_late_return_is_a_fault() {
+        let t0 = Instant::now();
+        let mut s = Schedule::default();
+        s.subscribe(w(1), key(), Fake::boxed(S).0, S, keys(), t0);
+        let mut out = s.take_due(t0);
+        let timeout = 2 * S; // a local provider's
+        assert_eq!(s.next_wake(), Some(t0 + timeout), "it wakes to check");
+        assert!(s.take_overdue(t0 + timeout - S).is_empty());
+        assert_eq!(s.take_overdue(t0 + timeout), vec![(key(), keys())]);
+        assert!(s.take_overdue(t0 + 9 * S).is_empty(), "abandoned once");
+        assert_eq!(s.next_wake(), None, "nothing to wait for while it is out");
+        let (k, p) = out.remove(0);
+        assert_eq!(
+            s.finish(&k, p, true, t0 + 9 * S, SystemTime::UNIX_EPOCH),
+            Health::Faulted {
+                failures: 1,
+                retry_in: 5 * S
+            },
+            "values or not, it was too slow"
+        );
+        assert_eq!(s.next_wake(), Some(t0 + 14 * S));
+    }
+
+    /// Panics, fails or hangs on every sample.
+    struct Bad {
+        how: &'static str,
+        sampled_while_flagged: Arc<AtomicBool>,
+    }
+
+    impl Provider for Bad {
+        fn kind(&self) -> &'static str {
+            "bad"
+        }
+        fn min_interval(&self) -> Duration {
+            Duration::from_millis(10)
+        }
+        fn sample(&mut self, _: &mut SampleCtx) -> Result<Vec<(Key, Value)>, ProviderError> {
+            self.sampled_while_flagged
+                .store(sampling(), Ordering::SeqCst);
+            match self.how {
+                "panic" => panic!("a test provider panicking on purpose"),
+                "hang" => {
+                    std::thread::sleep(Duration::from_secs(3600));
+                    Ok(Vec::new())
+                }
+                "slow" => {
+                    std::thread::sleep(Duration::from_millis(100));
+                    Ok(vec![("bad.slow".into(), Value::Number(1.0))])
+                }
+                _ => Err(ProviderError("a test provider failing".into())),
+            }
+        }
+        fn is_blocking(&self) -> bool {
+            self.how == "hang"
+        }
+        fn timeout(&self) -> Duration {
+            Duration::from_millis(50)
+        }
+    }
+
+    fn wait_for(bus: &Bus, key: &str, what: impl Fn(&Value) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !bus.get(key).is_some_and(|v| what(&v)) {
+            assert!(
+                Instant::now() < deadline,
+                "{key} not as expected within 10 s"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_panicking_failing_or_hung_provider_shows_unavailable_and_the_others_keep_sampling() {
+        let bus = Arc::new(Bus::new(Box::new(|| true)));
+        let scheduler = Scheduler::start(Arc::clone(&bus)).expect("a thread");
+        let flagged = Arc::new(AtomicBool::new(false));
+        for (n, how) in ["panic", "error", "hang"].into_iter().enumerate() {
+            let key = ProviderKey::plain(how);
+            let value: Key = format!("bad.{how}").into();
+            let p = Box::new(Bad {
+                how,
+                sampled_while_flagged: Arc::clone(&flagged),
+            });
+            scheduler.subscribe(w(n as u64 + 1), key, p, S, vec![(value, 0.0)]);
+        }
+        let (good, _) = Fake::boxed(Duration::from_millis(10));
+        scheduler.subscribe(
+            w(9),
+            key(),
+            good,
+            Duration::from_millis(10),
+            vec![("fake.n".into(), 0.0)],
+        );
+        let unavailable = |reason: &'static str| move |v: &Value| matches!(v, Value::Unavailable(r) if &**r == reason);
+        wait_for(&bus, "bad.panic", unavailable(UNAVAILABLE));
+        wait_for(&bus, "bad.error", unavailable(UNAVAILABLE));
+        wait_for(&bus, "bad.hang", unavailable(TIMED_OUT));
+        assert!(
+            flagged.load(Ordering::SeqCst),
+            "sampling() is set inside sample()"
+        );
+        assert!(!sampling(), "and not outside it");
+        let seen = match bus.get("fake.n") {
+            Some(Value::Number(x)) => x,
+            other => panic!("the good provider published {other:?}"),
+        };
+        wait_for(
+            &bus,
+            "fake.n",
+            |v| matches!(v, Value::Number(x) if *x > seen + 2.0),
+        );
+        drop(scheduler); // must not wait for the hung worker
+    }
+
+    #[test]
+    fn a_slow_sample_s_values_are_not_shown_they_were_stale_before_they_arrived() {
+        let bus = Arc::new(Bus::new(Box::new(|| true)));
+        let scheduler = Scheduler::start(Arc::clone(&bus)).expect("a thread");
+        let p = Box::new(Bad {
+            how: "slow",
+            sampled_while_flagged: Arc::default(),
+        });
+        scheduler.subscribe(
+            w(1),
+            ProviderKey::plain("slow"),
+            p,
+            S,
+            vec![("bad.slow".into(), 0.0)],
+        );
+        wait_for(&bus, "bad.slow", |v| !matches!(v, Value::Number(_)));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            matches!(bus.get("bad.slow"), Some(Value::Unavailable(r)) if &*r == TIMED_OUT),
+            "got {:?}",
+            bus.get("bad.slow")
+        );
     }
 
     #[test]
