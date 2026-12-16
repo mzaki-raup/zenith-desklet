@@ -62,7 +62,7 @@ Last updated: 2026-12-16
 | Start with Windows | Pending | |
 | Supervisor | Pending | |
 | Provider fault isolation | Pending | |
-| Perf-smoke tool in CI | Pending | |
+| Perf-smoke tool in CI | In-Progress | FEAT-0015 Completed — `scripts/perf-smoke.ps1` runs windowed in CI on both forges (2026-12-16); the fixed six-widget layout joins with FEAT-0025, the supervisor measure with FEAT-0028 |
 
 ## M2 — Settings app
 > **Exit criteria:** to be confirmed when M2 starts.

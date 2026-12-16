@@ -327,21 +327,22 @@ Filed 2026-12-16 with the owner's answers: the exit criteria, the crash-loop beh
 Volume actions in M1 and a CI probe before perf-smoke is placed.
 
 ### FEAT-0015 · Perf-smoke tool, and whether CI can present a window
-- **State:** Pending · **Spec:** docs/DESIGN.md §14, §16 · **Milestone:** M1
+- **State:** Completed · **Spec:** docs/DESIGN.md §14, §16 · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - [x] A CI step on both forges creates and presents a layered window with a timeout and logs whether it worked; the result decides whether perf-smoke runs windowed in CI or headless there with the windowed run a local gate step (owner, 2026-12-16)
 - [x] `scripts/perf-smoke.ps1`: starts the host for 60 s, samples private working set and CPU time, normalises CPU to 4 cores, warns above budget and fails above budget + 20 % (the fixed six-widget layout joins with FEAT-0025, the supervisor's own measure with FEAT-0028)
 - [x] Startup to widgets visible logged under `perf` (process start to the first present)
-- [ ] Run in CI on both forges in the mode the probe allows
+- [x] Run in CI on both forges in the mode the probe allows
 - [x] Test: perf-smoke fails on an over-budget fake measurement and passes on an in-budget one
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — perf-smoke against the M0 clock, then against each widget as it lands; the CI log shows the probe result
-- [ ] Docs: DESIGN §14, §16 · testing.md · spec ci-cd-and-releases · CHANGELOG · CHECKLIST
+- [x] App: `--data-dir ./tmp-data` — perf-smoke against the M0 clock, then against each widget as it lands; the CI log shows the probe result
+- [x] Docs: DESIGN §14, §16 · testing.md · spec ci-cd-and-releases · CHANGELOG · CHECKLIST
 - **Notes:** Built first so every later item is measured as it lands. The exit criterion is *under* the §14 budget; +20 % is only CI's failure line.
   - Probe, 2026-12-16 (`02fa4c1`): the widget was presented on all three — locally (session 1, first present 37 ms after process start), on GitHub's runner (session 2, interactive, 29 ms) and on Forgejo's runner on this machine (session 0, not interactive, 33 ms; only its tray icon failed, with no Explorer in session 0). So perf-smoke runs windowed in CI on both forges, as the owner chose. Session 0 has no visible desktop, so CI's figures measure the real code paths but not what a user sees; the local run stays the check for that.
   - The widget used to ignore `UpdateLayeredWindow`'s result; it now logs the first present under `perf` and the first failure under `render`.
   - Perf-smoke is a PowerShell script beside the other CI scripts rather than a `tools/` crate: it only starts a process and reads counters, and Pester tests its budget arithmetic (4 tests). It measures private working set (Task Manager's figure), not `GetProcessMemoryInfo`'s committed private bytes; DESIGN §14 now says so.
   - Local run, 2026-12-16, release build, the M0 clock: 1.9 MB private working set, 0 ms of CPU in 60 s (Windows counts CPU in 15.6 ms steps, so a few microseconds a second often never registers), first present 45 ms. A run with a 1 MB RAM budget failed with exit code 1 and left no scratch folder.
+  - CI, 2026-12-16 (`e924007`): GitHub 1.7 MB, 16 ms of CPU in 60 s (0.007 %), first present 16 ms; Forgejo run 21 1.6 MB, 62 ms (0.026 %), 37 ms, and 44 of 44 Pester tests. Each later item runs perf-smoke for its own App check; testing.md needed no change.
 
 ### FEAT-0016 · Values, the data bus, the scheduler and the worker pool
 - **State:** Pending · **Spec:** docs/DESIGN.md §3, §4.1, §4.2 · **Milestone:** M1
