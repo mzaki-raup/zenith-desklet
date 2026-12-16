@@ -125,7 +125,7 @@ Refs: FEAT-0005
 
 ```
 Version : v0.0.1
-Features : FEAT-0015
+Features : FEAT-0030
 Bugs : BUG-0001
 Change Request : CR-0002
 ```
@@ -318,6 +318,200 @@ owner asked for ahead of it on 2026-12-14.
 - [x] App: drag a spike widget to each work-area edge and against another widget, with gap 0 and gap 8, on the grid, freeform, and with Alt held
 - [x] Docs: DESIGN §5.3, §8.3 · CHANGELOG · CHECKLIST
 - **Notes:** Owner's choices, 2026-12-15: separate toggles, two gap sizes, the work area (not the whole monitor) as the screen edge, a new M0 item tried on a spike. The settings are `[snap]` keys in `config.toml`, read once the config model exists (M1); until then the spike takes them as flags. Checked by hand 2026-12-15 on `spike_snap` (three widgets, `--topmost` so drops land over Notepad, which the screenshot tool allows): with the defaults, the top-left edge gap (8), a widget 8 px beside another and 8 px from the top, the right and bottom edges of the work area (3652 and 1876 on a 3840 x 2064 work area), the grid (1003, 604 -> 1000, 608) and a drop past the threshold falling to the grid; with both gaps 0, flush to the corner and to the neighbour; with all three off, the exact drop point. The display switched between 1920 x 1080 and 3840 x 2160 by itself during the session; the checks ran at both. Alt is read with `GetAsyncKeyState` (the widget's thread never sees the key, GOTCHAS), but the screenshot tool doesn't hold a modifier through a drag, so the owner tried Alt by hand on 2026-12-15 and reported it working; the spike logged Alt seen on 125 drag steps (freeform) and 830 snapped steps.
+
+## v0.0.2 — In-Progress
+
+Milestone M1 — engine core, system widgets, session restore and supervisor
+([ROADMAP.md](ROADMAP.md#m1--engine-core-system-widgets-session-restore-and-supervisor--45-weeks)).
+Filed 2026-12-16 with the owner's answers: the exit criteria, the crash-loop behaviour,
+Volume actions in M1 and a CI probe before perf-smoke is placed.
+
+### FEAT-0015 · Perf-smoke tool, and whether CI can present a window
+- **State:** Pending · **Spec:** docs/DESIGN.md §14, §16 · **Milestone:** M1
+- **Branch:** feat/m1-engine-core
+- [ ] A CI step on both forges creates and presents a layered window with a timeout and logs whether it worked; the result decides whether perf-smoke runs windowed in CI or headless there with the windowed run a local gate step (owner, 2026-12-16)
+- [ ] `tools/perf-smoke`: starts the host with a fixed layout for 60 s, samples private working set (`GetProcessMemoryInfo`) and CPU time, normalises CPU to 4 cores, fails above budget + 20 %; measures the supervisor process on its own
+- [ ] Startup to widgets visible logged under `perf` (process start to the first present)
+- [ ] Run in CI on both forges in the mode the probe allows
+- [ ] Test: perf-smoke fails on an over-budget fake measurement and passes on an in-budget one
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — perf-smoke against the M0 clock, then against each widget as it lands; the CI log shows the probe result
+- [ ] Docs: DESIGN §14, §16 · testing.md · spec ci-cd-and-releases · CHANGELOG · CHECKLIST
+- **Notes:** Built first so every later item is measured as it lands. The exit criterion is *under* the §14 budget; +20 % is only CI's failure line.
+
+### FEAT-0016 · Values, the data bus, the scheduler and the worker pool
+- **State:** Pending · **Spec:** docs/DESIGN.md §3, §4.1, §4.2 · **Milestone:** M1
+- **Branch:** feat/m1-engine-core
+- **Depends on:** FEAT-0015
+- [ ] `Value`, `Key`, the `Provider` trait in `zenith-core`
+- [ ] Bus: compares each value with the last (per-element epsilon), marks subscribed widgets dirty, merges dirty marks into one `PostMessage` per batch through a bounded channel that coalesces
+- [ ] Scheduler thread: min-heap of `(next_due, provider_key)`, interval = minimum of subscribers and never below `min_interval()`, condvar waits with a bounded timeout and a clock re-check, re-plan on resume, clock or time-zone change and midnight
+- [ ] Worker pool (2–4 named threads) for `is_blocking()` providers; providers shared by `(type, params)`; a provider with no active subscribers stops
+- [ ] Hide All (and a hidden widget) unsubscribes, so its providers stop
+- [ ] The M0 clock moves onto the bus and the scheduler (no timer of its own)
+- [ ] Test: epsilon diffing, dirty-mark merging, scheduler order, sharing by `(type, params)`, interval = minimum, pause and resume, a stopped provider with no subscribers
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the clock still ticks on the second; Hide All stops the time provider (log); idle CPU unchanged from M0
+- [ ] Docs: DESIGN §3, §4 · ADR (crossbeam, chrono if used) · CHANGELOG · CHECKLIST
+
+### FEAT-0017 · Provider fault isolation
+- **State:** Pending · **Spec:** docs/DESIGN.md §3 (fault isolation) · **Milestone:** M1
+- **Branch:** feat/m1-engine-core
+- **Depends on:** FEAT-0016
+- [ ] Every `sample()` inside `catch_unwind`; a panicking or failing provider is marked faulted, its widgets show "unavailable"
+- [ ] Retry with backoff 5 s, 30 s, 2 min, 10 min, then the normal schedule
+- [ ] A provider over its timeout (2 s local, 10 s network) is abandoned and logged as slow
+- [ ] Test: a test provider that panics, errors and hangs: faulted, backoff timings, abandoned after the timeout, the others keep sampling
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a debug-only faulty provider shows "unavailable" on its widget while the others update
+- [ ] Docs: DESIGN §3 · CHANGELOG · CHECKLIST · GOTCHAS
+
+### FEAT-0018 · Theme tokens and the accent system
+- **State:** Pending · **Spec:** docs/DESIGN.md §4.4, §13.1 · **Milestone:** M1
+- **Branch:** feat/m1-engine-core
+- **Depends on:** FEAT-0016
+- [ ] Tokens `accent`, `accent_alt`, `text`, `text_dim`, `warn`, `crit`, `bg`; precedence element → widget override → skin theme → global theme
+- [ ] Accent modes fixed and follow-Windows (read through `zenith-platform-win`, updated live on change)
+- [ ] Thresholds `warn_at` / `crit_at` switch an element to the `warn` / `crit` token
+- [ ] Test: precedence resolution; threshold switching; no hard-coded colour in a built-in widget (a check over the definitions)
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — change the Windows accent colour (with the owner's OK) and see widgets follow; a fixed accent; warn and crit thresholds
+- [ ] Docs: DESIGN §4.4 · CHANGELOG · CHECKLIST
+- **Notes:** Gradient and palette modes are not on M1's roadmap line; they come with the skin format (M3).
+
+### FEAT-0019 · Fonts: roles, ids, precedence, fallback and emoji
+- **State:** Pending · **Spec:** docs/DESIGN.md §13.2 · **Milestone:** M1
+- **Branch:** feat/m1-engine-core
+- **Depends on:** FEAT-0018
+- [ ] Bundled fonts embedded; font ids `default`, `bundled:<id>`, `skin:<file>`, `system:<Family>`; roles Settings, Widget text, Widget display, Widget mono, Dock labels, Emoji; the §13.2 precedence
+- [ ] Installed fonts listed on a worker thread and loaded only when used
+- [ ] Glyph fallback chain; colour emoji drawn (checked first, before relying on the bundled emoji fonts)
+- [ ] A missing `system:` font falls back to the role default with a visible notice and one `render` log line
+- [ ] Test: precedence; a missing system font falls back and logs once; an emoji renders with colour pixels
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each bundled font and a wide installed font in a widget: nothing clipped, numbers aligned; an emoji seen on screen
+- [ ] Docs: DESIGN §13.2 · assets/fonts/README · CHANGELOG · CHECKLIST
+
+### FEAT-0020 · Elements: text, bar, arc, graph, histogram, group, image
+- **State:** Pending · **Spec:** docs/DESIGN.md §4.3 · **Milestone:** M1
+- **Branch:** feat/m1-engine-core
+- **Depends on:** FEAT-0019
+- [ ] Each element drawn by `zenith-render` from its resolved definition and bound values only
+- [ ] `text` with one shared number/date formatter and tabular numerals; `image` decoded off the UI thread with a pixel limit and a magic-byte check
+- [ ] Test: golden images of each element at 1.0, 1.5 and 2.0 scale with fixed values
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a debug layout with every element on solid and transparent backgrounds
+- [ ] Docs: DESIGN §4.3 · CHANGELOG · CHECKLIST
+
+### FEAT-0021 · Static and dynamic layers, and the frame clock
+- **State:** Pending · **Spec:** docs/DESIGN.md §13.4, ui.md (Redraw cost) · **Milestone:** M1
+- **Branch:** feat/m1-engine-core
+- **Depends on:** FEAT-0020
+- [ ] Static layer (frame, labels, ticks, glow) cached and rebuilt only on resize, theme or DPI change; the dynamic layer redraws only dirty elements' bounds
+- [ ] Frame clock runs only while an animation is active, capped at 60 fps; stops otherwise; the Windows "Show animations" setting turns animations off
+- [ ] Test: a value change does not rebuild the static layer; the frame clock stops when the last animation ends
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — idle CPU with a value-only widget; an animation starts and stops the clock (perf log)
+- [ ] Docs: DESIGN §13.4 · CHANGELOG · CHECKLIST
+
+### FEAT-0022 · Widget types and instances, and one control window for many widgets
+- **State:** Pending · **Spec:** docs/DESIGN.md §4.5 · **Milestone:** M1
+- **Branch:** feat/m1-engine-core
+- **Depends on:** FEAT-0016
+- [ ] Types (definitions) and instances with stable ids `<type>#<n>`, names, per-instance settings and overrides
+- [ ] Several instances of one type share providers by `(type, params)`
+- [ ] Widget state per window instead of M0's thread-local single window; one message-only control window receives tray commands, Exit and the single-instance hand-over (M0 found the window by class name, which picks an arbitrary widget once there are several)
+- [ ] Test: id allocation, override resolution, provider sharing between two instances
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — two clocks: drag, lock and click-through act on one only; tray Hide/Show/Lock/Exit reach both; a second launch still hands over
+- [ ] Docs: DESIGN §4.5 · CHANGELOG · CHECKLIST · GOTCHAS
+
+### FEAT-0023 · System providers: cpu, memory, gpu, time, disks, network, battery, audio
+- **State:** Pending · **Spec:** docs/DESIGN.md §7 (catalogue) · **Milestone:** M1
+- **Branch:** feat/m1-engine-core
+- **Depends on:** FEAT-0017
+- [ ] The `zenith-providers` crate joins the workspace (DESIGN §15); Windows calls behind `zenith-platform-win`
+- [ ] `cpu`, `memory`, `gpu` (PDH, DXGI), `time` (aligned to the second or minute), `disks` and `diskio`, `network`, `battery` (event-driven), `audio` (Core Audio volume and peak meter)
+- [ ] A provider whose hardware is absent returns `Unavailable(reason)`, never an error
+- [ ] Test: each provider samples once; absent hardware is `Unavailable`; value keys documented
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — values match Task Manager for CPU, memory, disk and network; battery reports none on this desktop
+- [ ] Docs: DESIGN §7 · ADR (sysinfo or own PDH calls) · CHANGELOG · CHECKLIST
+
+### FEAT-0024 · The seven built-in widget definitions
+- **State:** Pending · **Spec:** docs/DESIGN.md §7, §13 · **Milestone:** M1
+- **Branch:** feat/m1-engine-core
+- **Depends on:** FEAT-0020, FEAT-0021, FEAT-0022, FEAT-0023
+- [ ] System Monitor, Clock (digital), Calendar (Gregorian month grid), Disk Space, Network, Battery (hidden on a desktop) and Volume, as hard-coded definitions of the same type M3's TOML loader will produce, outside `apps/zenith` so golden tests and the single resolve function reach them
+- [ ] Volume: scroll changes the volume, click mutes (owner, 2026-12-16); the VU meter animates only while audio plays
+- [ ] Test: golden images of every widget at 1.0, 1.5 and 2.0 with fixed values, normal, warn, crit and unavailable
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — ui.md's screen checklist for each widget except item 7 (settings preview, M2); checks this machine can't make noted
+- [ ] Docs: DESIGN §7 · README · screenshots · CHANGELOG · CHECKLIST
+- **Notes:** Deferred by the owner on 2026-12-16: the analog clock face (M3, with the remaining elements), the Hijri date (M4, with Prayer Times) and `.ics` events (M5).
+
+### FEAT-0025 · `config.toml` and `layout.toml`, and the widget context menu
+- **State:** Pending · **Spec:** docs/DESIGN.md §8.2, §8.3, §4.5 · **Milestone:** M1
+- **Branch:** feat/m1-engine-core
+- **Depends on:** FEAT-0022
+- [ ] The config model: `[appearance]`, `[snap]`, `[startup]`, `[recovery]`, `[logging]` read and validated; unknown fields warn; a malformed file names the file and line
+- [ ] `layout.toml` instances with monitor + percentage positions, size, lock, click-through, z-order, overrides and `[instance.settings]`
+- [ ] Widget context menu: Lock, Click-Through, Z-Order, Duplicate, Remove (confirmed), Close
+- [ ] Test: round trip of both files; unknown-field warning; malformed file message; atomic write lands in the data folder
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — change a widget from its menu and see `layout.toml` follow; a hand-broken file gives a clear message
+- [ ] Docs: DESIGN §8 · CHANGELOG · CHECKLIST
+
+### FEAT-0026 · Session restore
+- **State:** Pending · **Spec:** docs/DESIGN.md §11.2 · **Milestone:** M1
+- **Branch:** feat/m1-engine-core
+- **Depends on:** FEAT-0025
+- [ ] Every change saved within 1 s, debounced and atomic
+- [ ] `session/last-good/` after 5 minutes up; a file that fails to parse falls back to it with an error logged
+- [ ] `session/values.bin`: last values (graph histories) shown dimmed at start until fresh data arrives
+- [ ] `restore_session = false` starts with the default layout and keeps the old one on disk
+- [ ] Test: debounce; last-good fallback; values.bin round trip and a damaged values.bin ignored
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — move and restyle widgets, kill the host, start again: the same desktop, graphs not empty; startup to visible under 300 ms (perf log)
+- [ ] Docs: DESIGN §11.2 · ADR (values.bin format) · CHANGELOG · CHECKLIST
+
+### FEAT-0027 · Start with Windows
+- **State:** Pending · **Spec:** docs/DESIGN.md §11.1 · **Milestone:** M1
+- **Branch:** feat/m1-engine-core
+- **Depends on:** FEAT-0025
+- [ ] HKCU `Run` value with `--autostart` written only while the option is on, deleted when turned off, refreshed when the exe has moved
+- [ ] `StartupApproved` read: disabled in Task Manager is reported, never re-enabled
+- [ ] Start delay; `--autostart` goes straight to the tray
+- [ ] Task Scheduler alternative evaluated and recorded in an ADR
+- [ ] Test: against a throwaway key, never the real `Run` key: written, fixed after a move, removed, a missing key treated as nothing set
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — with the owner's OK: turn the option on, check the value, move the folder, start, check the value, turn it off
+- [ ] Docs: DESIGN §11.1 · ADR · CHANGELOG · CHECKLIST
+
+### FEAT-0028 · The supervisor
+- **State:** Pending · **Spec:** docs/DESIGN.md §11.3, §3 · **Milestone:** M1
+- **Branch:** feat/m1-engine-core
+- **Depends on:** FEAT-0022
+- [ ] The `zenith-supervisor` crate joins the workspace (DESIGN §15); a plain run is the supervisor, which holds `Local\ZenithDesklet` and spawns `--host` with `CREATE_NO_WINDOW`; a hand-started `--host` while a supervisor runs hands over instead of adding a second tray icon
+- [ ] Heartbeat from the host's UI thread every 5 s over a named pipe that rejects remote clients; no heartbeat for `hang_timeout` = hang: terminate, report, restart
+- [ ] Crash restart with backoff 1 s, 2 s, 5 s, 10 s, 30 s; after `max_restarts` within `crash_window` the supervisor stops, writes a report naming the loop, and exits (owner, 2026-12-16; safe mode is M3)
+- [ ] Clean exit: tray Exit tells the supervisor first; `WM_CLOSE`, `WM_QUERYENDSESSION` and `WM_ENDSESSION` exit cleanly and write `clean_exit` to `session/state.toml`
+- [ ] The restarted host shows the restart notice (at most one per 10 minutes); crash reports from both processes, newest 20 kept
+- [ ] Test: a test host that panics, hangs or exits on command: restart, backoff, hang detection, stop after the crash loop, clean exit
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — kill the host at random points: widgets back in under 2 s with the same layout; a hang restarts; tray Exit ends both processes; supervisor under 3 MB measured on its own; a real logoff checked by the owner or noted as not made
+- [ ] Docs: DESIGN §3, §11.3 · ADR (process and pipe) · build-and-run.md · CHANGELOG · CHECKLIST · GOTCHAS
+
+### FEAT-0029 · Logging for the categories in use: provider and animation
+- **State:** Pending · **Spec:** docs/DESIGN.md §12.1 · **Milestone:** M1
+- **Branch:** feat/m1-engine-core
+- **Depends on:** FEAT-0017, FEAT-0021
+- [ ] `provider` and `animation` categories added (activity, error, render, config, supervisor and perf exist since M0; `fetch` is M4)
+- [ ] The animation log off by default; runtime level changes from `config.toml`
+- [ ] Test: category routing for the new categories; the animation file absent when off
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a faulted provider shows in the provider log; turning the animation log on writes frames
+- [ ] Docs: DESIGN §12 · CHANGELOG · CHECKLIST
 
 ## Backlog
 

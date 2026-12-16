@@ -48,7 +48,7 @@ Last updated: 2026-12-16
 | CI skeleton | Completed | FEAT-0010 — both repositories exist; Forgejo run 15 and GitHub CI on pull request 1 ran the gate and the smoke test on `ZenithDesklet.exe` (2026-12-16) |
 
 ## M1 — Engine core, system widgets, session restore and supervisor
-> **Exit criteria:** to be confirmed when M1 starts (`/milestone M1 start`).
+> **Exit criteria:** confirmed by the owner 2026-12-16 — the six criteria under M1 in [ROADMAP.md](ROADMAP.md#m1--engine-core-system-widgets-session-restore-and-supervisor--45-weeks). Ledger: FEAT-0015–FEAT-0029 under v0.0.2.
 
 | Item | State | Notes |
 |---|---|---|

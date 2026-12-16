@@ -11,7 +11,7 @@
 - [x] Cargo workspace skeleton (`zenith-core`, `zenith-render`, `zenith-platform-win` and `apps/zenith`).
 - [x] One borderless widget window that shows a **clock** rendered with `tiny-skia` and `cosmic-text`.
 - [x] Present-path spike: `UpdateLayeredWindow` compared with DirectComposition. Measure RAM, CPU and visual quality ([DESIGN §5.2](DESIGN.md#52-prototype-spikes-m0-all--spike)).
-- [x] Acrylic and Mica on a non-activated popup, Windows 11 and Windows 10. *(Windows 11 checked; Windows 10 not checked on this machine — ADR-021.)*
+- [~] Acrylic and Mica on a non-activated popup, Windows 11 and Windows 10. *(Partial: Windows 11 checked; Windows 10 not checked on this machine — ADR-021.)*
 - [x] "On desktop" z-order that survives Win+D and an Explorer restart.
 - [x] Click-through when locked, drag to move, per-monitor DPI.
 - [x] Tray icon with Show, Lock and Exit.
@@ -40,6 +40,15 @@
 - [ ] Logging for all categories in use so far: activity, error, provider, render, animation, config, supervisor, perf.
 - [ ] Perf-smoke tool and budgets in CI.
 
+**Exit criteria** (confirmed by the owner, 2026-12-16), each on a release build with `--data-dir ./tmp-data`:
+
+1. A fixed six-widget layout (System Monitor, Clock, Calendar, Disk Space, Network, Volume; Battery hides itself on a desktop) idles **under** DESIGN §14: < 40 MB private working set and < 0.5 % CPU normalised to 4 cores (about 1.2 s of CPU in 60 s), with no audio playing. Perf-smoke measures it; +20 % is only CI's failure line.
+2. Startup to widgets visible < 300 ms with cached values (process start to the first present, logged under `perf`). The supervisor stays < 3 MB and ~0 % CPU, measured on its own.
+3. Killing the host at random points brings the widgets back in < 2 s with the saved layout; a hang (no heartbeat for `hang_timeout`) restarts it; tray Exit, `WM_CLOSE` and `WM_QUERYENDSESSION`/`WM_ENDSESSION` exit cleanly (a real logoff checked by the owner or recorded as not made).
+4. Start with Windows: the value is written when turned on, removed when turned off and fixed after the folder moves; a start disabled in Task Manager is reported, not overridden.
+5. Every built-in widget passes `.claude/rules/ui.md`'s screen checklist except item 7 (the settings preview, M2); checks this machine can't make are recorded as not made.
+6. `--self-test` samples every built-in provider (`Unavailable` passes; an error or a panic fails) and renders every built-in widget; the gate is green on both forges.
+
 ### M2 — Settings app (≈ 3 weeks)
 - [ ] `ZenithDesklet.exe --settings` (egui) and the named-pipe IPC.
 - [ ] Desktop page: a multi-monitor preview built from live widget snapshots, with drag and resize.
@@ -55,6 +64,7 @@
 - [ ] Rhai sandbox for custom providers, with the permission manifest enforced.
 - [ ] `.zdpack` export (skin, skin + layout, all settings) and import with the review dialog.
 - [ ] Remaining elements: `table`, `console`, `chart`, `anim`.
+- [ ] Analog clock face (moved from M1 by the owner, 2026-12-16).
 - [ ] **Dock**: app/folder/file/action items, icon extraction and cache, custom icons and icon packs, magnification, running indicators, drag-in/reorder/drag-out, auto-hide, optional AppBar space reservation, dock settings page. Checked beside the Windows taskbar **and** FlexTaskbar on the same edge, including an Explorer restart.
 - [ ] **Zenith Nova** built-in skin (v1 artwork).
 - [ ] **Log Scroller**: `eventlog`, `zenith` and `file`/`folder` sources, merged timelines, filters, parsing, highlight rules, rate-limited redraws. (`command` source later.)
@@ -66,6 +76,7 @@
 ### M4 — Network and location widgets + updater (≈ 3 weeks)
 - [ ] Weather (Open-Meteo, with geocoding search), Feed ticker, Local and Public IP, World Map with pin and day/night terminator.
 - [ ] Prayer Times (DESIGN §7.4): JAKIM e-Solat inside Malaysia with the cache → stale cache → bundled (if JAKIM's terms allow) → calculated fallback; local calculation elsewhere, JAKIM angles and Shafi'i Asr by default; Hijri date; the source shown on the widget; no audio. Validate against JAKIM's published tables for several zones and against reference tables elsewhere.
+- [ ] Calendar: the Hijri date beside the Gregorian one (moved from M1 by the owner, 2026-12-16).
 - [ ] Privacy page with all network and location toggles.
 - [ ] Updater: manifest, SHA-256 plus minisign verification, apply through the supervisor, rollback if the new version crash-loops, migrations.
 - [ ] `fetch` and `update` log categories with redaction.
@@ -74,6 +85,7 @@
 - [ ] Suggested extras, top-priority first: **Now Playing, Top Processes, World Clocks, Ping, Sunrise/Moon, Pomodoro**. Then the **HUD Cockpit** composite.
 - [ ] Battery-saver mode, pause while a full-screen app runs, multi-monitor hot-plug handling.
 - [ ] Golden-image tests for all built-in widgets.
+- [ ] Calendar: events from a local `.ics` file (moved from M1 by the owner, 2026-12-16).
 - [ ] Docs: a skin-authoring guide with an example skin, and third-party licence notices.
 - [ ] Signed release build and GitHub Release with the update manifest.
 
@@ -97,7 +109,7 @@ Get **one** value flowing end to end (CPU % shown as text) before adding any mor
 
 ## Open questions
 
-All eleven are answered (2026-12-13). Each answer is recorded in the document
+All are answered (1–11 on 2026-12-13, 12–15 on 2026-12-16). Each answer is recorded in the document
 it changes; nothing here is waiting on the owner.
 
 1. ~~**SitDeck.**~~ Answered: every widget is a live, multi-source, interactive card ([PROPOSAL §8](PROPOSAL.md#8-inspiration-notes), [DESIGN §7](DESIGN.md#7-widget-catalogue)). No SitDeck widget, layout or style is copied.
@@ -111,3 +123,7 @@ it changes; nothing here is waiting on the owner.
 9. ~~**Licence.**~~ Answered: **MIT** ([LICENSE](../LICENSE)). Dependencies must be permissively licensed (`deny.toml`).
 10. ~~**Languages.**~~ Answered: English only. No locale files and no translation keys.
 11. ~~**Built-in skin fonts.**~~ Answered: Zenith Nova gets its own display font, *Orbitron* (OFL), confirmed and downloaded with its licence into `assets/fonts/`; no separate Arabic face ([DESIGN §13.2](DESIGN.md#132-fonts)).
+12. ~~**M1 exit criteria.**~~ Answered 2026-12-16: the six criteria under M1.
+13. ~~**Crash loop before safe mode.**~~ Answered 2026-12-16: in M1 the supervisor stops after `max_restarts` within `crash_window`, writes a report naming the loop and exits; safe mode arrives in M3.
+14. ~~**M1 widget extras.**~~ Answered 2026-12-16: Volume's scroll-to-change and click-to-mute are in M1; the analog clock face moves to M3, the Hijri date on Calendar to M4 and `.ics` events to M5.
+15. ~~**Perf-smoke in CI.**~~ Answered 2026-12-16: probe first whether CI can present a window on both forges, then run perf-smoke windowed in CI or headless there with the windowed run a local gate step (FEAT-0015).

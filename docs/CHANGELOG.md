@@ -41,3 +41,4 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 - ADR-019: the libraries M0 adds (`windows`, `thiserror`, `tracing`, `tracing-subscriber`, `toml` for tests)
 - The executable is named `ZenithDesklet.exe` (was `zenith.exe`), including the release asset the updater downloads; until the supervisor arrives in M1, a plain run starts the host (CR-0001, DESIGN §3)
 - Milestone M0 closed: its exit criteria met on the final build (1.9 MB and ~0 % CPU idle, self-test and gate green, spikes 1–5 in ADR-020–ADR-024); spike 6, full-screen detection, deferred to M5; checking Forgejo's release secrets filed as FEAT-0014 for M4
+- Milestone M1 started: exit criteria confirmed, FEAT-0015–FEAT-0029 filed under v0.0.2; the analog clock face moves to M3, the Calendar's Hijri date to M4 and `.ics` events to M5
