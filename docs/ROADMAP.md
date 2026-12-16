@@ -109,7 +109,7 @@ Get **one** value flowing end to end (CPU % shown as text) before adding any mor
 
 ## Open questions
 
-All are answered (1–11 on 2026-12-13, 12–15 on 2026-12-16). Each answer is recorded in the document
+All are answered (1–11 on 2026-12-13, 12–16 on 2026-12-16). Each answer is recorded in the document
 it changes; nothing here is waiting on the owner.
 
 1. ~~**SitDeck.**~~ Answered: every widget is a live, multi-source, interactive card ([PROPOSAL §8](PROPOSAL.md#8-inspiration-notes), [DESIGN §7](DESIGN.md#7-widget-catalogue)). No SitDeck widget, layout or style is copied.
@@ -127,3 +127,4 @@ it changes; nothing here is waiting on the owner.
 13. ~~**Crash loop before safe mode.**~~ Answered 2026-12-16: in M1 the supervisor stops after `max_restarts` within `crash_window`, writes a report naming the loop and exits; safe mode arrives in M3.
 14. ~~**M1 widget extras.**~~ Answered 2026-12-16: Volume's scroll-to-change and click-to-mute are in M1; the analog clock face moves to M3, the Hijri date on Calendar to M4 and `.ics` events to M5.
 15. ~~**Perf-smoke in CI.**~~ Answered 2026-12-16: probe first whether CI can present a window on both forges, then run perf-smoke windowed in CI or headless there with the windowed run a local gate step (FEAT-0015).
+16. ~~**App theme.**~~ Answered 2026-12-16: Dark / Light / System, dark by default, chosen from a Theme submenu in the tray from M1 (Settings → Appearance in M2). It themes Zenith's own menus now and the settings window in M2; widgets keep the dark Zenith Nova palette. Built with FEAT-0018.

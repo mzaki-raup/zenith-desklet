@@ -378,11 +378,12 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
 - [ ] Tokens `accent`, `accent_alt`, `text`, `text_dim`, `warn`, `crit`, `bg`; precedence element → widget override → skin theme → global theme
 - [ ] Accent modes fixed and follow-Windows (read through `zenith-platform-win`, updated live on change)
 - [ ] Thresholds `warn_at` / `crit_at` switch an element to the `warn` / `crit` token
+- [ ] App theme Dark / Light / System (`[appearance] theme`, default `dark`): a Theme submenu in the tray; it themes Zenith's own menus (tray and widget right-click) now and the settings window in M2; widgets stay on the dark Zenith Nova palette; System follows Windows' app mode and changes live (owner, 2026-12-16)
 - [ ] Test: precedence resolution; threshold switching; no hard-coded colour in a built-in widget (a check over the definitions)
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — change the Windows accent colour (with the owner's OK) and see widgets follow; a fixed accent; warn and crit thresholds
 - [ ] Docs: DESIGN §4.4 · CHANGELOG · CHECKLIST
-- **Notes:** Gradient and palette modes are not on M1's roadmap line; they come with the skin format (M3).
+- **Notes:** Gradient and palette modes are not on M1's roadmap line; they come with the skin format (M3). The app theme was asked for by the owner on 2026-12-16 (ROADMAP open question 16). Windows has no documented API for dark Win32 menus; check whether `muda` supports it, otherwise the undocumented `uxtheme` route, and record the choice in an ADR before building on it. The settings window's light palette is proposed by Claude and reviewed by the owner on screen in M2.
 
 ### FEAT-0019 · Fonts: roles, ids, precedence, fallback and emoji
 - **State:** Pending · **Spec:** docs/DESIGN.md §13.2 · **Milestone:** M1
