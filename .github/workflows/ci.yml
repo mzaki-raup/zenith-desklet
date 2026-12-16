@@ -89,3 +89,10 @@ jobs:
       - name: Smoke test the executable
         if: steps.ws.outputs.has_cargo == 'true'
         run: pwsh -NoProfile -File scripts/smoke-test.ps1 -Exe target/release/ZenithDesklet.exe
+
+      # FEAT-0015: can this runner show a widget window? Perf-smoke runs
+      # windowed in CI only where it can. Reports, never fails the build.
+      - name: Present probe
+        if: steps.ws.outputs.has_cargo == 'true'
+        continue-on-error: true
+        run: pwsh -NoProfile -File scripts/present-probe.ps1 -Exe target/release/ZenithDesklet.exe

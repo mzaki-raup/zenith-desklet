@@ -236,6 +236,11 @@ thread_local! {
     static WINDOW: Cell<usize> = const { Cell::new(0) };
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
     static HAND_OVER: Cell<u32> = const { Cell::new(0) };
+    /// The first present is logged under `perf` (startup to visible), the
+    /// first failure under `render`; later ones are not, so a widget that
+    /// can't be shown doesn't fill the log once a second.
+    static PRESENTED: Cell<bool> = const { Cell::new(false) };
+    static PRESENT_FAILED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Runs one widget window on this thread until `WidgetCommand::Exit`,
@@ -337,8 +342,22 @@ fn redraw(hwnd: HWND, redraw: bool) {
             if !fits {
                 state.surface = Surface::new(frame.width, frame.height);
             }
-            if let Some(surface) = &state.surface {
-                present(hwnd, surface, &frame);
+            let shown = match &state.surface {
+                Some(surface) => present(hwnd, surface, &frame),
+                None => Err(windows::core::Error::new(
+                    windows::Win32::Foundation::E_FAIL,
+                    "the drawing surface could not be made",
+                )),
+            };
+            match shown {
+                Ok(()) if !PRESENTED.replace(true) => {
+                    let ms = crate::system::process_uptime().map_or(-1, |d| d.as_millis() as i64);
+                    tracing::info!(target: "perf", "first widget present {ms} ms after process start");
+                }
+                Err(e) if !PRESENT_FAILED.replace(true) => {
+                    tracing::error!(target: "render", "a widget could not be presented: {e}");
+                }
+                _ => {}
             }
         }
         let ms = u32::try_from(tick.next.as_millis())
@@ -349,7 +368,7 @@ fn redraw(hwnd: HWND, redraw: bool) {
     });
 }
 
-fn present(hwnd: HWND, surface: &Surface, frame: &Frame<'_>) {
+fn present(hwnd: HWND, surface: &Surface, frame: &Frame<'_>) -> Result<()> {
     let len = (surface.width * surface.height * 4) as usize;
     // SAFETY: the DIB section holds exactly width × height 32-bit pixels.
     let dst = unsafe { std::slice::from_raw_parts_mut(surface.bits, len) };
@@ -375,7 +394,7 @@ fn present(hwnd: HWND, surface: &Surface, frame: &Frame<'_>) {
             SourceConstantAlpha: 255,
             AlphaFormat: AC_SRC_ALPHA as u8,
         };
-        let _ = UpdateLayeredWindow(
+        let shown = UpdateLayeredWindow(
             hwnd,
             Some(screen),
             None,
@@ -387,6 +406,7 @@ fn present(hwnd: HWND, surface: &Surface, frame: &Frame<'_>) {
             ULW_ALPHA,
         );
         ReleaseDC(None, screen);
+        shown
     }
 }
 

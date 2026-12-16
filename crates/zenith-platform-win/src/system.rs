@@ -1,11 +1,15 @@
 //! Facts about the running Windows that other crates need but must not ask
 //! Windows for themselves.
 
+use std::time::Duration;
+
 use windows::Wdk::System::SystemServices::RtlGetVersion;
+use windows::Win32::Foundation::FILETIME;
 use windows::Win32::Globalization::{
     GetLocaleInfoEx, LOCALE_S1159, LOCALE_S2359, LOCALE_STIMEFORMAT,
 };
-use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
+use windows::Win32::System::SystemInformation::{GetSystemTimeAsFileTime, OSVERSIONINFOW};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
@@ -81,9 +85,39 @@ pub fn set_per_monitor_dpi_aware() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 }
 
+/// How long this process has been running, measured from its creation
+/// time, so it includes everything before `main`. `None` if Windows doesn't
+/// answer.
+pub fn process_uptime() -> Option<Duration> {
+    let mut created = FILETIME::default();
+    let (mut exited, mut kernel, mut user) = Default::default();
+    // SAFETY: the pseudo-handle of our own process and four writable FILETIMEs.
+    unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut created,
+            &mut exited,
+            &mut kernel,
+            &mut user,
+        )
+    }
+    .ok()?;
+    // SAFETY: no arguments; returns the current system time.
+    let now = unsafe { GetSystemTimeAsFileTime() };
+    let ticks = |f: FILETIME| (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime);
+    let hundred_ns = ticks(now).checked_sub(ticks(created))?;
+    Some(Duration::from_nanos(hundred_ns.saturating_mul(100)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_uptime_is_since_this_process_started() {
+        let up = process_uptime().expect("Windows reports our own process times");
+        assert!(up < Duration::from_secs(24 * 3600), "{up:?}");
+    }
 
     #[test]
     fn the_version_names_a_build() {
