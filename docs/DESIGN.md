@@ -1155,7 +1155,7 @@ Arabic a skin chooses to show.
 
 The idle figures are for widgets that are not visibly animating. A widget whose purpose is an animation, such as a scrolling Code Scroller, has its own row above and is measured on its own, never inside the idle layout.
 
-**Measuring it.** A `perf-smoke` test starts the host with a fixed layout for 60 s (with no Code Scroller in it; a second run measures one scrolling instance against its row), then samples `GetProcessMemoryInfo` and process CPU time. CI fails if a budget is exceeded by more than 20 %. The About page shows timings for each provider.
+**Measuring it.** `scripts/perf-smoke.ps1` starts the release host with a fixed layout, lets it settle for 10 s and measures for 60 s (with no Code Scroller in the layout; a second run measures one scrolling instance against its row): private working set (the figure Task Manager shows), process CPU time expressed on a 4-core basis whatever the machine has, and startup to the first widget present from the host's `perf` log. Over a budget is a warning; CI fails if a budget is exceeded by more than 20 %. Windows counts CPU time in 15.6 ms steps, so an idle host often reads 0 ms over a minute. Both forges' runners can present a widget window, Forgejo's in session 0 too (FEAT-0015), so CI runs the host windowed; only a local run shows what a user actually sees. The About page shows timings for each provider.
 
 ---
 
@@ -1178,7 +1178,7 @@ zenith-desklet/
 ├── skins/zenith-nova/         # built-in skin source (embedded via include_dir at build)
 ├── assets/                    # map data, fonts, icons
 ├── docs/                      # PROPOSAL, DESIGN, ROADMAP
-└── tools/                     # map pre-render, pack signer, perf-smoke
+└── tools/                     # map pre-render, pack signer (perf-smoke is scripts/perf-smoke.ps1)
 ```
 
 `zenith-core`, `zenith-render` and `zenith-skin` stay platform-agnostic. That keeps them unit-testable everywhere, and a future macOS or Linux port possible.

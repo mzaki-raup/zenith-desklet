@@ -42,7 +42,7 @@ the two would fight.
 
 | File | Runs on | Trigger | Does |
 |---|---|---|---|
-| `.forgejo/workflows/ci.yml` | The owner's machine (Forgejo runner) | Push to any branch except `main`/`beta`, pull requests | Script parse, planner tests (Pester), conflict markers, then the gate: fmt, clippy `-D warnings`, tests, `cargo deny`, release build, `scripts/smoke-test.ps1` |
+| `.forgejo/workflows/ci.yml` | The owner's machine (Forgejo runner) | Push to any branch except `main`/`beta`, pull requests | Script parse, planner tests (Pester), conflict markers, then the gate: fmt, clippy `-D warnings`, tests, `cargo deny`, release build, `scripts/smoke-test.ps1`, `scripts/present-probe.ps1` (reports only), `scripts/perf-smoke.ps1` |
 | `.forgejo/workflows/release.yml` | The owner's machine | Push to `main` or `beta` | Plans the version; if one is due **and releases are on**, re-runs the gate, bumps and tags, builds, signs, publishes, verifies as a user would, hands the tag to GitHub |
 | `.github/workflows/ci.yml` | GitHub-hosted Windows | Push to `main`/`beta`, pull requests | The same gate, for the public badge and for contributors |
 | `.github/workflows/release.yml` | GitHub-hosted Windows | A `v*` tag (pushed or dispatched by the mirror script) | Builds the tag Forgejo made, signs, publishes, verifies. Never computes a version |
@@ -260,6 +260,8 @@ here:
 | `scripts/build-and-package.ps1` | Builds, assembles the six assets, signs `latest.json` |
 | `scripts/verify-release.ps1` | Checks a published release as the updater would, then runs `--version` and `--self-test` on the downloaded exe |
 | `scripts/smoke-test.ps1` | The CI smoke test: GUI subsystem, `--version`, `--self-test`, nothing written outside the data folder |
+| `scripts/present-probe.ps1` | Starts the host for a few seconds and reports whether its widget was presented on this runner; never fails the build (FEAT-0015) |
+| `scripts/perf-smoke.ps1` | The idle host against the DESIGN §14 budget; fails past the budget plus 20 %; its arithmetic is tested by `scripts/tests/perf-smoke.Tests.ps1` (FEAT-0015) |
 | `scripts/push-to-mirror.ps1` | Fast-forwards GitHub and pushes the tag |
 | `scripts/sync-from-github.ps1` | Brings commits made on GitHub back, fast-forward only |
 | `scripts/make-notices.ps1` | Regenerates `THIRD_PARTY_NOTICES.md` with cargo-about (`about.toml`, `about.hbs`) |

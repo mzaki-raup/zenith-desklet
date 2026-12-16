@@ -329,15 +329,19 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
 ### FEAT-0015 · Perf-smoke tool, and whether CI can present a window
 - **State:** Pending · **Spec:** docs/DESIGN.md §14, §16 · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
-- [ ] A CI step on both forges creates and presents a layered window with a timeout and logs whether it worked; the result decides whether perf-smoke runs windowed in CI or headless there with the windowed run a local gate step (owner, 2026-12-16)
-- [ ] `tools/perf-smoke`: starts the host with a fixed layout for 60 s, samples private working set (`GetProcessMemoryInfo`) and CPU time, normalises CPU to 4 cores, fails above budget + 20 %; measures the supervisor process on its own
-- [ ] Startup to widgets visible logged under `perf` (process start to the first present)
+- [x] A CI step on both forges creates and presents a layered window with a timeout and logs whether it worked; the result decides whether perf-smoke runs windowed in CI or headless there with the windowed run a local gate step (owner, 2026-12-16)
+- [x] `scripts/perf-smoke.ps1`: starts the host for 60 s, samples private working set and CPU time, normalises CPU to 4 cores, warns above budget and fails above budget + 20 % (the fixed six-widget layout joins with FEAT-0025, the supervisor's own measure with FEAT-0028)
+- [x] Startup to widgets visible logged under `perf` (process start to the first present)
 - [ ] Run in CI on both forges in the mode the probe allows
-- [ ] Test: perf-smoke fails on an over-budget fake measurement and passes on an in-budget one
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Test: perf-smoke fails on an over-budget fake measurement and passes on an in-budget one
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — perf-smoke against the M0 clock, then against each widget as it lands; the CI log shows the probe result
 - [ ] Docs: DESIGN §14, §16 · testing.md · spec ci-cd-and-releases · CHANGELOG · CHECKLIST
 - **Notes:** Built first so every later item is measured as it lands. The exit criterion is *under* the §14 budget; +20 % is only CI's failure line.
+  - Probe, 2026-12-16 (`02fa4c1`): the widget was presented on all three — locally (session 1, first present 37 ms after process start), on GitHub's runner (session 2, interactive, 29 ms) and on Forgejo's runner on this machine (session 0, not interactive, 33 ms; only its tray icon failed, with no Explorer in session 0). So perf-smoke runs windowed in CI on both forges, as the owner chose. Session 0 has no visible desktop, so CI's figures measure the real code paths but not what a user sees; the local run stays the check for that.
+  - The widget used to ignore `UpdateLayeredWindow`'s result; it now logs the first present under `perf` and the first failure under `render`.
+  - Perf-smoke is a PowerShell script beside the other CI scripts rather than a `tools/` crate: it only starts a process and reads counters, and Pester tests its budget arithmetic (4 tests). It measures private working set (Task Manager's figure), not `GetProcessMemoryInfo`'s committed private bytes; DESIGN §14 now says so.
+  - Local run, 2026-12-16, release build, the M0 clock: 1.9 MB private working set, 0 ms of CPU in 60 s (Windows counts CPU in 15.6 ms steps, so a few microseconds a second often never registers), first present 45 ms. A run with a 1 MB RAM budget failed with exit code 1 and left no scratch folder.
 
 ### FEAT-0016 · Values, the data bus, the scheduler and the worker pool
 - **State:** Pending · **Spec:** docs/DESIGN.md §3, §4.1, §4.2 · **Milestone:** M1
@@ -457,6 +461,7 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
 - [ ] The config model: `[appearance]`, `[snap]`, `[startup]`, `[recovery]`, `[logging]` read and validated; unknown fields warn; a malformed file names the file and line
 - [ ] `layout.toml` instances with monitor + percentage positions, size, lock, click-through, z-order, overrides and `[instance.settings]`
 - [ ] Widget context menu: Lock, Click-Through, Z-Order, Duplicate, Remove (confirmed), Close
+- [ ] `scripts/perf-smoke.ps1` seeds its scratch folder with the fixed six-widget `layout.toml` of the M1 exit criteria (moved from FEAT-0015)
 - [ ] Test: round trip of both files; unknown-field warning; malformed file message; atomic write lands in the data folder
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — change a widget from its menu and see `layout.toml` follow; a hand-broken file gives a clear message
@@ -497,6 +502,7 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
 - [ ] Crash restart with backoff 1 s, 2 s, 5 s, 10 s, 30 s; after `max_restarts` within `crash_window` the supervisor stops, writes a report naming the loop, and exits (owner, 2026-12-16; safe mode is M3)
 - [ ] Clean exit: tray Exit tells the supervisor first; `WM_CLOSE`, `WM_QUERYENDSESSION` and `WM_ENDSESSION` exit cleanly and write `clean_exit` to `session/state.toml`
 - [ ] The restarted host shows the restart notice (at most one per 10 minutes); crash reports from both processes, newest 20 kept
+- [ ] `scripts/perf-smoke.ps1` measures the supervisor process on its own against < 3 MB (moved from FEAT-0015)
 - [ ] Test: a test host that panics, hangs or exits on command: restart, backoff, hang detection, stop after the crash loop, clean exit
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — kill the host at random points: widgets back in under 2 s with the same layout; a hang restarts; tray Exit ends both processes; supervisor under 3 MB measured on its own; a real logoff checked by the owner or noted as not made

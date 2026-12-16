@@ -96,3 +96,9 @@ jobs:
         if: steps.ws.outputs.has_cargo == 'true'
         continue-on-error: true
         run: pwsh -NoProfile -File scripts/present-probe.ps1 -Exe target/release/ZenithDesklet.exe
+
+      # FEAT-0015: the idle host against DESIGN §14 (60 s); fails past the
+      # budget plus 20 %. The probe above showed both runners can present.
+      - name: Perf smoke
+        if: steps.ws.outputs.has_cargo == 'true'
+        run: pwsh -NoProfile -File scripts/perf-smoke.ps1 -Exe target/release/ZenithDesklet.exe

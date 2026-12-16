@@ -74,7 +74,7 @@ Stop-Process -Name ZenithDesklet -Force
 ## Profiling the budget
 
 The numbers in [DESIGN §14](../../docs/DESIGN.md#14-performance-budget) are
-checked with the perf-smoke tool (`tools/perf-smoke`, from M1) and by eye in
+checked with the perf-smoke script (`scripts/perf-smoke.ps1`, from M1) and by eye in
 Task Manager: private working set and CPU for `ZenithDesklet.exe` with the fixed
 layout, after a minute of idling. A release build, never a debug one — a debug
 build's numbers mean nothing.
