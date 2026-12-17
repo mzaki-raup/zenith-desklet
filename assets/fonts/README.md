@@ -77,9 +77,12 @@ from <https://github.com/googlefonts/orbitron-vf>.
   display face needs. Anything else falls back through the chain in DESIGN
   §13.2.
 - **Variable font.** One file holds every weight from 400 to 900 on the `wght`
-  axis. Whether `cosmic-text` selects weights on a variable font is checked in
-  M1; if it can't, the default instance (400) is used and the result is
-  recorded in ADR-015.
+  axis. `cosmic-text` selects them: the same text inks more pixels at 700
+  than at 400 and more again at 900 (a test in `zenith-render`, FEAT-0019;
+  ADR-015).
+- **Digits are not tabular.** Its 1 is about half as wide as its 0 and the
+  font has no `tnum` feature, so the renderer puts each digit of a changing
+  number in a cell of the widest digit's width (DESIGN §13.2).
 
 ## Adding a font
 

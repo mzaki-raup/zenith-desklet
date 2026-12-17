@@ -1062,14 +1062,17 @@ Emoji picks Noto, Twemoji or plain (single-colour).
 | `default` | The role's default (below) |
 | `bundled:<id>` | One of the bundled fonts |
 | `skin:<file>` | A font shipped in the skin's own `assets/fonts/` (OFL or similar, with its licence file) |
-| `system:<Family Name>` | A font installed in Windows, for example `system:Segoe UI Variable` |
+| `system:<Family Name>` | A font installed in Windows, by its typographic family name (the one a font picker shows), for example `system:Segoe UI Variable` |
+
+`[fonts]` in `config.toml` (§8.3) takes `default`, `bundled:` and `system:`
+ids; a `skin:` id belongs to a skin and is refused there with a warning.
 
 **Font roles**, each set on its own in Settings → Appearance → Fonts:
 
 | Role | Used for | Default |
 |---|---|---|
 | **Settings** | The settings app's interface | `system:Segoe UI Variable` (falls back to `system:Segoe UI`) |
-| **Widget text** | Labels and body text in widgets | `system:Segoe UI Variable` |
+| **Widget text** | Labels and body text in widgets | `system:Segoe UI Variable` (falls back to `system:Segoe UI`) |
 | **Widget display** | Large numerals and titles (clock, meters) | the skin's display font; Zenith Nova's is `bundled:orbitron` |
 | **Widget mono** | Console, Log Scroller, tables, IP addresses | `bundled:jetbrains-mono-nf` |
 | **Dock labels** | The dock's hover labels | same as Widget text |
@@ -1088,12 +1091,17 @@ choice wins over a skin's design when they want it to.
 **Installed fonts**
 
 - Listed through DirectWrite's system font collection (`zenith-platform-win`),
-  which includes fonts installed for the current user only. The scan runs once
-  on a worker thread when Settings opens a font picker; until it finishes, the
+  which includes fonts installed for the current user only, by typographic
+  family: `Segoe UI Variable` is one family, not the `Display`, `Text` and
+  `Small` the older naming splits it into (before Windows 10 1803 only the
+  older naming exists, and is used). The scan runs once on a worker thread
+  (`font-list`) when Settings opens a font picker; until it finishes, the
   bundled fonts are offered.
-- A chosen system font's file is loaded into the `cosmic-text` font database
-  only when something uses it. Nothing scans or loads every installed font at
-  start-up.
+- A chosen system font's files are found by family name through DirectWrite
+  and loaded into the `cosmic-text` font database only when something uses
+  the font: the lookup is one family, not a scan (about 1 ms measured), and
+  it happens when a widget is built, before its window exists. Nothing scans
+  or loads every installed font at start-up.
 - The font picker is a searchable list with each family previewed in its own
   face, bundled fonts first, then installed fonts, with weight and size next
   to it.
@@ -1101,12 +1109,25 @@ choice wins over a skin's design when they want it to.
 **Fallback (portable copies move between PCs):**
 
 - If a `system:` font isn't installed on this PC, the role's default is used.
-  The widget still renders; Settings shows "*X* isn't installed on this PC —
-  using *Y*", and the `render` log records it once. The choice is kept, so the
-  font comes back when it is installed.
-- Missing glyphs fall back in this order: the chosen font → the role's
-  bundled default → Segoe UI Variable / Segoe UI (Arabic, CJK and other
-  scripts Windows covers) → the emoji font for emoji.
+  The widget still renders; a notification from the tray icon says "*X*
+  isn't installed on this PC. Using *Y* instead." once per missing font per
+  start (owner, 2026-12-17), Settings shows the same beside the font (M2),
+  and the `render` log records it once. The choice is kept, so the font
+  comes back when it is installed. A role's own default that is missing
+  (`Segoe UI Variable` on Windows 10) moves to the next one silently: nobody
+  chose it.
+- Missing glyphs fall back in this order: the chosen font → the bundled
+  default, JetBrainsMono Nerd Font Mono (its icon glyphs, and the Latin,
+  Greek and Cyrillic a display font may lack) → Segoe UI Variable, then
+  Segoe UI (which has the Arabic and Hebrew the Variable font lacks) → the
+  emoji font for emoji
+  (Segoe UI Symbol with the `plain` style). These fonts are loaded when the
+  first glyph is missing, not before.
+- **Tabular digits.** Text that shows a changing number is laid out with
+  every digit centred in a cell as wide as the font's widest digit, by the
+  renderer, whatever the font: Orbitron's digits are not of one width (its
+  1 is about half its 0) and it has no `tnum` feature, and an installed font
+  may be the same.
 - Arabic prayer names and the Hijri date shape right-to-left through
   `cosmic-text` with whatever font covers Arabic; Segoe UI does.
 
@@ -1129,8 +1150,9 @@ and headings is *Orbitron* (`bundled:orbitron`, OFL, confirmed by the owner
 2026-12-13), embedded like the other bundled fonts and set as the skin's
 `theme.font_display`. The user's font choices still override it (the
 precedence above). It is Latin only, so anything else falls back through the
-chain above, and it is a variable font whose weight selection is checked in
-M1 ([assets/fonts/README.md](../assets/fonts/README.md#orbitron)). There is
+chain above, and it is a variable font whose weights `cosmic-text` selects
+from the one file (checked 2026-12-17, ADR-015;
+[assets/fonts/README.md](../assets/fonts/README.md#orbitron)). There is
 no separate Arabic face: the app is English only, and Segoe UI covers any
 Arabic a skin chooses to show.
 

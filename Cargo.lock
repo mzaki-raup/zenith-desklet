@@ -1218,6 +1218,9 @@ version = "0.0.0"
 dependencies = [
  "cosmic-text",
  "tiny-skia",
+ "tracing",
+ "unicode-script",
+ "zenith-core",
 ]
 
 [[package]]

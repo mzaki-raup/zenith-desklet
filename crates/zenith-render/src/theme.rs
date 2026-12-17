@@ -245,7 +245,10 @@ mod tests {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();
-            for (n, line) in text.lines().enumerate() {
+            // A test may paint with any colour; what is drawn on the
+            // desktop comes before the test module.
+            let drawing = text.split("#[cfg(test)]").next().unwrap_or("");
+            for (n, line) in drawing.lines().enumerate() {
                 let code = line.split("//").next().unwrap_or("");
                 for maker in ["from_rgba8", "Color::WHITE", "Color::BLACK", "0x"] {
                     assert!(

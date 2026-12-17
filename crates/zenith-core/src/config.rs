@@ -1,6 +1,6 @@
-//! `config.toml` in the data folder (DESIGN §8.3). Only `[appearance]` is
-//! read and written so far (FEAT-0018); the other tables arrive with
-//! FEAT-0025.
+//! `config.toml` in the data folder (DESIGN §8.3). `[appearance]` and
+//! `[fonts]` are read so far, and `[appearance] theme` written (FEAT-0018,
+//! FEAT-0019); the other tables arrive with FEAT-0025.
 //!
 //! The file is the user's: it is edited in place with `toml_edit`, so a
 //! comment or a key this code doesn't know stays where it was.
@@ -8,6 +8,8 @@
 use std::path::Path;
 
 use toml_edit::{Document, DocumentMut, Item, Table, TableLike, Value, value};
+
+use crate::fonts::{EmojiStyle, FontId, UserFonts};
 
 /// The file's name inside the data folder.
 pub const CONFIG_FILE: &str = "config.toml";
@@ -84,6 +86,7 @@ impl Default for Appearance {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Loaded {
     pub appearance: Appearance,
+    pub fonts: UserFonts,
     /// One line per value that was replaced by its default.
     pub warnings: Vec<String>,
 }
@@ -118,25 +121,55 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
     };
     let file = file_name(path);
     let doc = Document::parse(text.as_str()).map_err(|e| malformed(&file, &text, &e))?;
-    let mut loaded = Loaded::default();
-    let Some(item) = doc.get("appearance") else {
-        return Ok(loaded);
+    let mut warnings = Vec::new();
+    let appearance = match section(&doc, "appearance", &file, &text, &mut warnings) {
+        Some(table) => read_appearance(table, &file, &text, &mut warnings),
+        None => Appearance::default(),
     };
-    let Some(table) = item.as_table_like() else {
-        loaded.warnings.push(format!(
-            "{file}, line {}: appearance is not a table; using the defaults",
-            line_of(&text, item.span())
+    let fonts = match section(&doc, "fonts", &file, &text, &mut warnings) {
+        Some(table) => read_fonts(table, &file, &text, &mut warnings),
+        None => UserFonts::default(),
+    };
+    Ok(Loaded {
+        appearance,
+        fonts,
+        warnings,
+    })
+}
+
+/// The table `name`, if the file has one. Something else under that name
+/// is a warning, and the table's defaults.
+fn section<'a>(
+    doc: &'a Document<&str>,
+    name: &str,
+    file: &str,
+    text: &str,
+    warnings: &mut Vec<String>,
+) -> Option<&'a dyn TableLike> {
+    let item = doc.get(name)?;
+    let table = item.as_table_like();
+    if table.is_none() {
+        warnings.push(format!(
+            "{file}, line {}: {name} is not a table; using the defaults",
+            line_of(text, item.span())
         ));
-        return Ok(loaded);
-    };
-    let defaults = Appearance::default();
+    }
+    table
+}
+
+fn read_appearance(
+    table: &dyn TableLike,
+    file: &str,
+    text: &str,
+    warnings: &mut Vec<String>,
+) -> Appearance {
     let mut warn = |item: &Item, message: String| {
-        loaded.warnings.push(format!(
+        warnings.push(format!(
             "{file}, line {}: [appearance] {message}",
-            line_of(&text, item.span())
+            line_of(text, item.span())
         ));
     };
-    let mut appearance = defaults;
+    let mut appearance = Appearance::default();
     if let Some(item) = table.get("accent_mode") {
         match item.as_str() {
             Some("fixed") => appearance.accent_mode = AccentMode::Fixed,
@@ -171,8 +204,66 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
             ),
         }
     }
-    loaded.appearance = appearance;
-    Ok(loaded)
+    appearance
+}
+
+fn read_fonts(
+    table: &dyn TableLike,
+    file: &str,
+    text: &str,
+    warnings: &mut Vec<String>,
+) -> UserFonts {
+    let mut warn = |item: &Item, message: String| {
+        warnings.push(format!(
+            "{file}, line {}: [fonts] {message}",
+            line_of(text, item.span())
+        ));
+    };
+    let mut fonts = UserFonts::default();
+    let roles: [(&str, &mut FontId); 5] = [
+        ("settings", &mut fonts.settings),
+        ("widget_text", &mut fonts.widget_text),
+        ("widget_display", &mut fonts.widget_display),
+        ("widget_mono", &mut fonts.widget_mono),
+        ("dock_labels", &mut fonts.dock_labels),
+    ];
+    for (key, font) in roles {
+        let Some(item) = table.get(key) else { continue };
+        match item.as_str().and_then(FontId::parse) {
+            // A skin's font belongs to that skin; there is no skin to look in here.
+            Some(FontId::Skin(_)) => warn(
+                item,
+                format!("{key} names a skin's font, which only a skin can use; using default"),
+            ),
+            Some(id) => *font = id,
+            None => warn(
+                item,
+                format!(
+                    "{key} is not default, bundled:<id> or system:<Family Name>; using default"
+                ),
+            ),
+        }
+    }
+    if let Some(item) = table.get("emoji") {
+        match item.as_str().and_then(EmojiStyle::parse) {
+            Some(style) => fonts.emoji = style,
+            None => warn(
+                item,
+                "emoji is not emoji:noto-color, emoji:twemoji or plain; using emoji:noto-color"
+                    .into(),
+            ),
+        }
+    }
+    if let Some(item) = table.get("use_my_fonts_in_every_skin") {
+        match item.as_bool() {
+            Some(on) => fonts.use_my_fonts_in_every_skin = on,
+            None => warn(
+                item,
+                "use_my_fonts_in_every_skin is not true or false; using false".into(),
+            ),
+        }
+    }
+    fonts
 }
 
 /// Writes `[appearance] theme` into `path` and leaves the rest of the file
@@ -327,6 +418,51 @@ mod tests {
         assert!(loaded.warnings[0].starts_with("config.toml, line 3: [appearance] accent_mode"));
         assert!(loaded.warnings[1].starts_with("config.toml, line 4: [appearance] accent"));
         assert!(loaded.warnings[2].starts_with("config.toml, line 5: [appearance] theme"));
+    }
+
+    #[test]
+    fn fonts_are_read() {
+        let loaded = load_text(
+            "fonts",
+            "[fonts]\nwidget_text = \"system:Segoe UI\"\nwidget_display = \"bundled:fira-code-nf\"\nwidget_mono = \"default\"\nemoji = \"emoji:twemoji\"\nuse_my_fonts_in_every_skin = true\n",
+        )
+        .unwrap();
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        assert_eq!(
+            loaded.fonts,
+            UserFonts {
+                widget_text: FontId::System("Segoe UI".into()),
+                widget_display: FontId::Bundled(crate::fonts::Bundled::FiraCodeNf),
+                emoji: EmojiStyle::Twemoji,
+                use_my_fonts_in_every_skin: true,
+                ..UserFonts::default()
+            }
+        );
+        // The other table is untouched by this one.
+        assert_eq!(loaded.appearance, Appearance::default());
+    }
+
+    #[test]
+    fn a_font_that_cannot_be_used_is_default_and_a_warning_with_its_line() {
+        let loaded = load_text(
+            "bad-fonts",
+            "[fonts]\nwidget_text = \"Segoe UI\"\nwidget_mono = \"skin:fonts/a.ttf\"\nemoji = \"bundled:orbitron\"\nuse_my_fonts_in_every_skin = \"yes\"\n",
+        )
+        .unwrap();
+        assert_eq!(loaded.fonts, UserFonts::default());
+        assert_eq!(loaded.warnings.len(), 4, "{:?}", loaded.warnings);
+        assert!(loaded.warnings[0].starts_with("config.toml, line 2: [fonts] widget_text"));
+        assert!(loaded.warnings[1].starts_with("config.toml, line 3: [fonts] widget_mono"));
+        assert!(loaded.warnings[2].starts_with("config.toml, line 4: [fonts] emoji"));
+        assert!(loaded.warnings[3].starts_with("config.toml, line 5: [fonts] use_my_fonts"));
+    }
+
+    #[test]
+    fn a_table_that_is_not_a_table_is_its_defaults_and_a_warning() {
+        let loaded = load_text("not-a-table", "fonts = 3\nappearance = \"dark\"\n").unwrap();
+        assert_eq!(loaded.fonts, UserFonts::default());
+        assert_eq!(loaded.appearance, Appearance::default());
+        assert_eq!(loaded.warnings.len(), 2, "{:?}", loaded.warnings);
     }
 
     #[test]

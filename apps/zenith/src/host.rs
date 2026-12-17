@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use zenith_core::bus::Bus;
 use zenith_core::config::{self, AppTheme, Appearance};
+use zenith_core::fonts::UserFonts;
 use zenith_core::provider::Provider;
 use zenith_core::scheduler::Scheduler;
 use zenith_providers::time::{self as time_provider, TimeProvider};
@@ -41,7 +42,7 @@ pub fn run(data: &Path) -> ExitCode {
         ),
     }
     let config_file = data.join(config::CONFIG_FILE);
-    let appearance = load_appearance(&config_file);
+    let (appearance, user_fonts) = load_config(&config_file);
     let menu_theme = menu_theme(appearance.theme);
     if !appearance::set_menu_theme(menu_theme) {
         tracing::warn!(
@@ -61,6 +62,19 @@ pub fn run(data: &Path) -> ExitCode {
         }
     };
     let bus = Arc::new(Bus::new(Box::new(widget::notify_dirty)));
+    let mut clock = ClockWidget::new(Arc::clone(&bus), appearance, &user_fonts);
+    // The log line was written where the font was replaced; this is the
+    // part the user sees (DESIGN §13.2).
+    for notice in clock.take_font_notices() {
+        let text = format!(
+            "{} isn't installed on this PC. Using {} instead.",
+            notice.wanted.name(),
+            notice.using.name()
+        );
+        if !tray.as_ref().is_some_and(|tray| tray.notify(&text)) {
+            tracing::warn!(target: "render", "the notice was not shown: {text}");
+        }
+    }
     let scheduler = match Scheduler::start(Arc::clone(&bus)) {
         Ok(s) => s,
         Err(e) => {
@@ -125,7 +139,7 @@ pub fn run(data: &Path) -> ExitCode {
         }
         tracing::info!(target: "activity", "clock widget: {e:?}");
     });
-    let ran = widget::run(Box::new(ClockWidget::new(bus, appearance)), options, events);
+    let ran = widget::run(Box::new(clock), options, events);
     // The loop dropped the sender with its events, so the saver writes
     // what is still queued and ends.
     if let Some(saver) = saver {
@@ -143,18 +157,19 @@ pub fn run(data: &Path) -> ExitCode {
     }
 }
 
-/// `[appearance]` from `config.toml`, or the defaults with the reason logged.
-fn load_appearance(config_file: &Path) -> Appearance {
+/// `[appearance]` and `[fonts]` from `config.toml`, or the defaults with
+/// the reason logged.
+fn load_config(config_file: &Path) -> (Appearance, UserFonts) {
     match config::load(config_file) {
         Ok(loaded) => {
             for warning in &loaded.warnings {
                 tracing::warn!(target: "config", "{warning}");
             }
-            loaded.appearance
+            (loaded.appearance, loaded.fonts)
         }
         Err(e) => {
-            tracing::error!(target: "error", "{e}; using the default appearance");
-            Appearance::default()
+            tracing::error!(target: "error", "{e}; using the default appearance and fonts");
+            (Appearance::default(), UserFonts::default())
         }
     }
 }

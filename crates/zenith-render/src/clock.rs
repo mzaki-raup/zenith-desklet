@@ -3,7 +3,7 @@
 
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
-use crate::text::{Fonts, Line};
+use crate::text::{Face, Fonts, Line};
 use crate::theme::{Theme, Token};
 
 /// Text size, padding and corner radius, in DIPs.
@@ -21,10 +21,12 @@ pub struct ClockRenderer {
 }
 
 impl ClockRenderer {
-    /// A clock sized for `widest`, the longest text the format can show
-    /// (`"00:00:00"`, or with the AM/PM designator), at `scale` (DPI / 96).
-    pub fn new(fonts: &mut Fonts, theme: &Theme, scale: f32, widest: &str) -> Self {
-        let mut line = fonts.mono_line(widest, TEXT_DIP * scale);
+    /// A clock in `face`, sized for `widest`, the longest text the format
+    /// can show (`"00:00:00"`, or with the AM/PM designator), at `scale`
+    /// (DPI / 96). Its digits are tabular, so the time doesn't shift as it
+    /// changes, whatever the font.
+    pub fn new(fonts: &mut Fonts, theme: &Theme, scale: f32, widest: &str, face: &Face) -> Self {
+        let mut line = fonts.line(face, widest, TEXT_DIP * scale, true);
         let (text_width, text_height) = fonts.measure(&mut line);
         let pad = PAD_DIP * scale;
         let width = (text_width + 2.0 * pad).ceil().max(1.0) as u32;
@@ -122,6 +124,11 @@ fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Pat
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zenith_core::fonts::{FontId, Role};
+
+    fn display(fonts: &mut Fonts) -> Face {
+        fonts.face(&FontId::Default, Role::WidgetDisplay)
+    }
 
     fn opaque_pixels(p: &Pixmap) -> usize {
         p.pixels().iter().filter(|c| c.alpha() > 200).count()
@@ -130,8 +137,9 @@ mod tests {
     #[test]
     fn the_clock_draws_its_text_over_the_panel() {
         let mut fonts = Fonts::bundled();
+        let face = display(&mut fonts);
         let theme = Theme::nova();
-        let mut clock = ClockRenderer::new(&mut fonts, &theme, 1.0, "00:00:00");
+        let mut clock = ClockRenderer::new(&mut fonts, &theme, 1.0, "00:00:00", &face);
         let (w, h) = clock.size();
         assert!(w > 100 && h > 30, "{w}x{h}");
         let panel = opaque_pixels(&clock.static_layer);
@@ -146,8 +154,9 @@ mod tests {
     #[test]
     fn a_new_time_does_not_rebuild_the_static_layer() {
         let mut fonts = Fonts::bundled();
+        let face = display(&mut fonts);
         let theme = Theme::nova();
-        let mut clock = ClockRenderer::new(&mut fonts, &theme, 1.0, "00:00:00");
+        let mut clock = ClockRenderer::new(&mut fonts, &theme, 1.0, "00:00:00", &face);
         let first = clock
             .render(&mut fonts, &theme, "12:34:56", Token::Accent)
             .clone();
@@ -161,8 +170,9 @@ mod tests {
     #[test]
     fn the_text_is_drawn_in_the_colour_of_its_token() {
         let mut fonts = Fonts::bundled();
+        let face = display(&mut fonts);
         let theme = Theme::nova().with_accent(10, 200, 30);
-        let mut clock = ClockRenderer::new(&mut fonts, &theme, 1.0, "00:00:00");
+        let mut clock = ClockRenderer::new(&mut fonts, &theme, 1.0, "00:00:00", &face);
         // The pixels the text changed, and the strongest of them.
         let mut ink = |token| {
             let panel = clock.static_layer.clone();
@@ -193,9 +203,10 @@ mod tests {
     fn the_size_follows_the_scale_and_the_widest_text() {
         let mut fonts = Fonts::bundled();
         let theme = Theme::nova();
-        let one = ClockRenderer::new(&mut fonts, &theme, 1.0, "00:00:00").size();
-        let two = ClockRenderer::new(&mut fonts, &theme, 2.0, "00:00:00").size();
-        let ampm = ClockRenderer::new(&mut fonts, &theme, 1.0, "00:00:00 PM").size();
+        let face = display(&mut fonts);
+        let one = ClockRenderer::new(&mut fonts, &theme, 1.0, "00:00:00", &face).size();
+        let two = ClockRenderer::new(&mut fonts, &theme, 2.0, "00:00:00", &face).size();
+        let ampm = ClockRenderer::new(&mut fonts, &theme, 1.0, "00:00:00 PM", &face).size();
         assert!(
             (two.0 as i32 - 2 * one.0 as i32).abs() <= 2,
             "{one:?} {two:?}"

@@ -81,9 +81,13 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
         // Rendered off-screen, as the host would, in Windows' time format.
         let format = crate::clock_widget::windows_time_format();
         let mut fonts = zenith_render::Fonts::bundled();
+        let face = fonts.face(
+            &zenith_core::fonts::FontId::Default,
+            zenith_core::fonts::Role::WidgetDisplay,
+        );
         let theme = zenith_render::Theme::nova();
         let mut clock =
-            zenith_render::ClockRenderer::new(&mut fonts, &theme, 1.0, &format.widest());
+            zenith_render::ClockRenderer::new(&mut fonts, &theme, 1.0, &format.widest(), &face);
         let frame = clock.render(
             &mut fonts,
             &theme,

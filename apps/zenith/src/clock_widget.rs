@@ -10,13 +10,14 @@ use std::time::{Duration, UNIX_EPOCH};
 use zenith_core::bus::{Bus, WidgetId};
 use zenith_core::clock::{ClockFace, TimeFormat};
 use zenith_core::config::{AccentMode, Appearance, Rgb};
+use zenith_core::fonts::{Role, UserFonts};
 use zenith_core::snap::{Rect, SnapSettings, snap};
 use zenith_core::value::Value;
 use zenith_log::LocalTime;
 use zenith_platform_win::appearance;
 use zenith_platform_win::system;
 use zenith_platform_win::widget::{Frame, PxRect, Tick, WidgetContent};
-use zenith_render::{ClockRenderer, Fonts, Theme, Thresholds, Token};
+use zenith_render::{ClockRenderer, Face, FontNotice, Fonts, Theme, Thresholds, Token};
 
 /// The one clock's id on the bus, until widget instances (FEAT-0022).
 pub const CLOCK_ID: WidgetId = WidgetId(1);
@@ -24,11 +25,15 @@ pub const CLOCK_ID: WidgetId = WidgetId(1);
 pub struct ClockWidget {
     bus: Arc<Bus>,
     fonts: Fonts,
+    /// The time is the widget's display text (DESIGN §13.2).
+    display: Face,
     appearance: Appearance,
     theme: Theme,
     /// On the seconds, as a part of the minute. None are set outside a
     /// debug run, so the time is drawn in the accent.
     thresholds: Thresholds,
+    /// Drawn after the time; empty outside a debug run.
+    suffix: String,
     face: ClockFace,
     /// The renderer and the DPI it was built for.
     renderer: Option<(u32, ClockRenderer)>,
@@ -36,18 +41,42 @@ pub struct ClockWidget {
 }
 
 impl ClockWidget {
-    pub fn new(bus: Arc<Bus>, appearance: Appearance) -> Self {
+    /// Finds and loads the clock's font here, before the window exists,
+    /// so no frame waits for Windows' font cache.
+    pub fn new(bus: Arc<Bus>, appearance: Appearance, user_fonts: &UserFonts) -> Self {
+        let started = std::time::Instant::now();
+        let mut fonts = Fonts::new(
+            Box::new(zenith_platform_win::fonts::family_files),
+            user_fonts.emoji,
+        );
+        // No element, instance or skin has a say until the skin format (M3).
+        let id = user_fonts.resolve(Role::WidgetDisplay, None, None, None);
+        let display = fonts.face(&id, Role::WidgetDisplay);
+        tracing::info!(
+            target: "perf",
+            "clock font {id} ready in {} ms",
+            started.elapsed().as_millis()
+        );
         Self {
             bus,
-            fonts: Fonts::bundled(),
+            fonts,
+            display,
             appearance,
             theme: global_theme(&appearance),
             thresholds: debug_thresholds(),
+            suffix: debug_suffix(),
             face: ClockFace::new(windows_time_format()),
             renderer: None,
             // `[snap]` in config.toml once the config model exists (M1).
             snap: SnapSettings::default(),
         }
+    }
+}
+
+impl ClockWidget {
+    /// The chosen fonts that aren't on this PC, each told once.
+    pub fn take_font_notices(&mut self) -> Vec<FontNotice> {
+        self.fonts.take_notices()
     }
 }
 
@@ -83,6 +112,18 @@ fn debug_thresholds() -> Thresholds {
     Thresholds::default()
 }
 
+/// Debug builds only: the text in `ZENITH_DEBUG_CLOCK_SUFFIX` is drawn
+/// after the time, to see an emoji or another script's glyphs in the
+/// running app before any widget shows text of its own.
+fn debug_suffix() -> String {
+    #[cfg(debug_assertions)]
+    if let Ok(suffix) = std::env::var("ZENITH_DEBUG_CLOCK_SUFFIX") {
+        tracing::warn!(target: "render", "debug: the clock shows {suffix:?} after the time");
+        return suffix;
+    }
+    String::new()
+}
+
 /// Windows' time format, or 24-hour time if Windows doesn't answer.
 pub fn windows_time_format() -> TimeFormat {
     match system::time_format() {
@@ -101,9 +142,10 @@ impl WidgetContent for ClockWidget {
         self.bus.take_dirty();
         let next = None;
         if self.renderer.as_ref().is_none_or(|(d, _)| *d != dpi) {
-            let widest = self.face.format().widest();
+            let widest = self.face.format().widest() + &self.suffix;
             let scale = dpi as f32 / 96.0;
-            let renderer = ClockRenderer::new(&mut self.fonts, &self.theme, scale, &widest);
+            let renderer =
+                ClockRenderer::new(&mut self.fonts, &self.theme, scale, &widest, &self.display);
             self.renderer = Some((dpi, renderer));
             self.face.invalidate();
         }
@@ -146,6 +188,13 @@ impl WidgetContent for ClockWidget {
         };
         let Some((_, renderer)) = self.renderer.as_mut() else {
             return Tick { frame: None, next };
+        };
+        let suffixed;
+        let text = if self.suffix.is_empty() {
+            text
+        } else {
+            suffixed = format!("{text}{}", self.suffix);
+            &suffixed
         };
         let pixmap = renderer.render(&mut self.fonts, &self.theme, text, ink);
         Tick {
@@ -194,6 +243,32 @@ impl WidgetContent for ClockWidget {
             // The static layer is drawn from the theme.
             self.renderer = None;
             tracing::info!(target: "activity", "Windows' accent colour changed; clock redrawn");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zenith_core::fonts::{EmojiStyle, FontId, Role};
+    use zenith_render::Fonts;
+
+    /// With the fonts Windows has, as the host loads them.
+    #[test]
+    fn arabic_after_latin_text_has_glyphs_in_every_role() {
+        for role in [Role::WidgetDisplay, Role::WidgetText, Role::WidgetMono] {
+            let mut fonts = Fonts::new(
+                Box::new(zenith_platform_win::fonts::family_files),
+                EmojiStyle::default(),
+            );
+            let face = fonts.face(&FontId::Default, role);
+            // "Fajr" in Arabic, a Hebrew letter and a Cyrillic one.
+            let line = fonts.line(
+                &face,
+                "Fajr \u{0627}\u{0644}\u{0641}\u{062C}\u{0631} \u{05D0} \u{0416}",
+                24.0,
+                false,
+            );
+            assert_eq!(line.missing_glyphs(), 0, "{role:?}");
         }
     }
 }

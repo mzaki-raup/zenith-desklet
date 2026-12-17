@@ -299,6 +299,19 @@ licence (`assets/fonts/README.md`). It is a 38 KB variable font (weight
 modified under its own name. Whether `cosmic-text` selects its weights is
 checked in M1 and recorded here. No Arabic face: the app is English only.
 
+**Amended 2026-12-17 (FEAT-0019).** Checked: `cosmic-text` 0.19 selects
+Orbitron's weights from the one variable file (more ink at 700 than 400, more
+again at 900), and draws both emoji fonts in colour through its ordinary
+fallback (Noto's bitmaps and Twemoji's COLR layers), so nothing of our own
+rasterises emoji. Orbitron's digits are not tabular and it has no `tnum`
+feature; the renderer lays digits out in equal cells instead. Installed fonts
+are named by typographic family (`IDWriteFactory6`, the older collection
+before Windows 10 1803). `zenith-render` now depends on `zenith-core` (font
+ids and roles), `tracing` and `unicode-script` (the type `cosmic-text`'s
+fallback trait takes; already in the tree), and `zenith-platform-win` enables
+the `windows` feature `Win32_Graphics_DirectWrite`. A missing font is told by
+a tray notification until Settings exists.
+
 **Consequences.** About 20 MB of fonts in the exe (mapped image, not private
 memory). Exports carry font ids, never installed font files. Twemoji's CC-BY
 attribution must appear in Settings → About and the README.

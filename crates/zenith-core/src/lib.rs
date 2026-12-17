@@ -6,6 +6,7 @@ pub mod bus;
 pub mod clock;
 pub mod config;
 pub mod data_dir;
+pub mod fonts;
 pub mod provider;
 pub mod scheduler;
 pub mod snap;

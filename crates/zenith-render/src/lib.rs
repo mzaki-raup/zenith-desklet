@@ -7,5 +7,5 @@ pub mod text;
 pub mod theme;
 
 pub use clock::ClockRenderer;
-pub use text::Fonts;
+pub use text::{Face, FontNotice, Fonts, Line, LocateSystemFont};
 pub use theme::{Overrides, Theme, Thresholds, Token};

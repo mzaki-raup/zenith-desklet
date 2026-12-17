@@ -14,7 +14,8 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{
-    NIM_DELETE, NIM_MODIFY, NOTIFY_ICON_MESSAGE, NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_INFO, NIIF_INFO, NIM_DELETE, NIM_MODIFY, NOTIFY_ICON_MESSAGE, NOTIFYICONDATAW,
+    Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SM_CXSMICON};
 
@@ -60,6 +61,8 @@ pub struct Tray {
     lock: MenuItem,
     themes: [CheckMenuItem; 3],
     record: PathBuf,
+    /// The icon's window and id, if Windows told us; a balloon needs them.
+    icon: Option<(usize, u32)>,
 }
 
 impl Tray {
@@ -109,7 +112,8 @@ impl Tray {
             .with_menu(Box::new(menu))
             .build()?;
         let window = icon.window_handle() as usize;
-        match own_icon_id(window) {
+        let id = own_icon_id(window);
+        match id {
             Some(id) => {
                 if let Err(e) = write_record(record, window, id) {
                     tracing::warn!(target: "error", "could not record the tray icon in {}: {e}", record.display());
@@ -126,6 +130,7 @@ impl Tray {
             lock,
             themes,
             record: record.to_path_buf(),
+            icon: id.map(|id| (window, id)),
         })
     }
 
@@ -135,6 +140,27 @@ impl Tray {
         LOCKED.store(locked, Ordering::Relaxed);
         self.lock
             .set_text(if locked { "Unlock All" } else { "Lock All" });
+    }
+
+    /// Shows `text` once in a notification from the tray icon, titled with
+    /// the app's name. `false` if Windows didn't take it.
+    pub fn notify(&self, text: &str) -> bool {
+        let Some((window, id)) = self.icon else {
+            return false;
+        };
+        let mut data = NOTIFYICONDATAW {
+            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: HWND(window as *mut _),
+            uID: id,
+            uFlags: NIF_INFO,
+            dwInfoFlags: NIIF_INFO,
+            ..Default::default()
+        };
+        copy_wide(&mut data.szInfoTitle, "Zenith Desklet");
+        copy_wide(&mut data.szInfo, text);
+        // SAFETY: a filled-in NOTIFYICONDATAW whose strings are inside it
+        // and NUL-terminated.
+        unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) }.as_bool()
     }
 
     /// Ticks `theme` in the Theme submenu and no other. A click ticks or
@@ -219,6 +245,22 @@ fn notify(message: NOTIFY_ICON_MESSAGE, hwnd: HWND, id: u32) -> bool {
     unsafe { Shell_NotifyIconW(message, &data) }.as_bool()
 }
 
+/// Copies `text` into `to` as UTF-16, cut to fit with its terminator and
+/// never in the middle of a character.
+fn copy_wide(to: &mut [u16], text: &str) {
+    let mut len = 0;
+    for c in text.chars() {
+        let mut units = [0u16; 2];
+        let units = c.encode_utf16(&mut units);
+        if len + units.len() >= to.len() {
+            break;
+        }
+        to[len..len + units.len()].copy_from_slice(units);
+        len += units.len();
+    }
+    to[len] = 0;
+}
+
 fn write_record(record: &Path, window: usize, id: u32) -> std::io::Result<()> {
     if let Some(dir) = record.parent() {
         std::fs::create_dir_all(dir)?;
@@ -258,6 +300,20 @@ mod tests {
             parse_record("other = 3\ntray_id=2\ntray_window=7"),
             Some((7, 2))
         );
+    }
+
+    #[test]
+    fn a_notification_text_is_cut_to_fit_with_its_terminator() {
+        let mut short = [1u16; 8];
+        copy_wide(&mut short, "abc");
+        assert_eq!(short[..4], [97, 98, 99, 0]);
+        let mut full = [1u16; 4];
+        copy_wide(&mut full, "abcdef");
+        assert_eq!(full, [97, 98, 99, 0]);
+        // A character outside the BMP is two units and is never split.
+        let mut pair = [1u16; 4];
+        copy_wide(&mut pair, "ab\u{1F600}");
+        assert_eq!(pair[..3], [97, 98, 0]);
     }
 
     #[test]

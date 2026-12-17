@@ -21,11 +21,11 @@ Last updated: 2026-12-17
 | Roadmap and open questions | Completed | `docs/ROADMAP.md`, M0–M5 |
 | Owner review of proposal and design | Pending | |
 | Open questions answered | Completed | All eleven, 2026-12-13 — `docs/ROADMAP.md` → Open questions; ADR-010 accepted, ADR-016–018 added |
-| Built-in skin display font | Completed | Orbitron (OFL) confirmed and downloaded with its licence into `assets/fonts/`; not yet embedded — no code |
+| Built-in skin display font | Completed | Orbitron (OFL) confirmed and downloaded with its licence into `assets/fonts/`; embedded and drawing the clock since FEAT-0019 |
 | Agent scaffolding adapted from OmniToaster | Completed | `CLAUDE.md`, `.claude/` (rules, commands, agents, templates) |
 | Ledger files | Completed | `docs/TASKS.md` (M0 filed as FEAT-0001–0010; the Code Scroller as FEAT-0011 in the backlog), this file, `docs/CHANGELOG.md`, `docs/GOTCHAS.md`, `docs/DECISIONS.md` (ADR-001–018) |
 | Repository config | Completed | `.gitignore`, `.gitattributes`, `rust-toolchain.toml`, `.cargo/config.toml`, `deny.toml`, `LICENSE` (MIT). Git repository on Forgejo with the GitHub mirror as a second push URL (2026-12-14) |
-| Bundled fonts with licences | Completed | `assets/fonts/` (from HyperStack), sums in `assets/fonts/README.md`; not yet embedded — no code |
+| Bundled fonts with licences | Completed | `assets/fonts/` (from HyperStack), sums in `assets/fonts/README.md`; embedded since FEAT-0019, each parsed on first use |
 
 ## M0 — Platform spikes
 > **Exit criteria:** the clock widget idles at < 15 MB and ~0 % CPU; `--self-test` passes; the gate is green; the spike findings are recorded as ADRs in DECISIONS.md.
@@ -55,7 +55,7 @@ Last updated: 2026-12-17
 | Values, providers, bus, scheduler, worker pool | In-Progress | FEAT-0016 Completed — the clock runs on the bus and the scheduler; Hide pauses its provider; 2.4 MB idle (2026-12-16) |
 | Widget types and instances | Pending | |
 | Elements, theme tokens, accent system | In-Progress | FEAT-0018 Completed — tokens, precedence, thresholds, a fixed and a live Windows accent seen in the running app; the tray's Theme submenu clicked through by the owner, System following Windows live (2026-12-17); stock Windows 10 and 11 and a high-contrast theme not checked. Elements are FEAT-0020 |
-| Fonts: bundled, roles, fallback, emoji | Pending | |
+| Fonts: bundled, roles, fallback, emoji | Completed | FEAT-0019 built and seen in the running app on 2026-12-17 (each bundled font, Segoe UI Variable and Impact, colour emoji in both styles, Arabic, the missing-font notification); the font pickers are M2, skin fonts M3; not seen at 150 % or 200 % scaling |
 | Layer caching and frame clock | Pending | |
 | System widgets (System Monitor, Clock, Calendar, Disk, Network, Battery, Volume) | Pending | |
 | Session restore | Pending | |

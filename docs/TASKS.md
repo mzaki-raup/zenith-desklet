@@ -421,17 +421,28 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - Not checked: stock Windows 10 and 11, where an untouched menu is light (ADR-025), and a high-contrast theme.
 
 ### FEAT-0019 · Fonts: roles, ids, precedence, fallback and emoji
-- **State:** Pending · **Spec:** docs/DESIGN.md §13.2 · **Milestone:** M1
+- **State:** Completed · **Spec:** docs/DESIGN.md §13.2 · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0018
-- [ ] Bundled fonts embedded; font ids `default`, `bundled:<id>`, `skin:<file>`, `system:<Family>`; roles Settings, Widget text, Widget display, Widget mono, Dock labels, Emoji; the §13.2 precedence
-- [ ] Installed fonts listed on a worker thread and loaded only when used
-- [ ] Glyph fallback chain; colour emoji drawn (checked first, before relying on the bundled emoji fonts)
-- [ ] A missing `system:` font falls back to the role default with a visible notice and one `render` log line
-- [ ] Test: precedence; a missing system font falls back and logs once; an emoji renders with colour pixels
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — each bundled font and a wide installed font in a widget: nothing clipped, numbers aligned; an emoji seen on screen
-- [ ] Docs: DESIGN §13.2 · assets/fonts/README · CHANGELOG · CHECKLIST
+- [x] Bundled fonts embedded; font ids `default`, `bundled:<id>`, `skin:<file>`, `system:<Family>`; roles Settings, Widget text, Widget display, Widget mono, Dock labels, Emoji; the §13.2 precedence
+- [x] Installed fonts listed on a worker thread and loaded only when used
+- [x] Glyph fallback chain; colour emoji drawn (checked first, before relying on the bundled emoji fonts)
+- [x] A missing `system:` font falls back to the role default with a visible notice and one `render` log line
+- [x] Test: precedence; a missing system font falls back and logs once; an emoji renders with colour pixels
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — each bundled font and a wide installed font in a widget: nothing clipped, numbers aligned; an emoji seen on screen
+- [x] Docs: DESIGN §13.2 · assets/fonts/README · CHANGELOG · CHECKLIST
+- **Notes:**
+  - Owner, 2026-12-17: the clock moves to the Widget display role (Orbitron) now; a chosen font that isn't installed is told by a tray notification, once per font per start, until Settings exists.
+  - Checked first, with a throwaway example: `cosmic-text` 0.19 draws Noto Color Emoji (bitmaps) and Twemoji (COLR) in colour through its ordinary fallback, and selects Orbitron's weights from the one variable file. Both are tests now.
+  - Orbitron's digits are not of one width and it has no `tnum`, so a changing number is laid out with each digit in a cell of the widest digit's width. On the clock "11" therefore stands wider apart than Orbitron sets it.
+  - Box 1: `skin:<file>` is read as an id and refused in `[fonts]`; loading a skin's own font arrives with the skin format (M3). Emoji is a style (`emoji:noto-color`, `emoji:twemoji`, `plain`), not a text font. Only Widget display has a user yet (the clock); the other roles resolve and are tested, and are used from FEAT-0020 on.
+  - Box 2: `fonts::list_installed_families` lists on its own `font-list` thread (tested); nothing calls it until the font picker (M2). A font's files are found by family name when a widget is built, 0 to 1 ms in the `perf` log, and nothing is looked for until a font is asked for (tested).
+  - Changed from DESIGN §13.2 as it stood, and written there: installed fonts go by typographic family (`Segoe UI Variable` did not exist as a family otherwise); the glyph fallback's "bundled default" is JetBrains Mono for every role; Segoe UI is loaded beside Segoe UI Variable, which has no Arabic; CJK is no longer claimed, since neither Segoe font has it. CJK fallback has no item yet.
+  - Found and fixed on the way: Arabic drew as empty boxes on this PC once Segoe UI Variable was found, because Segoe UI was then not loaded. A test with Windows' real fonts (`apps/zenith`) failed with 6 missing glyphs before the fix and passes after it.
+  - Gate, 2026-12-17: fmt, clippy `-D warnings`, 144 tests, `cargo deny check`, `--self-test`, all by exit code. `scripts/perf-smoke.ps1` on a release build made before the Arabic fix: 1.95 MB private working set, 0.026 % CPU, 52 ms to the first present.
+  - App (debug build, `--host --data-dir ./tmp-data`, widget pixels read with `PrintWindow`): the clock in Orbitron (232×59, the same size at two different seconds), in each of `bundled:jetbrains-mono-nf`, `bundled:fira-code-nf` and `bundled:bitstrom-wera-nf`, in `system:Segoe UI Variable` and `system:Impact`: nothing clipped, the digits in line. With the debug-only `ZENITH_DEBUG_CLOCK_SUFFIX`: 😀 and 🌙 in colour with Noto and with Twemoji and in the accent colour with `plain`; ☀️ in colour; Arabic joined and right to left; a Cyrillic letter and a Nerd Font icon. `system:Zenith Missing Font`: the notification "Zenith Missing Font isn't installed on this PC. Using Orbitron instead." seen on screen, one `render` line, the clock in Orbitron.
+  - Not checked: 150 % and 200 % scaling and a second monitor in the running app (the renderer's scale tests pass); a PC without Segoe UI Variable (Windows 10); a notification while Windows' Do Not Disturb is on, which Windows may hide (the log line is still written). The Opus advisor was not available and `/review` was not run.
 
 ### FEAT-0020 · Elements: text, bar, arc, graph, histogram, group, image
 - **State:** Pending · **Spec:** docs/DESIGN.md §4.3 · **Milestone:** M1
