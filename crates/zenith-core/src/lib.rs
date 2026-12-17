@@ -4,6 +4,7 @@
 
 pub mod bus;
 pub mod clock;
+pub mod config;
 pub mod data_dir;
 pub mod provider;
 pub mod scheduler;

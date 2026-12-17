@@ -26,6 +26,21 @@ const TIME_ZONE_ID_INVALID: u32 = u32::MAX;
 /// `RtlGetVersion` reports the real version; `GetVersionEx` lies to an exe
 /// without a compatibility manifest.
 pub fn windows_version() -> String {
+    let Some(info) = version_info() else {
+        return "Windows (version unknown)".to_string();
+    };
+    format!(
+        "Windows {}.{}.{}",
+        info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber
+    )
+}
+
+/// The Windows build number (`26300`). `None` if Windows doesn't answer.
+pub(crate) fn windows_build() -> Option<u32> {
+    version_info().map(|info| info.dwBuildNumber)
+}
+
+fn version_info() -> Option<OSVERSIONINFOW> {
     let mut info = OSVERSIONINFOW {
         dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32,
         ..Default::default()
@@ -33,13 +48,7 @@ pub fn windows_version() -> String {
     // SAFETY: `info` is a valid, writable OSVERSIONINFOW whose size field is
     // set, which is all RtlGetVersion requires; it writes only inside it.
     let status = unsafe { RtlGetVersion(&mut info) };
-    if status.is_err() {
-        return "Windows (version unknown)".to_string();
-    }
-    format!(
-        "Windows {}.{}.{}",
-        info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber
-    )
+    status.is_ok().then_some(info)
 }
 
 /// The local time's offset from UTC right now, in minutes (`+480` in

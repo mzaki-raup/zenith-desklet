@@ -390,18 +390,35 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - "While the others update" can't be shown in the app with one widget; the thread test proves it, and the app check moved to FEAT-0024.
 
 ### FEAT-0018 · Theme tokens and the accent system
-- **State:** Pending · **Spec:** docs/DESIGN.md §4.4, §13.1 · **Milestone:** M1
+- **State:** Completed · **Spec:** docs/DESIGN.md §4.4, §13.1 · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0016
-- [ ] Tokens `accent`, `accent_alt`, `text`, `text_dim`, `warn`, `crit`, `bg`; precedence element → widget override → skin theme → global theme
-- [ ] Accent modes fixed and follow-Windows (read through `zenith-platform-win`, updated live on change)
-- [ ] Thresholds `warn_at` / `crit_at` switch an element to the `warn` / `crit` token
-- [ ] App theme Dark / Light / System (`[appearance] theme`, default `dark`): a Theme submenu in the tray; it themes Zenith's own menus (tray and widget right-click) now and the settings window in M2; widgets stay on the dark Zenith Nova palette; System follows Windows' app mode and changes live (owner, 2026-12-16)
-- [ ] Test: precedence resolution; threshold switching; no hard-coded colour in a built-in widget (a check over the definitions)
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — change the Windows accent colour (with the owner's OK) and see widgets follow; a fixed accent; warn and crit thresholds
-- [ ] Docs: DESIGN §4.4 · CHANGELOG · CHECKLIST
+- [x] Tokens `accent`, `accent_alt`, `text`, `text_dim`, `warn`, `crit`, `bg`; precedence element → widget override → skin theme → global theme
+- [x] Accent modes fixed and follow-Windows (read through `zenith-platform-win`, updated live on change)
+- [x] Thresholds `warn_at` / `crit_at` switch an element to the `warn` / `crit` token
+- [x] App theme Dark / Light / System (`[appearance] theme`, default `dark`): a Theme submenu in the tray; it themes Zenith's own menus (tray and widget right-click) now and the settings window in M2; widgets stay on the dark Zenith Nova palette; System follows Windows' app mode and changes live (owner, 2026-12-16)
+- [x] Test: precedence resolution; threshold switching; no hard-coded colour in a built-in widget (a check over the definitions)
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — change the Windows accent colour (with the owner's OK) and see widgets follow; a fixed accent; warn and crit thresholds
+- [x] Docs: DESIGN §4.4 · CHANGELOG · CHECKLIST
 - **Notes:** Gradient and palette modes are not on M1's roadmap line; they come with the skin format (M3). The app theme was asked for by the owner on 2026-12-16 (ROADMAP open question 16). Windows has no documented API for dark Win32 menus; check whether `muda` supports it, otherwise the undocumented `uxtheme` route, and record the choice in an ADR before building on it. The settings window's light palette is proposed by Claude and reviewed by the owner on screen in M2.
+  - The owner's answers, 2026-12-17: the default accent is Zenith Nova's cyan, fixed (`accent_mode = "fixed"`; DESIGN §8.3's excerpt corrected); and `[appearance]` is saved now rather than with FEAT-0025, so the tray's choice survives a restart.
+  - Built: `zenith-core::config` reads `accent_mode`, `accent` and `theme` and writes `theme` (`toml_edit`, ADR-019 amended); `zenith-render::theme` has `Token`, `Overrides`, `Theme::resolve` and `Thresholds`; `zenith-platform-win::appearance` reads the accent through `UISettings` and themes the menus (ADR-025: `muda` themes menu bars only, so `uxtheme`'s `SetPreferredAppMode`). The host saves on a `config-save` thread, so the click never waits for the disk; FEAT-0026's debounced saver replaces it.
+  - The global theme is the Nova palette with the user's accent; skins and widget overrides don't exist yet, so the three upper levels are empty in the app and the precedence is proven by the unit test only.
+  - "A check over the definitions" is a scan of `zenith-render`'s sources until definitions exist: no colour is made outside `theme.rs`. FEAT-0024 should point it at the definitions.
+  - Not in this item: unknown keys in `[appearance]` and the other tables are not warned about (FEAT-0025 validates the whole file); a malformed `config.toml` is reported in the `error` log only, not on screen (FEAT-0025's App box); `config.toml` is not watched for hand edits (DESIGN §8.2 hot reload has no item yet); the tray has no accent choice (Settings → Appearance, M2).
+  - Tests: 8 in `config` (defaults, read, bad values with their lines, malformed file named with its line, save lands in the folder asked for and leaves nothing else, comments and unknown tables kept, a malformed file not written over), 6 in `theme`, 1 in `clock` (the text takes its token's colour), 2 in `appearance`. 113 in the workspace.
+  - App, 2026-12-17, debug build, `--host --data-dir ./tmp-data`, the clock's own pixels read with `PrintWindow` and the open right-click menu's colour read from the screen:
+    - no `config.toml`: text `#00E5FF`, menu `#2B2B2B`;
+    - the tray's theme commands posted to the widget window (Light, System, Dark, Light): menu `#F9F9F9`, `#2B2B2B`, `#2B2B2B`, `#F9F9F9`, and `config.toml` held the matching `theme` after each; restarted with `theme = "light"`: menu `#F9F9F9`;
+    - `accent = "#B44CFF"` fixed: text `#B44CFF`, and saving kept the file's comments;
+    - `accent_mode = "windows"`: text `#0078D4`, which is Windows' accent here;
+    - `ZENITH_DEBUG_THRESHOLDS=1` (debug builds: warn from second 20, crit from second 40): `#00E5FF` at seconds 1, 9, 17; `#FFB020` at 26, 34; `#FF4D4D` at 42, 44, 53;
+    - `accent_mode = "palette"`, `accent = "cyan"`, `theme = "blue"`: three warnings in `config.log` with lines 2, 3, 4, and the defaults drawn;
+    - `[appearance` (malformed): the error names line 1, the clock starts with the defaults, and choosing a theme leaves the file untouched and logs why.
+    - the Windows accent changed while the app ran, with the owner's OK (2026-12-17), `accent_mode = "windows"`: text `#0078D4`, then `#E81123` within 2 s of the accent being set to red, then `#0078D4` again once it was put back; `activity.log` has one "accent colour changed; clock redrawn" line per change, though Windows broadcasts several messages for each. The accent was changed with `uxtheme`'s `SetUserColorPreference` (the call Settings makes), because the Settings window could not be driven (GOTCHAS), and Windows' preference and registry value read back as they were before.
+  - The tray's Theme submenu, clicked through by the owner (2026-12-17), all six steps passed: System ticked at the start; Light ticks only Light and both menus turn light; clicking the ticked item leaves it ticked; Dark turns both menus dark; with System, both menus follow Windows switched between dark and light without a restart; after Exit and a new start the last choice is still ticked and in `config.toml`.
+  - Not checked: stock Windows 10 and 11, where an untouched menu is light (ADR-025), and a high-contrast theme.
 
 ### FEAT-0019 · Fonts: roles, ids, precedence, fallback and emoji
 - **State:** Pending · **Spec:** docs/DESIGN.md §13.2 · **Milestone:** M1
@@ -489,6 +506,7 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — change a widget from its menu and see `layout.toml` follow; a hand-broken file gives a clear message
 - [ ] Docs: DESIGN §8 · CHANGELOG · CHECKLIST
+- **Notes:** `[appearance]` is already read, and its `theme` written, by `zenith-core::config` (FEAT-0018, `toml_edit`); this item grows that module rather than starting another. Left for here by FEAT-0018: warnings for unknown keys, and a malformed file's message shown on screen, not only logged.
 
 ### FEAT-0026 · Session restore
 - **State:** Pending · **Spec:** docs/DESIGN.md §11.2 · **Milestone:** M1

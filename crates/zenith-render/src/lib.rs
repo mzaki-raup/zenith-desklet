@@ -8,4 +8,4 @@ pub mod theme;
 
 pub use clock::ClockRenderer;
 pub use text::Fonts;
-pub use theme::Theme;
+pub use theme::{Overrides, Theme, Thresholds, Token};

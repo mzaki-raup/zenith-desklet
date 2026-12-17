@@ -10,6 +10,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Theme tokens and the accent: every colour a widget draws comes from a token (`accent`, `accent_alt`, `text`, `text_dim`, `warn`, `crit`, `bg`), resolved element → widget → skin → global theme; `[appearance] accent_mode = "fixed"` (Zenith Nova's cyan by default, or `accent = "#RRGGBB"`) or `"windows"`, which follows the Windows accent colour live; `warn_at` and `crit_at` switch an element to the `warn` and `crit` colours (FEAT-0018, DESIGN §4.4)
+- App theme: a Theme submenu in the tray (Dark, Light, System) themes Zenith's tray menu and the widgets' right-click menu, is saved to `config.toml` at once and remembered at the next start; System follows Windows (FEAT-0018, ADR-025)
+- `config.toml` is read for the first time: `[appearance]` only; a value that can't be used is replaced by its default with a warning naming the file and line, and a file that isn't TOML is reported and never written over. Saving the theme keeps the rest of the file, comments included (FEAT-0018, ADR-019 amendment: `toml_edit`)
+- Changed: DESIGN §8.3's example showed `accent_mode = "windows"`; the default is `fixed`, as the owner chose on 2026-12-17
 - Proposal, design and roadmap written from `Ideas.md` (`docs/PROPOSAL.md`, `docs/DESIGN.md`, `docs/ROADMAP.md`)
 - Design: start with Windows, last-session restore, a crash and hang supervisor with safe mode, and logging by category
 - Design: a macOS-style dock with custom icons and icon packs

@@ -9,7 +9,7 @@ criteria under each heading are that milestone's own, and no row in a
 milestone may read `Completed` until they all hold. The work itself, by id, is
 in [TASKS.md](TASKS.md).
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 ## Planning
 > **Done when:** the proposal, design and roadmap are written and reviewed by the owner, the open questions are answered, and the scaffolding points only at files that exist.
@@ -54,7 +54,7 @@ Last updated: 2026-12-16
 |---|---|---|
 | Values, providers, bus, scheduler, worker pool | In-Progress | FEAT-0016 Completed — the clock runs on the bus and the scheduler; Hide pauses its provider; 2.4 MB idle (2026-12-16) |
 | Widget types and instances | Pending | |
-| Elements, theme tokens, accent system | Pending | |
+| Elements, theme tokens, accent system | In-Progress | FEAT-0018 Completed — tokens, precedence, thresholds, a fixed and a live Windows accent seen in the running app; the tray's Theme submenu clicked through by the owner, System following Windows live (2026-12-17); stock Windows 10 and 11 and a high-contrast theme not checked. Elements are FEAT-0020 |
 | Fonts: bundled, roles, fallback, emoji | Pending | |
 | Layer caching and frame clock | Pending | |
 | System widgets (System Monitor, Clock, Calendar, Disk, Network, Battery, Volume) | Pending | |

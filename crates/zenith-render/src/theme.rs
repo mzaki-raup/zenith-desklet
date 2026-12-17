@@ -2,30 +2,134 @@
 
 use tiny_skia::Color;
 
-/// The colour tokens the built-in widgets use so far.
+/// The name of a colour in the theme. An element says which token it draws
+/// with, never a colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Token {
+    /// Widget background tint.
+    Bg,
+    /// Frame lines.
+    PanelLine,
+    /// Primary meters and text highlights.
+    Accent,
+    /// Secondary series.
+    AccentAlt,
+    /// Primary text.
+    Text,
+    /// Labels and units.
+    TextDim,
+    /// A value past `warn_at`.
+    Warn,
+    /// A value past `crit_at`.
+    Crit,
+}
+
+/// A colour for every token.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
-    /// Widget background tint.
     pub bg: Color,
-    /// Frame lines.
     pub panel_line: Color,
-    /// Primary meters and text highlights.
     pub accent: Color,
-    /// Primary text.
+    pub accent_alt: Color,
     pub text: Color,
-    /// Labels and units.
     pub text_dim: Color,
+    pub warn: Color,
+    pub crit: Color,
+}
+
+/// The tokens one level sets: an element's style, a widget's overrides or a
+/// skin's theme. A token left `None` comes from the level below.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Overrides {
+    pub bg: Option<Color>,
+    pub panel_line: Option<Color>,
+    pub accent: Option<Color>,
+    pub accent_alt: Option<Color>,
+    pub text: Option<Color>,
+    pub text_dim: Option<Color>,
+    pub warn: Option<Color>,
+    pub crit: Option<Color>,
 }
 
 impl Theme {
-    /// The built-in skin Zenith Nova, dark (DESIGN §13.1).
+    /// The built-in skin Zenith Nova, dark (DESIGN §13.1): the global theme
+    /// until the user changes it.
     pub fn nova() -> Self {
         Self {
             bg: rgb(0x0A0E1A, 0.55),
             panel_line: rgb(0x1E2A44, 1.0),
             accent: rgb(0x00E5FF, 1.0),
+            accent_alt: rgb(0xB44CFF, 1.0),
             text: rgb(0xE6F1FF, 1.0),
             text_dim: rgb(0x7A8BA8, 1.0),
+            warn: rgb(0xFFB020, 1.0),
+            crit: rgb(0xFF4D4D, 1.0),
+        }
+    }
+
+    /// This theme with the user's accent (fixed, or Windows').
+    pub fn with_accent(mut self, r: u8, g: u8, b: u8) -> Self {
+        self.accent = Color::from_rgba8(r, g, b, 255);
+        self
+    }
+
+    /// The theme one element draws with: the global theme, then the skin's
+    /// theme, the widget's overrides and the element's own style, each over
+    /// the one before (DESIGN §4.4).
+    pub fn resolve(
+        global: &Theme,
+        skin: &Overrides,
+        widget: &Overrides,
+        element: &Overrides,
+    ) -> Self {
+        global.over(skin).over(widget).over(element)
+    }
+
+    /// The colour of `token`.
+    pub fn color(&self, token: Token) -> Color {
+        match token {
+            Token::Bg => self.bg,
+            Token::PanelLine => self.panel_line,
+            Token::Accent => self.accent,
+            Token::AccentAlt => self.accent_alt,
+            Token::Text => self.text,
+            Token::TextDim => self.text_dim,
+            Token::Warn => self.warn,
+            Token::Crit => self.crit,
+        }
+    }
+
+    fn over(&self, o: &Overrides) -> Self {
+        Self {
+            bg: o.bg.unwrap_or(self.bg),
+            panel_line: o.panel_line.unwrap_or(self.panel_line),
+            accent: o.accent.unwrap_or(self.accent),
+            accent_alt: o.accent_alt.unwrap_or(self.accent_alt),
+            text: o.text.unwrap_or(self.text),
+            text_dim: o.text_dim.unwrap_or(self.text_dim),
+            warn: o.warn.unwrap_or(self.warn),
+            crit: o.crit.unwrap_or(self.crit),
+        }
+    }
+}
+
+/// `warn_at` and `crit_at` on an element (DESIGN §4.4): a value at or past
+/// one switches the element to the `warn` or `crit` token.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Thresholds {
+    pub warn_at: Option<f32>,
+    pub crit_at: Option<f32>,
+}
+
+impl Thresholds {
+    /// The token an element whose own token is `normal` draws `value` with.
+    pub fn token(&self, value: f32, normal: Token) -> Token {
+        if self.crit_at.is_some_and(|at| value >= at) {
+            Token::Crit
+        } else if self.warn_at.is_some_and(|at| value >= at) {
+            Token::Warn
+        } else {
+            normal
         }
     }
 }
@@ -33,4 +137,127 @@ impl Theme {
 fn rgb(hex: u32, alpha: f32) -> Color {
     let [_, r, g, b] = hex.to_be_bytes();
     Color::from_rgba8(r, g, b, (alpha * 255.0).round() as u8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn c(n: u8) -> Color {
+        Color::from_rgba8(n, n, n, 255)
+    }
+
+    #[test]
+    fn an_element_beats_the_widget_which_beats_the_skin_which_beats_the_global_theme() {
+        let global = Theme::nova();
+        let skin = Overrides {
+            accent: Some(c(1)),
+            text: Some(c(1)),
+            warn: Some(c(1)),
+            ..Overrides::default()
+        };
+        let widget = Overrides {
+            accent: Some(c(2)),
+            text: Some(c(2)),
+            ..Overrides::default()
+        };
+        let element = Overrides {
+            accent: Some(c(3)),
+            ..Overrides::default()
+        };
+        let theme = Theme::resolve(&global, &skin, &widget, &element);
+        assert_eq!(theme.accent, c(3));
+        assert_eq!(theme.text, c(2));
+        assert_eq!(theme.warn, c(1));
+        // Nobody set these, so they are the global theme's.
+        assert_eq!(theme.crit, global.crit);
+        assert_eq!(theme.bg, global.bg);
+    }
+
+    #[test]
+    fn with_no_overrides_the_global_theme_is_drawn() {
+        let global = Theme::nova().with_accent(0x12, 0x34, 0x56);
+        let none = Overrides::default();
+        assert_eq!(Theme::resolve(&global, &none, &none, &none), global);
+        assert_eq!(
+            global.color(Token::Accent),
+            Color::from_rgba8(0x12, 0x34, 0x56, 255)
+        );
+    }
+
+    #[test]
+    fn every_token_has_its_own_colour_in_nova() {
+        let theme = Theme::nova();
+        let tokens = [
+            Token::Bg,
+            Token::PanelLine,
+            Token::Accent,
+            Token::AccentAlt,
+            Token::Text,
+            Token::TextDim,
+            Token::Warn,
+            Token::Crit,
+        ];
+        for (i, a) in tokens.iter().enumerate() {
+            for b in &tokens[i + 1..] {
+                assert_ne!(theme.color(*a), theme.color(*b), "{a:?} {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_at_or_past_a_threshold_switches_the_token() {
+        let t = Thresholds {
+            warn_at: Some(0.75),
+            crit_at: Some(0.9),
+        };
+        assert_eq!(t.token(0.5, Token::Accent), Token::Accent);
+        assert_eq!(t.token(0.749, Token::Accent), Token::Accent);
+        assert_eq!(t.token(0.75, Token::Accent), Token::Warn);
+        assert_eq!(t.token(0.89, Token::Text), Token::Warn);
+        assert_eq!(t.token(0.9, Token::Accent), Token::Crit);
+        assert_eq!(t.token(1.0, Token::Accent), Token::Crit);
+    }
+
+    #[test]
+    fn an_element_without_thresholds_keeps_its_token() {
+        let none = Thresholds::default();
+        assert_eq!(none.token(1.0, Token::AccentAlt), Token::AccentAlt);
+        let crit_only = Thresholds {
+            warn_at: None,
+            crit_at: Some(0.9),
+        };
+        assert_eq!(crit_only.token(0.8, Token::Accent), Token::Accent);
+        assert_eq!(crit_only.token(0.95, Token::Accent), Token::Crit);
+    }
+
+    /// Until widget definitions exist (FEAT-0024) the built-in widgets are
+    /// Rust in this crate, so the check reads the sources: a colour is made
+    /// in this file only.
+    #[test]
+    fn no_built_in_widget_makes_a_colour_of_its_own() {
+        let src = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
+        let mut checked = 0;
+        for entry in std::fs::read_dir(src).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if name == "theme.rs" || !name.ends_with(".rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (n, line) in text.lines().enumerate() {
+                let code = line.split("//").next().unwrap_or("");
+                for maker in ["from_rgba8", "Color::WHITE", "Color::BLACK", "0x"] {
+                    assert!(
+                        !code.contains(maker),
+                        "{name}:{}: a colour made outside the theme: {}",
+                        n + 1,
+                        line.trim()
+                    );
+                }
+            }
+            checked += 1;
+        }
+        assert!(checked >= 2, "only {checked} source files were read");
+    }
 }

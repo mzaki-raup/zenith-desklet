@@ -39,6 +39,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, Result, w};
 
+use crate::appearance::{self, MenuTheme};
+
 /// A rectangle in physical pixels; `right` and `bottom` are exclusive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PxRect {
@@ -72,6 +74,9 @@ pub trait WidgetContent {
     fn snap(&mut self, proposed: PxRect, work_area: PxRect, dpi: u32) -> PxRect;
     /// Windows' region settings changed.
     fn locale_changed(&mut self);
+    /// Windows' colours changed: the accent colour or the app mode. The
+    /// next tick draws with whatever the content now reads.
+    fn colors_changed(&mut self);
 }
 
 /// Where a widget sits among other windows (DESIGN §5.2 spike 3).
@@ -118,6 +123,8 @@ pub enum WidgetEvent {
     ClockChanged,
     /// Windows resumed from sleep.
     Resumed,
+    /// A theme was chosen in the tray; the menus are already drawn in it.
+    Theme(MenuTheme),
 }
 
 /// What the tray (or anything else on this thread) can ask of the widgets.
@@ -128,6 +135,8 @@ pub enum WidgetCommand {
     LockAll,
     UnlockAll,
     Exit,
+    /// Draw Zenith's menus in this theme.
+    Theme(MenuTheme),
 }
 
 impl WidgetCommand {
@@ -138,6 +147,9 @@ impl WidgetCommand {
             Self::LockAll => 3,
             Self::Exit => 4,
             Self::UnlockAll => 5,
+            Self::Theme(MenuTheme::Dark) => 6,
+            Self::Theme(MenuTheme::Light) => 7,
+            Self::Theme(MenuTheme::System) => 8,
         }
     }
 }
@@ -707,7 +719,16 @@ fn run_widget_command(hwnd: HWND, code: usize) {
             // SAFETY: our own window, from its own thread.
             let _ = unsafe { DestroyWindow(hwnd) };
         }
-        _ => {}
+        c => {
+            let themes = [MenuTheme::Dark, MenuTheme::Light, MenuTheme::System];
+            if let Some(&theme) = themes
+                .iter()
+                .find(|&&t| c == WidgetCommand::Theme(t).code())
+            {
+                appearance::set_menu_theme(theme);
+                emit(WidgetEvent::Theme(theme));
+            }
+        }
     }
 }
 
@@ -758,6 +779,18 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
                     }
                 });
                 redraw(hwnd, true);
+            }
+            // The accent colour or the app mode; Windows sends several of
+            // these for one change, and the content redraws only if a
+            // colour it draws with is different.
+            if area.as_deref() == Some("ImmersiveColorSet") {
+                appearance::flush_menu_themes();
+                STATE.with_borrow_mut(|s| {
+                    if let Some(s) = s.as_mut() {
+                        s.content.colors_changed();
+                    }
+                });
+                redraw(hwnd, false);
             }
             LRESULT(0)
         }

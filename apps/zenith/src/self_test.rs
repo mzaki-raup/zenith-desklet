@@ -84,7 +84,12 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
         let theme = zenith_render::Theme::nova();
         let mut clock =
             zenith_render::ClockRenderer::new(&mut fonts, &theme, 1.0, &format.widest());
-        let frame = clock.render(&mut fonts, &theme, &format.format(12, 34, 56));
+        let frame = clock.render(
+            &mut fonts,
+            &theme,
+            &format.format(12, 34, 56),
+            zenith_render::Token::Accent,
+        );
         let inked = frame.pixels().iter().filter(|p| p.alpha() > 200).count();
         if inked > 100 {
             Ok(())

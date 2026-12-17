@@ -452,6 +452,14 @@ font loading to skins.
 
 `tracing` is now also used by `zenith-core` (the `provider` log category). Still no `chrono`: `Value::Time` is an instant and an offset, and `zenith-log`'s calendar maths breaks it down.
 
+**Amended 2026-12-17 (FEAT-0018, M1).** `config.toml` gets its first reader and writer:
+
+| Crate | Version | Licence | Used by | Why |
+|---|---|---|---|---|
+| `toml_edit` | 0.25, `parse` and `display` only | MIT OR Apache-2.0 | `zenith-core` | Reads `config.toml` with the line of every value, and writes one key back without touching the rest: the file is the user's, and a save from the tray must not drop their comments or a key this version doesn't know. `serde` + `toml` (DESIGN §2) would rewrite the whole file. It shares `toml_parser`, `toml_writer` and `toml_datetime` with the `toml` crate already in the lock file, and adds `indexmap` and `winnow` |
+
+The `windows` crate gains the `UI_ViewManagement` feature for `UISettings` (the accent colour, DESIGN §4.4). No `serde` yet: three keys are read by hand. FEAT-0025 decides whether the full config model wants it.
+
 ---
 
 ## ADR-020 · Widgets present through `UpdateLayeredWindow`
@@ -688,3 +696,65 @@ widget that is on no monitor is moved into the nearest monitor's work area.
   off-screen start, (5000, −400) → (1711, 0). Not checked: a drag across two
   monitors with different scales, and unplugging a monitor. Both wait for a
   machine with a second monitor.
+
+---
+
+## ADR-025 · Zenith's popup menus are themed through `uxtheme`'s `SetPreferredAppMode`
+
+**Status:** Proposed · **Milestone:** M1 · **Date:** 2026-12-17
+
+**Context.** The owner asked for an app theme, Dark / Light / System, that
+themes Zenith's own menus now and the settings window in M2 (ROADMAP open
+question 16, FEAT-0018). Zenith has two popup menus: the tray's, built by
+`muda`, and a widget's right-click menu, built with `CreatePopupMenu`. Windows
+has no documented way to choose a Win32 popup menu's theme.
+
+**What was tried** (`examples/spike_dark_menu.rs`, Windows 11 build 26300,
+Windows in dark app mode): a popup menu opened under each mode, and the
+menu's most common screen colour read back.
+
+| Mode | Menu colour |
+|---|---|
+| Nothing called | `#2B2B2B` |
+| `ForceDark` (2) | `#2B2B2B` |
+| `ForceLight` (3) | `#F9F9F9` |
+| `AllowDark` (1) | `#2B2B2B` |
+| `ForceDark` again | `#2B2B2B` |
+
+`muda` 0.19 has a `MenuTheme`, but it draws menu bars only
+(`dark_menu_bar.rs`); its popup menus are plain `TrackPopupMenu`.
+
+**Decision.** `zenith-platform-win::appearance::set_menu_theme` calls two
+undocumented exports of the system's `uxtheme.dll`, by ordinal:
+`SetPreferredAppMode` (135) with `ForceDark`, `ForceLight` or `AllowDark`
+(for System), then `FlushMenuThemes` (136). The setting is process-wide, so
+one call themes both menus and any later one. `FlushMenuThemes` runs again on
+`WM_SETTINGCHANGE` for `ImmersiveColorSet`, so System follows Windows.
+
+**Alternatives.**
+
+- Owner-drawn menus: full control and documented, but every item, check
+  mark, submenu arrow, hover state and DPI size would be ours to draw, for
+  both menus, and `muda` would have to go.
+- Our own popup window drawn by `zenith-render`: the look would match the
+  widgets, but it is a second windowing surface (focus, dismissal, keyboard,
+  submenus) for a menu with six items. Worth revisiting if the menus grow.
+- Do nothing: menus would follow whatever Windows draws, and Light could not
+  be chosen on a dark system.
+
+**Consequences.**
+
+- The exports are undocumented. They have kept these ordinals since Windows
+  10 1903 (build 18362) and are what Explorer, Notepad++ and `muda` itself
+  rely on, but Microsoft may change them. The call is guarded: below build
+  18362 (where ordinal 135 is a different function) or if either export is
+  missing, nothing is called, the menus stay as Windows draws them, and the
+  `render` log says so.
+- "Nothing called" was already dark on the test machine. Stock Windows draws
+  an untouched Win32 popup menu light; this machine runs an Insider build
+  with Windhawk, either of which may be why. So Dark was proven here only by
+  switching to Light and back, and **the check on a stock Windows 10 and a
+  stock Windows 11 was not made**.
+- A high-contrast theme was not tried.
+- The settings window (M2) is egui and themes itself; this ADR covers the
+  Win32 menus only.

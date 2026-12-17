@@ -1,16 +1,19 @@
 //! The host's widgets and tray (DESIGN §3): one clock fed by the bus and
 //! the scheduler; the layout arrives later in M1.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::Duration;
 
 use zenith_core::bus::Bus;
+use zenith_core::config::{self, AppTheme, Appearance};
 use zenith_core::provider::Provider;
 use zenith_core::scheduler::Scheduler;
 use zenith_providers::time::{self as time_provider, TimeProvider};
 
+use zenith_platform_win::appearance::{self, MenuTheme};
 use zenith_platform_win::system;
 use zenith_platform_win::tray::{self, Leftover, Tray};
 use zenith_platform_win::widget::{self, WidgetEvent, WidgetOptions, ZOrder};
@@ -37,8 +40,18 @@ pub fn run(data: &Path) -> ExitCode {
             "a previous run's tray window handle is in use again; its icons were left alone"
         ),
     }
+    let config_file = data.join(config::CONFIG_FILE);
+    let appearance = load_appearance(&config_file);
+    let menu_theme = menu_theme(appearance.theme);
+    if !appearance::set_menu_theme(menu_theme) {
+        tracing::warn!(
+            target: "render",
+            "this Windows can't theme popup menus; the menus stay as Windows draws them"
+        );
+    }
+    let (save_theme, saver) = theme_saver(config_file);
     // Lives until the loop ends: dropping it removes the icon.
-    let tray = match Tray::new(ICON_RESOURCE, &record) {
+    let tray = match Tray::new(ICON_RESOURCE, &record, menu_theme) {
         Ok(tray) => Some(tray),
         Err(e) => {
             // The widgets still work; the user is told in the log, and in
@@ -74,6 +87,22 @@ pub fn run(data: &Path) -> ExitCode {
         if let (WidgetEvent::HandedOver, Some(tray)) = (&e, &tray) {
             tray.set_shown(true);
         }
+        if let WidgetEvent::Theme(theme) = &e {
+            if let Some(tray) = &tray {
+                tray.set_theme(*theme);
+            }
+            let theme = match theme {
+                MenuTheme::Dark => AppTheme::Dark,
+                MenuTheme::Light => AppTheme::Light,
+                MenuTheme::System => AppTheme::System,
+            };
+            if save_theme.try_send(theme).is_err() {
+                tracing::error!(
+                    target: "error",
+                    "the theme was not saved: earlier choices are still being written"
+                );
+            }
+        }
         match e {
             // The window can be notified now, so the first sample reaches it.
             WidgetEvent::Ready => {
@@ -96,7 +125,13 @@ pub fn run(data: &Path) -> ExitCode {
         }
         tracing::info!(target: "activity", "clock widget: {e:?}");
     });
-    match widget::run(Box::new(ClockWidget::new(bus)), options, events) {
+    let ran = widget::run(Box::new(ClockWidget::new(bus, appearance)), options, events);
+    // The loop dropped the sender with its events, so the saver writes
+    // what is still queued and ends.
+    if let Some(saver) = saver {
+        let _ = saver.join();
+    }
+    match ran {
         Ok(()) => {
             tracing::info!(target: "activity", "clock widget closed from the tray");
             ExitCode::SUCCESS
@@ -104,6 +139,62 @@ pub fn run(data: &Path) -> ExitCode {
         Err(e) => {
             tracing::error!(target: "error", "clock widget failed: {e}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// `[appearance]` from `config.toml`, or the defaults with the reason logged.
+fn load_appearance(config_file: &Path) -> Appearance {
+    match config::load(config_file) {
+        Ok(loaded) => {
+            for warning in &loaded.warnings {
+                tracing::warn!(target: "config", "{warning}");
+            }
+            loaded.appearance
+        }
+        Err(e) => {
+            tracing::error!(target: "error", "{e}; using the default appearance");
+            Appearance::default()
+        }
+    }
+}
+
+fn menu_theme(theme: AppTheme) -> MenuTheme {
+    match theme {
+        AppTheme::Dark => MenuTheme::Dark,
+        AppTheme::Light => MenuTheme::Light,
+        AppTheme::System => MenuTheme::System,
+    }
+}
+
+/// A thread that writes each theme sent to it into `config_file`, so the
+/// tray menu's click never waits for the disk. Session restore (FEAT-0026)
+/// replaces it with the debounced saver.
+fn theme_saver(
+    config_file: PathBuf,
+) -> (SyncSender<AppTheme>, Option<std::thread::JoinHandle<()>>) {
+    let (tx, rx) = sync_channel::<AppTheme>(8);
+    let saver = std::thread::Builder::new()
+        .name("config-save".into())
+        .spawn(move || {
+            for theme in rx {
+                match config::save_theme(&config_file, theme) {
+                    Ok(()) => tracing::info!(
+                        target: "config",
+                        "saved [appearance] theme = \"{}\"",
+                        theme.as_str()
+                    ),
+                    Err(e) => tracing::error!(target: "error", "the theme was not saved: {e}"),
+                }
+            }
+        });
+    match saver {
+        Ok(handle) => (tx, Some(handle)),
+        Err(e) => {
+            // The receiver is gone with the closure, so every send fails
+            // and is logged where it is made.
+            tracing::error!(target: "error", "the config-save thread could not start: {e}");
+            (tx, None)
         }
     }
 }

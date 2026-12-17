@@ -58,7 +58,7 @@
 | Settings UI | **`egui` / `eframe`** in the separate settings process | Slint (check its licence terms), WinUI through `windows` | Fast to build. Continuous repaint doesn't matter because the process only lives while settings are open. |
 | Tray icon | `tray-icon` + `muda` (menus) | raw `Shell_NotifyIconW` | Maintained and small. |
 | System metrics | `sysinfo` for CPU, RAM, processes and disks. Direct Win32 for network (`GetIfTable2`), battery (`GetSystemPowerStatus`), GPU (PDH counters / DXGI) and audio (Core Audio). | WMI everywhere (slow, heavy) | Low overhead. WMI only where nothing else works. |
-| Config | `serde` + `toml` | JSON, RON | Easy for people to edit, and comments are allowed. |
+| Config | `toml_edit` for `config.toml` (ADR-019, amended 2026-12-17); `serde` + `toml` where a file is only read | JSON, RON | Easy for people to edit, and comments are allowed. `toml_edit` writes one key back without losing the user's comments. |
 | Scripting | **`rhai`** (sandboxed, pure Rust, operation and memory limits) | `mlua` (Lua, faster, but needs a C dependency and more sandbox work), WASM (later) | Safe by default, no FFI, easy to embed. |
 | HTTP | `ureq` (blocking, small) on worker threads | `reqwest` + `tokio` | Avoids pulling a full async runtime into the always-on host. |
 | Feeds | `feed-rs` | — | RSS and Atom parsing. |
@@ -193,14 +193,16 @@ theme.bg            → widget background tint
 theme.font_text / theme.font_display / theme.font_mono → font ids per role (§13.2)
 ```
 
-The order of precedence is: **element style → widget override → skin theme → global user theme**. Thresholds such as `warn_at = 0.75` and `crit_at = 0.9` switch an element to the `warn` or `crit` token automatically.
+The order of precedence is: **element style → widget override → skin theme → global user theme**. Each level sets only the tokens it wants; a token nobody sets comes from the global theme, which is the Zenith Nova palette (§13.1) with its `accent` replaced by the user's accent mode. A skin that sets `accent` in its own theme therefore keeps it whatever the user chose. Thresholds such as `warn_at = 0.75` and `crit_at = 0.9` switch an element to the `warn` or `crit` token automatically: a value at or past `crit_at` draws in `crit`, otherwise one at or past `warn_at` draws in `warn`.
 
-Accent modes:
+Accent modes (`[appearance] accent_mode`, §8.3):
 
-- **Fixed colour.**
-- **Follow the Windows accent colour** (read through `UISettings`, updated live).
-- **Gradient** between two tokens.
-- **Palette cycle**, which gives each series its own colour.
+- **Fixed colour** (the default: `accent`, Zenith Nova's cyan).
+- **Follow the Windows accent colour**: read through `UISettings` and read again when Windows broadcasts `WM_SETTINGCHANGE` for `ImmersiveColorSet`; widgets are redrawn only if the colour is different. If Windows doesn't answer, the fixed accent is used and the `render` log says so.
+- **Gradient** between two tokens (with the skin format, M3).
+- **Palette cycle**, which gives each series its own colour (with the skin format, M3).
+
+**The app theme** (`[appearance] theme`: `dark`, `light` or `system`; dark by default) is separate from the tokens: it themes Zenith's own menus (the tray menu and a widget's right-click menu) and, from M2, the settings window. Widgets keep their skin's palette. It is chosen from the tray's **Theme** submenu and saved to `config.toml` at once; `system` follows Windows' app mode live. How the menus are themed is ADR-025.
 
 ### 4.5 Widget types and instances
 
@@ -327,6 +329,7 @@ DWM system backdrops are not used on widgets: they don't apply to layered window
 - **Tray menu:**
   - Show / Hide all
   - Lock / Unlock all (Unlock once every widget is locked)
+  - Theme ▸ Dark / Light / System (§4.4)
   - Skins ▸ (toggle)
   - Settings…
   - Pause updates
@@ -762,8 +765,8 @@ emoji           = "emoji:noto-color"   # emoji:noto-color | emoji:twemoji | plai
 use_my_fonts_in_every_skin = false
 
 [appearance]
-accent_mode = "windows"        # fixed | windows | gradient | palette
-accent      = "#00E5FF"
+accent_mode = "fixed"          # fixed | windows | gradient | palette (the last two with the skin format, M3)
+accent      = "#00E5FF"        # the accent in fixed mode
 theme       = "dark"           # dark | light | system: Zenith's menus and the settings window; widgets keep their skin's palette
 animations  = true
 

@@ -4,7 +4,7 @@
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
 use crate::text::{Fonts, Line};
-use crate::theme::Theme;
+use crate::theme::{Theme, Token};
 
 /// Text size, padding and corner radius, in DIPs.
 const TEXT_DIP: f32 = 28.0;
@@ -51,8 +51,9 @@ impl ClockRenderer {
         self.static_builds
     }
 
-    /// Draws `text` over the cached panel and returns the frame.
-    pub fn render(&mut self, fonts: &mut Fonts, theme: &Theme, text: &str) -> &Pixmap {
+    /// Draws `text` in the colour of `ink` over the cached panel and returns
+    /// the frame.
+    pub fn render(&mut self, fonts: &mut Fonts, theme: &Theme, text: &str, ink: Token) -> &Pixmap {
         self.frame
             .data_mut()
             .copy_from_slice(self.static_layer.data());
@@ -62,7 +63,7 @@ impl ClockRenderer {
         // Centred; a shorter text (a one-digit hour) stays centred too.
         let x = ((fw - w.min(self.text_width)) / 2.0).round() as i32;
         let y = ((fh - h) / 2.0).round() as i32;
-        fonts.draw(&mut self.line, &mut self.frame, x, y, theme.accent);
+        fonts.draw(&mut self.line, &mut self.frame, x, y, theme.color(ink));
         &self.frame
     }
 
@@ -134,7 +135,7 @@ mod tests {
         let (w, h) = clock.size();
         assert!(w > 100 && h > 30, "{w}x{h}");
         let panel = opaque_pixels(&clock.static_layer);
-        let frame = opaque_pixels(clock.render(&mut fonts, &theme, "12:34:56"));
+        let frame = opaque_pixels(clock.render(&mut fonts, &theme, "12:34:56", Token::Accent));
         assert!(
             frame > panel + 100,
             "text added {} opaque pixels",
@@ -147,10 +148,45 @@ mod tests {
         let mut fonts = Fonts::bundled();
         let theme = Theme::nova();
         let mut clock = ClockRenderer::new(&mut fonts, &theme, 1.0, "00:00:00");
-        let first = clock.render(&mut fonts, &theme, "12:34:56").clone();
-        let second = clock.render(&mut fonts, &theme, "12:34:57").clone();
+        let first = clock
+            .render(&mut fonts, &theme, "12:34:56", Token::Accent)
+            .clone();
+        let second = clock
+            .render(&mut fonts, &theme, "12:34:57", Token::Accent)
+            .clone();
         assert_ne!(first.data(), second.data());
         assert_eq!(clock.static_builds(), 1);
+    }
+
+    #[test]
+    fn the_text_is_drawn_in_the_colour_of_its_token() {
+        let mut fonts = Fonts::bundled();
+        let theme = Theme::nova().with_accent(10, 200, 30);
+        let mut clock = ClockRenderer::new(&mut fonts, &theme, 1.0, "00:00:00");
+        // The pixels the text changed, and the strongest of them.
+        let mut ink = |token| {
+            let panel = clock.static_layer.clone();
+            let frame = clock.render(&mut fonts, &theme, "88:88:88", token).clone();
+            frame
+                .pixels()
+                .iter()
+                .zip(panel.pixels())
+                .filter(|(f, p)| f != p)
+                .map(|(f, _)| (f.red(), f.green(), f.blue()))
+                .max_by_key(|&(r, g, b)| u32::from(r) + u32::from(g) + u32::from(b))
+                .expect("the text changed some pixels")
+        };
+        let near = |got: (u8, u8, u8), want: tiny_skia::Color| {
+            let w = want.to_color_u8();
+            let d = |a: u8, b: u8| (i32::from(a) - i32::from(b)).abs();
+            d(got.0, w.red()) <= 12 && d(got.1, w.green()) <= 12 && d(got.2, w.blue()) <= 12
+        };
+        let accent = ink(Token::Accent);
+        assert!(near(accent, theme.accent), "{accent:?}");
+        let warn = ink(Token::Warn);
+        assert!(near(warn, theme.warn), "{warn:?}");
+        let crit = ink(Token::Crit);
+        assert!(near(crit, theme.crit), "{crit:?}");
     }
 
     #[test]

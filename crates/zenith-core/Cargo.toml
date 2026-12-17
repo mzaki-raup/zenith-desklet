@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 crossbeam-channel = "0.5"
 thiserror = "2.0.21"
+toml_edit = { version = "0.25.22", default-features = false, features = ["parse", "display"] }
 tracing = "0.1.44"
 
 [lints]

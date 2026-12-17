@@ -9,12 +9,14 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use zenith_core::bus::{Bus, WidgetId};
 use zenith_core::clock::{ClockFace, TimeFormat};
+use zenith_core::config::{AccentMode, Appearance, Rgb};
 use zenith_core::snap::{Rect, SnapSettings, snap};
 use zenith_core::value::Value;
 use zenith_log::LocalTime;
+use zenith_platform_win::appearance;
 use zenith_platform_win::system;
 use zenith_platform_win::widget::{Frame, PxRect, Tick, WidgetContent};
-use zenith_render::{ClockRenderer, Fonts, Theme};
+use zenith_render::{ClockRenderer, Fonts, Theme, Thresholds, Token};
 
 /// The one clock's id on the bus, until widget instances (FEAT-0022).
 pub const CLOCK_ID: WidgetId = WidgetId(1);
@@ -22,7 +24,11 @@ pub const CLOCK_ID: WidgetId = WidgetId(1);
 pub struct ClockWidget {
     bus: Arc<Bus>,
     fonts: Fonts,
+    appearance: Appearance,
     theme: Theme,
+    /// On the seconds, as a part of the minute. None are set outside a
+    /// debug run, so the time is drawn in the accent.
+    thresholds: Thresholds,
     face: ClockFace,
     /// The renderer and the DPI it was built for.
     renderer: Option<(u32, ClockRenderer)>,
@@ -30,17 +36,51 @@ pub struct ClockWidget {
 }
 
 impl ClockWidget {
-    pub fn new(bus: Arc<Bus>) -> Self {
+    pub fn new(bus: Arc<Bus>, appearance: Appearance) -> Self {
         Self {
             bus,
             fonts: Fonts::bundled(),
-            theme: Theme::nova(),
+            appearance,
+            theme: global_theme(&appearance),
+            thresholds: debug_thresholds(),
             face: ClockFace::new(windows_time_format()),
             renderer: None,
             // `[snap]` in config.toml once the config model exists (M1).
             snap: SnapSettings::default(),
         }
     }
+}
+
+/// The global theme (DESIGN §4.4): Zenith Nova with the user's accent, the
+/// fixed one or Windows'.
+fn global_theme(appearance: &Appearance) -> Theme {
+    let Rgb(r, g, b) = appearance.accent;
+    let (r, g, b) = match appearance.accent_mode {
+        AccentMode::Fixed => (r, g, b),
+        AccentMode::Windows => appearance::accent_color().unwrap_or_else(|| {
+            tracing::warn!(
+                target: "render",
+                "Windows gave no accent colour; using the fixed accent"
+            );
+            (r, g, b)
+        }),
+    };
+    Theme::nova().with_accent(r, g, b)
+}
+
+/// Debug builds only: `ZENITH_DEBUG_THRESHOLDS=1` puts `warn_at` at second
+/// 20 and `crit_at` at second 40 of each minute, to see the `warn` and
+/// `crit` tokens in the running app before any meter exists.
+fn debug_thresholds() -> Thresholds {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("ZENITH_DEBUG_THRESHOLDS").is_some() {
+        tracing::warn!(target: "render", "debug: the clock warns from second 20 and is critical from second 40");
+        return Thresholds {
+            warn_at: Some(20.0 / 60.0),
+            crit_at: Some(40.0 / 60.0),
+        };
+    }
+    Thresholds::default()
 }
 
 /// Windows' time format, or 24-hour time if Windows doesn't answer.
@@ -71,11 +111,15 @@ impl WidgetContent for ClockWidget {
             self.face.invalidate();
         }
         let placeholder;
+        let mut ink = Token::Accent;
         let text = match self.bus.get(zenith_providers::time::NOW) {
             Some(Value::Time(t)) => {
                 let when =
                     UNIX_EPOCH + Duration::from_millis(u64::try_from(t.unix_ms).unwrap_or(0));
                 let now = LocalTime::new(when, t.offset_minutes);
+                ink = self
+                    .thresholds
+                    .token(now.second as f32 / 60.0, Token::Accent);
                 match self.face.update(now.hour, now.minute, now.second) {
                     Some(text) => text,
                     None => return Tick { frame: None, next },
@@ -103,7 +147,7 @@ impl WidgetContent for ClockWidget {
         let Some((_, renderer)) = self.renderer.as_mut() else {
             return Tick { frame: None, next };
         };
-        let pixmap = renderer.render(&mut self.fonts, &self.theme, text);
+        let pixmap = renderer.render(&mut self.fonts, &self.theme, text, ink);
         Tick {
             frame: Some(Frame {
                 width: pixmap.width(),
@@ -141,5 +185,15 @@ impl WidgetContent for ClockWidget {
         // The widest text may have changed, and with it the size.
         self.renderer = None;
         tracing::info!(target: "activity", "time format changed; clock resized");
+    }
+
+    fn colors_changed(&mut self) {
+        let theme = global_theme(&self.appearance);
+        if theme != self.theme {
+            self.theme = theme;
+            // The static layer is drawn from the theme.
+            self.renderer = None;
+            tracing::info!(target: "activity", "Windows' accent colour changed; clock redrawn");
+        }
     }
 }

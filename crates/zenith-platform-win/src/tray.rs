@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
@@ -18,6 +18,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SM_CXSMICON};
 
+use crate::appearance::MenuTheme;
 use crate::widget::{self, WidgetCommand};
 
 /// The highest icon id looked for. `tray-icon` doesn't say which id it
@@ -27,6 +28,12 @@ const MAX_ICON_ID: u32 = 16;
 const SHOW: &str = "show";
 const LOCK: &str = "lock";
 const EXIT: &str = "exit";
+/// The Theme submenu's items, in the order they are shown.
+const THEMES: [(&str, &str, MenuTheme); 3] = [
+    ("theme-dark", "Dark", MenuTheme::Dark),
+    ("theme-light", "Light", MenuTheme::Light),
+    ("theme-system", "System", MenuTheme::System),
+];
 
 /// Whether the widgets are shown, as the tray last heard; the menu
 /// handler reads it to choose between Show and Hide.
@@ -51,22 +58,30 @@ pub struct Tray {
     _icon: TrayIcon,
     show: MenuItem,
     lock: MenuItem,
+    themes: [CheckMenuItem; 3],
     record: PathBuf,
 }
 
 impl Tray {
     /// Shows the tray icon (the exe's icon resource `resource`) with Hide
-    /// All, Lock All and Exit (each of the first two turns into its opposite), and records it in `record` for the next start.
-    pub fn new(resource: u16, record: &Path) -> Result<Self, TrayError> {
+    /// All, Lock All (each turns into its opposite), a Theme submenu with
+    /// `theme` ticked, and Exit, and records it in `record` for the next
+    /// start.
+    pub fn new(resource: u16, record: &Path, theme: MenuTheme) -> Result<Self, TrayError> {
         // SAFETY: plain metric queries.
         let size = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()) }.max(16) as u32;
         let icon = Icon::from_resource(resource, Some((size, size)))?;
         let show = MenuItem::with_id(SHOW, "Hide All", true, None);
         let lock = MenuItem::with_id(LOCK, "Lock All", true, None);
+        let themes =
+            THEMES.map(|(id, text, t)| CheckMenuItem::with_id(id, text, true, t == theme, None));
+        let theme_menu = Submenu::new("Theme", true);
+        theme_menu.append_items(&[&themes[0], &themes[1], &themes[2]])?;
         let menu = Menu::new();
         menu.append_items(&[
             &show,
             &lock,
+            &theme_menu,
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id(EXIT, "Exit", true, None),
         ])?;
@@ -80,7 +95,10 @@ impl Tray {
                 LOCK if LOCKED.load(Ordering::Relaxed) => WidgetCommand::UnlockAll,
                 LOCK => WidgetCommand::LockAll,
                 EXIT => WidgetCommand::Exit,
-                _ => return,
+                id => match THEMES.iter().find(|(theme_id, ..)| *theme_id == id) {
+                    Some(&(_, _, theme)) => WidgetCommand::Theme(theme),
+                    None => return,
+                },
             };
             // Runs on the UI thread, inside the tray window's message.
             widget::post(command);
@@ -106,6 +124,7 @@ impl Tray {
             _icon: icon,
             show,
             lock,
+            themes,
             record: record.to_path_buf(),
         })
     }
@@ -116,6 +135,14 @@ impl Tray {
         LOCKED.store(locked, Ordering::Relaxed);
         self.lock
             .set_text(if locked { "Unlock All" } else { "Lock All" });
+    }
+
+    /// Ticks `theme` in the Theme submenu and no other. A click ticks or
+    /// unticks the clicked item by itself, so this runs after every choice.
+    pub fn set_theme(&self, theme: MenuTheme) {
+        for (item, (_, _, t)) in self.themes.iter().zip(THEMES) {
+            item.set_checked(t == theme);
+        }
     }
 
     /// Keeps the Show/Hide item in step with the widgets.
