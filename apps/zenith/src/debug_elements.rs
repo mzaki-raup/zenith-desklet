@@ -2,13 +2,14 @@
 //! every element (docs/specs/elements.md §3) in place of the clock, to look
 //! at them on the desktop before widget instances exist (FEAT-0022).
 //! `=transparent` leaves out the panel behind them. The values are made
-//! here from the bus's time, so the meters move once a second.
+//! here from the bus's time, so the meters move once a second, and the
+//! frame clock (DESIGN §13.4) runs while they do.
 
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
-use tiny_skia::Pixmap;
 use zenith_core::bus::Bus;
 use zenith_core::config::Appearance;
 use zenith_core::fonts::{Role, UserFonts};
@@ -17,8 +18,9 @@ use zenith_core::value::{ImageRef, Key, Value};
 use zenith_platform_win::widget::{Frame, PxRect, Tick, WidgetContent};
 use zenith_platform_win::{image, system, widget};
 use zenith_render::{
-    Align, ArcMeter, Area, Bar, Direction, Element, Fit, Fonts, Graph, GraphStyle, Group,
-    Histogram, Image, Kind, Layout, Length, Scene, Text, Theme, Thresholds, Token,
+    Align, Animate, ArcMeter, Area, Bar, ClockEvent, Direction, Ease, Element, Fit, Fonts,
+    FrameClock, Glow, Graph, GraphStyle, Group, Histogram, Image, Kind, Layout, Length, Scene,
+    Text, Theme, Thresholds, Token,
 };
 
 use crate::clock_widget::{global_theme, windows_time_format};
@@ -31,6 +33,8 @@ const PICTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../assets/icon/png/zenithdesklet-256.png"
 );
+/// DESIGN §13.4.
+const FRAMES_PER_SECOND: u32 = 60;
 
 pub struct DebugElements {
     bus: Arc<Bus>,
@@ -41,12 +45,16 @@ pub struct DebugElements {
     locale: Locale,
     /// Without the panel, to see the elements over the wallpaper.
     transparent: bool,
+    /// The user's setting and Windows' "Animation effects", both on.
+    animations: bool,
     /// Filled by the decoding thread.
     picture: Arc<Mutex<Option<Value>>>,
     history: VecDeque<f32>,
     /// The second the history was last added to.
     second: Option<i64>,
-    frame: Option<Pixmap>,
+    /// What the scene's time and the frame clock's are counted from.
+    started: Instant,
+    clock: FrameClock,
 }
 
 /// The debug widget, if the variable asks for it.
@@ -72,10 +80,12 @@ pub fn from_env(
         theme: global_theme(&appearance),
         locale: windows_locale(),
         transparent: mode == "transparent",
+        animations: appearance.animations && system::animations_enabled(),
         picture,
         history: VecDeque::with_capacity(60),
         second: None,
-        frame: None,
+        started: Instant::now(),
+        clock: FrameClock::new(FRAMES_PER_SECOND),
     })
 }
 
@@ -145,12 +155,23 @@ fn elements() -> Element {
         warn_at: Some(1.0 / 3.0),
         crit_at: Some(2.0 / 3.0),
     };
+    // The skin example's (DESIGN §6.4).
+    let glow = Some(Glow {
+        radius: 6.0,
+        strength: 0.6,
+    });
+    let animate = Some(Animate {
+        ease: Ease::OutCubic,
+        ms: 400,
+    });
     let arc = |segments, thickness| {
         Element::new(Kind::Arc(ArcMeter {
             bind: key("debug.part"),
             segments,
             thickness,
             thresholds,
+            glow,
+            animate,
             ..ArcMeter::default()
         }))
     };
@@ -159,6 +180,8 @@ fn elements() -> Element {
             bind: key(bind),
             direction,
             thresholds,
+            glow,
+            animate,
             ..Bar::default()
         }))
     };
@@ -253,8 +276,10 @@ fn elements() -> Element {
                         t.align = Align::End;
                     }),
                     text("Sensor {:.1} \u{00B0}C", "debug.gone", |_| {}),
-                    text("Sunny \u{2600}\u{FE0F} \u{1F600}", "", |t| {
-                        t.align = Align::End
+                    text("Glowing Label", "", |t| {
+                        t.align = Align::End;
+                        t.color = Token::Accent;
+                        t.glow = glow;
                     }),
                 ],
             ),
@@ -267,26 +292,10 @@ fn elements() -> Element {
 }
 
 impl WidgetContent for DebugElements {
-    fn tick(&mut self, dpi: u32, _redraw: bool) -> Tick<'_> {
+    fn tick(&mut self, dpi: u32, redraw: bool) -> Tick<'_> {
         self.bus.take_dirty();
+        let began = self.started.elapsed();
         let scale = dpi as f32 / 96.0;
-        let (width, height) = (
-            (SIZE.0 * scale).round() as u32,
-            (SIZE.1 * scale).round() as u32,
-        );
-        if self
-            .frame
-            .as_ref()
-            .is_none_or(|f| (f.width(), f.height()) != (width, height))
-        {
-            self.frame = Pixmap::new(width, height);
-        }
-        let Some(frame) = self.frame.as_mut() else {
-            return Tick {
-                frame: None,
-                next: None,
-            };
-        };
         let now = self.bus.get(zenith_providers::time::NOW);
         // How far through the minute it is, and a history that grows by
         // one sample a second.
@@ -331,31 +340,50 @@ impl WidgetContent for DebugElements {
                 _ => None,
             }
         };
-        if self.transparent {
-            frame.fill(tiny_skia::Color::TRANSPARENT);
-        } else {
-            // A solid panel: the background token, opaque.
-            let mut panel = self.theme.color(Token::Bg);
-            panel.set_alpha(1.0);
-            frame.fill(panel);
-        }
-        self.scene.draw(
+        // A solid panel is the background token, opaque.
+        let mut background = self.theme.color(Token::Bg);
+        background.set_alpha(if self.transparent { 0.0 } else { 1.0 });
+        let drawn = self.scene.render(
             &mut self.fonts,
             &zenith_render::Frame {
                 theme: &self.theme,
                 locale: &self.locale,
                 values: &values,
                 scale,
+                background,
+                now: began,
+                animations: self.animations,
             },
-            frame,
+            (SIZE.0 * scale).round() as u32,
+            (SIZE.1 * scale).round() as u32,
         );
+        let Some(drawn) = drawn else {
+            return Tick {
+                frame: None,
+                next: None,
+            };
+        };
+        let (next, event) = self
+            .clock
+            .drawn(began, self.started.elapsed(), drawn.animating);
+        match event {
+            Some(ClockEvent::Started) => {
+                tracing::debug!(target: "perf", "debug elements: frame clock started");
+            }
+            Some(ClockEvent::Stopped { frames, ran }) => tracing::info!(
+                target: "perf",
+                "debug elements: frame clock stopped after {frames} frames in {} ms",
+                ran.as_millis()
+            ),
+            None => {}
+        }
         Tick {
-            frame: Some(Frame {
-                width: frame.width(),
-                height: frame.height(),
-                rgba: frame.data(),
+            frame: (redraw || drawn.changed.is_some()).then(|| Frame {
+                width: drawn.pixmap.width(),
+                height: drawn.pixmap.height(),
+                rgba: drawn.pixmap.data(),
             }),
-            next: None,
+            next,
         }
     }
 
@@ -369,5 +397,16 @@ impl WidgetContent for DebugElements {
 
     fn colors_changed(&mut self) {
         self.theme = global_theme(&self.appearance);
+    }
+
+    fn animations_changed(&mut self) {
+        let animations = self.appearance.animations && system::animations_enabled();
+        if animations != self.animations {
+            self.animations = animations;
+            tracing::info!(
+                target: "activity",
+                "animations are {}", if animations { "on" } else { "off" }
+            );
+        }
     }
 }

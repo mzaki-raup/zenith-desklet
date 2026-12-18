@@ -774,7 +774,7 @@ use_my_fonts_in_every_skin = false
 accent_mode = "fixed"          # fixed | windows | gradient | palette (the last two with the skin format, M3)
 accent      = "#00E5FF"        # the accent in fixed mode
 theme       = "dark"           # dark | light | system: Zenith's menus and the settings window; widgets keep their skin's palette
-animations  = true
+animations  = true             # false: meters jump to their values. Windows' "Animation effects" off does the same
 
 [behaviour]
 pause_fullscreen = true
@@ -1164,7 +1164,7 @@ Arabic a skin chooses to show.
 
 ### 13.3 Motifs
 
-- 1–2 px strokes with a soft glow. The glow is a cached blur of the static layer, so it isn't recomputed every frame.
+- 1–2 px strokes with a soft glow. A glow is blurred once and cached, so it isn't recomputed every frame: a label's is part of the static layer, and a meter's is the cached blur of its whole shape, of which each draw shows the share along the lit part ([specs/elements.md](specs/elements.md) §4.10).
 - **Segmented arcs** (gaps every 7.5°) and corner-bracket frames `⌜ ⌝ ⌞ ⌟`.
 - Thin scanline sweep on update. It's subtle and runs at most once per value change.
 - Tabular numerals, so digits don't jitter.
@@ -1172,9 +1172,11 @@ Arabic a skin chooses to show.
 
 ### 13.4 Rendering optimisations that the look relies on
 
-- Each widget has a **static layer** (frame, labels, tick marks, glow) rendered once and cached. It is rebuilt only on resize, theme or DPI change.
+- Each widget has a **static layer** (frame, labels, tick marks, glow) rendered once and cached. It is rebuilt only on resize, theme or DPI change — and when a layout moves one of its parts, which a value growing wider can do.
 - Each **dynamic layer** redraws only the dirty elements' bounding boxes. The cached static layer is composited underneath.
 - Animations run on a shared **frame clock** that starts only while at least one animation is active, capped at 60 fps (30 fps in battery saver).
+
+Built in FEAT-0021 for the elements; how a change is told, what is painted again and when the clock runs are in [specs/elements.md](specs/elements.md) §4.11. Until widgets share one control window (FEAT-0022) the clock belongs to the one widget, and its frames come from the window's timer, which Windows fires on its 15.6 ms tick: about 64 a second in practice, which the owner accepted as the cap (2026-12-18). Battery saver's 30 arrives with the battery provider.
 
 ---
 

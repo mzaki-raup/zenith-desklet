@@ -77,6 +77,10 @@ pub trait WidgetContent {
     /// Windows' colours changed: the accent colour or the app mode. The
     /// next tick draws with whatever the content now reads.
     fn colors_changed(&mut self);
+    /// A Windows setting changed that may be "Animation effects"
+    /// ([`crate::system::animations_enabled`]). Content that never
+    /// animates has nothing to do.
+    fn animations_changed(&mut self) {}
 }
 
 /// Where a widget sits among other windows (DESIGN §5.2 spike 3).
@@ -788,6 +792,16 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
                 STATE.with_borrow_mut(|s| {
                     if let Some(s) = s.as_mut() {
                         s.content.colors_changed();
+                    }
+                });
+                redraw(hwnd, false);
+            }
+            // Anything else may be "Animation effects": the content asks
+            // Windows which, and a meter on its way jumps at this draw.
+            if !matches!(area.as_deref(), Some("intl" | "ImmersiveColorSet")) {
+                STATE.with_borrow_mut(|s| {
+                    if let Some(s) = s.as_mut() {
+                        s.content.animations_changed();
                     }
                 });
                 redraw(hwnd, false);

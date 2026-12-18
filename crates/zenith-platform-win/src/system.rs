@@ -14,6 +14,10 @@ use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
+use windows::Win32::UI::WindowsAndMessaging::{
+    SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+};
+use windows::core::BOOL;
 use windows::core::PCWSTR;
 
 /// `TIME_ZONE_ID_STANDARD` and `TIME_ZONE_ID_DAYLIGHT` from `GetTimeZoneInformation`.
@@ -83,6 +87,23 @@ pub fn time_format() -> Option<(String, String, String)> {
 /// (`d/M/yyyy`, `yyyy-MM-dd`, ...). `None` if Windows doesn't answer.
 pub fn short_date_format() -> Option<String> {
     locale_info(LOCALE_SSHORTDATE)
+}
+
+/// Windows' "Animation effects" setting (Settings, Accessibility, Visual
+/// effects). On if Windows doesn't answer.
+pub fn animations_enabled() -> bool {
+    let mut on = BOOL(1);
+    // SAFETY: this query writes one BOOL through the pointer, which is to
+    // a BOOL that outlives the call.
+    let asked = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut on).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    asked.is_err() || on.as_bool()
 }
 
 /// One text of the user's default locale.

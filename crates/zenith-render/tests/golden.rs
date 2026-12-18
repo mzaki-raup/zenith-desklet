@@ -11,6 +11,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use tiny_skia::Pixmap;
 use zenith_core::fonts::{Role, UserFonts};
@@ -282,19 +283,24 @@ fn render(root: Element, scale: f32) -> Pixmap {
     let mut scene = Scene::new(root, &mut fonts, &UserFonts::default());
     let theme = Theme::nova();
     let locale = Locale::fallback();
-    let mut pixmap = Pixmap::new((W * scale) as u32, (H * scale) as u32).expect("a non-zero size");
-    pixmap.fill(theme.color(Token::Bg));
-    scene.draw(
-        &mut fonts,
-        &Frame {
-            theme: &theme,
-            locale: &locale,
-            values: &value,
-            scale,
-        },
-        &mut pixmap,
-    );
-    pixmap
+    scene
+        .render(
+            &mut fonts,
+            &Frame {
+                theme: &theme,
+                locale: &locale,
+                values: &value,
+                scale,
+                background: theme.color(Token::Bg),
+                now: Duration::ZERO,
+                animations: true,
+            },
+            (W * scale) as u32,
+            (H * scale) as u32,
+        )
+        .expect("a non-zero size")
+        .pixmap
+        .clone()
 }
 
 /// Compares `root` at each scale with its golden; with

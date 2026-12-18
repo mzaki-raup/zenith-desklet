@@ -12,8 +12,7 @@ they draw for each kind of value. It is the shape M3's TOML loader will
 produce, so the names here are the names a skin will use.
 
 Not here: `chart`, `table`, `console`, `map` and `anim` (M3, with the widgets
-that need them); glow, animation and the static/dynamic layer split
-(FEAT-0021); widget types, instances and their windows (FEAT-0022); the
+that need them); widget types, instances and their windows (FEAT-0022); the
 built-in widgets made of these elements (FEAT-0024).
 
 ## 2. User stories
@@ -145,6 +144,52 @@ Any other combination, an unknown spec, a missing key or an unavailable value
 is `--`. Thousands separators, month and day names, and long dates arrive with
 the Calendar (FEAT-0024).
 
+### 4.10 `glow` and `animate`
+
+| Field | On | Meaning |
+|---|---|---|
+| `glow = { radius, strength }` | `bar`, `arc`, and a `text` with no fields | A soft halo reaching `radius` DIPs, `strength` 0–1. |
+| `animate = { ease, ms }` | `bar`, `arc` | A new value is moved to over `ms` milliseconds instead of jumped to. `ease` is `out-cubic` (default) or `linear`. |
+
+- A glow is blurred **once**, when the static layer is drawn (§4.11), never
+  per frame. A label's is part of the static layer. A meter's is the blur of
+  its whole shape, kept as coverage; each draw shows the share of it that
+  lies along the lit part, in the value's colour (so it turns warn and crit
+  with the meter), and it ends in a straight cut at the value's leading
+  edge. A track does not glow, and neither does a text that shows a value,
+  a graph, a histogram or an image (owner, 2026-12-18).
+- A meter's first value appears where it is; only a change moves. A value
+  that changes on the way is headed for from where the meter is. No value
+  is the empty track at once. Colour follows the real value, not the moving
+  one. A segmented ring lights whole segments one after another.
+- With animations off — `[appearance] animations = false`, or Windows'
+  "Animation effects" — every meter jumps, and one on its way is at its
+  value at the next draw.
+
+### 4.11 Layers and the frame clock
+
+DESIGN §13.4, as built in `Scene::render`:
+
+- The **static layer** holds the background, labels (texts with no fields),
+  the tracks of meters, and glow. It is drawn again only when the size, the
+  scale (DPI), the theme or the background changes — and when a layout
+  moves one of its parts, which a value can cause: a number growing wider
+  in a row pushes the label after it. That is a correct picture or a stale
+  one, so it is drawn again and counted (`Scene::static_builds`, `render`
+  log at debug).
+- Everything else is the **dynamic layer**. At each draw every element that
+  shows a value is compared with how it was last painted (value, colour,
+  rectangle). One that differs gets its own rectangle (plus its glow's
+  reach) of the static layer put back and is painted again; so is any other
+  dynamic element that paints inside that rectangle, such as the number in
+  the middle of a ring. Nothing else is touched, and a draw where nothing
+  differs presents nothing.
+- The **frame clock** (`zenith-render::FrameClock`) runs only while a meter
+  is moving: it starts with the draw that begins a move, asks for the next
+  frame a sixtieth of a second after each one began, and stops with the
+  draw on which the last move arrives. Between moves the widget waits for
+  a value, with no timer.
+
 ## 5. Data
 
 None yet. Definitions are built in code until M3's loader; no `config.toml`
@@ -152,8 +197,11 @@ or `layout.toml` key belongs to this area.
 
 ## 6. Threads and idle cost
 
-- Layout and drawing run on the UI thread, only when the widget is dirty.
-  A text is shaped again only when its string changed.
+- Layout and drawing run on the UI thread, only when the widget is dirty or
+  a meter is moving. A text is shaped again only when its string changed,
+  and only the elements that changed are painted (§4.11).
+- A moving meter costs one frame every sixtieth of a second for its `ms`;
+  a blur is never part of a frame.
 - An image file is decoded on a worker thread by
   `zenith-platform-win::image` and reaches the widget as a value. The UI
   thread never decodes.
@@ -184,7 +232,16 @@ this area does not choose files. Nothing is sent anywhere.
   and date patterns the platform read).
 - `zenith-core::value`: `Value::Image(Arc<ImageRef>)`.
 - `zenith-render::element`: the definitions, `layout`, and `Scene`, which
-  owns the shaped texts and draws a tree onto a pixmap at a scale.
+  owns the shaped texts, the two layers and the glow masks, and returns the
+  picture, the rectangle it painted again and whether a meter is moving.
+  A glow is three box blurs of the shape's coverage, scaled by `strength`
+  and a fixed gain.
+- `zenith-render::frame_clock`: `FrameClock`, told when each draw began and
+  ended; it keeps no timer of its own, the window's timer is set from its
+  answer.
+- `zenith-platform-win::system::animations_enabled`
+  (`SPI_GETCLIENTAREAANIMATION`); any other `WM_SETTINGCHANGE` asks the
+  content to read it again.
 - `zenith-platform-win::image`: decode through WIC (`IWICImagingFactory`,
   converted to 32-bit premultiplied RGBA), returning plain pixels that the
   caller wraps in a `Value::Image`. No new crate and no new `windows`
@@ -202,7 +259,26 @@ this area does not choose files. Nothing is sent anywhere.
 
 ## What is implemented (2026-12-18)
 
-FEAT-0020: everything above.
+FEAT-0020: §4.1–§4.9. FEAT-0021: §4.10 and §4.11.
+
+- FEAT-0021, tested: a value change does not draw the static layer again
+  and a new scale, theme, background or size does; only the changed
+  element's rectangle is painted; a picture drawn in steps equals the one
+  drawn at once (with overlapping, glowing elements); a move's start,
+  middle, arrival, change of target and both eases; animations off; a
+  bar's and a ring's glow lies along the lit part only; a label's glow is
+  drawn once; the frame clock starts, stops with the last move and never
+  asks for a frame sooner than its rate.
+- FEAT-0021, seen in the running app (debug build, 100 %): glow around the
+  lit parts and a label; meters moving once a second; the `perf` log's
+  "frame clock stopped after 26 frames in 403 ms" each second, and no such
+  line with `animations = false`.
+- FEAT-0021, accepted by the owner (2026-12-18) in place of 60: the window's timer is Windows' `SetTimer`,
+  which fires on the system's 15.6 ms tick, so the clock's 16.7 ms wait
+  comes out at about 64 frames a second, not 60 (measured: 26 frames in
+  403–418 ms). Asking for less gives 32.
+- FEAT-0021: the 30 fps of battery saver is not built (no battery state
+  before FEAT-0023).
 
 - Tested: the formatter; each element's geometry, colours, thresholds and
   no-value form; the three layouts; ellipsis; that an unchanged text is not

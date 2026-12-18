@@ -4,13 +4,15 @@
 
 pub mod clock;
 mod element;
+mod frame_clock;
 pub mod text;
 pub mod theme;
 
 pub use clock::ClockRenderer;
 pub use element::{
-    Align, ArcMeter, Area, Bar, Direction, Element, Fit, Frame, Graph, GraphStyle, Group,
-    Histogram, Image, Kind, Layout, Length, Scene, Text,
+    Align, Animate, ArcMeter, Area, Bar, Direction, Drawn, Ease, Element, Fit, Frame, Glow, Graph,
+    GraphStyle, Group, Histogram, Image, Kind, Layout, Length, Scene, Text,
 };
+pub use frame_clock::{ClockEvent, FrameClock};
 pub use text::{Face, FontNotice, Fonts, Line, LocateSystemFont};
 pub use theme::{Overrides, Theme, Thresholds, Token};

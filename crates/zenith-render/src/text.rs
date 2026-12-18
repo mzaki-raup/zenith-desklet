@@ -408,7 +408,7 @@ impl Line {
 }
 
 /// `src` (straight alpha) over a premultiplied `dst`.
-fn over(
+pub(crate) fn over(
     dst: tiny_skia::PremultipliedColorU8,
     r: u8,
     g: u8,

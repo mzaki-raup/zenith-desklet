@@ -69,15 +69,18 @@ pub struct Appearance {
     /// The accent in fixed mode.
     pub accent: Rgb,
     pub theme: AppTheme,
+    /// Off, and meters jump to their values instead of moving there.
+    pub animations: bool,
 }
 
 impl Default for Appearance {
-    /// Zenith Nova's cyan, fixed, and the dark app theme.
+    /// Zenith Nova's cyan, fixed, the dark app theme, and animations on.
     fn default() -> Self {
         Self {
             accent_mode: AccentMode::Fixed,
             accent: Rgb(0x00, 0xE5, 0xFF),
             theme: AppTheme::Dark,
+            animations: true,
         }
     }
 }
@@ -202,6 +205,12 @@ fn read_appearance(
                 item,
                 "theme is not dark, light or system; using dark".into(),
             ),
+        }
+    }
+    if let Some(item) = table.get("animations") {
+        match item.as_bool() {
+            Some(on) => appearance.animations = on,
+            None => warn(item, "animations is not true or false; using true".into()),
         }
     }
     appearance
@@ -380,6 +389,7 @@ mod tests {
                 accent_mode: AccentMode::Fixed,
                 accent: Rgb(0x00, 0xE5, 0xFF),
                 theme: AppTheme::Dark,
+                animations: true,
             }
         );
         assert!(loaded.warnings.is_empty());
@@ -392,7 +402,7 @@ mod tests {
     fn appearance_is_read() {
         let loaded = load_text(
             "read",
-            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\ntheme = \"system\"\n",
+            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\ntheme = \"system\"\nanimations = false\n",
         )
         .unwrap();
         assert_eq!(
@@ -401,6 +411,7 @@ mod tests {
                 accent_mode: AccentMode::Windows,
                 accent: Rgb(0xFF, 0xB0, 0x20),
                 theme: AppTheme::System,
+                animations: false,
             }
         );
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
@@ -410,14 +421,15 @@ mod tests {
     fn a_value_that_cannot_be_used_is_its_default_and_a_warning_with_its_line() {
         let loaded = load_text(
             "bad-values",
-            "# mine\n[appearance]\naccent_mode = \"gradient\"\naccent = \"cyan\"\ntheme = 3\n",
+            "# mine\n[appearance]\naccent_mode = \"gradient\"\naccent = \"cyan\"\ntheme = 3\nanimations = \"no\"\n",
         )
         .unwrap();
         assert_eq!(loaded.appearance, Appearance::default());
-        assert_eq!(loaded.warnings.len(), 3, "{:?}", loaded.warnings);
+        assert_eq!(loaded.warnings.len(), 4, "{:?}", loaded.warnings);
         assert!(loaded.warnings[0].starts_with("config.toml, line 3: [appearance] accent_mode"));
         assert!(loaded.warnings[1].starts_with("config.toml, line 4: [appearance] accent"));
         assert!(loaded.warnings[2].starts_with("config.toml, line 5: [appearance] theme"));
+        assert!(loaded.warnings[3].starts_with("config.toml, line 6: [appearance] animations"));
     }
 
     #[test]

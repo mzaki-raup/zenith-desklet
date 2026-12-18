@@ -466,15 +466,26 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - Not checked: 150 % and 200 % scaling and a second monitor in the running app (the goldens cover the drawing at 1.5 and 2.0). The Opus advisor was not available and `/review` was not run.
 
 ### FEAT-0021 · Static and dynamic layers, and the frame clock
-- **State:** Pending · **Spec:** docs/DESIGN.md §13.4, ui.md (Redraw cost) · **Milestone:** M1
+- **State:** Completed · **Spec:** docs/DESIGN.md §13.4, docs/specs/elements.md §4.10–§4.11, ui.md (Redraw cost) · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0020
-- [ ] Static layer (frame, labels, ticks, glow) cached and rebuilt only on resize, theme or DPI change; the dynamic layer redraws only dirty elements' bounds
-- [ ] Frame clock runs only while an animation is active, capped at 60 fps; stops otherwise; the Windows "Show animations" setting turns animations off
-- [ ] Test: a value change does not rebuild the static layer; the frame clock stops when the last animation ends
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — idle CPU with a value-only widget; an animation starts and stops the clock (perf log)
-- [ ] Docs: DESIGN §13.4 · CHANGELOG · CHECKLIST
+- [x] Static layer (frame, labels, ticks, glow) cached and rebuilt only on resize, theme or DPI change; the dynamic layer redraws only dirty elements' bounds
+- [x] Frame clock runs only while an animation is active, capped at 60 fps; stops otherwise; the Windows "Show animations" setting turns animations off
+- [x] Test: a value change does not rebuild the static layer; the frame clock stops when the last animation ends
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — idle CPU with a value-only widget; an animation starts and stops the clock (perf log)
+- [x] Docs: DESIGN §13.4 · CHANGELOG · CHECKLIST
+- **Notes:**
+  - Owner, 2026-12-18: a meter's lit part glows too, from a cached blur of its whole shape shown along the lit part; changing texts, graphs and tracks don't glow. DESIGN §13.3 was reworded. `.claude/rules/ui.md` still says "glow is a cached blur of the static layer"; it was left for the owner.
+  - Built in `zenith-render`: `Scene::render` (the two layers, dirty rectangles, moves, glow masks), `FrameClock`; `glow` and `animate` on the definitions (DESIGN §6.4's names). `[appearance] animations` is read; `zenith-platform-win::system::animations_enabled` reads Windows' setting and any other `WM_SETTINGCHANGE` re-reads it.
+  - The static layer is also drawn again when a layout moves one of its parts (a wider number pushing a label). DESIGN §13.4 says so now; there is a test for it.
+  - A lit ring is painted over its track now, which changed 0.7–1.3 % of the arc goldens' pixels, all on the edges of lit segments. The difference picture was looked at and the three arc goldens redrawn. `Scene::draw` became `Scene::render`, so the FEAT-0020 test "drawing goes over what is there" became "the background is under everything", with the same assertions.
+  - Gate, 2026-12-18: fmt, clippy `-D warnings`, 208 tests, `cargo deny check`, `--self-test`, all by exit code.
+  - App (debug build, `--host --data-dir ./tmp-data`, `ZENITH_DEBUG_ELEMENTS=1`, 40 s each): with animations on, the `perf` log has "frame clock stopped after 26 frames in 403 ms" once a second (402–418 ms) and nothing between; 1,219 ms of CPU, 3.05 % of one core. With `animations = false`: no frame-clock line, 344 ms of CPU, 0.86 % of one core, with twelve values changing every second. Both are a debug build's figures (the debug widget doesn't exist in a release build), so they say the clock stops, not what the budget is. Glow seen around both rings, three bars and a label.
+  - The cap: the clock asks for a frame every sixtieth of a second, but the window's `SetTimer` fires on Windows' 15.6 ms tick, so frames come at about 64 a second (26 in 403 ms). Owner, 2026-12-18: 64 is accepted; no finer timer. DESIGN §13.4 says so.
+  - Windows' setting, switched by the owner while the debug widget ran (2026-12-18, "Animate controls and elements inside windows" in Performance Options): off at 21:13:05, the `activity` log has "animations are off", the last frame-clock line is 21:13:05.428 with none in the next two minutes, and the owner saw the meters jump once a second; on again at 21:15:33, "animations are on" and the once-a-second frame-clock lines came back. No restart either way. 156 ms of CPU in 10 s while off (debug build).
+  - Not built: battery saver's 30 fps (no battery state before FEAT-0023); a clock shared between widgets (one widget until FEAT-0022); presenting only the changed rectangle (the whole picture is still handed to `UpdateLayeredWindow`). The `animation` log category is FEAT-0029; the clock's line is in `perf` until then.
+  - Not checked: 150 % and 200 % and a second monitor in the running app; the transparent background by eye. The Opus advisor was not available and `/review` was not run.
 
 ### FEAT-0022 · Widget types and instances, and one control window for many widgets
 - **State:** Pending · **Spec:** docs/DESIGN.md §4.5 · **Milestone:** M1

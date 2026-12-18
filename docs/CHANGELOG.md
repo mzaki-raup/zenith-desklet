@@ -10,6 +10,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Static and dynamic layers: labels, meter tracks and glow are drawn once and kept; a value change paints only the elements that changed, each over its own piece of the kept layer, and a draw where nothing changed presents nothing (FEAT-0021, docs/specs/elements.md §4.11)
+- Meters can move to a new value (`animate = { ease, ms }` on `bar` and `arc`), driven by a frame clock that runs only while something moves and stops when the last move arrives (FEAT-0021)
+- Glow (`glow = { radius, strength }`) on bars, rings and labels, blurred once and cached; a meter's glow follows its lit part and takes the value's colour (FEAT-0021)
+- `[appearance] animations = false` and Windows' "Animation effects" setting both make meters jump instead of move (FEAT-0021)
+- Changed: a lit ring is now painted over its track, so the edges of lit segments differ by a shade; the three arc golden images were redrawn (FEAT-0021)
+- Changed: DESIGN §13.3 and §13.4 say what the static layer and a glow are as built: a meter's lit part glows from a cached blur, and a layout that moves a label redraws the static layer (FEAT-0021)
 - Elements: `text`, `bar`, `arc`, `graph`, `histogram`, `image` and `group` (absolute, row, column and grid layout) are drawn by `zenith-render` from a definition, the theme and the values of the keys they bind; a missing or unavailable value draws `--` or the empty track, never a stale number (FEAT-0020, docs/specs/elements.md)
 - One formatter for every text: `{key:spec}` with decimals, `bytes`, `rate`, `duration`, `time` and `date` (Windows' own time format and short date), and tabular digits for any text that shows a value (FEAT-0020, ADR-026)
 - Image files are decoded by Windows (WIC) off the UI thread: PNG, JPEG, BMP, GIF and ICO by their first bytes, at most 20 MB and 4096 × 4096 pixels (FEAT-0020, ADR-026)

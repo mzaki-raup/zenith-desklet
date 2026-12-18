@@ -4,6 +4,7 @@
 //! nothing else.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use tiny_skia::{
     FillRule, FilterQuality, LineCap, LineJoin, Paint, PathBuilder, Pattern, Pixmap, PixmapRef,
@@ -14,7 +15,7 @@ use zenith_core::format::{Format, FormatError, Locale};
 use zenith_core::value::{ImageRef, Key, Value};
 
 use crate::clock::rounded_rect;
-use crate::text::{Face, Fonts, Line};
+use crate::text::{Face, Fonts, Line, over};
 use crate::theme::{Theme, Thresholds, Token};
 
 /// A distance: device-independent pixels, or a part of the parent's width
@@ -111,6 +112,41 @@ pub enum Align {
     End,
 }
 
+/// A soft halo around an element (DESIGN §13.3). It is blurred once and
+/// kept: around a label as it is, around a meter under its lit part only.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glow {
+    /// How far it reaches, in DIPs.
+    pub radius: f32,
+    /// 0 is none, 1 the strongest.
+    pub strength: f32,
+}
+
+/// How a move is spread over its time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ease {
+    Linear,
+    /// Fast at first, slowing into the new value.
+    #[default]
+    OutCubic,
+}
+
+impl Ease {
+    fn at(self, t: f32) -> f32 {
+        match self {
+            Self::Linear => t,
+            Self::OutCubic => 1.0 - (1.0 - t).powi(3),
+        }
+    }
+}
+
+/// A meter moves to a new value over `ms` instead of jumping to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Animate {
+    pub ease: Ease,
+    pub ms: u32,
+}
+
 /// A formatted string.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Text {
@@ -125,6 +161,8 @@ pub struct Text {
     pub align: Align,
     pub color: Token,
     pub thresholds: Thresholds,
+    /// Only a text without fields glows: it never changes.
+    pub glow: Option<Glow>,
 }
 
 impl Text {
@@ -139,6 +177,7 @@ impl Text {
             align: Align::Start,
             color: Token::Text,
             thresholds: Thresholds::default(),
+            glow: None,
         })
     }
 }
@@ -166,6 +205,8 @@ pub struct Bar {
     pub radius: Option<f32>,
     pub color: Token,
     pub thresholds: Thresholds,
+    pub glow: Option<Glow>,
+    pub animate: Option<Animate>,
 }
 
 impl Default for Bar {
@@ -178,6 +219,8 @@ impl Default for Bar {
             radius: None,
             color: Token::Accent,
             thresholds: Thresholds::default(),
+            glow: None,
+            animate: None,
         }
     }
 }
@@ -197,6 +240,8 @@ pub struct ArcMeter {
     pub segments: u32,
     pub color: Token,
     pub thresholds: Thresholds,
+    pub glow: Option<Glow>,
+    pub animate: Option<Animate>,
 }
 
 impl Default for ArcMeter {
@@ -211,6 +256,8 @@ impl Default for ArcMeter {
             segments: 0,
             color: Token::Accent,
             thresholds: Thresholds::default(),
+            glow: None,
+            animate: None,
         }
     }
 }
@@ -322,6 +369,13 @@ pub struct Frame<'a> {
     pub locale: &'a Locale,
     pub values: &'a dyn Fn(&str) -> Option<Value>,
     pub scale: f32,
+    /// What is under everything; clear for nothing.
+    pub background: tiny_skia::Color,
+    /// The time since any fixed moment: what a moving meter goes by.
+    pub now: Duration,
+    /// Off, and a meter jumps to its value (the user's setting, or
+    /// Windows' "Show animations").
+    pub animations: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -339,6 +393,38 @@ struct Node {
     text: Option<TextState>,
     tinted: Option<Tinted>,
     children: Vec<Node>,
+    /// Where and how it was last painted: what a change is told by.
+    painted: Option<(Px, Shown)>,
+    /// Where its part of the static layer was drawn.
+    static_rect: Option<Px>,
+    /// The part of its range a meter shows now, and the move it is making.
+    part: Option<f32>,
+    tween: Option<Tween>,
+    glow: Option<GlowMask>,
+}
+
+/// How an element that shows a value looks. Two that are equal paint the
+/// same pixels in the same rectangle.
+#[derive(Clone, PartialEq)]
+enum Shown {
+    Meter { part: Option<f32>, token: Token },
+    Text { changes: u32, token: Token },
+    Value(Option<Value>),
+}
+
+/// A meter on its way from one part of its range to another.
+struct Tween {
+    from: f32,
+    to: f32,
+    start: Duration,
+}
+
+/// The blurred shape of a whole meter, as coverage, placed in the scene.
+struct GlowMask {
+    x: i32,
+    y: i32,
+    w: u32,
+    alpha: Vec<u8>,
 }
 
 struct TextState {
@@ -355,6 +441,8 @@ struct TextState {
     fitted: Option<f32>,
     drawn_width: f32,
     scratch: String,
+    /// Raised each time the string is shaped again.
+    changes: u32,
 }
 
 /// A picture redrawn in one colour, kept until either changes.
@@ -364,11 +452,86 @@ struct Tinted {
     pixmap: Pixmap,
 }
 
-/// A tree of elements, ready to draw. It keeps the shaped texts, so a
-/// text is shaped again only when its string changes.
+/// A rectangle of whole pixels inside the scene.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Bounds {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+impl Bounds {
+    /// `rect` and `pad` pixels around it, as far as the scene reaches.
+    fn of(rect: Px, pad: i32, width: u32, height: u32) -> Self {
+        Self {
+            left: (rect.x.floor() as i32 - pad).max(0),
+            top: (rect.y.floor() as i32 - pad).max(0),
+            right: ((rect.x + rect.w).ceil() as i32 + pad).min(width as i32),
+            bottom: ((rect.y + rect.h).ceil() as i32 + pad).min(height as i32),
+        }
+    }
+
+    fn is_empty(self) -> bool {
+        self.right <= self.left || self.bottom <= self.top
+    }
+
+    fn touches(self, other: Self) -> bool {
+        !self.is_empty()
+            && !other.is_empty()
+            && self.left < other.right
+            && other.left < self.right
+            && self.top < other.bottom
+            && other.top < self.bottom
+    }
+
+    fn join(self, other: Self) -> Self {
+        Self {
+            left: self.left.min(other.left),
+            top: self.top.min(other.top),
+            right: self.right.max(other.right),
+            bottom: self.bottom.max(other.bottom),
+        }
+    }
+}
+
+/// An element that shows a value: where it paints, and whether it must.
+struct Leaf {
+    bounds: Bounds,
+    dirty: bool,
+}
+
+/// The two pictures a scene keeps (DESIGN §13.4).
+struct Layers {
+    /// The background and everything that never changes with a value:
+    /// labels, tracks and their glow.
+    statics: Pixmap,
+    /// `statics` with the values drawn over it: what is shown.
+    frame: Pixmap,
+    scale: f32,
+    theme: Theme,
+    background: tiny_skia::ColorU8,
+}
+
+/// What [`Scene::render`] made.
+pub struct Drawn<'a> {
+    pub pixmap: &'a Pixmap,
+    /// The rectangle (x, y, width, height) holding every pixel that was
+    /// drawn again; `None` when the picture is as it was.
+    pub changed: Option<(u32, u32, u32, u32)>,
+    /// A meter is still moving: draw again at the next frame.
+    pub animating: bool,
+}
+
+/// A tree of elements, ready to draw. It keeps the shaped texts, the
+/// static layer and the picture it last drew, so a draw shapes and paints
+/// only what changed.
 pub struct Scene {
     root: Element,
     node: Node,
+    layers: Option<Layers>,
+    static_builds: u32,
+    leaves: Vec<Leaf>,
 }
 
 impl Scene {
@@ -376,7 +539,13 @@ impl Scene {
     /// element's own font, then the user's for the role).
     pub fn new(root: Element, fonts: &mut Fonts, user_fonts: &UserFonts) -> Self {
         let node = build(&root, fonts, user_fonts);
-        Self { root, node }
+        Self {
+            root,
+            node,
+            layers: None,
+            static_builds: 0,
+            leaves: Vec::new(),
+        }
     }
 
     /// Every key the scene shows, each once: what its widget subscribes to.
@@ -388,18 +557,116 @@ impl Scene {
         keys
     }
 
-    /// Draws the tree over what `pixmap` holds, the root filling it.
-    pub fn draw(&mut self, fonts: &mut Fonts, frame: &Frame<'_>, pixmap: &mut Pixmap) {
+    /// How many times the static layer has been drawn. A value changing
+    /// must not raise it.
+    pub fn static_builds(&self) -> u32 {
+        self.static_builds
+    }
+
+    /// Draws the tree, the root filling `width` by `height` pixels, and
+    /// returns the picture. The static layer is drawn again only when the
+    /// size, the scale, the theme or the background changed, or a layout
+    /// moved a part of it; otherwise only the elements whose look changed
+    /// are painted, each over its own piece of the static layer. `None`
+    /// when there is no memory for a picture that size.
+    pub fn render(
+        &mut self,
+        fonts: &mut Fonts,
+        frame: &Frame<'_>,
+        width: u32,
+        height: u32,
+    ) -> Option<Drawn<'_>> {
         prepare(&self.root, &mut self.node, fonts, frame);
         let all = Px {
             x: 0.0,
             y: 0.0,
-            w: pixmap.width() as f32,
-            h: pixmap.height() as f32,
+            w: width as f32,
+            h: height as f32,
         };
         let rect = place(&self.root, &self.node, all, frame.scale);
         layout(&self.root, &mut self.node, rect, frame.scale);
-        paint(&self.root, &mut self.node, fonts, frame, pixmap);
+        let background = frame.background.to_color_u8();
+        let fits = |l: &Layers| l.frame.width() == width && l.frame.height() == height;
+        let fresh = self.layers.as_ref().is_some_and(|l| {
+            fits(l)
+                && l.scale == frame.scale
+                && l.theme == *frame.theme
+                && l.background == background
+        }) && !static_moved(&self.root, &self.node);
+        if !fresh {
+            let (mut statics, shown) = match self.layers.take().filter(fits) {
+                Some(layers) => (layers.statics, layers.frame),
+                None => (Pixmap::new(width, height)?, Pixmap::new(width, height)?),
+            };
+            statics.fill(frame.background);
+            paint_static(&self.root, &mut self.node, fonts, frame, &mut statics);
+            self.static_builds += 1;
+            tracing::debug!(
+                target: "render",
+                "static layer drawn, {width}x{height} at scale {}", frame.scale
+            );
+            self.layers = Some(Layers {
+                statics,
+                frame: shown,
+                scale: frame.scale,
+                theme: *frame.theme,
+                background,
+            });
+        }
+        self.leaves.clear();
+        let mut animating = false;
+        update(
+            &self.root,
+            &mut self.node,
+            frame,
+            (width, height),
+            &mut self.leaves,
+            &mut animating,
+        );
+        let layers = self.layers.as_mut()?;
+        let changed = if fresh {
+            spread(&mut self.leaves);
+            let mut changed: Option<Bounds> = None;
+            for leaf in self.leaves.iter().filter(|leaf| leaf.dirty) {
+                restore(&layers.statics, &mut layers.frame, leaf.bounds);
+                if !leaf.bounds.is_empty() {
+                    changed = Some(changed.map_or(leaf.bounds, |c| c.join(leaf.bounds)));
+                }
+            }
+            changed
+        } else {
+            layers
+                .frame
+                .data_mut()
+                .copy_from_slice(layers.statics.data());
+            for leaf in &mut self.leaves {
+                leaf.dirty = true;
+            }
+            Some(Bounds::of(all, 0, width, height))
+        };
+        if changed.is_some() {
+            paint_dynamic(
+                &self.root,
+                &mut self.node,
+                fonts,
+                frame,
+                &mut layers.frame,
+                &self.leaves,
+                &mut 0,
+            );
+        }
+        Some(Drawn {
+            pixmap: &layers.frame,
+            changed: changed.map(|c| {
+                (
+                    c.left as u32,
+                    c.top as u32,
+                    (c.right - c.left) as u32,
+                    (c.bottom - c.top) as u32,
+                )
+            }),
+            animating,
+        })
     }
 }
 
@@ -418,6 +685,7 @@ fn build(element: &Element, fonts: &mut Fonts, user_fonts: &UserFonts) -> Node {
                 fitted: None,
                 drawn_width: 0.0,
                 scratch: String::new(),
+                changes: 0,
             });
         }
         Kind::Group(group) => {
@@ -490,6 +758,7 @@ fn prepare(element: &Element, node: &mut Node, fonts: &mut Fonts, frame: &Frame<
             };
             state.natural = fonts.measure(line);
             state.drawn_width = state.natural.0;
+            state.changes = state.changes.wrapping_add(1);
             std::mem::swap(&mut state.full, &mut state.scratch);
         }
         Kind::Group(group) => {
@@ -617,7 +886,27 @@ fn layout(element: &Element, node: &mut Node, rect: Px, scale: f32) {
     }
 }
 
-fn paint(
+/// A text that shows no value: drawn once, into the static layer.
+fn is_label(element: &Element) -> bool {
+    matches!(&element.kind, Kind::Text(text) if !text.format.has_fields())
+}
+
+/// A part of the static layer is not where it was drawn.
+fn static_moved(element: &Element, node: &Node) -> bool {
+    match &element.kind {
+        Kind::Group(group) => group
+            .children
+            .iter()
+            .zip(&node.children)
+            .any(|(child, node)| static_moved(child, node)),
+        Kind::Bar(_) | Kind::Arc(_) => node.static_rect != Some(node.rect),
+        _ => is_label(element) && node.static_rect != Some(node.rect),
+    }
+}
+
+/// Draws what never changes with a value: labels, the tracks of meters,
+/// and the glow of both (a meter's is kept for its lit part to show).
+fn paint_static(
     element: &Element,
     node: &mut Node,
     fonts: &mut Fonts,
@@ -625,31 +914,432 @@ fn paint(
     pixmap: &mut Pixmap,
 ) {
     let rect = node.rect;
-    if rect.w <= 0.0 || rect.h <= 0.0 {
-        return;
-    }
-    let value = |bind: &Option<Key>| bind.as_deref().and_then(frame.values);
+    let room = rect.w > 0.0 && rect.h > 0.0;
+    // A glow is made from a shape's coverage alone, so the shape is drawn
+    // whole: in the element's own colour, opaque.
+    let whole = |token: Token| {
+        let mut ink = frame.theme.color(token);
+        ink.set_alpha(1.0);
+        ink
+    };
     match &element.kind {
-        Kind::Text(text) => {
-            if let Some(state) = node.text.as_mut() {
-                paint_text(text, state, rect, fonts, frame, pixmap);
-            }
-        }
-        Kind::Bar(bar) => paint_bar(bar, value(&bar.bind), rect, frame, pixmap),
-        Kind::Arc(arc) => paint_arc(arc, value(&arc.bind), rect, frame, pixmap),
-        Kind::Graph(graph) => paint_graph(graph, value(&graph.bind), rect, frame, pixmap),
-        Kind::Histogram(histogram) => {
-            paint_histogram(histogram, value(&histogram.bind), rect, frame, pixmap);
-        }
-        Kind::Image(image) => {
-            if let Some(Value::Image(picture)) = value(&image.bind) {
-                paint_image(image, &picture, &mut node.tinted, rect, frame, pixmap);
-            }
-        }
         Kind::Group(group) => {
             for (child, node) in group.children.iter().zip(&mut node.children) {
-                paint(child, node, fonts, frame, pixmap);
+                paint_static(child, node, fonts, frame, pixmap);
             }
+        }
+        Kind::Text(text) if is_label(element) => {
+            node.static_rect = Some(rect);
+            let Some(state) = node.text.as_mut().filter(|_| room) else {
+                return;
+            };
+            let color = frame.theme.color(text_token(text, state, frame));
+            let halo = text.glow.and_then(|glow| {
+                glow_mask(rect, glow, frame.scale, |shape, at| {
+                    paint_text(text, state, at, fonts, whole(text.color), shape);
+                })
+            });
+            if let Some(halo) = halo {
+                paint_glow(&halo, pixmap, color, |_, _| true);
+            }
+            paint_text(text, state, rect, fonts, color, pixmap);
+        }
+        Kind::Bar(bar) => {
+            node.static_rect = Some(rect);
+            node.glow = None;
+            if !room {
+                return;
+            }
+            let track = frame.theme.color(Token::PanelLine);
+            paint_bar_fill(bar, rect, rect, frame.scale, track, pixmap);
+            node.glow = bar.glow.and_then(|glow| {
+                glow_mask(rect, glow, frame.scale, |shape, at| {
+                    paint_bar_fill(bar, at, at, frame.scale, whole(bar.color), shape);
+                })
+            });
+        }
+        Kind::Arc(arc) => {
+            node.static_rect = Some(rect);
+            node.glow = None;
+            if !room {
+                return;
+            }
+            let track = frame.theme.color(Token::PanelLine);
+            stroke_arc(arc, None, rect, frame.scale, track, pixmap);
+            node.glow = arc.glow.and_then(|glow| {
+                glow_mask(rect, glow, frame.scale, |shape, at| {
+                    stroke_arc(arc, Some(1.0), at, frame.scale, whole(arc.color), shape);
+                })
+            });
+        }
+        _ => {}
+    }
+}
+
+/// The part of its range a meter shows at this frame: its value's, or
+/// somewhere on the way there while it moves.
+fn displayed(
+    node: &mut Node,
+    target: Option<f32>,
+    animate: Option<Animate>,
+    frame: &Frame<'_>,
+) -> Option<f32> {
+    let Some(target) = target else {
+        node.tween = None;
+        node.part = None;
+        return None;
+    };
+    let animate = animate.filter(|a| frame.animations && a.ms > 0);
+    match (animate, node.part) {
+        // A first value appears where it is; only a change moves.
+        (Some(_), Some(from)) => {
+            let heading = node.tween.as_ref().map_or(from, |tween| tween.to);
+            if heading != target {
+                node.tween = Some(Tween {
+                    from,
+                    to: target,
+                    start: frame.now,
+                });
+            }
+        }
+        _ => node.tween = None,
+    }
+    let part = match (&node.tween, animate) {
+        (Some(tween), Some(animate)) => {
+            let t =
+                frame.now.saturating_sub(tween.start).as_secs_f32() * 1000.0 / animate.ms as f32;
+            if t >= 1.0 {
+                node.tween = None;
+                target
+            } else {
+                tween.from + (tween.to - tween.from) * animate.ease.at(t)
+            }
+        }
+        _ => target,
+    };
+    node.part = Some(part);
+    Some(part)
+}
+
+/// Works out how every element that shows a value looks at this frame,
+/// and lists each with whether that differs from what was painted.
+fn update(
+    element: &Element,
+    node: &mut Node,
+    frame: &Frame<'_>,
+    size: (u32, u32),
+    leaves: &mut Vec<Leaf>,
+    animating: &mut bool,
+) {
+    let value = |bind: &Option<Key>| bind.as_deref().and_then(frame.values);
+    let (shown, pad) = match &element.kind {
+        Kind::Group(group) => {
+            for (child, node) in group.children.iter().zip(&mut node.children) {
+                update(child, node, frame, size, leaves, animating);
+            }
+            return;
+        }
+        Kind::Text(text) => {
+            if is_label(element) {
+                return;
+            }
+            let (changes, token) = node.text.as_ref().map_or((0, text.color), |state| {
+                (state.changes, text_token(text, state, frame))
+            });
+            (Shown::Text { changes, token }, 0)
+        }
+        Kind::Bar(bar) => {
+            let value = value(&bar.bind);
+            let part = displayed(node, fraction(&value, bar.min, bar.max), bar.animate, frame);
+            let token = level(&value).map_or(bar.color, |v| bar.thresholds.token(v, bar.color));
+            (
+                Shown::Meter { part, token },
+                glow_reach(bar.glow, frame.scale),
+            )
+        }
+        Kind::Arc(arc) => {
+            let value = value(&arc.bind);
+            let part = displayed(node, fraction(&value, arc.min, arc.max), arc.animate, frame)
+                .map(|part| lit_part(arc, part));
+            let token = level(&value).map_or(arc.color, |v| arc.thresholds.token(v, arc.color));
+            (
+                Shown::Meter { part, token },
+                glow_reach(arc.glow, frame.scale),
+            )
+        }
+        Kind::Graph(graph) => (Shown::Value(value(&graph.bind)), 0),
+        Kind::Histogram(histogram) => (Shown::Value(value(&histogram.bind)), 0),
+        Kind::Image(image) => (Shown::Value(value(&image.bind)), 0),
+    };
+    *animating |= node.tween.is_some();
+    let dirty = !node
+        .painted
+        .as_ref()
+        .is_some_and(|(rect, was)| *rect == node.rect && *was == shown);
+    if dirty {
+        node.painted = Some((node.rect, shown));
+    }
+    leaves.push(Leaf {
+        bounds: Bounds::of(node.rect, pad, size.0, size.1),
+        dirty,
+    });
+}
+
+/// An element that paints where another is being painted again must be
+/// painted again too, and so on until no more are touched.
+fn spread(leaves: &mut [Leaf]) {
+    if !leaves.iter().any(|leaf| leaf.dirty) {
+        return;
+    }
+    loop {
+        let mut more = false;
+        for i in 0..leaves.len() {
+            let bounds = leaves[i].bounds;
+            if !leaves[i].dirty
+                && leaves
+                    .iter()
+                    .any(|other| other.dirty && other.bounds.touches(bounds))
+            {
+                leaves[i].dirty = true;
+                more = true;
+            }
+        }
+        if !more {
+            return;
+        }
+    }
+}
+
+/// Puts the static layer back over `bounds` of the shown picture.
+fn restore(statics: &Pixmap, shown: &mut Pixmap, bounds: Bounds) {
+    if bounds.is_empty() {
+        return;
+    }
+    let stride = statics.width() as usize * 4;
+    let (from, to) = (bounds.left as usize * 4, bounds.right as usize * 4);
+    for y in bounds.top as usize..bounds.bottom as usize {
+        let row = y * stride;
+        shown.data_mut()[row + from..row + to]
+            .copy_from_slice(&statics.data()[row + from..row + to]);
+    }
+}
+
+/// Paints the listed elements that must be painted, in the tree's order.
+/// `next` counts through `leaves` as [`update`] listed them.
+fn paint_dynamic(
+    element: &Element,
+    node: &mut Node,
+    fonts: &mut Fonts,
+    frame: &Frame<'_>,
+    pixmap: &mut Pixmap,
+    leaves: &[Leaf],
+    next: &mut usize,
+) {
+    if let Kind::Group(group) = &element.kind {
+        for (child, node) in group.children.iter().zip(&mut node.children) {
+            paint_dynamic(child, node, fonts, frame, pixmap, leaves, next);
+        }
+        return;
+    }
+    if is_label(element) {
+        return;
+    }
+    let dirty = leaves.get(*next).is_some_and(|leaf| leaf.dirty);
+    *next += 1;
+    let rect = node.rect;
+    if !dirty || rect.w <= 0.0 || rect.h <= 0.0 {
+        return;
+    }
+    let Some((_, shown)) = node.painted.clone() else {
+        return;
+    };
+    match (&element.kind, shown) {
+        (Kind::Text(text), Shown::Text { token, .. }) => {
+            if let Some(state) = node.text.as_mut() {
+                paint_text(text, state, rect, fonts, frame.theme.color(token), pixmap);
+            }
+        }
+        (
+            Kind::Bar(bar),
+            Shown::Meter {
+                part: Some(part),
+                token,
+            },
+        ) => {
+            let fill = bar_fill(bar, part, rect);
+            if fill.w < 0.5 || fill.h < 0.5 {
+                return;
+            }
+            let color = frame.theme.color(token);
+            if let Some(glow) = &node.glow {
+                let lit = move |x: f32, y: f32| match bar.direction {
+                    Direction::Right => x < fill.x + fill.w,
+                    Direction::Left => x >= fill.x,
+                    Direction::Down => y < fill.y + fill.h,
+                    Direction::Up => y >= fill.y,
+                };
+                paint_glow(glow, pixmap, color, lit);
+            }
+            paint_bar_fill(bar, rect, fill, frame.scale, color, pixmap);
+        }
+        (
+            Kind::Arc(arc),
+            Shown::Meter {
+                part: Some(part),
+                token,
+            },
+        ) => {
+            if part <= 0.0 {
+                return;
+            }
+            let color = frame.theme.color(token);
+            if let Some(glow) = &node.glow {
+                let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+                let sweep = arc.sweep.clamp(-360.0, 360.0);
+                let (turn, whole) = (sweep.signum(), sweep.abs());
+                let reach = whole * part;
+                let lit = move |x: f32, y: f32| {
+                    let angle = (y - cy).atan2(x - cx).to_degrees();
+                    let along = ((angle - arc.start_angle) * turn).rem_euclid(360.0);
+                    // In the gap between the ends, each half shows the
+                    // glow of the end it is nearer to.
+                    let past_start = along - whole > (360.0 - whole) / 2.0;
+                    along <= reach || (along > whole && (past_start || part >= 1.0))
+                };
+                paint_glow(glow, pixmap, color, lit);
+            }
+            stroke_arc(arc, Some(part), rect, frame.scale, color, pixmap);
+        }
+        (Kind::Graph(graph), Shown::Value(value)) => {
+            paint_graph(graph, value, rect, frame, pixmap);
+        }
+        (Kind::Histogram(histogram), Shown::Value(value)) => {
+            paint_histogram(histogram, value, rect, frame, pixmap);
+        }
+        (Kind::Image(image), Shown::Value(Some(Value::Image(picture)))) => {
+            paint_image(image, &picture, &mut node.tinted, rect, frame, pixmap);
+        }
+        _ => {}
+    }
+}
+
+/// One of the three blurs a glow is made of, in pixels; `None` for a
+/// glow that would not be seen.
+fn glow_step(glow: Glow, scale: f32) -> Option<usize> {
+    (glow.radius > 0.0 && glow.strength > 0.0)
+        .then(|| ((glow.radius * scale / 3.0).round() as usize).max(1))
+}
+
+/// How far a glow reaches past its element, in pixels.
+fn glow_reach(glow: Option<Glow>, scale: f32) -> i32 {
+    glow.and_then(|glow| glow_step(glow, scale))
+        .map_or(0, |step| 3 * step as i32)
+}
+
+/// A blur spreads a thin line's coverage thin; this brings it back to
+/// something seen at strength 1.
+const GLOW_GAIN: f32 = 2.5;
+/// No glow is made for an element larger than this a side.
+const GLOW_MAX_SIDE: i32 = 4096;
+
+/// The blurred coverage of what `shape` draws at the rectangle it is
+/// given, which is `rect` moved into a picture with room for the blur.
+fn glow_mask(
+    rect: Px,
+    glow: Glow,
+    scale: f32,
+    shape: impl FnOnce(&mut Pixmap, Px),
+) -> Option<GlowMask> {
+    let step = glow_step(glow, scale)?;
+    let reach = 3 * step as i32;
+    let (x, y) = (rect.x.floor() as i32 - reach, rect.y.floor() as i32 - reach);
+    let w = (rect.x + rect.w).ceil() as i32 + reach - x;
+    let h = (rect.y + rect.h).ceil() as i32 + reach - y;
+    if w > GLOW_MAX_SIDE || h > GLOW_MAX_SIDE {
+        return None;
+    }
+    let mut picture = Pixmap::new(w as u32, h as u32)?;
+    shape(
+        &mut picture,
+        Px {
+            x: rect.x - x as f32,
+            y: rect.y - y as f32,
+            ..rect
+        },
+    );
+    let (w, h) = (w as usize, h as usize);
+    let mut alpha: Vec<u8> = picture.pixels().iter().map(|p| p.alpha()).collect();
+    let mut other = vec![0; alpha.len()];
+    for _ in 0..3 {
+        box_blur(&alpha, &mut other, h, w, w, 1, step);
+        box_blur(&other, &mut alpha, w, h, 1, w, step);
+    }
+    let gain = glow.strength.min(1.0) * GLOW_GAIN;
+    for a in &mut alpha {
+        *a = (f32::from(*a) * gain).min(255.0) as u8;
+    }
+    Some(GlowMask {
+        x,
+        y,
+        w: w as u32,
+        alpha,
+    })
+}
+
+/// Averages each sample of every line with its `radius` neighbours on
+/// both sides. A line is `len` samples `step` apart; the lines start
+/// `line_step` apart.
+fn box_blur(
+    from: &[u8],
+    to: &mut [u8],
+    lines: usize,
+    len: usize,
+    line_step: usize,
+    step: usize,
+    radius: usize,
+) {
+    let window = (2 * radius + 1) as u32;
+    for line in 0..lines {
+        let at = |i: usize| line * line_step + i * step;
+        let mut sum: u32 = (0..=radius.min(len.saturating_sub(1)))
+            .map(|i| u32::from(from[at(i)]))
+            .sum();
+        for i in 0..len {
+            to[at(i)] = (sum / window) as u8;
+            if i + radius + 1 < len {
+                sum += u32::from(from[at(i + radius + 1)]);
+            }
+            if i >= radius {
+                sum -= u32::from(from[at(i - radius)]);
+            }
+        }
+    }
+}
+
+/// Draws `color` through `mask` wherever `lit` says the pixel's middle
+/// belongs to the part that glows.
+fn paint_glow(
+    mask: &GlowMask,
+    pixmap: &mut Pixmap,
+    color: tiny_skia::Color,
+    lit: impl Fn(f32, f32) -> bool,
+) {
+    let c = color.to_color_u8();
+    let (width, height) = (pixmap.width() as i32, pixmap.height() as i32);
+    let pixels = pixmap.pixels_mut();
+    for (row, line) in mask.alpha.chunks_exact(mask.w as usize).enumerate() {
+        let py = mask.y + row as i32;
+        if py < 0 || py >= height {
+            continue;
+        }
+        for (column, &coverage) in line.iter().enumerate() {
+            let px = mask.x + column as i32;
+            if coverage == 0 || px < 0 || px >= width || !lit(px as f32 + 0.5, py as f32 + 0.5) {
+                continue;
+            }
+            let alpha = u32::from(coverage) * u32::from(c.alpha()) / 255;
+            let i = (py * width + px) as usize;
+            pixels[i] = over(pixels[i], c.red(), c.green(), c.blue(), alpha);
         }
     }
 }
@@ -683,12 +1373,23 @@ fn solid(color: tiny_skia::Color) -> Paint<'static> {
     paint
 }
 
+/// The colour a text is drawn in: its own, a threshold's, or the dim one
+/// when a value is missing.
+fn text_token(text: &Text, state: &TextState, frame: &Frame<'_>) -> Token {
+    if state.complete {
+        let own = text.bind.as_deref().and_then(frame.values);
+        level(&own).map_or(text.color, |v| text.thresholds.token(v, text.color))
+    } else {
+        Token::TextDim
+    }
+}
+
 fn paint_text(
     text: &Text,
     state: &mut TextState,
     rect: Px,
     fonts: &mut Fonts,
-    frame: &Frame<'_>,
+    color: tiny_skia::Color,
     pixmap: &mut Pixmap,
 ) {
     let Some(line) = state.line.as_mut() else {
@@ -710,12 +1411,6 @@ fn paint_text(
             Align::End => rect.w - state.drawn_width,
         };
     let y = rect.y + (rect.h - state.natural.1) / 2.0;
-    let token = if state.complete {
-        let own = text.bind.as_deref().and_then(frame.values);
-        level(&own).map_or(text.color, |v| text.thresholds.token(v, text.color))
-    } else {
-        Token::TextDim
-    };
     let clip = (
         rect.x.floor() as i32,
         rect.y.floor() as i32,
@@ -727,7 +1422,7 @@ fn paint_text(
         pixmap,
         x.round() as i32,
         y.round() as i32,
-        frame.theme.color(token),
+        color,
         clip,
     );
 }
@@ -757,25 +1452,9 @@ fn cut_to_fit(fonts: &mut Fonts, line: &mut Line, full: &str, width: f32) -> f32
     try_len(fonts, line, fits)
 }
 
-fn paint_bar(bar: &Bar, value: Option<Value>, rect: Px, frame: &Frame<'_>, pixmap: &mut Pixmap) {
-    let radius = bar
-        .radius
-        .map_or(f32::MAX, |r| r * frame.scale)
-        .min(rect.w / 2.0)
-        .min(rect.h / 2.0);
-    if let Some(track) = rounded_rect(rect.x, rect.y, rect.w, rect.h, radius) {
-        pixmap.fill_path(
-            &track,
-            &solid(frame.theme.color(Token::PanelLine)),
-            FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
-    }
-    let Some(part) = fraction(&value, bar.min, bar.max) else {
-        return;
-    };
-    let fill = match bar.direction {
+/// The filled part of a bar whose whole is `rect`.
+fn bar_fill(bar: &Bar, part: f32, rect: Px) -> Px {
+    match bar.direction {
         Direction::Right => Px {
             w: rect.w * part,
             ..rect
@@ -794,15 +1473,28 @@ fn paint_bar(bar: &Bar, value: Option<Value>, rect: Px, frame: &Frame<'_>, pixma
             h: rect.h * part,
             ..rect
         },
-    };
-    if fill.w < 0.5 || fill.h < 0.5 {
-        return;
     }
-    let token = level(&value).map_or(bar.color, |v| bar.thresholds.token(v, bar.color));
+}
+
+/// Fills `fill`, a part of the bar at `whole` (or all of it), with the
+/// bar's corners.
+fn paint_bar_fill(
+    bar: &Bar,
+    whole: Px,
+    fill: Px,
+    scale: f32,
+    color: tiny_skia::Color,
+    pixmap: &mut Pixmap,
+) {
+    let radius = bar
+        .radius
+        .map_or(f32::MAX, |r| r * scale)
+        .min(whole.w / 2.0)
+        .min(whole.h / 2.0);
     if let Some(path) = rounded_rect(fill.x, fill.y, fill.w, fill.h, radius) {
         pixmap.fill_path(
             &path,
-            &solid(frame.theme.color(token)),
+            &solid(color),
             FillRule::Winding,
             Transform::identity(),
             None,
@@ -835,34 +1527,39 @@ fn push_arc(path: &mut PathBuilder, cx: f32, cy: f32, r: f32, from: f32, to: f32
     }
 }
 
-fn paint_arc(
+/// The part of a ring that is lit for `part` of its range: with
+/// segments, whole ones.
+fn lit_part(arc: &ArcMeter, part: f32) -> f32 {
+    if arc.segments == 0 {
+        part
+    } else {
+        (part * arc.segments as f32).round() / arc.segments as f32
+    }
+}
+
+/// Strokes a ring in `rect`: all of it for `None` (the track), or what
+/// is lit at `part` of its range.
+fn stroke_arc(
     arc: &ArcMeter,
-    value: Option<Value>,
+    part: Option<f32>,
     rect: Px,
-    frame: &Frame<'_>,
+    scale: f32,
+    color: tiny_skia::Color,
     pixmap: &mut Pixmap,
 ) {
-    let thickness = (arc.thickness * frame.scale).min(rect.w.min(rect.h) / 2.0);
+    let thickness = (arc.thickness * scale).min(rect.w.min(rect.h) / 2.0);
     let r = rect.w.min(rect.h) / 2.0 - thickness / 2.0;
     if r <= 0.0 || thickness <= 0.0 {
         return;
     }
     let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
     let sweep = arc.sweep.clamp(-360.0, 360.0);
-    let part = fraction(&value, arc.min, arc.max);
-    let (mut lit, mut unlit) = (PathBuilder::new(), PathBuilder::new());
+    let part = part.unwrap_or(1.0);
+    let mut path = PathBuilder::new();
     if arc.segments == 0 {
-        push_arc(
-            &mut unlit,
-            cx,
-            cy,
-            r,
-            arc.start_angle,
-            arc.start_angle + sweep,
-        );
-        if let Some(part) = part.filter(|p| *p > 0.0) {
+        if part > 0.0 {
             push_arc(
-                &mut lit,
+                &mut path,
                 cx,
                 cy,
                 r,
@@ -872,12 +1569,11 @@ fn paint_arc(
         }
     } else {
         let step = sweep / arc.segments as f32;
-        let on = part.map_or(0, |p| (p * arc.segments as f32).round() as u32);
-        for i in 0..arc.segments {
+        let on = (part * arc.segments as f32).round() as u32;
+        for i in 0..on.min(arc.segments) {
             // A quarter of each step is the gap, half of it at either end.
             let from = arc.start_angle + step * (i as f32 + 0.125);
-            let path = if i < on { &mut lit } else { &mut unlit };
-            push_arc(path, cx, cy, r, from, from + step * 0.75);
+            push_arc(&mut path, cx, cy, r, from, from + step * 0.75);
         }
     }
     let stroke = Stroke {
@@ -885,17 +1581,8 @@ fn paint_arc(
         line_cap: LineCap::Butt,
         ..Stroke::default()
     };
-    let token = level(&value).map_or(arc.color, |v| arc.thresholds.token(v, arc.color));
-    for (path, token) in [(unlit, Token::PanelLine), (lit, token)] {
-        if let Some(path) = path.finish() {
-            pixmap.stroke_path(
-                &path,
-                &solid(frame.theme.color(token)),
-                &stroke,
-                Transform::identity(),
-                None,
-            );
-        }
+    if let Some(path) = path.finish() {
+        pixmap.stroke_path(&path, &solid(color), &stroke, Transform::identity(), None);
     }
 }
 
@@ -1145,6 +1832,21 @@ mod tests {
     }
 
     fn draw_scene(scene: &mut Scene, fonts: &mut Fonts, values: &[(&str, Value)]) -> Pixmap {
+        show(scene, fonts, values, 0, true).0
+    }
+
+    /// The rectangle a draw painted again: x, y, width, height.
+    type Changed = (u32, u32, u32, u32);
+
+    /// Draws at `ms` on a clear background: the picture, the rectangle
+    /// that was drawn again, and whether a meter is still moving.
+    fn show(
+        scene: &mut Scene,
+        fonts: &mut Fonts,
+        values: &[(&str, Value)],
+        ms: u64,
+        animations: bool,
+    ) -> (Pixmap, Option<Changed>, bool) {
         let theme = Theme::nova();
         let locale = Locale::fallback();
         let lookup = |key: &str| {
@@ -1153,18 +1855,23 @@ mod tests {
                 .find(|(k, _)| *k == key)
                 .map(|(_, v)| v.clone())
         };
-        let mut pixmap = Pixmap::new(W, H).unwrap();
-        scene.draw(
-            fonts,
-            &Frame {
-                theme: &theme,
-                locale: &locale,
-                values: &lookup,
-                scale: 1.0,
-            },
-            &mut pixmap,
-        );
-        pixmap
+        let drawn = scene
+            .render(
+                fonts,
+                &Frame {
+                    theme: &theme,
+                    locale: &locale,
+                    values: &lookup,
+                    scale: 1.0,
+                    background: Color::TRANSPARENT,
+                    now: Duration::from_millis(ms),
+                    animations,
+                },
+                W,
+                H,
+            )
+            .unwrap();
+        (drawn.pixmap.clone(), drawn.changed, drawn.animating)
     }
 
     /// How many pixels are (nearly) the colour of `token`.
@@ -1719,25 +2426,403 @@ mod tests {
     }
 
     #[test]
-    fn drawing_goes_over_what_is_there() {
+    fn the_background_is_under_everything() {
         let mut fonts = Fonts::bundled();
         let mut scene = Scene::new(bar(Direction::Right), &mut fonts, &UserFonts::default());
         let theme = Theme::nova();
         let locale = Locale::fallback();
-        let mut pixmap = Pixmap::new(W, H).unwrap();
-        pixmap.fill(Color::WHITE);
-        scene.draw(
-            &mut fonts,
-            &Frame {
-                theme: &theme,
-                locale: &locale,
-                values: &|_| None,
-                scale: 2.0,
-            },
-            &mut pixmap,
-        );
+        let drawn = scene
+            .render(
+                &mut fonts,
+                &Frame {
+                    theme: &theme,
+                    locale: &locale,
+                    values: &|_| None,
+                    scale: 2.0,
+                    background: Color::WHITE,
+                    now: Duration::ZERO,
+                    animations: true,
+                },
+                W,
+                H,
+            )
+            .unwrap();
         // At scale 2 the bar is at (20, 40), 200 by 20, cut by the pixmap.
-        assert_eq!(pixmap.pixel(5, 5).unwrap().red(), 255);
-        assert_eq!(count(&pixmap, Token::PanelLine), 100 * 20);
+        assert_eq!(drawn.pixmap.pixel(5, 5).unwrap().red(), 255);
+        assert_eq!(count(drawn.pixmap, Token::PanelLine), 100 * 20);
+    }
+
+    /// A label and two bars, bound to `a` and `b`.
+    fn two_bars() -> Element {
+        let bar = |bind: &str, y: f32| {
+            Element::new(Kind::Bar(Bar {
+                bind: key(bind),
+                radius: Some(0.0),
+                ..Bar::default()
+            }))
+            .at(dip(10.0, y, 100.0, 10.0))
+        };
+        Element::new(Kind::Group(Group {
+            children: vec![
+                Element::new(Kind::Text(label("CPU", 10.0))).at(dip(0.0, 0.0, 40.0, 14.0)),
+                bar("a", 20.0),
+                bar("b", 40.0),
+            ],
+            ..Group::default()
+        }))
+    }
+
+    fn percents(a: f32, b: f32) -> [(&'static str, Value); 2] {
+        [("a", Value::Percent(a)), ("b", Value::Percent(b))]
+    }
+
+    #[test]
+    fn a_value_change_does_not_draw_the_static_layer_again() {
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(two_bars(), &mut fonts, &UserFonts::default());
+        show(&mut scene, &mut fonts, &percents(0.2, 0.2), 0, true);
+        assert_eq!(scene.static_builds(), 1);
+        show(&mut scene, &mut fonts, &percents(0.8, 0.2), 0, true);
+        show(&mut scene, &mut fonts, &percents(0.8, 0.9), 0, true);
+        show(&mut scene, &mut fonts, &[], 0, true);
+        assert_eq!(scene.static_builds(), 1);
+
+        // The scale, the theme, the background and the size each do.
+        let locale = Locale::fallback();
+        let nova = Theme::nova();
+        let red = Theme::nova().with_accent(255, 0, 0);
+        let mut builds = 1;
+        for (theme, scale, background, width) in [
+            (&nova, 2.0, Color::TRANSPARENT, W),
+            (&red, 2.0, Color::TRANSPARENT, W),
+            (&red, 2.0, Color::WHITE, W),
+            (&red, 2.0, Color::WHITE, W + 10),
+        ] {
+            for _ in 0..2 {
+                scene.render(
+                    &mut fonts,
+                    &Frame {
+                        theme,
+                        locale: &locale,
+                        values: &|_| Some(Value::Percent(0.5)),
+                        scale,
+                        background,
+                        now: Duration::ZERO,
+                        animations: true,
+                    },
+                    width,
+                    H,
+                );
+            }
+            builds += 1;
+            assert_eq!(scene.static_builds(), builds);
+        }
+    }
+
+    #[test]
+    fn only_what_changed_is_drawn_again() {
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(two_bars(), &mut fonts, &UserFonts::default());
+        let (_, changed, _) = show(&mut scene, &mut fonts, &percents(0.2, 0.2), 0, true);
+        assert_eq!(changed, Some((0, 0, W, H)));
+        let (_, changed, _) = show(&mut scene, &mut fonts, &percents(0.2, 0.2), 0, true);
+        assert_eq!(changed, None);
+        let (_, changed, _) = show(&mut scene, &mut fonts, &percents(0.8, 0.2), 0, true);
+        assert_eq!(changed, Some((10, 20, 100, 10)));
+        let (_, changed, _) = show(&mut scene, &mut fonts, &percents(0.8, 0.3), 0, true);
+        assert_eq!(changed, Some((10, 40, 100, 10)));
+    }
+
+    const GLOW: Option<Glow> = Some(Glow {
+        radius: 6.0,
+        strength: 1.0,
+    });
+
+    /// A glowing ring with its number over it, a glowing bar and a
+    /// glowing label: elements that paint over each other.
+    fn overlapping() -> Element {
+        let mut number = label("{:.0}%", 12.0);
+        number.bind = key("a");
+        number.align = Align::Center;
+        let mut name = label("CPU", 10.0);
+        name.glow = GLOW;
+        Element::new(Kind::Group(Group {
+            children: vec![
+                Element::new(Kind::Arc(ArcMeter {
+                    bind: key("a"),
+                    glow: GLOW,
+                    ..ArcMeter::default()
+                }))
+                .at(dip(2.0, 2.0, 56.0, 56.0)),
+                Element::new(Kind::Text(number)).at(dip(10.0, 20.0, 40.0, 20.0)),
+                Element::new(Kind::Bar(Bar {
+                    bind: key("b"),
+                    glow: GLOW,
+                    ..Bar::default()
+                }))
+                .at(dip(64.0, 12.0, 50.0, 8.0)),
+                Element::new(Kind::Text(name)).at(dip(64.0, 30.0, 50.0, 14.0)),
+            ],
+            ..Group::default()
+        }))
+    }
+
+    #[test]
+    fn a_picture_drawn_in_steps_is_the_one_drawn_at_once() {
+        let mut fonts = Fonts::bundled();
+        let mut stepped = Scene::new(overlapping(), &mut fonts, &UserFonts::default());
+        show(&mut stepped, &mut fonts, &percents(0.2, 0.9), 0, true);
+        show(&mut stepped, &mut fonts, &percents(0.7, 0.9), 0, true);
+        show(&mut stepped, &mut fonts, &[], 0, true);
+        let (stepped, ..) = show(&mut stepped, &mut fonts, &percents(0.7, 0.1), 0, true);
+        let mut once = Scene::new(overlapping(), &mut fonts, &UserFonts::default());
+        let (once, ..) = show(&mut once, &mut fonts, &percents(0.7, 0.1), 0, true);
+        assert!(stepped.data() == once.data());
+    }
+
+    fn moving_bar(ease: Ease) -> Element {
+        Element::new(Kind::Bar(Bar {
+            bind: key("a"),
+            radius: Some(0.0),
+            animate: Some(Animate { ease, ms: 400 }),
+            ..Bar::default()
+        }))
+        .at(dip(10.0, 20.0, 100.0, 10.0))
+    }
+
+    #[test]
+    fn a_meter_that_animates_moves_to_a_new_value_over_its_time() {
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(moving_bar(Ease::Linear), &mut fonts, &UserFonts::default());
+        let at = |scene: &mut Scene, fonts: &mut Fonts, value: f32, ms: u64| {
+            let (pixmap, changed, animating) =
+                show(scene, fonts, &[("a", Value::Percent(value))], ms, true);
+            (count(&pixmap, Token::Accent), changed, animating)
+        };
+        // The first value is there at once.
+        assert_eq!(
+            at(&mut scene, &mut fonts, 0.2, 0),
+            (200, Some((0, 0, W, H)), false)
+        );
+        // A new one starts from where the bar is.
+        assert_eq!(at(&mut scene, &mut fonts, 1.0, 1000), (200, None, true));
+        let (filled, _, animating) = at(&mut scene, &mut fonts, 1.0, 1200);
+        assert_eq!((filled, animating), (600, true));
+        // It arrives, and nothing asks for another frame.
+        let (filled, _, animating) = at(&mut scene, &mut fonts, 1.0, 1400);
+        assert_eq!((filled, animating), (1000, false));
+        assert_eq!(at(&mut scene, &mut fonts, 1.0, 1500), (1000, None, false));
+        // A value that changes on the way is headed for from there.
+        at(&mut scene, &mut fonts, 0.0, 2000);
+        at(&mut scene, &mut fonts, 0.0, 2200);
+        let (filled, _, animating) = at(&mut scene, &mut fonts, 0.5, 2200);
+        assert_eq!((filled, animating), (500, true));
+        let (filled, _, animating) = at(&mut scene, &mut fonts, 0.5, 2600);
+        assert_eq!((filled, animating), (500, false));
+        // No value is no bar, at once.
+        let (pixmap, _, animating) = show(&mut scene, &mut fonts, &[], 2700, true);
+        assert_eq!((count(&pixmap, Token::Accent), animating), (0, false));
+    }
+
+    #[test]
+    fn out_cubic_is_ahead_of_linear_on_the_way() {
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(
+            moving_bar(Ease::OutCubic),
+            &mut fonts,
+            &UserFonts::default(),
+        );
+        show(
+            &mut scene,
+            &mut fonts,
+            &[("a", Value::Percent(0.0))],
+            0,
+            true,
+        );
+        show(
+            &mut scene,
+            &mut fonts,
+            &[("a", Value::Percent(1.0))],
+            0,
+            true,
+        );
+        let (pixmap, ..) = show(
+            &mut scene,
+            &mut fonts,
+            &[("a", Value::Percent(1.0))],
+            200,
+            true,
+        );
+        // 1 - (1 - 0.5)^3 = 0.875 of the way at half the time.
+        let filled = count(&pixmap, Token::Accent);
+        assert!((870..=880).contains(&filled), "{filled}");
+    }
+
+    #[test]
+    fn with_animations_off_a_meter_jumps() {
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(moving_bar(Ease::Linear), &mut fonts, &UserFonts::default());
+        show(
+            &mut scene,
+            &mut fonts,
+            &[("a", Value::Percent(0.0))],
+            0,
+            false,
+        );
+        let (pixmap, _, animating) = show(
+            &mut scene,
+            &mut fonts,
+            &[("a", Value::Percent(1.0))],
+            10,
+            false,
+        );
+        assert_eq!((count(&pixmap, Token::Accent), animating), (1000, false));
+        // Switched off on the way, it is at its value at the next draw.
+        show(
+            &mut scene,
+            &mut fonts,
+            &[("a", Value::Percent(0.0))],
+            1000,
+            true,
+        );
+        let (pixmap, _, animating) = show(
+            &mut scene,
+            &mut fonts,
+            &[("a", Value::Percent(0.0))],
+            1010,
+            false,
+        );
+        assert_eq!((count(&pixmap, Token::Accent), animating), (0, false));
+    }
+
+    fn glowing_bar(glow: Option<Glow>) -> Element {
+        Element::new(Kind::Bar(Bar {
+            bind: key("a"),
+            radius: Some(0.0),
+            glow,
+            ..Bar::default()
+        }))
+        .at(dip(20.0, 25.0, 80.0, 10.0))
+    }
+
+    #[test]
+    fn a_meter_s_glow_is_around_its_lit_part_only() {
+        let half = [("a", Value::Percent(0.5))];
+        let alpha = |pixmap: &Pixmap, x, y| pixmap.pixel(x, y).unwrap().alpha();
+        let glowing = draw(glowing_bar(GLOW), &half);
+        // Three pixels above the bar: over the lit half, past its end,
+        // and over the unlit half.
+        assert!(alpha(&glowing, 40, 21) > 0);
+        assert_eq!(alpha(&glowing, 61, 21), 0);
+        assert_eq!(alpha(&glowing, 80, 21), 0);
+        // Before the bar's start too, where the lit part's own end is.
+        assert!(alpha(&glowing, 17, 30) > 0);
+        // It reaches its radius and no further.
+        assert_eq!(alpha(&glowing, 40, 18), 0);
+        // The glow is the value's colour, and under the bar, not over it.
+        let lit = glowing.pixel(40, 30).unwrap();
+        let accent = Theme::nova().color(Token::Accent).to_color_u8();
+        assert_eq!(
+            (lit.red(), lit.green(), lit.blue()),
+            (accent.red(), accent.green(), accent.blue())
+        );
+        // No glow asked for, none drawn; no value, nothing lit to glow.
+        assert_eq!(alpha(&draw(glowing_bar(None), &half), 40, 21), 0);
+        assert_eq!(alpha(&draw(glowing_bar(GLOW), &[]), 40, 21), 0);
+    }
+
+    #[test]
+    fn a_ring_s_glow_follows_its_lit_part_round() {
+        let ring = || {
+            Element::new(Kind::Arc(ArcMeter {
+                bind: key("a"),
+                start_angle: -90.0,
+                sweep: 360.0,
+                thickness: 4.0,
+                glow: GLOW,
+                ..ArcMeter::default()
+            }))
+            .at(dip(30.0, 0.0, 60.0, 60.0))
+        };
+        // A quarter lit, from twelve o'clock to three: the ring's middle
+        // line is 28 from (60, 30); 33 from it is one pixel outside.
+        let pixmap = draw(ring(), &[("a", Value::Percent(0.25))]);
+        let alpha = |x, y| pixmap.pixel(x, y).unwrap().alpha();
+        assert!(alpha(60 + 23, 30 - 23) > 0, "outside the lit quarter");
+        assert_eq!(alpha(60 + 23, 30 + 23), 0, "outside the next quarter");
+        assert_eq!(alpha(60 - 23, 30 - 23), 0, "outside the last quarter");
+    }
+
+    #[test]
+    fn a_label_s_glow_is_drawn_once_with_the_static_layer() {
+        let scene = |glow| {
+            let mut name = label("CPU", 16.0);
+            name.glow = glow;
+            Element::new(Kind::Group(Group {
+                children: vec![
+                    Element::new(Kind::Text(name)).at(dip(20.0, 10.0, 60.0, 20.0)),
+                    glowing_bar(None).at(dip(20.0, 45.0, 80.0, 10.0)),
+                ],
+                ..Group::default()
+            }))
+        };
+        let inked = |pixmap: &Pixmap| pixmap.pixels().iter().filter(|p| p.alpha() > 0).count();
+        let mut fonts = Fonts::bundled();
+        let mut glowing = Scene::new(scene(GLOW), &mut fonts, &UserFonts::default());
+        let (with, ..) = show(
+            &mut glowing,
+            &mut fonts,
+            &[("a", Value::Percent(0.1))],
+            0,
+            true,
+        );
+        let without = draw(scene(None), &[("a", Value::Percent(0.1))]);
+        assert!(inked(&with) > inked(&without) + 100);
+        show(
+            &mut glowing,
+            &mut fonts,
+            &[("a", Value::Percent(0.9))],
+            0,
+            true,
+        );
+        assert_eq!(glowing.static_builds(), 1);
+    }
+
+    #[test]
+    fn a_layout_that_moves_a_label_draws_the_static_layer_again() {
+        let mut number = label("{}", 12.0);
+        number.bind = key("a");
+        let row = Element::new(Kind::Group(Group {
+            layout: Layout::Row,
+            children: vec![
+                Element::new(Kind::Text(number)),
+                Element::new(Kind::Text(label("MB", 12.0))),
+            ],
+            ..Group::default()
+        }));
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(row, &mut fonts, &UserFonts::default());
+        let number = |n: f64| [("a", Value::Number(n))];
+        let (short, ..) = show(&mut scene, &mut fonts, &number(1.0), 0, true);
+        show(&mut scene, &mut fonts, &number(2.0), 0, true);
+        assert_eq!(scene.static_builds(), 1);
+        // A wider number pushes the label along.
+        let (long, ..) = show(&mut scene, &mut fonts, &number(1000.0), 0, true);
+        assert_eq!(scene.static_builds(), 2);
+        let right = |pixmap: &Pixmap| bounds(pixmap).unwrap().2;
+        assert!(right(&long) > right(&short));
+    }
+
+    #[test]
+    fn a_blur_spreads_a_sample_evenly_and_keeps_its_sum() {
+        let mut from = vec![0u8; 9 * 3];
+        from[9 + 4] = 252;
+        let mut to = vec![0u8; from.len()];
+        box_blur(&from, &mut to, 3, 9, 9, 1, 1);
+        assert_eq!(&to[9..18], &[0, 0, 0, 84, 84, 84, 0, 0, 0]);
+        let mut down = vec![0u8; from.len()];
+        box_blur(&to, &mut down, 9, 3, 1, 9, 1);
+        assert_eq!(&down[..9], &[0, 0, 0, 28, 28, 28, 0, 0, 0]);
+        assert_eq!(down.iter().map(|&v| u32::from(v)).sum::<u32>(), 252);
     }
 }
