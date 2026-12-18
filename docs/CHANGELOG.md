@@ -10,6 +10,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Widget types and instances: every widget on the desktop is an instance with an id of its own (`clock#1`, `clock#2`), a name, an accent override and its own settings over its type's defaults; the logs name the instance (`[widget=clock#2]`) (FEAT-0022, DESIGN §4.5)
+- Several widgets at once: each widget window keeps its own lock, click-through, z-order and place, and dragging one snaps to the others; one hidden control window takes the tray's commands, Exit and a second launch, so Hide All, Lock All and Exit reach every widget (FEAT-0022)
+- Widgets showing the same data share one data source: three clocks start one `time` provider (FEAT-0022)
+- Changed: the tray says Unlock All only once every widget is locked, and Hide All while any is shown (FEAT-0022)
+- Fixed: the bus's dirty marks are taken at every notification whichever widgets are shown, so a hidden widget can no longer hold up the others' redraws (FEAT-0022)
 - Static and dynamic layers: labels, meter tracks and glow are drawn once and kept; a value change paints only the elements that changed, each over its own piece of the kept layer, and a draw where nothing changed presents nothing (FEAT-0021, docs/specs/elements.md §4.11)
 - Meters can move to a new value (`animate = { ease, ms }` on `bar` and `arc`), driven by a frame clock that runs only while something moves and stops when the last move arrives (FEAT-0021)
 - Glow (`glow = { radius, strength }`) on bars, rings and labels, blurred once and cached; a meter's glow follows its lit part and takes the value's colour (FEAT-0021)

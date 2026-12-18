@@ -107,7 +107,7 @@
 
 **Sharing providers.** Each provider instance is keyed by `(type, params)`, for example `cpu{}` or `weather{lat,lon,units}`; the parameters are text in a sorted map, so equal settings give equal keys. Ten widgets showing CPU means one CPU sampler. The interval used is the *minimum* that any active subscriber asks for, never below the provider's `min_interval()`; a provider tied to the wall clock (`time`) instead names its next due time itself, just past the boundary. A new or resumed subscription samples at once.
 
-**Dirty marks.** Each subscription remembers the value it last made its widget redraw for, so a value creeping up inside the epsilon still redraws once it has moved far enough. The bus notifies the UI thread once and not again until the UI thread has taken the marks (it clears the flag before taking them, so a publish in between is never lost); at most one `WM_APP_DIRTY` is ever waiting. A notification that can't be sent yet (no window) is tried again with the next publish.
+**Dirty marks.** Each subscription remembers the value it last made its widget redraw for, so a value creeping up inside the epsilon still redraws once it has moved far enough. The bus notifies the UI thread once and not again until the UI thread has taken the marks (it clears the flag before taking them, so a publish in between is never lost); at most one `WM_APP_DIRTY` is ever waiting. A notification that can't be sent yet (no window) is tried again with the next publish. The notification goes to the host's **control window** (§5), which takes the marks at every notification, whichever widgets are shown, and redraws the marked ones that are; a hidden widget is drawn afresh when it is shown again.
 
 **Fault isolation inside the host.** A crash in one widget's data source must not take the whole app down:
 
@@ -228,6 +228,13 @@ Examples:
 - Each instance has its own log span (`[widget=log-scroller#2]`), its own fault state and its own entry in the crash-loop detector, so safe mode can name the exact instance that keeps crashing.
 - There is no fixed limit. Each instance costs roughly 0.5–1.5 MB (window, buffers, cached layers). The Settings → About page shows the cost per instance, and adding more than about 30 shows a gentle performance note.
 
+Built so far (`zenith-core::widget`, FEAT-0022):
+
+- The id's name is the part of the type after the skin (`zenith-nova/clock` → `clock`), and its number counts from 1 per name, so two skins' clocks never share an id. A number is never given twice in a run; keeping that across runs comes with `layout.toml` (FEAT-0025).
+- An instance holds its name, its overrides (the accent, so far) and only the settings it changes. **Resolving** it is one function: each setting the instance names replaces the type's default of that name whole (a list or a table is not merged into), every other default stands, and the label is the instance's name or, without one, the type's title.
+- On the bus and in the scheduler an instance is a number handed out at start (`WidgetId`); the stable id is what the logs show (`[widget=clock#2]`).
+- Not yet: a fault state and a crash-loop entry per instance (they come with the widgets that have data of their own, FEAT-0024, and the supervisor, FEAT-0028), and `layout.toml` itself (FEAT-0025). Until then the desktop is one clock; a debug build shows more with `ZENITH_DEBUG_CLOCKS=n` and `ZENITH_DEBUG_CLOCK_ACCENT=#rrggbb`.
+
 **In `layout.toml`**
 
 ```toml
@@ -270,6 +277,8 @@ Each widget is a top-level `HWND` with:
 
 - `WS_POPUP`, `WS_EX_TOOLWINDOW` (no taskbar button, not in Alt+Tab) and `WS_EX_NOACTIVATE` (doesn't take focus).
 - Per-monitor DPI awareness v2. Sizes are stored in DIPs (device-independent pixels) and scaled by the DPI of the widget's monitor.
+
+Each widget window keeps its own state (lock, click-through, z-order, shown or hidden, its drawing surface), so a drag, a lock or a menu choice acts on that widget alone. Behind them is one **control window** (class `ZenithControl`): top-level, zero-sized and never shown. It receives what belongs to no single widget: the tray's commands (Show, Hide, Lock and Unlock go on to every widget; Exit closes them all), a second launch handing over, the bus's dirty notification, and Windows' clock-change and resume broadcasts, each acted on once however many widgets there are. It is top-level rather than message-only because a message-only window gets no broadcasts and is not found by a plain window lookup.
 
 ### 5.1 Backgrounds
 

@@ -39,19 +39,19 @@ impl Drop for SingleInstance {
     }
 }
 
-/// The message a second launch sends the running copy's widget window.
+/// The message a second launch sends the running copy's control window.
 pub fn hand_over_message() -> u32 {
     // SAFETY: registers (or looks up) a message name.
     unsafe { RegisterWindowMessageW(w!("ZenithDesklet.HandOver")) }
 }
 
 /// Tells the running copy that the user launched it again. `false` if its
-/// widget window could not be found.
+/// control window could not be found.
 pub fn hand_over() -> bool {
-    // SAFETY: a window lookup by class, which finds a hidden widget too,
-    // and a posted message with no pointers in it.
+    // SAFETY: a window lookup by class (the control window is top-level,
+    // though never shown) and a posted message with no pointers in it.
     unsafe {
-        let Ok(hwnd) = FindWindowW(w!("ZenithWidget"), None) else {
+        let Ok(hwnd) = FindWindowW(crate::widget::CONTROL_CLASS, None) else {
             return false;
         };
         PostMessageW(Some(hwnd), hand_over_message(), WPARAM(0), LPARAM(0)).is_ok()

@@ -261,7 +261,7 @@ outside the repository.
 
 ## ADR-014 · Widget types and instances
 
-**Status:** Proposed · **Milestone:** M1
+**Status:** Proposed · **Milestone:** M1 · built in FEAT-0022 (2026-12-18), `layout.toml` in FEAT-0025
 
 **Context.** Users want several copies of any widget, each with its own
 settings — several Log Scrollers, weather for several cities.

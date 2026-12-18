@@ -92,6 +92,10 @@ OmniToaster file or id, that is where it was learned.
 - **An `f32` can't tell one second since 1970 from the next.** A debug sine wave fed `unix_seconds as f32` drew a flat line: at 1.8 × 10⁹ an `f32` steps in 128s. Take the remainder (the second of the hour) before converting (FEAT-0020).
 - **A mitred line join pokes outside the area a graph was inset for.** A sharp peak's mitre reaches up to four line widths past the point. Stroke histories with round joins (FEAT-0020).
 - **A column that needs more room than it has pushes its last child off the widget, silently.** The first text golden had three lines where four were defined; only looking at the picture showed it. Look at every new golden before committing it (FEAT-0020).
+- **Finding "the widget window" by class picks an arbitrary one once there are several.** M0 posted tray commands and the second launch's hand-over to `FindWindowW("ZenithWidget")`. Give app-wide messages a window of their own (the control window) and keep per-widget state per window, not in thread-locals (FEAT-0022).
+- **Whoever takes the bus's dirty marks must do it whatever is shown.** The clock took them inside its own draw, which a hidden widget never reaches; the bus's "notified" flag then stays set and no widget is told again. The control window takes them at every notification (FEAT-0022).
+- **A script can't broadcast `WM_TIMECHANGE`.** `PostMessage(HWND_BROADCAST, WM_TIMECHANGE)` returned true and reached nothing, while a registered message broadcast the same way arrived. To check a clock-change handler without changing the clock, post the message to the window itself, and say the real broadcast was not made (FEAT-0022).
+- **A popup menu can be driven without the mouse.** Post `WM_RBUTTONUP` to the widget, then `WM_KEYDOWN`/`WM_KEYUP` for Down, Right and Enter to the same window: the menu's own loop reads them. A submenu opens with nothing selected, so its first item is one Down away (FEAT-0022).
 - **`egui_kittest` reports bounds in physical pixels; panes are in points.** Divide by the scale before comparing, and prove a layout test can fail.
 
 ## Settings App (egui)
@@ -130,6 +134,7 @@ OmniToaster file or id, that is where it was learned.
 - **A hidden window may still be "visible".** A window parked off-screen at -32000 reads true from `IsWindowVisible`; check its rect.
 
 ## Logging
+- **A log file's size and time in a folder listing stand still while the app has it open.** `perf.log` showed an hour-old time with fresh lines in it. Read the file, don't judge by `LastWriteTime` (FEAT-0022).
 - **Dropping a `tracing-appender` guard is not a flush you can rely on.** It waits about 1.1 s and returns silently; a self-test that read the log right after failed 4 runs in 20 under load. Wait for the line with a bounded loop.
 - **A test that unwraps a process-wide `init()` is order-dependent.** `tracing`'s global subscriber and any `OnceLock` are claimed by one test thread; the others get "already initialised". Tolerate a sibling having initialised first and assert the resulting state, or build a local instance.
 

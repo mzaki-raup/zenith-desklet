@@ -1,13 +1,22 @@
-//! One widget window (DESIGN §5): a layered popup presented with
-//! `UpdateLayeredWindow` (ADR-020), on the desktop by being owned by `Progman`
-//! and kept at the bottom (ADR-022), dragged with snapping through the
-//! content's `snap` (§5.3), lockable and click-through, with a right-click
-//! menu, and redrawn at the next tick its content asks for.
+//! The widget windows (DESIGN §5) and the one control window behind them.
+//!
+//! A widget is a layered popup presented with `UpdateLayeredWindow`
+//! (ADR-020), on the desktop by being owned by `Progman` and kept at the
+//! bottom (ADR-022), dragged with snapping through its content's `snap`
+//! (§5.3), lockable and click-through, with a right-click menu, and redrawn
+//! at the next tick its content asks for. Each has its own state, so a drag,
+//! a lock or a menu acts on that widget only.
+//!
+//! The control window is never shown. It takes what belongs to no single
+//! widget: the tray's commands, Exit, a second launch handing over, the
+//! bus's dirty marks (whatever each widget's visibility) and Windows'
+//! clock and power broadcasts, which a message-only window would not get.
 //!
 //! The content (what to draw, when, where a drag lands) comes from the
 //! caller, so this crate knows nothing about clocks, themes or snapping rules.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -70,8 +79,9 @@ pub trait WidgetContent {
     /// (at `dpi`, which may have changed); otherwise only if it changed.
     fn tick(&mut self, dpi: u32, redraw: bool) -> Tick<'_>;
     /// Where a drag should put the widget, given the rectangle Windows
-    /// proposes and the work area of the monitor it is on.
-    fn snap(&mut self, proposed: PxRect, work_area: PxRect, dpi: u32) -> PxRect;
+    /// proposes, the work area of the monitor it is on and where the other
+    /// widgets on screen are.
+    fn snap(&mut self, proposed: PxRect, work_area: PxRect, others: &[PxRect], dpi: u32) -> PxRect;
     /// Windows' region settings changed.
     fn locale_changed(&mut self);
     /// Windows' colours changed: the accent colour or the app mode. The
@@ -102,7 +112,11 @@ pub struct WidgetOptions {
     pub click_through: bool,
 }
 
-/// What the widget window reports back as it runs, for the caller to log.
+/// The caller's name for a widget, given to [`add`] and handed back with
+/// everything that widget reports.
+pub type WidgetKey = u64;
+
+/// What one widget reports back as it runs.
 #[derive(Debug)]
 pub enum WidgetEvent {
     /// The widget was off every monitor and was moved onto one.
@@ -119,16 +133,31 @@ pub enum WidgetEvent {
     ZOrder(ZOrder),
     /// Shown or hidden from outside (the tray, a second launch).
     Visible(bool),
-    /// The user launched the exe again; it handed over to this copy.
+}
+
+/// What the control window reports: things that belong to no one widget.
+#[derive(Debug)]
+pub enum AppEvent {
+    /// The user launched the exe again; it handed over to this copy, and
+    /// every widget is shown.
     HandedOver,
-    /// The window exists, so [`notify_dirty`] can reach it: subscribe now.
-    Ready,
     /// The system clock or time zone changed.
     ClockChanged,
     /// Windows resumed from sleep.
     Resumed,
     /// A theme was chosen in the tray; the menus are already drawn in it.
     Theme(MenuTheme),
+}
+
+/// Who the windows answer to; supplied by the caller. Called on the UI
+/// thread, never from inside another of its own calls.
+pub trait App {
+    /// The widgets the bus marked dirty since the last call. Asked for at
+    /// every notification, whether those widgets are shown or not, so the
+    /// bus can notify again.
+    fn take_dirty(&mut self) -> Vec<WidgetKey>;
+    fn widget_event(&mut self, widget: WidgetKey, event: WidgetEvent);
+    fn app_event(&mut self, event: AppEvent);
 }
 
 /// What the tray (or anything else on this thread) can ask of the widgets.
@@ -158,10 +187,10 @@ impl WidgetCommand {
     }
 }
 
-/// Queues `command` for the widget window on this thread. `false` if there
+/// Queues `command` for the control window on this thread. `false` if there
 /// is none (it has not been created yet, or it has closed).
 pub fn post(command: WidgetCommand) -> bool {
-    let hwnd = HWND(WINDOW.get() as *mut _);
+    let hwnd = HWND(CONTROL.get() as *mut _);
     if hwnd.is_invalid() {
         return false;
     }
@@ -177,7 +206,7 @@ pub fn post(command: WidgetCommand) -> bool {
     .is_ok()
 }
 
-/// Tells the widget window that the bus has dirty widgets for it, from any
+/// Tells the control window that the bus has dirty widgets for it, from any
 /// thread. `false` if there is no window (yet, or any more); the bus then
 /// tries again with its next publish.
 pub fn notify_dirty() -> bool {
@@ -190,8 +219,7 @@ pub fn notify_dirty() -> bool {
     unsafe { PostMessageW(Some(hwnd), WM_APP_DIRTY, WPARAM(0), LPARAM(0)) }.is_ok()
 }
 
-/// The widget window, for [`notify_dirty`] on other threads. One window
-/// until widget instances (FEAT-0022) bring a control window.
+/// The control window, for [`notify_dirty`] on other threads.
 static DIRTY_TARGET: AtomicUsize = AtomicUsize::new(0);
 
 const TICK: usize = 1;
@@ -257,24 +285,30 @@ impl Drop for Surface {
     }
 }
 
-struct State {
+/// One widget window's state. What the window procedure reads while the
+/// content may be borrowed (a present that resizes the window sends
+/// `WM_WINDOWPOSCHANGING` at once) is in cells outside `inner`.
+struct Widget {
+    key: WidgetKey,
     hwnd: HWND,
+    z_order: Cell<ZOrder>,
+    locked: Cell<bool>,
+    click_through: Cell<bool>,
+    visible: Cell<bool>,
+    inner: RefCell<Inner>,
+}
+
+struct Inner {
     content: Box<dyn WidgetContent>,
-    events: Box<dyn FnMut(WidgetEvent)>,
     surface: Option<Surface>,
-    click_through: bool,
-    hook: Option<HHOOK>,
 }
 
 thread_local! {
-    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
-    // Read from the window procedure while STATE may be borrowed (a present
-    // that resizes the window sends WM_WINDOWPOSCHANGING at once), so they
-    // live outside it.
-    static Z_ORDER: Cell<ZOrder> = const { Cell::new(ZOrder::Normal) };
-    static LOCKED: Cell<bool> = const { Cell::new(false) };
-    static VISIBLE: Cell<bool> = const { Cell::new(true) };
-    static WINDOW: Cell<usize> = const { Cell::new(0) };
+    static WIDGETS: RefCell<Vec<Rc<Widget>>> = const { RefCell::new(Vec::new()) };
+    static APP: RefCell<Option<Box<dyn App>>> = const { RefCell::new(None) };
+    static CONTROL: Cell<usize> = const { Cell::new(0) };
+    /// The Ctrl hook, installed exactly while some widget is click-through.
+    static HOOK: Cell<Option<HHOOK>> = const { Cell::new(None) };
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
     static HAND_OVER: Cell<u32> = const { Cell::new(0) };
     /// The first present is logged under `perf` (startup to visible), the
@@ -284,30 +318,73 @@ thread_local! {
     static PRESENT_FAILED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Runs one widget window on this thread until `WidgetCommand::Exit`,
-/// reporting what happens through `events`. Other windows created on this
-/// thread beforehand (the tray) are served by the same message loop.
-pub fn run(
-    content: Box<dyn WidgetContent>,
-    options: WidgetOptions,
-    events: Box<dyn FnMut(WidgetEvent)>,
-) -> Result<()> {
-    // SAFETY: the window is created, driven and destroyed on this thread.
-    // The process declared its DPI awareness first
-    // (`system::set_per_monitor_dpi_aware`).
+/// The window class a second launch looks for ([`crate::instance`]).
+pub(crate) const CONTROL_CLASS: PCWSTR = w!("ZenithControl");
+
+/// The widget whose window is `hwnd`, if it is one of ours and still open.
+fn find(hwnd: HWND) -> Option<Rc<Widget>> {
+    WIDGETS.with_borrow(|all| all.iter().find(|w| w.hwnd == hwnd).cloned())
+}
+
+/// Every open widget, copied out so no borrow is held while they are acted on.
+fn widgets() -> Vec<Rc<Widget>> {
+    WIDGETS.with_borrow(Clone::clone)
+}
+
+/// Creates the control window on this thread, answering to `app`. After
+/// this [`post`] and [`notify_dirty`] reach it; [`add`] the widgets, then
+/// [`run`]. The process declared its DPI awareness first
+/// (`system::set_per_monitor_dpi_aware`).
+pub fn start(app: Box<dyn App>) -> Result<()> {
+    // SAFETY: both classes are registered and the window created on this
+    // thread, which also drives and destroys them.
     unsafe {
         let instance = GetModuleHandleW(None)?;
-        let class = WNDCLASSW {
+        RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(wndproc),
             hInstance: instance.into(),
             lpszClassName: w!("ZenithWidget"),
             hCursor: LoadCursorW(None, IDC_ARROW)?,
             ..Default::default()
-        };
-        RegisterClassW(&class);
-        Z_ORDER.set(options.z_order);
-        LOCKED.set(options.locked);
+        });
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(control_proc),
+            hInstance: instance.into(),
+            lpszClassName: CONTROL_CLASS,
+            ..Default::default()
+        });
+        TASKBAR_CREATED.set(RegisterWindowMessageW(w!("TaskbarCreated")));
+        HAND_OVER.set(crate::instance::hand_over_message());
+        // A top-level window that is never shown: Windows' broadcasts
+        // (clock, power) reach it, which they would not a message-only one.
         let hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            CONTROL_CLASS,
+            w!("Zenith Desklet"),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(instance.into()),
+            None,
+        )?;
+        APP.with_borrow_mut(|a| *a = Some(app));
+        CONTROL.set(hwnd.0 as usize);
+        DIRTY_TARGET.store(hwnd.0 as usize, Ordering::Release);
+    }
+    Ok(())
+}
+
+/// Puts one more widget on the desktop, named `key` in everything it
+/// reports. Drawn, placed and shown before this returns.
+pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptions) -> Result<()> {
+    // SAFETY: the window is created on the thread that called `start`,
+    // which drives and destroys it.
+    let hwnd = unsafe {
+        CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             w!("ZenithWidget"),
             w!("Zenith Desklet widget"),
@@ -318,63 +395,81 @@ pub fn run(
             1,
             None,
             None,
-            Some(instance.into()),
+            Some(GetModuleHandleW(None)?.into()),
             None,
-        )?;
-        STATE.with_borrow_mut(|s| {
-            *s = Some(State {
-                hwnd,
-                content,
-                events,
-                surface: None,
-                click_through: options.click_through,
-                hook: None,
-            })
-        });
-        WINDOW.set(hwnd.0 as usize);
-        DIRTY_TARGET.store(hwnd.0 as usize, Ordering::Release);
-        TASKBAR_CREATED.set(RegisterWindowMessageW(w!("TaskbarCreated")));
-        HAND_OVER.set(crate::instance::hand_over_message());
-        redraw(hwnd, true);
-        bring_onto_a_monitor(hwnd);
-        apply_z_order(hwnd);
-        apply_click_through(hwnd);
-        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        emit(WidgetEvent::Ready);
-        let mut msg = MSG::default();
+        )?
+    };
+    let widget = Rc::new(Widget {
+        key,
+        hwnd,
+        z_order: Cell::new(options.z_order),
+        locked: Cell::new(options.locked),
+        click_through: Cell::new(options.click_through),
+        visible: Cell::new(true),
+        inner: RefCell::new(Inner {
+            content,
+            surface: None,
+        }),
+    });
+    WIDGETS.with_borrow_mut(|all| all.push(Rc::clone(&widget)));
+    redraw(&widget, true);
+    bring_onto_a_monitor(&widget);
+    apply_z_order(&widget);
+    apply_click_through(&widget);
+    // SAFETY: shows our own window without activating it.
+    let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+    Ok(())
+}
+
+/// Serves every window on this thread (the widgets, the control window and
+/// any made beforehand, such as the tray's) until `WidgetCommand::Exit`,
+/// then drops the app given to [`start`].
+pub fn run() {
+    let mut msg = MSG::default();
+    // SAFETY: this thread's own message loop.
+    unsafe {
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
     }
-    STATE.with_borrow_mut(|s| {
-        if let Some(hook) = s.as_mut().and_then(|s| s.hook.take()) {
-            // SAFETY: our own hook, installed on this thread.
-            let _ = unsafe { UnhookWindowsHookEx(hook) };
-        }
-        *s = None;
-    });
-    WINDOW.set(0);
+    if let Some(hook) = HOOK.take() {
+        // SAFETY: our own hook, installed on this thread.
+        let _ = unsafe { UnhookWindowsHookEx(hook) };
+    }
+    WIDGETS.with_borrow_mut(Vec::clear);
+    CONTROL.set(0);
     DIRTY_TARGET.store(0, Ordering::Release);
-    Ok(())
+    // Taken out first: dropping it may run the caller's own clean-up.
+    let app = APP.with_borrow_mut(Option::take);
+    drop(app);
 }
 
-fn emit(event: WidgetEvent) {
-    STATE.with_borrow_mut(|s| {
-        if let Some(s) = s.as_mut() {
-            (s.events)(event);
+fn emit(widget: &Widget, event: WidgetEvent) {
+    APP.with_borrow_mut(|a| {
+        if let Some(a) = a.as_mut() {
+            a.widget_event(widget.key, event);
+        }
+    });
+}
+
+fn emit_app(event: AppEvent) {
+    APP.with_borrow_mut(|a| {
+        if let Some(a) = a.as_mut() {
+            a.app_event(event);
         }
     });
 }
 
 /// Asks the content for a frame (forced with `redraw`), presents it, and
 /// sets the timer for the next tick.
-fn redraw(hwnd: HWND, redraw: bool) {
-    if !VISIBLE.get() {
+fn redraw(widget: &Widget, redraw: bool) {
+    if !widget.visible.get() {
         return;
     }
-    STATE.with_borrow_mut(|s| {
-        let Some(state) = s.as_mut() else { return };
+    let hwnd = widget.hwnd;
+    {
+        let state = &mut *widget.inner.borrow_mut();
         // SAFETY: the DPI of our own window.
         let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
         let tick = state.content.tick(dpi, redraw);
@@ -415,7 +510,7 @@ fn redraw(hwnd: HWND, redraw: bool) {
                 let _ = KillTimer(Some(hwnd), TICK);
             },
         }
-    });
+    }
 }
 
 fn present(hwnd: HWND, surface: &Surface, frame: &Frame<'_>) -> Result<()> {
@@ -481,7 +576,8 @@ fn work_area(r: &RECT) -> RECT {
 
 /// Moves the widget onto the nearest monitor's work area if it is on none
 /// (a start position off screen, a monitor unplugged).
-fn bring_onto_a_monitor(hwnd: HWND) {
+fn bring_onto_a_monitor(widget: &Widget) {
+    let hwnd = widget.hwnd;
     let r = window_rect(hwnd);
     // SAFETY: a monitor lookup by rectangle.
     if !unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONULL) }.is_invalid() {
@@ -503,14 +599,17 @@ fn bring_onto_a_monitor(hwnd: HWND) {
             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
         )
     };
-    emit(WidgetEvent::BroughtBack {
-        from: (r.left, r.top),
-        to: (x, y),
-    });
+    emit(
+        widget,
+        WidgetEvent::BroughtBack {
+            from: (r.left, r.top),
+            to: (x, y),
+        },
+    );
 }
 
-fn apply_z_order(hwnd: HWND) {
-    let mode = Z_ORDER.get();
+fn apply_z_order(widget: &Widget) {
+    let (hwnd, mode) = (widget.hwnd, widget.z_order.get());
     // SAFETY: changes the owner and z-order of our own window; Progman is
     // only looked up.
     unsafe {
@@ -536,28 +635,31 @@ fn apply_z_order(hwnd: HWND) {
     }
 }
 
+impl Widget {
+    /// Locked and click-through: clicks pass to what is behind it.
+    fn lets_clicks_through(&self) -> bool {
+        self.locked.get() && self.click_through.get()
+    }
+}
+
 /// Sets `WS_EX_TRANSPARENT` when the widget is locked and click-through,
-/// and keeps the Ctrl hook installed exactly while it is.
-fn apply_click_through(hwnd: HWND) {
-    let wanted = LOCKED.get() && STATE.with_borrow(|s| s.as_ref().is_some_and(|s| s.click_through));
-    set_transparent(hwnd, wanted);
-    STATE.with_borrow_mut(|s| {
-        let Some(state) = s.as_mut() else { return };
-        match (wanted, state.hook) {
-            (true, None) => {
-                // SAFETY: a low-level mouse hook for this thread's message
-                // loop; it sees mouse positions only, never keys.
-                state.hook =
-                    unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0) }.ok();
-            }
-            (false, Some(hook)) => {
-                // SAFETY: our own hook.
-                let _ = unsafe { UnhookWindowsHookEx(hook) };
-                state.hook = None;
-            }
-            _ => {}
+/// and keeps the Ctrl hook installed exactly while some widget is.
+fn apply_click_through(widget: &Widget) {
+    set_transparent(widget.hwnd, widget.lets_clicks_through());
+    let wanted = WIDGETS.with_borrow(|all| all.iter().any(|w| w.lets_clicks_through()));
+    match (wanted, HOOK.get()) {
+        (true, None) => {
+            // SAFETY: a low-level mouse hook for this thread's message
+            // loop; it sees mouse positions only, never keys.
+            HOOK.set(unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0) }.ok());
         }
-    });
+        (false, Some(hook)) => {
+            // SAFETY: our own hook.
+            let _ = unsafe { UnhookWindowsHookEx(hook) };
+            HOOK.set(None);
+        }
+        _ => {}
+    }
 }
 
 fn set_transparent(hwnd: HWND, on: bool) {
@@ -579,21 +681,22 @@ extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRES
     if code == HC_ACTION as i32 && wparam.0 == WM_MOUSEMOVE as usize {
         // SAFETY: lParam is an MSLLHOOKSTRUCT for HC_ACTION.
         let pt = unsafe { (*(lparam.0 as *const MSLLHOOKSTRUCT)).pt };
-        if let Some(hwnd) = STATE.with_borrow(|s| s.as_ref().map(|s| s.hwnd)) {
-            let r = window_rect(hwnd);
+        // SAFETY: a key-state query.
+        let ctrl = unsafe { GetAsyncKeyState(i32::from(VK_CONTROL.0)) } < 0;
+        for widget in widgets().iter().filter(|w| w.lets_clicks_through()) {
+            let r = window_rect(widget.hwnd);
             let inside = pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom;
-            // SAFETY: a key-state query.
-            let ctrl = unsafe { GetAsyncKeyState(i32::from(VK_CONTROL.0)) } < 0;
-            set_transparent(hwnd, !(inside && ctrl));
+            set_transparent(widget.hwnd, !(inside && ctrl));
         }
     }
     // SAFETY: passes the event on, as every hook must.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-fn show_menu(hwnd: HWND) {
-    let (locked, mode) = (LOCKED.get(), Z_ORDER.get());
-    let click_through = STATE.with_borrow(|s| s.as_ref().is_some_and(|s| s.click_through));
+fn show_menu(widget: &Widget) {
+    let hwnd = widget.hwnd;
+    let (locked, mode) = (widget.locked.get(), widget.z_order.get());
+    let click_through = widget.click_through.get();
     let check = |on: bool| if on { MF_CHECKED } else { Default::default() };
     // SAFETY: a popup menu built, shown and destroyed here. The widget is
     // made the foreground window first, so a click elsewhere or Esc closes
@@ -646,82 +749,88 @@ fn show_menu(hwnd: HWND) {
         );
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(menu);
-        run_command(hwnd, cmd.0 as usize);
+        run_command(widget, cmd.0 as usize);
     }
 }
 
-fn run_command(hwnd: HWND, cmd: usize) {
-    let event = STATE.with_borrow_mut(|s| {
-        let state = s.as_mut()?;
-        match cmd {
-            CMD_LOCK => {
-                LOCKED.set(!LOCKED.get());
-                Some(WidgetEvent::Locked(LOCKED.get()))
-            }
-            CMD_CLICK_THROUGH => {
-                state.click_through = !state.click_through;
-                Some(WidgetEvent::ClickThrough(state.click_through))
-            }
-            CMD_ON_DESKTOP | CMD_NORMAL | CMD_TOPMOST => {
-                Z_ORDER.set(match cmd {
-                    CMD_ON_DESKTOP => ZOrder::OnDesktop,
-                    CMD_NORMAL => ZOrder::Normal,
-                    _ => ZOrder::Topmost,
-                });
-                Some(WidgetEvent::ZOrder(Z_ORDER.get()))
-            }
-            _ => None,
+fn run_command(widget: &Widget, cmd: usize) {
+    let event = match cmd {
+        CMD_LOCK => {
+            widget.locked.set(!widget.locked.get());
+            apply_click_through(widget);
+            WidgetEvent::Locked(widget.locked.get())
         }
-    });
-    match event {
-        Some(WidgetEvent::ZOrder(_)) => apply_z_order(hwnd),
-        Some(_) => apply_click_through(hwnd),
-        None => {}
-    }
-    if let Some(e) = event {
-        emit(e);
-    }
+        CMD_CLICK_THROUGH => {
+            widget.click_through.set(!widget.click_through.get());
+            apply_click_through(widget);
+            WidgetEvent::ClickThrough(widget.click_through.get())
+        }
+        CMD_ON_DESKTOP | CMD_NORMAL | CMD_TOPMOST => {
+            widget.z_order.set(match cmd {
+                CMD_ON_DESKTOP => ZOrder::OnDesktop,
+                CMD_NORMAL => ZOrder::Normal,
+                _ => ZOrder::Topmost,
+            });
+            apply_z_order(widget);
+            WidgetEvent::ZOrder(widget.z_order.get())
+        }
+        _ => return,
+    };
+    emit(widget, event);
 }
 
-fn set_visible(hwnd: HWND, visible: bool) {
-    if VISIBLE.get() == visible {
+fn set_visible(widget: &Widget, visible: bool) {
+    if widget.visible.get() == visible {
         return;
     }
-    VISIBLE.set(visible);
+    widget.visible.set(visible);
     // First, so a resumed subscription is already sampling while the
     // window comes back.
-    emit(WidgetEvent::Visible(visible));
+    emit(widget, WidgetEvent::Visible(visible));
     if visible {
         // SAFETY: shows our own window without activating it.
-        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
-        apply_z_order(hwnd);
-        redraw(hwnd, true);
+        let _ = unsafe { ShowWindow(widget.hwnd, SW_SHOWNOACTIVATE) };
+        apply_z_order(widget);
+        redraw(widget, true);
     } else {
         // SAFETY: hides our own window and stops its tick.
         unsafe {
-            let _ = ShowWindow(hwnd, SW_HIDE);
-            let _ = KillTimer(Some(hwnd), TICK);
+            let _ = ShowWindow(widget.hwnd, SW_HIDE);
+            let _ = KillTimer(Some(widget.hwnd), TICK);
         }
     }
 }
 
-fn set_locked(hwnd: HWND, locked: bool) {
-    if LOCKED.get() != locked {
-        LOCKED.set(locked);
-        apply_click_through(hwnd);
-        emit(WidgetEvent::Locked(locked));
+fn set_locked(widget: &Widget, locked: bool) {
+    if widget.locked.get() != locked {
+        widget.locked.set(locked);
+        apply_click_through(widget);
+        emit(widget, WidgetEvent::Locked(locked));
     }
 }
 
-fn run_widget_command(hwnd: HWND, code: usize) {
+/// A command from the tray: all but Exit and Theme go to every widget.
+fn run_widget_command(control: HWND, code: usize) {
     match code {
-        c if c == WidgetCommand::Show.code() => set_visible(hwnd, true),
-        c if c == WidgetCommand::Hide.code() => set_visible(hwnd, false),
-        c if c == WidgetCommand::LockAll.code() => set_locked(hwnd, true),
-        c if c == WidgetCommand::UnlockAll.code() => set_locked(hwnd, false),
+        c if c == WidgetCommand::Show.code() => widgets().iter().for_each(|w| set_visible(w, true)),
+        c if c == WidgetCommand::Hide.code() => {
+            widgets().iter().for_each(|w| set_visible(w, false))
+        }
+        c if c == WidgetCommand::LockAll.code() => {
+            widgets().iter().for_each(|w| set_locked(w, true))
+        }
+        c if c == WidgetCommand::UnlockAll.code() => {
+            widgets().iter().for_each(|w| set_locked(w, false))
+        }
         c if c == WidgetCommand::Exit.code() => {
-            // SAFETY: our own window, from its own thread.
-            let _ = unsafe { DestroyWindow(hwnd) };
+            // SAFETY: our own windows, from their own thread; the control
+            // window last, which ends the loop.
+            unsafe {
+                for widget in widgets() {
+                    let _ = DestroyWindow(widget.hwnd);
+                }
+                let _ = DestroyWindow(control);
+            }
         }
         c => {
             let themes = [MenuTheme::Dark, MenuTheme::Light, MenuTheme::System];
@@ -730,45 +839,44 @@ fn run_widget_command(hwnd: HWND, code: usize) {
                 .find(|&&t| c == WidgetCommand::Theme(t).code())
             {
                 appearance::set_menu_theme(theme);
-                emit(WidgetEvent::Theme(theme));
+                emit_app(AppEvent::Theme(theme));
             }
         }
     }
 }
 
-extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if msg == WM_APP_COMMAND {
-        run_widget_command(hwnd, wparam.0);
-        return LRESULT(0);
-    }
+/// The control window: everything that belongs to no single widget.
+extern "system" fn control_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if msg != 0 && msg == HAND_OVER.get() {
-        set_visible(hwnd, true);
-        emit(WidgetEvent::HandedOver);
-        return LRESULT(0);
-    }
-    if msg != 0 && msg == TASKBAR_CREATED.get() {
-        // Explorer restarted (a new Progman to belong to) or the display
-        // changed; re-owning and re-pinning is right for both.
-        apply_z_order(hwnd);
-        emit(WidgetEvent::TaskbarCreated);
+        widgets().iter().for_each(|w| set_visible(w, true));
+        emit_app(AppEvent::HandedOver);
         return LRESULT(0);
     }
     match msg {
-        WM_TIMER => {
-            redraw(hwnd, false);
+        WM_APP_COMMAND => {
+            run_widget_command(hwnd, wparam.0);
             LRESULT(0)
         }
         WM_APP_DIRTY => {
-            redraw(hwnd, false);
+            // Taken whether or not the widgets are shown: the bus notifies
+            // again only once its marks are taken. The borrow ends before
+            // anything is drawn.
+            let dirty = APP
+                .with_borrow_mut(|a| a.as_mut().map(|a| a.take_dirty()))
+                .unwrap_or_default();
+            let all = widgets();
+            for widget in all.iter().filter(|w| dirty.contains(&w.key)) {
+                redraw(widget, false);
+            }
             LRESULT(0)
         }
         WM_TIMECHANGE => {
-            emit(WidgetEvent::ClockChanged);
+            emit_app(AppEvent::ClockChanged);
             LRESULT(0)
         }
         WM_POWERBROADCAST => {
             if wparam.0 == PBT_APMRESUMEAUTOMATIC as usize {
-                emit(WidgetEvent::Resumed);
+                emit_app(AppEvent::Resumed);
             }
             LRESULT(1)
         }
@@ -776,42 +884,70 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             // SAFETY: lParam is null or a NUL-terminated string for this message.
             let area = (lparam.0 != 0)
                 .then(|| unsafe { PCWSTR(lparam.0 as *const u16).to_string() }.unwrap_or_default());
-            if area.as_deref() == Some("intl") {
-                STATE.with_borrow_mut(|s| {
-                    if let Some(s) = s.as_mut() {
-                        s.content.locale_changed();
-                    }
-                });
-                redraw(hwnd, true);
-            }
-            // The accent colour or the app mode; Windows sends several of
-            // these for one change, and the content redraws only if a
-            // colour it draws with is different.
             if area.as_deref() == Some("ImmersiveColorSet") {
                 appearance::flush_menu_themes();
-                STATE.with_borrow_mut(|s| {
-                    if let Some(s) = s.as_mut() {
-                        s.content.colors_changed();
-                    }
-                });
-                redraw(hwnd, false);
             }
-            // Anything else may be "Animation effects": the content asks
-            // Windows which, and a meter on its way jumps at this draw.
-            if !matches!(area.as_deref(), Some("intl" | "ImmersiveColorSet")) {
-                STATE.with_borrow_mut(|s| {
-                    if let Some(s) = s.as_mut() {
-                        s.content.animations_changed();
-                    }
-                });
-                redraw(hwnd, false);
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            // SAFETY: ends this thread's message loop.
+            unsafe { PostQuitMessage(0) };
+            LRESULT(0)
+        }
+        // SAFETY: the default handler for everything else.
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // None while the window is being created, and once it is destroyed.
+    let Some(widget) = find(hwnd) else {
+        // SAFETY: the default handler.
+        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+    };
+    let widget = &*widget;
+    if msg != 0 && msg == TASKBAR_CREATED.get() {
+        // Explorer restarted (a new Progman to belong to) or the display
+        // changed; re-owning and re-pinning is right for both.
+        apply_z_order(widget);
+        emit(widget, WidgetEvent::TaskbarCreated);
+        return LRESULT(0);
+    }
+    match msg {
+        WM_TIMER => {
+            redraw(widget, false);
+            LRESULT(0)
+        }
+        WM_SETTINGCHANGE => {
+            // SAFETY: lParam is null or a NUL-terminated string for this message.
+            let area = (lparam.0 != 0)
+                .then(|| unsafe { PCWSTR(lparam.0 as *const u16).to_string() }.unwrap_or_default());
+            match area.as_deref() {
+                Some("intl") => {
+                    widget.inner.borrow_mut().content.locale_changed();
+                    redraw(widget, true);
+                }
+                // The accent colour or the app mode; Windows sends several
+                // of these for one change, and the content redraws only if
+                // a colour it draws with is different.
+                Some("ImmersiveColorSet") => {
+                    widget.inner.borrow_mut().content.colors_changed();
+                    redraw(widget, false);
+                }
+                // Anything else may be "Animation effects": the content
+                // asks Windows which, and a meter on its way jumps at this
+                // draw.
+                _ => {
+                    widget.inner.borrow_mut().content.animations_changed();
+                    redraw(widget, false);
+                }
             }
             LRESULT(0)
         }
         WM_DPICHANGED => {
             // SAFETY: lParam is the suggested RECT for the new DPI.
             let r = unsafe { *(lparam.0 as *const RECT) };
-            redraw(hwnd, true);
+            redraw(widget, true);
             // SAFETY: moves our own window to the suggested place.
             let _ = unsafe {
                 SetWindowPos(
@@ -824,11 +960,11 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
                 )
             };
-            emit(WidgetEvent::DpiChanged((wparam.0 & 0xFFFF) as u32));
+            emit(widget, WidgetEvent::DpiChanged((wparam.0 & 0xFFFF) as u32));
             LRESULT(0)
         }
         WM_DISPLAYCHANGE => {
-            bring_onto_a_monitor(hwnd);
+            bring_onto_a_monitor(widget);
             LRESULT(0)
         }
         WM_MOVING => {
@@ -847,23 +983,28 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
                     right: r.right,
                     bottom: r.bottom,
                 };
-                let to = STATE.with_borrow_mut(|s| {
-                    s.as_mut()
-                        .map(|s| s.content.snap(px(proposed), px(&work), dpi))
-                });
-                if let Some(to) = to {
-                    *proposed = RECT {
-                        left: to.left,
-                        top: to.top,
-                        right: to.right,
-                        bottom: to.bottom,
-                    };
-                }
+                let others: Vec<PxRect> = widgets()
+                    .iter()
+                    .filter(|w| w.hwnd != hwnd && w.visible.get())
+                    .map(|w| px(&window_rect(w.hwnd)))
+                    .collect();
+                let to =
+                    widget
+                        .inner
+                        .borrow_mut()
+                        .content
+                        .snap(px(proposed), px(&work), &others, dpi);
+                *proposed = RECT {
+                    left: to.left,
+                    top: to.top,
+                    right: to.right,
+                    bottom: to.bottom,
+                };
             }
             LRESULT(1)
         }
         WM_WINDOWPOSCHANGING => {
-            if Z_ORDER.get() == ZOrder::OnDesktop {
+            if widget.z_order.get() == ZOrder::OnDesktop {
                 // SAFETY: lParam is a WINDOWPOS for this message.
                 let pos = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
                 if !pos.flags.contains(SWP_NOZORDER) {
@@ -874,17 +1015,21 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_SYSCOMMAND if (wparam.0 & 0xFFF0) == SC_MINIMIZE as usize => LRESULT(0),
-        WM_NCHITTEST => LRESULT(if LOCKED.get() { HTCLIENT } else { HTCAPTION } as isize),
+        WM_NCHITTEST => LRESULT(if widget.locked.get() {
+            HTCLIENT
+        } else {
+            HTCAPTION
+        } as isize),
         WM_NCRBUTTONUP | WM_RBUTTONUP => {
-            show_menu(hwnd);
+            show_menu(widget);
             LRESULT(0)
         }
         WM_DESTROY => {
-            // SAFETY: our timer on our window; then end the loop.
+            // SAFETY: our timer on our window.
             unsafe {
                 let _ = KillTimer(Some(hwnd), TICK);
-                PostQuitMessage(0);
             }
+            WIDGETS.with_borrow_mut(|all| all.retain(|w| w.hwnd != hwnd));
             LRESULT(0)
         }
         // SAFETY: the default handler for everything else.

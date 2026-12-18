@@ -488,17 +488,28 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - Not checked: 150 % and 200 % and a second monitor in the running app; the transparent background by eye. The Opus advisor was not available and `/review` was not run.
 
 ### FEAT-0022 · Widget types and instances, and one control window for many widgets
-- **State:** Pending · **Spec:** docs/DESIGN.md §4.5 · **Milestone:** M1
+- **State:** Completed · **Spec:** docs/DESIGN.md §4.5 · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0016
-- [ ] Types (definitions) and instances with stable ids `<type>#<n>`, names, per-instance settings and overrides
-- [ ] Several instances of one type share providers by `(type, params)`
-- [ ] The control window takes the bus's dirty marks whatever each widget's visibility; today a hidden clock returns before `take_dirty`, which leaves the bus's "notified" flag set until Show (harmless with one widget, blocking with several) (from FEAT-0016)
-- [ ] Widget state per window instead of M0's thread-local single window; one message-only control window receives tray commands, Exit and the single-instance hand-over (M0 found the window by class name, which picks an arbitrary widget once there are several)
-- [ ] Test: id allocation, override resolution, provider sharing between two instances
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — two clocks: drag, lock and click-through act on one only; tray Hide/Show/Lock/Exit reach both; a second launch still hands over
-- [ ] Docs: DESIGN §4.5 · CHANGELOG · CHECKLIST · GOTCHAS
+- [x] Types (definitions) and instances with stable ids `<type>#<n>`, names, per-instance settings and overrides
+- [x] Several instances of one type share providers by `(type, params)`
+- [x] The control window takes the bus's dirty marks whatever each widget's visibility; today a hidden clock returns before `take_dirty`, which leaves the bus's "notified" flag set until Show (harmless with one widget, blocking with several) (from FEAT-0016)
+- [x] Widget state per window instead of M0's thread-local single window; one message-only control window receives tray commands, Exit and the single-instance hand-over (M0 found the window by class name, which picks an arbitrary widget once there are several)
+- [x] Test: id allocation, override resolution, provider sharing between two instances
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — two clocks: drag, lock and click-through act on one only; tray Hide/Show/Lock/Exit reach both; a second launch still hands over
+- [x] Docs: DESIGN §4.5 · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:**
+  - Built: `zenith-core::widget` (`TypeId`, `InstanceId`, `WidgetType`, `Instance`, `Instances`, `resolve`); `zenith-platform-win::widget` rewritten around a `Widget` per window and a control window (`start`, `add`, `run`, the `App` trait); the host's `HostApp`. DESIGN §3, §4.5 and §5 say what was built.
+  - **The control window is top-level and never shown, not message-only** as this item first said: a message-only window gets no broadcasts (GOTCHAS, Widget Windows) and the clock-change and resume broadcasts must be acted on once, not once per widget. A second launch finds it by its class.
+  - Choices made here, for the owner to overrule: an id's number is never given twice in a run (kept across runs from FEAT-0025); an instance's setting replaces the type's default whole, lists and tables included; the only look override so far is the accent; a widget being dragged now snaps to the other widgets (DESIGN §5.3 always said so; there were none before).
+  - Until `layout.toml` (FEAT-0025) the host shows one clock. Debug builds: `ZENITH_DEBUG_CLOCKS=n` for more, `ZENITH_DEBUG_CLOCK_ACCENT=#rrggbb` for one more with its own accent.
+  - Each clock loads its own fonts (0 ms after the first, by the perf log, but its own copy in memory). Sharing them is left for FEAT-0024, when widgets stop being hand-built.
+  - Gate, 2026-12-18: fmt, clippy `-D warnings`, 212 tests, `cargo deny check`, `--self-test`, all by exit code.
+  - App (debug build, `--host --data-dir ./tmp-data`, `ZENITH_DEBUG_CLOCKS=2`, `ZENITH_DEBUG_CLOCK_ACCENT=#2EF2A0`; windows listed and read with `PrintWindow`, the tray's commands posted to the control window, a widget's own menu driven with keys): three clocks, `clock#1`–`clock#3`, the first two in Windows' accent `#0078D4` and the third in `#2EF2A0`, all three changing every second. Lock from `clock#2`'s menu locked that one only; Click-Through set `WS_EX_TRANSPARENT` on that one only; Z-Order changed `clock#3` only. Hide All hid three, Show All showed three and they ticked again; Lock All and Unlock All reached three. With all hidden, a second `--host` exited 0, all three came back, one process remained and the log has one `HandedOver`. Exit closed everything. `provider.log` has one "time{} started" for the three. 46.9 ms of CPU in 20 s and 3.7 MB private with three clocks.
+  - Owner, 2026-12-18, by hand with two clocks: a dragged clock snaps to the other. Before that, with the debug elements panel in place of the first clock (`ZENITH_DEBUG_ELEMENTS` left set), Lock All, Unlock All, Hide All and Show All from the real tray menu reached both widgets (the log, 22:17:08–22:17:26); the panel itself doesn't snap, as it never has.
+  - Not made: a real clock change or a resume from sleep. A `WM_TIMECHANGE` posted to the control window logged one `ClockChanged`, and a registered message broadcast to every window reached it, so broadcasts do arrive; a script's `WM_TIMECHANGE` broadcast reached nothing (GOTCHAS). The tray menu's labels with one of two widgets locked were not read.
+  - The Opus advisor was not available and `/review` was not run.
 
 ### FEAT-0023 · System providers: cpu, memory, gpu, time, disks, network, battery, audio
 - **State:** Pending · **Spec:** docs/DESIGN.md §7 (catalogue) · **Milestone:** M1

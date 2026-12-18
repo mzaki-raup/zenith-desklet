@@ -13,8 +13,8 @@ use std::sync::{Mutex, MutexGuard};
 
 use crate::value::{Key, Value};
 
-/// A widget as the bus knows it. Instance ids (`clock#1`) arrive with
-/// widget instances (FEAT-0022).
+/// A widget as the bus knows it while the host runs; its stable id
+/// (`clock#1`) is [`crate::widget::InstanceId`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct WidgetId(pub u64);
 

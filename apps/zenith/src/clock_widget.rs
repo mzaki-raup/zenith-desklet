@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use zenith_core::bus::{Bus, WidgetId};
+use zenith_core::bus::Bus;
 use zenith_core::clock::{ClockFace, TimeFormat};
 use zenith_core::config::{AccentMode, Appearance, Rgb};
 use zenith_core::fonts::{Role, UserFonts};
@@ -19,15 +19,14 @@ use zenith_platform_win::system;
 use zenith_platform_win::widget::{Frame, PxRect, Tick, WidgetContent};
 use zenith_render::{ClockRenderer, Face, FontNotice, Fonts, Theme, Thresholds, Token};
 
-/// The one clock's id on the bus, until widget instances (FEAT-0022).
-pub const CLOCK_ID: WidgetId = WidgetId(1);
-
 pub struct ClockWidget {
     bus: Arc<Bus>,
     fonts: Fonts,
     /// The time is the widget's display text (DESIGN §13.2).
     display: Face,
     appearance: Appearance,
+    /// This instance's own accent, if it has one (DESIGN §4.5).
+    accent: Option<Rgb>,
     theme: Theme,
     /// On the seconds, as a part of the minute. None are set outside a
     /// debug run, so the time is drawn in the accent.
@@ -43,7 +42,12 @@ pub struct ClockWidget {
 impl ClockWidget {
     /// Finds and loads the clock's font here, before the window exists,
     /// so no frame waits for Windows' font cache.
-    pub fn new(bus: Arc<Bus>, appearance: Appearance, user_fonts: &UserFonts) -> Self {
+    pub fn new(
+        bus: Arc<Bus>,
+        appearance: Appearance,
+        user_fonts: &UserFonts,
+        accent: Option<Rgb>,
+    ) -> Self {
         let started = std::time::Instant::now();
         let mut fonts = Fonts::new(
             Box::new(zenith_platform_win::fonts::family_files),
@@ -62,7 +66,8 @@ impl ClockWidget {
             fonts,
             display,
             appearance,
-            theme: global_theme(&appearance),
+            accent,
+            theme: instance_theme(&appearance, accent),
             thresholds: debug_thresholds(),
             suffix: debug_suffix(),
             face: ClockFace::new(windows_time_format()),
@@ -95,6 +100,15 @@ pub(crate) fn global_theme(appearance: &Appearance) -> Theme {
         }),
     };
     Theme::nova().with_accent(r, g, b)
+}
+
+/// The theme one instance is drawn in: its own accent over the global
+/// theme's (DESIGN §4.4, widget override), whatever the accent mode.
+fn instance_theme(appearance: &Appearance, accent: Option<Rgb>) -> Theme {
+    match accent {
+        Some(Rgb(r, g, b)) => Theme::nova().with_accent(r, g, b),
+        None => global_theme(appearance),
+    }
 }
 
 /// Debug builds only: `ZENITH_DEBUG_THRESHOLDS=1` puts `warn_at` at second
@@ -137,9 +151,6 @@ pub fn windows_time_format() -> TimeFormat {
 
 impl WidgetContent for ClockWidget {
     fn tick(&mut self, dpi: u32, redraw: bool) -> Tick<'_> {
-        // Only one widget yet, so the marks are all ours (FEAT-0022 sorts
-        // them per instance).
-        self.bus.take_dirty();
         let next = None;
         if self.renderer.as_ref().is_none_or(|(d, _)| *d != dpi) {
             let widest = self.face.format().widest() + &self.suffix;
@@ -207,17 +218,18 @@ impl WidgetContent for ClockWidget {
         }
     }
 
-    fn snap(&mut self, proposed: PxRect, work_area: PxRect, dpi: u32) -> PxRect {
+    fn snap(&mut self, proposed: PxRect, work_area: PxRect, others: &[PxRect], dpi: u32) -> PxRect {
         let r = |p: PxRect| Rect {
             left: p.left,
             top: p.top,
             right: p.right,
             bottom: p.bottom,
         };
+        let others: Vec<Rect> = others.iter().map(|&o| r(o)).collect();
         let to = snap(
             r(proposed),
             r(work_area),
-            &[],
+            &others,
             &self.snap,
             f64::from(dpi) / 96.0,
         );
@@ -237,7 +249,7 @@ impl WidgetContent for ClockWidget {
     }
 
     fn colors_changed(&mut self) {
-        let theme = global_theme(&self.appearance);
+        let theme = instance_theme(&self.appearance, self.accent);
         if theme != self.theme {
             self.theme = theme;
             // The static layer is drawn from the theme.

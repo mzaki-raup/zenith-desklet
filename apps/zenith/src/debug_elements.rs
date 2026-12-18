@@ -293,7 +293,6 @@ fn elements() -> Element {
 
 impl WidgetContent for DebugElements {
     fn tick(&mut self, dpi: u32, redraw: bool) -> Tick<'_> {
-        self.bus.take_dirty();
         let began = self.started.elapsed();
         let scale = dpi as f32 / 96.0;
         let now = self.bus.get(zenith_providers::time::NOW);
@@ -387,7 +386,13 @@ impl WidgetContent for DebugElements {
         }
     }
 
-    fn snap(&mut self, proposed: PxRect, _work_area: PxRect, _dpi: u32) -> PxRect {
+    fn snap(
+        &mut self,
+        proposed: PxRect,
+        _work_area: PxRect,
+        _others: &[PxRect],
+        _dpi: u32,
+    ) -> PxRect {
         proposed
     }
 
