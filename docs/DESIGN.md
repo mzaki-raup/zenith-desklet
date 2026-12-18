@@ -141,7 +141,7 @@ pub enum Value {
 }
 ```
 
-Built so far (`zenith-core::value`): every variant except `Table`, `Image` and `Geo`, which arrive with the first widget that needs them. Numbers and percents compare with the subscriber's epsilon; everything else changes when it is no longer equal.
+Built so far (`zenith-core::value`): every variant except `Table` and `Geo`, which arrive with the first widget that needs them. An `Image` is decoded pixels (premultiplied RGBA), made off the UI thread by whoever owns the file. Numbers and percents compare with the subscriber's epsilon; everything else changes when it is no longer equal.
 
 ### 4.2 Provider trait
 
@@ -166,7 +166,7 @@ A **widget** is one desktop window. It contains a tree of **elements**:
 
 | Element | Purpose | Binds to |
 |---|---|---|
-| `text` | Formatted string (`"{cpu.total:%.0}%"`) | any |
+| `text` | Formatted string (`"{cpu.total:.0}%"`) | any |
 | `bar` | Horizontal or vertical meter | Percent / Number |
 | `arc` | Radial or segmented ring meter | Percent / Number |
 | `graph` | Line or area history graph | Series |
@@ -178,6 +178,12 @@ A **widget** is one desktop window. It contains a tree of **elements**:
 | `map` | Equirectangular world map with pins | Geo |
 | `group` | Layout container (stack, grid, absolute) | — |
 | `anim` | Keyframed property animation (rotate, pulse, sweep, scanline) | timeline |
+
+`text`, `bar`, `arc`, `graph`, `histogram`, `image` and `group` are built
+(FEAT-0020). What each one's definition holds, how a group lays its children
+out, the format strings (`{key:spec}`) and what is drawn when a value is
+missing are in [specs/elements.md](specs/elements.md); the other five arrive
+in M3.
 
 ### 4.4 Styling and accent system
 

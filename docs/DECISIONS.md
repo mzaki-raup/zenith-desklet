@@ -771,3 +771,51 @@ one call themes both menus and any later one. `FlushMenuThemes` runs again on
 - A high-contrast theme was not tried.
 - The settings window (M2) is egui and themes itself; this ADR covers the
   Win32 menus only.
+
+---
+
+## ADR-026 · Images are decoded by Windows (WIC), and a text's format is `{key:spec}`
+
+**Status:** Accepted 2026-12-18 (owner chose both) · **Milestone:** M1 · **Date:** 2026-12-18
+
+**Context.** FEAT-0020 builds the first elements. The `image` element needs a
+decoder for files a user or a skin points at (untrusted), and DESIGN showed
+two different format syntaxes for `text` (`"{cpu.total:%.0}%"` in §4.3,
+`"{:.0}%"` in §6.4). Skins will depend on both answers.
+
+**Options, decoding.**
+
+| Option | For | Against |
+|---|---|---|
+| **Windows WIC, in `zenith-platform-win`** | PNG, JPEG, BMP, GIF and ICO with no new dependency; already used for the wallpaper crop (ADR-021); the renderer only ever sees pixels | Windows only, so decoding is not tested on Linux; the decoder is Microsoft's, patched by Windows Update, not by us |
+| The `png` crate already in the tree | Runs anywhere | PNG only |
+| The `image` crate | Many formats, anywhere | A new dependency tree to audit and keep through `cargo deny` |
+
+**Options, format.**
+
+| Option | For | Against |
+|---|---|---|
+| **`{key:spec}`, key optional** | `"{:.0}%"` for the element's own value and `"{mem.used:bytes} / {mem.total:bytes}"` for several in one text; specs are words, not printf | A small language of our own to document |
+| One value per text | Simplest | "used / total" needs two elements |
+| printf style | Familiar from C | A second mini-language inside the first |
+
+**Decision.** `zenith-platform-win::image` decodes through WIC to premultiplied
+RGBA, after checking the file's size (20 MB), its magic bytes (never its
+extension) and the picture's size (4096 × 4096 pixels, 16,384 a side), on a
+worker thread; the result reaches a widget as `Value::Image`. The format
+string is `{key:spec}` with the specs `.0`–`.6`, `bytes`, `rate`, `duration`,
+`time` and `date`, parsed once by `zenith-core::format`
+([specs/elements.md](specs/elements.md) §4.9). §4.3's example was corrected.
+
+**Consequences.**
+
+- No new crate and no new `windows` feature. `apps/zenith` names `tiny-skia`
+  directly (already in the tree) for the debug widget's pixmap.
+- An SVG is not an image here; nor is WebP, though WIC may have a codec for
+  it: the magic-byte list is the allow-list, and adding a format is a change
+  to it.
+- Month and day names, thousands separators and long dates are not in the
+  formatter yet (FEAT-0024, with the Calendar). A date pattern that asks for
+  a name gets the number.
+- `zenith-core` has its own days-to-date function beside `zenith-log`'s,
+  because neither crate depends on the other.

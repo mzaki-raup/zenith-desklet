@@ -6,7 +6,7 @@ use std::time::Duration;
 use windows::Wdk::System::SystemServices::RtlGetVersion;
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::Globalization::{
-    GetLocaleInfoEx, LOCALE_S1159, LOCALE_S2359, LOCALE_STIMEFORMAT,
+    GetLocaleInfoEx, LOCALE_S1159, LOCALE_S2359, LOCALE_SSHORTDATE, LOCALE_STIMEFORMAT,
 };
 use windows::Win32::System::SystemInformation::{GetSystemTimeAsFileTime, OSVERSIONINFOW};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
@@ -72,19 +72,27 @@ pub fn utc_offset_minutes() -> i32 {
 /// pattern (`h:mm:ss tt`, `HH:mm:ss`, ...) and the AM and PM designators.
 /// `None` if Windows doesn't answer.
 pub fn time_format() -> Option<(String, String, String)> {
-    let read = |kind: u32| -> Option<String> {
-        let mut buf = [0u16; 80];
-        // SAFETY: a null name means the user's default locale; a writable buffer; the call
-        // returns how many UTF-16 units it wrote, counting the terminator.
-        let n = unsafe { GetLocaleInfoEx(PCWSTR::null(), kind, Some(&mut buf)) };
-        let n = usize::try_from(n).ok().filter(|&n| n > 0)?;
-        Some(String::from_utf16_lossy(&buf[..n - 1]))
-    };
     Some((
-        read(LOCALE_STIMEFORMAT)?,
-        read(LOCALE_S1159).unwrap_or_default(),
-        read(LOCALE_S2359).unwrap_or_default(),
+        locale_info(LOCALE_STIMEFORMAT)?,
+        locale_info(LOCALE_S1159).unwrap_or_default(),
+        locale_info(LOCALE_S2359).unwrap_or_default(),
     ))
+}
+
+/// The user's short date pattern from Windows' region settings
+/// (`d/M/yyyy`, `yyyy-MM-dd`, ...). `None` if Windows doesn't answer.
+pub fn short_date_format() -> Option<String> {
+    locale_info(LOCALE_SSHORTDATE)
+}
+
+/// One text of the user's default locale.
+fn locale_info(kind: u32) -> Option<String> {
+    let mut buf = [0u16; 80];
+    // SAFETY: a null name means the user's default locale; a writable buffer; the call
+    // returns how many UTF-16 units it wrote, counting the terminator.
+    let n = unsafe { GetLocaleInfoEx(PCWSTR::null(), kind, Some(&mut buf)) };
+    let n = usize::try_from(n).ok().filter(|&n| n > 0)?;
+    Some(String::from_utf16_lossy(&buf[..n - 1]))
 }
 
 /// Declares per-monitor v2 DPI awareness (ADR-024), before any window or

@@ -13,6 +13,7 @@ name = "ZenithDesklet"
 path = "src/main.rs"
 
 [dependencies]
+tiny-skia = "0.12.0"
 tracing = "0.1.44"
 zenith-core = { path = "../../crates/zenith-core" }
 zenith-log = { path = "../../crates/zenith-log" }

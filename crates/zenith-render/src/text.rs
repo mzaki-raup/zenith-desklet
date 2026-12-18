@@ -86,6 +86,7 @@ pub struct Fonts {
     fallbacks_loaded: bool,
     noticed: HashSet<FontId>,
     notices: Vec<FontNotice>,
+    shapes: u64,
 }
 
 impl Fonts {
@@ -105,6 +106,7 @@ impl Fonts {
             fallbacks_loaded: false,
             noticed: HashSet::new(),
             notices: Vec::new(),
+            shapes: 0,
         }
     }
 
@@ -206,9 +208,26 @@ impl Fonts {
     /// (an emoji) keeps its own colours; everything else is drawn in
     /// `color`.
     pub fn draw(&mut self, line: &mut Line, pixmap: &mut Pixmap, x: i32, y: i32, color: Color) {
+        let all = (0, 0, pixmap.width() as i32, pixmap.height() as i32);
+        self.draw_within(line, pixmap, x, y, color, all);
+    }
+
+    /// [`Fonts::draw`], touching only the pixels inside `clip` (left, top,
+    /// right, bottom; the last two are not included).
+    pub fn draw_within(
+        &mut self,
+        line: &mut Line,
+        pixmap: &mut Pixmap,
+        x: i32,
+        y: i32,
+        color: Color,
+        clip: (i32, i32, i32, i32),
+    ) {
         let c = color.to_color_u8();
         let ink = cosmic_text::Color::rgba(c.red(), c.green(), c.blue(), c.alpha());
-        let (width, height) = (pixmap.width() as i32, pixmap.height() as i32);
+        let width = pixmap.width() as i32;
+        let (left, top) = (clip.0.max(0), clip.1.max(0));
+        let (right, bottom) = (clip.2.min(width), clip.3.min(pixmap.height() as i32));
         let pixels = pixmap.pixels_mut();
         let (system, glyphs) = (&mut self.system, &mut self.glyphs);
         line.placed(|glyph, glyph_x, line_y| {
@@ -218,7 +237,7 @@ impl Fonts {
             glyphs.with_pixels(system, physical.cache_key, ink, |gx, gy, color| {
                 let alpha = u32::from(color.a());
                 let (px, py) = (x + physical.x + gx, y + physical.y + gy);
-                if alpha == 0 || px < 0 || py < 0 || px >= width || py >= height {
+                if alpha == 0 || px < left || py < top || px >= right || py >= bottom {
                     return;
                 }
                 let i = (py * width + px) as usize;
@@ -227,7 +246,14 @@ impl Fonts {
         });
     }
 
+    /// How many times a text has been shaped. Drawing a text again
+    /// unchanged must not raise it.
+    pub fn shapes(&self) -> u64 {
+        self.shapes
+    }
+
     fn shape(&mut self, line: &mut Line, text: &str) {
+        self.shapes += 1;
         let attrs = Attrs::new().family(Family::Name(&line.family));
         let mut b = line.buffer.borrow_with(&mut self.system);
         b.set_text(text, &attrs, Shaping::Advanced, None);

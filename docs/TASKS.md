@@ -445,15 +445,25 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - Not checked: 150 % and 200 % scaling and a second monitor in the running app (the renderer's scale tests pass); a PC without Segoe UI Variable (Windows 10); a notification while Windows' Do Not Disturb is on, which Windows may hide (the log line is still written). The Opus advisor was not available and `/review` was not run.
 
 ### FEAT-0020 · Elements: text, bar, arc, graph, histogram, group, image
-- **State:** Pending · **Spec:** docs/DESIGN.md §4.3 · **Milestone:** M1
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §4.3, docs/specs/elements.md · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0019
-- [ ] Each element drawn by `zenith-render` from its resolved definition and bound values only
-- [ ] `text` with one shared number/date formatter and tabular numerals; `image` decoded off the UI thread with a pixel limit and a magic-byte check
-- [ ] Test: golden images of each element at 1.0, 1.5 and 2.0 scale with fixed values
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Each element drawn by `zenith-render` from its resolved definition and bound values only
+- [x] `text` with one shared number/date formatter and tabular numerals; `image` decoded off the UI thread with a pixel limit and a magic-byte check
+- [x] Test: golden images of each element at 1.0, 1.5 and 2.0 scale with fixed values
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — a debug layout with every element on solid and transparent backgrounds
-- [ ] Docs: DESIGN §4.3 · CHANGELOG · CHECKLIST
+- [x] Docs: DESIGN §4.3 · CHANGELOG · CHECKLIST
+- **Notes:**
+  - DESIGN §4.3 is one table, so `docs/specs/elements.md` was written first (2026-12-18) and the code built from it.
+  - Owner, 2026-12-18: images are decoded by Windows (WIC), not a new crate; a text's format is `{key:spec}` with the key optional (ADR-026).
+  - Definitions, layout and drawing are in `zenith-render::element`; the formatter is `zenith-core::format`; the decoder is `zenith-platform-win::image`. Glow and animation are FEAT-0021; the clock stays its own renderer until FEAT-0024 makes it a definition.
+  - The formatter writes numbers, percents, bytes, rates, durations, Windows' time format and Windows' short date. Month and day names and thousands separators are not in it (FEAT-0024, with the Calendar).
+  - Nothing calls the decoder yet but the debug widget, on a thread of its own; the worker pool takes it over with widget instances (FEAT-0022). PNG and ICO are tested; JPEG, BMP and GIF go through the same call and were not tried.
+  - Gate, 2026-12-18: fmt, clippy `-D warnings`, 194 tests, `cargo deny check`, `--self-test`, all by exit code. Each golden was looked at before it was kept; the first text golden had lost its fourth line off the bottom and was redone.
+  - App (debug build, `--host --data-dir ./tmp-data`, `ZENITH_DEBUG_ELEMENTS=1`, pixels read with `PrintWindow`): on the solid panel, every element with live values for 45 s: both arcs and three bars moving through accent, warn and crit; line and area graphs and the histogram growing by a sample a second; the icon decoded and drawn plain and tinted; a long name cut with an ellipsis; `Sensor -- °C` dimmed; Windows' time and `18/12/2026`; `1d 22h` and `1.91 MB/s`; colour emoji.
+  - **App box open:** with `ZENITH_DEBUG_ELEMENTS=transparent` the widget ran and drew the same elements, but a window capture shows black where the widget is clear, so whether the wallpaper shows through and the text stays readable over it was not judged. It needs a look at the desktop.
+  - Not checked: 150 % and 200 % scaling and a second monitor in the running app (the goldens cover the drawing at 1.5 and 2.0). The Opus advisor was not available and `/review` was not run.
 
 ### FEAT-0021 · Static and dynamic layers, and the frame clock
 - **State:** Pending · **Spec:** docs/DESIGN.md §13.4, ui.md (Redraw cost) · **Milestone:** M1

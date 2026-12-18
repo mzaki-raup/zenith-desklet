@@ -8,6 +8,8 @@
 mod cli;
 mod clock_widget;
 #[cfg(debug_assertions)]
+mod debug_elements;
+#[cfg(debug_assertions)]
 mod debug_fault;
 mod host;
 mod self_test;

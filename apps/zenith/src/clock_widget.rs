@@ -82,7 +82,7 @@ impl ClockWidget {
 
 /// The global theme (DESIGN §4.4): Zenith Nova with the user's accent, the
 /// fixed one or Windows'.
-fn global_theme(appearance: &Appearance) -> Theme {
+pub(crate) fn global_theme(appearance: &Appearance) -> Theme {
     let Rgb(r, g, b) = appearance.accent;
     let (r, g, b) = match appearance.accent_mode {
         AccentMode::Fixed => (r, g, b),

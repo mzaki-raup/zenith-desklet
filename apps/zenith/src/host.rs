@@ -139,7 +139,13 @@ pub fn run(data: &Path) -> ExitCode {
         }
         tracing::info!(target: "activity", "clock widget: {e:?}");
     });
-    let ran = widget::run(Box::new(clock), options, events);
+    let content: Box<dyn widget::WidgetContent> = Box::new(clock);
+    #[cfg(debug_assertions)]
+    let content = match crate::debug_elements::from_env(&bus, appearance, &user_fonts) {
+        Some(elements) => Box::new(elements),
+        None => content,
+    };
+    let ran = widget::run(content, options, events);
     // The loop dropped the sender with its events, so the saver writes
     // what is still queued and ends.
     if let Some(saver) = saver {

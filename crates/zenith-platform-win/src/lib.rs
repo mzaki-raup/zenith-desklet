@@ -4,6 +4,7 @@
 pub mod appearance;
 pub mod console;
 pub mod fonts;
+pub mod image;
 pub mod instance;
 pub mod system;
 pub mod tray;

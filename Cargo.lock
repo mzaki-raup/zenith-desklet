@@ -1165,6 +1165,7 @@ name = "zenith"
 version = "0.0.0"
 dependencies = [
  "embed-resource",
+ "tiny-skia",
  "toml",
  "tracing",
  "zenith-core",

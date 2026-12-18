@@ -85,6 +85,9 @@ OmniToaster file or id, that is where it was learned.
 - **DirectWrite's ordinary font collection has no family called `Segoe UI Variable`.** It lists `Segoe UI Variable Display`, `Text` and `Small` (weight-stretch-style families). Ask `IDWriteFactory6` for the collection with `DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC` to get the names people and font pickers use (FEAT-0019).
 - **Segoe UI Variable has no Arabic or Hebrew; Segoe UI does.** Loading "Segoe UI Variable, or Segoe UI if it is missing" as the glyph fallback drew Arabic as empty boxes on Windows 11 and correctly on a PC without the Variable font. Load both, and test the script with the fonts Windows really has (`apps/zenith`'s clock tests), not only with bundled ones (FEAT-0019).
 - **cosmic-text's `Fallback` trait takes `unicode_script::Script`, which cosmic-text doesn't re-export.** Depend on `unicode-script` at the version already in `Cargo.lock`. A font added to the database after a text was shaped is not used until the line's shaping is reset (`BufferLine::reset_shaping`) and shaped again; `db_mut()` clears only the font-match cache (FEAT-0019).
+- **An `f32` can't tell one second since 1970 from the next.** A debug sine wave fed `unix_seconds as f32` drew a flat line: at 1.8 × 10⁹ an `f32` steps in 128s. Take the remainder (the second of the hour) before converting (FEAT-0020).
+- **A mitred line join pokes outside the area a graph was inset for.** A sharp peak's mitre reaches up to four line widths past the point. Stroke histories with round joins (FEAT-0020).
+- **A column that needs more room than it has pushes its last child off the widget, silently.** The first text golden had three lines where four were defined; only looking at the picture showed it. Look at every new golden before committing it (FEAT-0020).
 - **`egui_kittest` reports bounds in physical pixels; panes are in points.** Divide by the scale before comparing, and prove a layout test can fail.
 
 ## Settings App (egui)
@@ -133,6 +136,7 @@ OmniToaster file or id, that is where it was learned.
 
 ## Testing
 - **A flaky test is a failure you have not localised yet.** The first red run was the honest one.
+- **Clippy denies a float literal close to π or e, in tests too** (`approx_constant`): `3.14159` and `2.71828` as sample numbers fail the gate. Pick another number (FEAT-0020).
 - **`tracing` remembers per call site whether anyone listens, for the whole process.** A test counting log lines under `with_default` saw 0 when another test's thread reached the same `warn!` first with no subscriber. Tests that reach a counted log line take turns on one mutex (`zenith-render` text tests, FEAT-0019).
 - **Git Bash's `$'\U0001F600'` is not expanded.** The text reached the app as a literal backslash-U. Build a non-BMP character from its UTF-8 bytes with `printf '\xF0\x9F\x98\x80'` (FEAT-0019).
 - **`cargo test --workspace` stops at the first failing test binary**, hiding every later one. Re-run with `--no-fail-fast` before reading the summary.

@@ -10,6 +10,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Elements: `text`, `bar`, `arc`, `graph`, `histogram`, `image` and `group` (absolute, row, column and grid layout) are drawn by `zenith-render` from a definition, the theme and the values of the keys they bind; a missing or unavailable value draws `--` or the empty track, never a stale number (FEAT-0020, docs/specs/elements.md)
+- One formatter for every text: `{key:spec}` with decimals, `bytes`, `rate`, `duration`, `time` and `date` (Windows' own time format and short date), and tabular digits for any text that shows a value (FEAT-0020, ADR-026)
+- Image files are decoded by Windows (WIC) off the UI thread: PNG, JPEG, BMP, GIF and ICO by their first bytes, at most 20 MB and 4096 × 4096 pixels (FEAT-0020, ADR-026)
+- Golden images of every element at 1.0, 1.5 and 2.0 scale (`crates/zenith-render/tests/golden/`); `ZENITH_UPDATE_GOLDEN=1` rewrites them (FEAT-0020)
+- Changed: DESIGN §4.3's text example used a printf-style spec; it is `"{cpu.total:.0}%"` (ADR-026)
 - Fonts: the clock is drawn in Orbitron, the built-in skin's display font, with every digit in a cell of the same width so the time doesn't shift; `[fonts]` in `config.toml` picks a font per role (`settings`, `widget_text`, `widget_display`, `widget_mono`, `dock_labels`) as `default`, `bundled:<id>` or `system:<Family Name>`, the emoji style (`emoji:noto-color`, `emoji:twemoji`, `plain`) and `use_my_fonts_in_every_skin` (FEAT-0019, DESIGN §13.2)
 - Fonts: any font installed in Windows can be used by its family name, found through DirectWrite and loaded only when something draws with it; a chosen font that isn't on this PC is replaced by the role's default, with one notification from the tray icon and one `render` log line, and the choice is kept (FEAT-0019)
 - Fonts: emoji are drawn in colour inside any text, and a glyph the chosen font lacks comes from JetBrains Mono, then Segoe UI (Arabic shapes right to left), then the emoji font; these are loaded when the first glyph is missing (FEAT-0019)

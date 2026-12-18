@@ -1,0 +1,373 @@
+//! Debug builds only: `ZENITH_DEBUG_ELEMENTS=1` shows a widget holding
+//! every element (docs/specs/elements.md §3) in place of the clock, to look
+//! at them on the desktop before widget instances exist (FEAT-0022).
+//! `=transparent` leaves out the panel behind them. The values are made
+//! here from the bus's time, so the meters move once a second.
+
+use std::collections::VecDeque;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use tiny_skia::Pixmap;
+use zenith_core::bus::Bus;
+use zenith_core::config::Appearance;
+use zenith_core::fonts::{Role, UserFonts};
+use zenith_core::format::Locale;
+use zenith_core::value::{ImageRef, Key, Value};
+use zenith_platform_win::widget::{Frame, PxRect, Tick, WidgetContent};
+use zenith_platform_win::{image, system, widget};
+use zenith_render::{
+    Align, ArcMeter, Area, Bar, Direction, Element, Fit, Fonts, Graph, GraphStyle, Group,
+    Histogram, Image, Kind, Layout, Length, Scene, Text, Theme, Thresholds, Token,
+};
+
+use crate::clock_widget::{global_theme, windows_time_format};
+
+const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+/// The widget's size in DIPs.
+const SIZE: (f32, f32) = (440.0, 330.0);
+/// The picture the image elements show.
+const PICTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../assets/icon/png/zenithdesklet-256.png"
+);
+
+pub struct DebugElements {
+    bus: Arc<Bus>,
+    fonts: Fonts,
+    scene: Scene,
+    appearance: Appearance,
+    theme: Theme,
+    locale: Locale,
+    /// Without the panel, to see the elements over the wallpaper.
+    transparent: bool,
+    /// Filled by the decoding thread.
+    picture: Arc<Mutex<Option<Value>>>,
+    history: VecDeque<f32>,
+    /// The second the history was last added to.
+    second: Option<i64>,
+    frame: Option<Pixmap>,
+}
+
+/// The debug widget, if the variable asks for it.
+pub fn from_env(
+    bus: &Arc<Bus>,
+    appearance: Appearance,
+    user_fonts: &UserFonts,
+) -> Option<DebugElements> {
+    let mode = std::env::var("ZENITH_DEBUG_ELEMENTS").ok()?;
+    tracing::warn!(target: "render", "debug: showing every element in place of the clock");
+    let mut fonts = Fonts::new(
+        Box::new(zenith_platform_win::fonts::family_files),
+        user_fonts.emoji,
+    );
+    let scene = Scene::new(elements(), &mut fonts, user_fonts);
+    let picture = Arc::new(Mutex::new(None));
+    decode_picture(Arc::clone(&picture));
+    Some(DebugElements {
+        bus: Arc::clone(bus),
+        fonts,
+        scene,
+        appearance,
+        theme: global_theme(&appearance),
+        locale: windows_locale(),
+        transparent: mode == "transparent",
+        picture,
+        history: VecDeque::with_capacity(60),
+        second: None,
+        frame: None,
+    })
+}
+
+fn windows_locale() -> Locale {
+    Locale {
+        time: windows_time_format(),
+        short_date: system::short_date_format().unwrap_or_else(|| Locale::fallback().short_date),
+    }
+}
+
+/// Decodes the picture on a thread of its own and tells the widget when
+/// it is there: the UI thread never decodes (docs/specs/elements.md §6).
+fn decode_picture(slot: Arc<Mutex<Option<Value>>>) {
+    let spawned = std::thread::Builder::new()
+        .name("image-decode".into())
+        .spawn(move || {
+            let value = match image::decode(Path::new(PICTURE)) {
+                Ok(decoded) => {
+                    ImageRef::new(decoded.width, decoded.height, Arc::from(decoded.rgba))
+                        .map(|picture| Value::Image(Arc::new(picture)))
+                }
+                Err(e) => {
+                    tracing::warn!(target: "render", "debug: the picture was not decoded: {e}");
+                    Some(Value::Unavailable(Arc::from(e.to_string())))
+                }
+            };
+            *slot.lock().unwrap_or_else(|e| e.into_inner()) = value;
+            widget::notify_dirty();
+        });
+    if let Err(e) = spawned {
+        tracing::warn!(target: "render", "debug: no thread to decode the picture on: {e}");
+    }
+}
+
+fn key(name: &str) -> Option<Key> {
+    Some(Key::from(name))
+}
+
+fn text(format: &str, bind: &str, change: impl FnOnce(&mut Text)) -> Element {
+    // The formats are written here, a few lines down.
+    let mut text = Text::new(format).expect("a valid format");
+    text.bind = (!bind.is_empty()).then(|| Key::from(bind));
+    change(&mut text);
+    Element::new(Kind::Text(text))
+}
+
+fn group(layout: Layout, gap: f32, children: Vec<Element>) -> Element {
+    Element::new(Kind::Group(Group {
+        layout,
+        padding: 0.0,
+        gap,
+        children,
+    }))
+}
+
+fn high(element: Element, dips: f32) -> Element {
+    element.at(Area::size(None, Some(Length::Dip(dips))))
+}
+
+fn wide(element: Element, dips: f32) -> Element {
+    element.at(Area::size(Some(Length::Dip(dips)), None))
+}
+
+/// Every element, each in more than one form.
+fn elements() -> Element {
+    let thresholds = Thresholds {
+        warn_at: Some(1.0 / 3.0),
+        crit_at: Some(2.0 / 3.0),
+    };
+    let arc = |segments, thickness| {
+        Element::new(Kind::Arc(ArcMeter {
+            bind: key("debug.part"),
+            segments,
+            thickness,
+            thresholds,
+            ..ArcMeter::default()
+        }))
+    };
+    let bar = |bind: &str, direction| {
+        Element::new(Kind::Bar(Bar {
+            bind: key(bind),
+            direction,
+            thresholds,
+            ..Bar::default()
+        }))
+    };
+    let image = |fit, tint| {
+        Element::new(Kind::Image(Image {
+            bind: key("debug.picture"),
+            fit,
+            tint,
+        }))
+    };
+    let history = |kind: Kind| Element::new(kind);
+    let mut root = group(
+        Layout::Column,
+        8.0,
+        vec![
+            high(
+                group(
+                    Layout::Row,
+                    8.0,
+                    vec![
+                        text("{}", "time.now", |t| {
+                            t.role = Role::WidgetDisplay;
+                            t.size = 26.0;
+                            t.color = Token::Accent;
+                        }),
+                        text("{:date}", "time.now", |t| {
+                            t.color = Token::TextDim;
+                            t.align = Align::End;
+                            t.size = 16.0;
+                        })
+                        .at(Area::size(Some(Length::Percent(40.0)), None)),
+                    ],
+                ),
+                36.0,
+            ),
+            high(
+                group(
+                    Layout::Row,
+                    10.0,
+                    vec![
+                        wide(arc(0, 8.0), 72.0),
+                        wide(arc(24, 6.0), 72.0),
+                        group(
+                            Layout::Column,
+                            4.0,
+                            vec![
+                                text("Minute {:.0}%", "debug.part", |t| t.thresholds = thresholds),
+                                high(bar("debug.part", Direction::Right), 8.0),
+                                text("{debug.used:bytes} / {debug.total:bytes}", "", |t| {
+                                    t.color = Token::TextDim;
+                                    t.size = 12.0;
+                                }),
+                                high(
+                                    Element::new(Kind::Bar(Bar {
+                                        bind: key("debug.used"),
+                                        max: 16.0 * GB,
+                                        direction: Direction::Left,
+                                        color: Token::AccentAlt,
+                                        ..Bar::default()
+                                    })),
+                                    8.0,
+                                ),
+                            ],
+                        ),
+                        wide(bar("debug.part", Direction::Up), 10.0),
+                        wide(image(Fit::Contain, None), 56.0),
+                        wide(image(Fit::Contain, Some(Token::Accent)), 32.0),
+                    ],
+                ),
+                72.0,
+            ),
+            history(Kind::Graph(Graph {
+                bind: key("debug.history"),
+                ..Graph::default()
+            })),
+            history(Kind::Graph(Graph {
+                bind: key("debug.history"),
+                style: GraphStyle::Area,
+                color: Token::Accent,
+                ..Graph::default()
+            })),
+            history(Kind::Histogram(Histogram {
+                bind: key("debug.history"),
+                ..Histogram::default()
+            })),
+            group(
+                Layout::Grid { columns: 2 },
+                8.0,
+                vec![
+                    text("{}", "debug.name", |t| t.role = Role::WidgetMono),
+                    text("Up {debug.up:duration}  {debug.rate:rate}", "", |t| {
+                        t.align = Align::End;
+                    }),
+                    text("Sensor {:.1} \u{00B0}C", "debug.gone", |_| {}),
+                    text("Sunny \u{2600}\u{FE0F} \u{1F600}", "", |t| {
+                        t.align = Align::End
+                    }),
+                ],
+            ),
+        ],
+    );
+    if let Kind::Group(group) = &mut root.kind {
+        group.padding = 14.0;
+    }
+    root
+}
+
+impl WidgetContent for DebugElements {
+    fn tick(&mut self, dpi: u32, _redraw: bool) -> Tick<'_> {
+        self.bus.take_dirty();
+        let scale = dpi as f32 / 96.0;
+        let (width, height) = (
+            (SIZE.0 * scale).round() as u32,
+            (SIZE.1 * scale).round() as u32,
+        );
+        if self
+            .frame
+            .as_ref()
+            .is_none_or(|f| (f.width(), f.height()) != (width, height))
+        {
+            self.frame = Pixmap::new(width, height);
+        }
+        let Some(frame) = self.frame.as_mut() else {
+            return Tick {
+                frame: None,
+                next: None,
+            };
+        };
+        let now = self.bus.get(zenith_providers::time::NOW);
+        // How far through the minute it is, and a history that grows by
+        // one sample a second.
+        let seconds = match &now {
+            Some(Value::Time(time)) => Some(time.unix_ms.div_euclid(1000)),
+            _ => None,
+        };
+        if let Some(seconds) = seconds
+            && self.second != Some(seconds)
+        {
+            self.second = Some(seconds);
+            if self.history.len() == 60 {
+                self.history.pop_front();
+            }
+            // The second of the hour: an f32 can't tell one second since
+            // 1970 from the next.
+            let t = seconds.rem_euclid(3600) as f32;
+            self.history
+                .push_back(0.5 + 0.3 * (t * 0.35).sin() + 0.2 * (t * 1.3).cos());
+        }
+        let part = seconds.map(|s| s.rem_euclid(60) as f32 / 60.0);
+        let history: Arc<[f32]> = self.history.iter().copied().collect();
+        let picture = self
+            .picture
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let values = |key: &str| -> Option<Value> {
+            match key {
+                "time.now" => now.clone(),
+                "debug.part" => part.map(Value::Percent),
+                "debug.history" => Some(Value::Series(Arc::clone(&history))),
+                "debug.picture" => picture.clone(),
+                "debug.used" => Some(Value::Number(6.5 * GB)),
+                "debug.total" => Some(Value::Number(16.0 * GB)),
+                "debug.up" => seconds.map(|s| Value::Number(s.rem_euclid(200_000) as f64)),
+                "debug.rate" => part.map(|p| Value::Number(f64::from(p) * 5_000_000.0)),
+                "debug.name" => Some(Value::Text(Arc::from(
+                    "Intel(R) Wi-Fi 6E AX211 160MHz Network Adapter #2",
+                ))),
+                "debug.gone" => Some(Value::Unavailable(Arc::from("no sensor"))),
+                _ => None,
+            }
+        };
+        if self.transparent {
+            frame.fill(tiny_skia::Color::TRANSPARENT);
+        } else {
+            // A solid panel: the background token, opaque.
+            let mut panel = self.theme.color(Token::Bg);
+            panel.set_alpha(1.0);
+            frame.fill(panel);
+        }
+        self.scene.draw(
+            &mut self.fonts,
+            &zenith_render::Frame {
+                theme: &self.theme,
+                locale: &self.locale,
+                values: &values,
+                scale,
+            },
+            frame,
+        );
+        Tick {
+            frame: Some(Frame {
+                width: frame.width(),
+                height: frame.height(),
+                rgba: frame.data(),
+            }),
+            next: None,
+        }
+    }
+
+    fn snap(&mut self, proposed: PxRect, _work_area: PxRect, _dpi: u32) -> PxRect {
+        proposed
+    }
+
+    fn locale_changed(&mut self) {
+        self.locale = windows_locale();
+    }
+
+    fn colors_changed(&mut self) {
+        self.theme = global_theme(&self.appearance);
+    }
+}
