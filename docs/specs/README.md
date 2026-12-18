@@ -9,6 +9,7 @@ enough to work from. For every area without one, DESIGN.md is the spec.
 |---|---|
 | [ci-cd-and-releases.md](ci-cd-and-releases.md) | The workflows on both forges, the release pipeline, the asset contract, and the secrets and setup |
 | [elements.md](elements.md) | The elements a widget is made of: their definitions, layout, format strings, image decoding and golden images |
+| [providers.md](providers.md) | The system providers and every value key they publish; event-driven sampling; what absent hardware reports |
 
 Likely first specs, in roadmap order: `widget-engine.md` (M1),
 `supervisor.md` (M1), `settings-app.md` (M2), `skins-and-packs.md` (M3),

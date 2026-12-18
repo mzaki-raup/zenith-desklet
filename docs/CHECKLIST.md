@@ -57,7 +57,7 @@ Last updated: 2026-12-18
 | Elements, theme tokens, accent system | In-Progress | FEAT-0018 Completed — tokens, precedence, thresholds, a fixed and a live Windows accent seen in the running app; the tray's Theme submenu clicked through by the owner, System following Windows live (2026-12-17); stock Windows 10 and 11 and a high-contrast theme not checked. FEAT-0020 — text, bar, arc, graph, histogram, image and group built, golden-tested at three scales and seen live in a debug widget (2026-12-18); the transparent background was not judged by eye. FEAT-0021 — static and dynamic layers, glow, moving meters and the frame clock built and seen in the debug widget (2026-12-18); frames come at about 64 a second, accepted by the owner in place of 60; Windows' "Animation effects" switched off and on by the owner while it ran. Chart, table, console, map and anim are M3 |
 | Fonts: bundled, roles, fallback, emoji | Completed | FEAT-0019 built and seen in the running app on 2026-12-17 (each bundled font, Segoe UI Variable and Impact, colour emoji in both styles, Arabic, the missing-font notification); the font pickers are M2, skin fonts M3; not seen at 150 % or 200 % scaling |
 | Layer caching and frame clock | Pending | |
-| System widgets (System Monitor, Clock, Calendar, Disk, Network, Battery, Volume) | Pending | |
+| System widgets (System Monitor, Clock, Calendar, Disk, Network, Battery, Volume) | In-Progress | FEAT-0023 Completed — the eight system providers built, their values read in the running app against Windows' own figures and seen by the owner to match Task Manager (2026-12-18). The widgets themselves are FEAT-0024 |
 | Session restore | Pending | |
 | Start with Windows | Pending | |
 | Supervisor | Pending | |

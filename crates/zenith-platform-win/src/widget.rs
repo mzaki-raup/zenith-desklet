@@ -20,7 +20,9 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+use windows::Win32::Foundation::{
+    COLORREF, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
+};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
     CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC,
@@ -28,14 +30,16 @@ use windows::Win32::Graphics::Gdi::{
     MONITORINFO, MonitorFromRect, ReleaseDC, SelectObject,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Power::RegisterPowerSettingNotification;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-    DestroyWindow, DispatchMessageW, FindWindowW, GWL_EXSTYLE, GWLP_HWNDPARENT, GetCursorPos,
-    GetMessageW, GetWindowLongPtrW, GetWindowRect, HC_ACTION, HHOOK, HTCAPTION, HTCLIENT,
-    HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED,
-    MF_GRAYED, MF_POPUP, MF_STRING, MSG, MSLLHOOKSTRUCT, PBT_APMRESUMEAUTOMATIC, PostMessageW,
+    AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE,
+    DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW, GWL_EXSTYLE,
+    GWLP_HWNDPARENT, GetCursorPos, GetMessageW, GetWindowLongPtrW, GetWindowRect, HC_ACTION, HHOOK,
+    HTCAPTION, HTCLIENT, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, KillTimer,
+    LoadCursorW, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_STRING, MSG, MSLLHOOKSTRUCT,
+    PBT_APMPOWERSTATUSCHANGE, PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE, PostMessageW,
     PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SC_MINIMIZE, SW_HIDE,
     SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
     SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, TPM_RETURNCMD,
@@ -46,7 +50,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_WINDOWPOSCHANGING, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TRANSPARENT, WS_POPUP,
 };
-use windows::core::{PCWSTR, Result, w};
+use windows::core::{GUID, PCWSTR, Result, w};
 
 use crate::appearance::{self, MenuTheme};
 
@@ -145,6 +149,8 @@ pub enum AppEvent {
     ClockChanged,
     /// Windows resumed from sleep.
     Resumed,
+    /// The battery's charge changed, or the PC was plugged in or unplugged.
+    PowerChanged,
     /// A theme was chosen in the tray; the menus are already drawn in it.
     Theme(MenuTheme),
 }
@@ -319,6 +325,10 @@ thread_local! {
 }
 
 /// The window class a second launch looks for ([`crate::instance`]).
+/// `GUID_BATTERY_PERCENTAGE_REMAINING`: the power setting whose change
+/// is the battery's charge moving by a percent.
+const BATTERY_PERCENTAGE_REMAINING: GUID = GUID::from_u128(0xa7ad8041_b45a_4cae_87a3_eecbb468a9e1);
+
 pub(crate) const CONTROL_CLASS: PCWSTR = w!("ZenithControl");
 
 /// The widget whose window is `hwnd`, if it is one of ours and still open.
@@ -371,6 +381,17 @@ pub fn start(app: Box<dyn App>) -> Result<()> {
             Some(instance.into()),
             None,
         )?;
+        // Every percent of battery charge is reported; without this only
+        // plugging in, unplugging and a low battery are. Kept until the
+        // window, and with it the process, ends. A PC that refuses still
+        // gets those coarser reports.
+        if let Err(e) = RegisterPowerSettingNotification(
+            HANDLE(hwnd.0),
+            &BATTERY_PERCENTAGE_REMAINING,
+            DEVICE_NOTIFY_WINDOW_HANDLE,
+        ) {
+            tracing::warn!(target: "provider", "battery changes are reported coarsely: {e}");
+        }
         APP.with_borrow_mut(|a| *a = Some(app));
         CONTROL.set(hwnd.0 as usize);
         DIRTY_TARGET.store(hwnd.0 as usize, Ordering::Release);
@@ -875,8 +896,12 @@ extern "system" fn control_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             LRESULT(0)
         }
         WM_POWERBROADCAST => {
-            if wparam.0 == PBT_APMRESUMEAUTOMATIC as usize {
-                emit_app(AppEvent::Resumed);
+            match wparam.0 as u32 {
+                PBT_APMRESUMEAUTOMATIC => emit_app(AppEvent::Resumed),
+                PBT_APMPOWERSTATUSCHANGE | PBT_POWERSETTINGCHANGE => {
+                    emit_app(AppEvent::PowerChanged);
+                }
+                _ => {}
             }
             LRESULT(1)
         }

@@ -109,6 +109,11 @@ OmniToaster file or id, that is where it was learned.
 - **Don't publish a slow sample's values.** A time sample that hung for 4 s came back with the second it started at, and the clock showed that stale time, unchanging, until the 30 s retry (4:17:02 at 4:17:05). A sample past its timeout publishes "timed out" instead (FEAT-0017).
 - **The panic hook runs before `catch_unwind` catches anything**, so every caught provider panic wrote a crash report. Ask the scheduler whether the thread is inside `sample()` (`scheduler::sampling`) and log instead (FEAT-0017).
 - **A worker started in place of a stuck one must retire when its sample returns**, or the pool grows by one thread at every timeout. Retire the worker that ran the abandoned job (a flag on the job), not "any worker" by a shared count: if the stuck sample never returns, a count retires a healthy worker and the pool shrinks (FEAT-0017).
+- **DXGI's `QueryVideoMemoryInfo` is this process's video memory, not the PC's.** For the figure Task Manager shows, read the `\GPU Adapter Memory(*)\Dedicated Usage` counter and match the instance by the adapter's LUID.
+- **`% Processor Time` is not Task Manager's CPU figure; `% Processor Utility` is**, and it can read past 100 on a processor above its base speed. Clamp it.
+- **A PDH rate counter has nothing at its first collect.** Publish nothing for that sample rather than a zero, and tell "no data yet" from "no such counter" by whether a first reading has already been taken.
+- **Add PDH counters with `PdhAddEnglishCounterW`.** `PdhAddCounterW` wants the names in Windows' display language and fails on a non-English Windows.
+- **`IMMDevice::Activate` is missing from the `windows` crate until `Win32_System_Com_StructuredStorage` and `Win32_System_Variant` are on**, though no PROPVARIANT is passed. The error is "no method named `Activate`", with no hint about features.
 - **`panic = "abort"` in a profile would silently end fault isolation**: `catch_unwind` catches nothing then. The release profile must not set it.
 
 ## Skins, Scripts and Packs

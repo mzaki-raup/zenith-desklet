@@ -77,6 +77,48 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
         }
     })
     .is_some();
+    ok &= check("system providers", || {
+        // Twice, a second apart: rates (cpu, disk I/O, network) need two
+        // readings. Hardware this PC lacks must come back as Unavailable.
+        use zenith_core::provider::SampleCtx;
+        use zenith_core::value::Value;
+        let mut sources = crate::providers::system();
+        let mut seen = std::collections::BTreeMap::new();
+        for pass in 0..2 {
+            if pass == 1 {
+                std::thread::sleep(Duration::from_millis(1100));
+            }
+            for source in &mut sources {
+                let mut ctx = SampleCtx {
+                    now: std::time::SystemTime::now(),
+                };
+                let values = source
+                    .provider
+                    .sample(&mut ctx)
+                    .map_err(|e| format!("{}: {e}", source.key))?;
+                seen.extend(values);
+            }
+        }
+        let mut lacking = Vec::new();
+        for source in &sources {
+            for key in &source.keys {
+                match seen.get(key) {
+                    None => return Err(format!("{} never published {key}", source.key)),
+                    Some(Value::Unavailable(why)) => lacking.push(format!("{key} ({why})")),
+                    Some(_) => {}
+                }
+            }
+        }
+        tracing::info!(
+            target: "provider",
+            "self-test: {} values from {} providers; unavailable here: {}",
+            seen.len(),
+            sources.len(),
+            if lacking.is_empty() { "none".to_owned() } else { lacking.join(", ") }
+        );
+        Ok(())
+    })
+    .is_some();
     ok &= check("clock widget", || {
         // Rendered off-screen, as the host would, in Windows' time format.
         let format = crate::clock_widget::windows_time_format();

@@ -40,6 +40,13 @@ pub trait Provider: Send {
     fn next_due(&self, _now: SystemTime, _interval: Duration) -> Option<Duration> {
         None
     }
+    /// A source Windows tells us about (battery, power): after a good
+    /// sample it is not sampled again on a timer, only when it is poked
+    /// ([`crate::scheduler::Scheduler::poke`]), a subscriber arrives or
+    /// resumes, or everything is re-planned.
+    fn event_driven(&self) -> bool {
+        false
+    }
     /// How long a sample may take before it counts as slow (DESIGN §3): a
     /// blocking sample past it is abandoned, a local one only logged.
     fn timeout(&self) -> Duration {

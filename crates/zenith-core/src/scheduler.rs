@@ -207,6 +207,16 @@ impl Schedule {
         }
     }
 
+    /// Every wanted provider of `kind` is due now: Windows said its source
+    /// changed. One waiting out a fault keeps its retry time.
+    pub fn poke(&mut self, kind: &str, now: Instant) {
+        for (key, entry) in &mut self.entries {
+            if &*key.kind == kind {
+                entry.due = entry.due_from(now);
+            }
+        }
+    }
+
     /// When the scheduler next has something to do: a provider due, or a
     /// sample out that will overrun its timeout.
     pub fn next_wake(&self) -> Option<Instant> {
@@ -254,7 +264,8 @@ impl Schedule {
 
     /// Puts a sampled provider back and sets its next due time. A good
     /// sample (`ok`) is next due at its own `next_due` if it has one, else
-    /// its interval from `now`. A fault waits [`BACKOFF`], or the normal
+    /// its interval from `now`; an event-driven one is not due again until
+    /// it is poked. A fault waits [`BACKOFF`], or the normal
     /// time if that is later; a sample that took longer than its timeout is
     /// a fault whatever it returned.
     pub fn finish(
@@ -273,11 +284,12 @@ impl Schedule {
         let normal = entry
             .interval()
             .map(|i| provider.next_due(wall, i).unwrap_or(i));
+        let waits_for_events = provider.event_driven();
         entry.provider = Some(provider);
         if ok && !slow {
             let after = std::mem::take(&mut entry.failures);
             entry.retry_at = None;
-            entry.due = normal.map(|d| now + d);
+            entry.due = normal.filter(|_| !waits_for_events).map(|d| now + d);
             if after > 0 {
                 Health::Recovered { after }
             } else {
@@ -313,6 +325,7 @@ enum Command {
     Unsubscribe(WidgetId),
     SetActive(WidgetId, bool),
     Replan,
+    Poke(Arc<str>),
 }
 
 type Sampled = (
@@ -390,6 +403,12 @@ impl Scheduler {
     /// Samples everything now: after a resume from sleep or a clock change.
     pub fn replan(&self) {
         self.send(Command::Replan);
+    }
+
+    /// Samples the providers of `kind` now: Windows said their source
+    /// changed (the battery, the power source).
+    pub fn poke(&self, kind: &str) {
+        self.send(Command::Poke(Arc::from(kind)));
     }
 }
 
@@ -569,6 +588,10 @@ fn apply(bus: &Bus, schedule: &mut Schedule, command: Command) {
             schedule.replan(now);
             tracing::info!(target: "provider", "every provider sampled now (resume or clock change)");
         }
+        Command::Poke(kind) => {
+            schedule.poke(&kind, now);
+            tracing::debug!(target: "provider", "{kind} sampled now: its source changed");
+        }
     }
 }
 
@@ -685,6 +708,70 @@ mod tests {
             s.finish(&k, p, true, now, SystemTime::UNIX_EPOCH);
         }
         n
+    }
+
+    /// A source Windows reports changes of, like the battery.
+    struct OnEvent;
+
+    impl Provider for OnEvent {
+        fn kind(&self) -> &'static str {
+            "battery"
+        }
+        fn min_interval(&self) -> Duration {
+            S
+        }
+        fn sample(&mut self, _: &mut SampleCtx) -> Result<Vec<(Key, Value)>, ProviderError> {
+            Ok(Vec::new())
+        }
+        fn event_driven(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn an_event_driven_provider_is_sampled_when_poked_not_on_a_timer() {
+        let t0 = Instant::now();
+        let mut s = Schedule::default();
+        let battery = ProviderKey::plain("battery");
+        s.subscribe(w(1), battery.clone(), Box::new(OnEvent), 5 * S, keys(), t0);
+        s.subscribe(w(2), key(), Fake::boxed(S).0, 5 * S, keys(), t0);
+        assert_eq!(cycle(&mut s, t0), 2, "both sample at once");
+        // Only the timed one is due again, however long it waits.
+        assert_eq!(s.next_wake(), Some(t0 + 5 * S));
+        assert_eq!(cycle(&mut s, t0 + 5 * S), 1);
+        assert_eq!(cycle(&mut s, t0 + 3600 * S), 1);
+        // Windows says the battery changed: it alone is due now.
+        s.poke("battery", t0 + 3601 * S);
+        assert_eq!(s.next_wake(), Some(t0 + 3601 * S));
+        assert_eq!(cycle(&mut s, t0 + 3601 * S), 1);
+        assert_eq!(cycle(&mut s, t0 + 3602 * S), 0);
+        // Hidden and shown again, and a resume from sleep, sample it too.
+        s.set_active(w(1), false, t0 + 3603 * S);
+        s.poke("battery", t0 + 3604 * S);
+        assert_eq!(cycle(&mut s, t0 + 3604 * S), 0, "nobody is looking");
+        s.set_active(w(1), true, t0 + 3604 * S);
+        assert_eq!(cycle(&mut s, t0 + 3604 * S), 1);
+        s.replan(t0 + 3606 * S);
+        assert_eq!(cycle(&mut s, t0 + 3606 * S), 2);
+    }
+
+    #[test]
+    fn an_event_driven_provider_that_faults_is_still_retried() {
+        let t0 = Instant::now();
+        let mut s = Schedule::default();
+        let battery = ProviderKey::plain("battery");
+        s.subscribe(w(1), battery.clone(), Box::new(OnEvent), 5 * S, keys(), t0);
+        let (k, p) = s.take_due(t0).pop().unwrap();
+        let health = s.finish(&k, p, false, t0, SystemTime::UNIX_EPOCH);
+        assert!(matches!(health, Health::Faulted { failures: 1, .. }));
+        let retry = s.next_wake().expect("a retry is planned");
+        assert!(retry > t0);
+        assert_eq!(cycle(&mut s, retry), 1);
+        assert_eq!(
+            s.next_wake(),
+            None,
+            "good again: back to waiting for events"
+        );
     }
 
     #[test]

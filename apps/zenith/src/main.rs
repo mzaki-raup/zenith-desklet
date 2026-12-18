@@ -11,7 +11,10 @@ mod clock_widget;
 mod debug_elements;
 #[cfg(debug_assertions)]
 mod debug_fault;
+#[cfg(debug_assertions)]
+mod debug_providers;
 mod host;
+mod providers;
 mod self_test;
 mod startup;
 

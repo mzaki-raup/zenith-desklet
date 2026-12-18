@@ -10,6 +10,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- System providers: `cpu` (the figure Task Manager shows, with every core), `memory`, `gpu` (load, name and dedicated memory), `disks` (each volume by letter), `diskio`, `network` (rates, totals and the adapters counted), `battery` and `audio` (volume, mute and peak), each with its keys documented in docs/specs/providers.md; hardware a PC lacks reads as unavailable with its reason, never as an error (FEAT-0023)
+- The battery is sampled when Windows reports a change, not on a timer: providers can be event-driven (`Provider::event_driven`, `Scheduler::poke`) (FEAT-0023)
+- Decided: system figures come from Zenith's own Windows calls, not the `sysinfo` crate (ADR-027); DESIGN §2 and §7 reworded (FEAT-0023)
+- The self-test samples every system provider twice and fails if one errors or never publishes a key it promises (FEAT-0023)
+- Debug builds: `ZENITH_DEBUG_PROVIDERS=1` shows a panel of every provider's values in place of the clock (FEAT-0023)
 - Widget types and instances: every widget on the desktop is an instance with an id of its own (`clock#1`, `clock#2`), a name, an accent override and its own settings over its type's defaults; the logs name the instance (`[widget=clock#2]`) (FEAT-0022, DESIGN §4.5)
 - Several widgets at once: each widget window keeps its own lock, click-through, z-order and place, and dragging one snaps to the others; one hidden control window takes the tray's commands, Exit and a second launch, so Hide All, Lock All and Exit reach every widget (FEAT-0022)
 - Widgets showing the same data share one data source: three clocks start one `time` provider (FEAT-0022)

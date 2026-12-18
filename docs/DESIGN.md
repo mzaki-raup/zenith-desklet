@@ -57,7 +57,7 @@
 | Text | `cosmic-text` (shaping and layout), drawn into the `tiny-skia` pixmap; bundled fonts embedded in the exe, installed fonts listed through DirectWrite and loaded on demand (§13.2) | DirectWrite rendering (Phase 2 with D2D) | Pure Rust, Unicode and bidi support (Arabic text for prayer times), font fallback. |
 | Settings UI | **`egui` / `eframe`** in the separate settings process | Slint (check its licence terms), WinUI through `windows` | Fast to build. Continuous repaint doesn't matter because the process only lives while settings are open. |
 | Tray icon | `tray-icon` + `muda` (menus) | raw `Shell_NotifyIconW` | Maintained and small. |
-| System metrics | `sysinfo` for CPU, RAM, processes and disks. Direct Win32 for network (`GetIfTable2`), battery (`GetSystemPowerStatus`), GPU (PDH counters / DXGI) and audio (Core Audio). | WMI everywhere (slow, heavy) | Low overhead. WMI only where nothing else works. |
+| System metrics | Our own Windows calls in `zenith-platform-win` (ADR-027): PDH counters for CPU, GPU and disk I/O, `GlobalMemoryStatusEx`, `GetDiskFreeSpaceExW`, `GetIfTable2` for network, `GetSystemPowerStatus` for battery, DXGI for the adapter and Core Audio. | `sysinfo` (a second, different CPU figure and a large tree for what a few calls give); WMI everywhere (slow, heavy) | Low overhead. WMI only where nothing else works. |
 | Config | `toml_edit` for `config.toml` (ADR-019, amended 2026-12-17); `serde` + `toml` where a file is only read | JSON, RON | Easy for people to edit, and comments are allowed. `toml_edit` writes one key back without losing the user's comments. |
 | Scripting | **`rhai`** (sandboxed, pure Rust, operation and memory limits) | `mlua` (Lua, faster, but needs a C dependency and more sandbox work), WASM (later) | Safe by default, no FFI, easy to embed. |
 | HTTP | `ureq` (blocking, small) on worker threads | `reqwest` + `tokio` | Avoids pulling a full async runtime into the always-on host. |
@@ -481,18 +481,18 @@ settings.toml        # optional: global theme/accent, behaviours (no secrets, no
 
 ## 7. Widget catalogue
 
-Every widget is a built-in skin widget backed by one or more providers. 🌐 means a network call. 🔒 means opt-in or permission-gated.
+Every widget is a built-in skin widget backed by one or more providers. 🌐 means a network call. 🔒 means opt-in or permission-gated. The system providers and every key they publish are in [specs/providers.md](specs/providers.md).
 
 Every widget is a **live, multi-source, interactive card** (the idea taken from SitDeck, PROPOSAL §8): it binds keys from as many providers as it needs, updates the moment one of them changes, and opens a detail view or runs its action on click (§5.3). A widget with one source is the simple case of the same thing, not a different kind.
 
 | Widget | Provider(s) and data source | Default display | Notes |
 |---|---|---|---|
-| **System Monitor** | `cpu`, `memory`, `gpu` (`sysinfo`; GPU via PDH `\GPU Engine(*)\Utilization Percentage`, VRAM via DXGI `QueryVideoMemoryInfo`) | Segmented arcs and mini graphs | Temperatures are a *stretch goal*: Windows has no reliable unprivileged API (WMI thermal zones are often missing or need admin). |
+| **System Monitor** | `cpu` (PDH `% Processor Utility`, as Task Manager), `memory`, `gpu` (PDH `\GPU Engine(*)\Utilization Percentage`; memory in use from `\GPU Adapter Memory(*)\Dedicated Usage`, since DXGI's `QueryVideoMemoryInfo` counts only our own process) | Segmented arcs and mini graphs | Temperatures are a *stretch goal*: Windows has no reliable unprivileged API (WMI thermal zones are often missing or need admin). |
 | **Log Scroller** 🔒 | `eventlog`, `zenith`, `file`, `folder` (see [§7.3](#73-log-scroller-multi-source)) | `console` with colour by level | Any number of instances, each with its own sources. Event-driven, no polling. |
 | **Code Scroller** | `textfile`: a file, a folder of files, pasted text or the built-in sample (see [§7.5](#75-code-scroller)) | Smooth-scrolling code with line numbers and syntax colours | Continuous or One Round; speed set per instance. Streams huge files; any non-text file is shown as a hex dump. Animated only while visibly scrolling. |
 | **Weather** 🌐 | `weather`: **Open-Meteo** (no API key) | Icon, temperature, 5-day strip | Location: manual city search (Open-Meteo geocoding), Windows Location API 🔒, or IP-based 🌐🔒. Minimum interval 15 min. Offline cache. |
 | **Prayer Times** 🌐 | `prayer`: inside Malaysia, **JAKIM e-Solat** times for the zone, with OmniToaster's fallback order; elsewhere, or when JAKIM can't be had, **computed locally** with the standard astronomical algorithm (§7.4). Methods: JAKIM (default), MWL, ISNA, Egypt, Umm al-Qura, Karachi, Kemenag, etc. Asr: **Shafi'i (default)** or Hanafi. High-latitude rules. | Next prayer countdown and a list of today's times, with the source shown | **No audio alert** (owner's decision); the prayer whose time has come is highlighted. The Hijri date is JAKIM's when JAKIM is the source, otherwise computed locally. |
-| **Disk Space** | `disks` (`sysinfo` / `GetDiskFreeSpaceExW`) plus `diskio` (PDH) | Bar per volume and read/write graph | Hot-plug aware. |
+| **Disk Space** | `disks` (`GetDiskFreeSpaceExW`) plus `diskio` (PDH) | Bar per volume and read/write graph | Hot-plug aware. |
 | **News / Feed Ticker** 🌐 | `feed` (`feed-rs`; RSS and Atom URLs chosen by the user) | Horizontal ticker or card list | Click opens the link in the browser (confirmed once per domain). Respects caching headers. |
 | **Clock** | `time` (ticks aligned to the second or minute boundary) | Digital, analog or neon-ring seconds | A minute-only clock wakes once a minute. |
 | **Calendar** | `time` plus optional local `.ics` file | Month grid with today highlighted | Hijri and Gregorian dual display. |
@@ -507,7 +507,7 @@ Every widget is a **live, multi-source, interactive card** (the idea taken from 
 | Widget | Data source | Why it fits |
 |---|---|---|
 | **Now Playing** | WinRT `GlobalSystemMediaTransportControlsSessionManager` | Album art, title, play/pause/next. Works with Spotify, browsers and anything else that reports to Windows media controls. |
-| **Top Processes** | `sysinfo` | Table of the top 5 by CPU or RAM. A good companion to System Monitor. |
+| **Top Processes** | `processes` (our own Windows calls, with the widget) | Table of the top 5 by CPU or RAM. A good companion to System Monitor. |
 | **Pomodoro / Focus Timer** | local | A ring countdown with a session counter. |
 | **World Clocks** | `time` plus the `chrono-tz` database | Several cities, with day/night shading. |
 | **Ping / Latency** | ICMP (`IcmpSendEcho2`) to a host the user chooses | A latency sparkline with jitter. Useful for gamers. |

@@ -819,3 +819,40 @@ string is `{key:spec}` with the specs `.0`–`.6`, `bytes`, `rate`, `duration`,
   a name gets the number.
 - `zenith-core` has its own days-to-date function beside `zenith-log`'s,
   because neither crate depends on the other.
+
+## ADR-027 · System figures come from our own Windows calls, not `sysinfo`
+
+**Status:** Accepted 2026-12-18 (owner chose) · **Milestone:** M1 · **Date:** 2026-12-18
+
+**Context.** FEAT-0023 builds the system providers. DESIGN §2 named `sysinfo`
+for CPU, memory, processes and disks and direct Win32 for the rest, and the
+ledger asked for the choice to be recorded.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **Our own calls in `zenith-platform-win`** | One way of reading for all eight providers; the CPU figure is Task Manager's (`% Processor Utility`); no new crate to audit; each provider opens only what it reads | More `unsafe` of our own to get right; PDH's buffers and COM's rules are ours to handle |
+| `sysinfo` for CPU, memory and disks | Written and maintained by others; runs on other platforms | Its CPU figure is `% Processor Time`, which disagrees with Task Manager on modern processors; network, battery, GPU and audio still need our own calls, so two ways of reading; a refresh does more than a widget asks for |
+
+**Decision.** No `sysinfo`. `zenith-platform-win::metrics` holds every call:
+PDH (English counter names) for CPU, GPU and disk I/O,
+`GlobalMemoryStatusEx`, the volume calls, `GetIfTable2`,
+`GetSystemPowerStatus`, DXGI for the adapter and Core Audio for the output
+device. The providers in `zenith-providers` take those as functions and stay
+free of Windows. The keys they publish are in
+[specs/providers.md](specs/providers.md).
+
+**Consequences.**
+
+- No new crate. New `windows` features: `Win32_System_Performance`,
+  `Win32_System_Power`, `Win32_NetworkManagement_IpHelper`,
+  `Win32_NetworkManagement_Ndis`, `Win32_Networking_WinSock`,
+  `Win32_Media_Audio`, `Win32_Media_Audio_Endpoints`,
+  `Win32_System_Com_StructuredStorage` and `Win32_System_Variant`.
+- A provider can be **event-driven** (`Provider::event_driven`,
+  `Scheduler::poke`): the battery is sampled when the control window gets a
+  power notification, never on a timer. No new thread.
+- Top Processes and uptime, when their widgets come, are also our own calls.
+- A port to another platform writes its own `metrics`; the providers and
+  their tests carry over as they are.

@@ -80,6 +80,7 @@ impl App for HostApp {
         tracing::info!(target: "activity", "{event:?}");
         match event {
             AppEvent::ClockChanged | AppEvent::Resumed => self.scheduler.replan(),
+            AppEvent::PowerChanged => self.scheduler.poke(zenith_providers::battery::KIND),
             AppEvent::Theme(theme) => {
                 if let Some(tray) = &self.tray {
                     tray.set_theme(theme);
@@ -200,6 +201,16 @@ pub fn run(data: &Path) -> ExitCode {
     ) {
         first.1 = Box::new(elements);
     }
+    #[cfg(debug_assertions)]
+    let mut show_providers = false;
+    #[cfg(debug_assertions)]
+    if let (Some(providers), Some(first)) = (
+        crate::debug_providers::from_env(&bus, appearance, &user_fonts),
+        contents.first_mut(),
+    ) {
+        first.1 = Box::new(providers);
+        show_providers = true;
+    }
     let app = HostApp {
         bus: Arc::clone(&bus),
         scheduler: Rc::clone(&scheduler),
@@ -240,6 +251,18 @@ pub fn run(data: &Path) -> ExitCode {
             Duration::from_secs(1),
             vec![(time_provider::NOW.into(), 0.0)],
         );
+        #[cfg(debug_assertions)]
+        if show_providers && n == 0 {
+            for source in crate::providers::system() {
+                scheduler.subscribe(
+                    WidgetId(key),
+                    source.key,
+                    source.provider,
+                    source.interval.min(Duration::from_secs(5)),
+                    source.keys.into_iter().map(|k| (k, 0.0)).collect(),
+                );
+            }
+        }
     }
     widget::run();
     // The loop dropped the app, and with it the tray and the sender, so

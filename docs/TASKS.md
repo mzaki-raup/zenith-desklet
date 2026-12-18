@@ -512,16 +512,24 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - The Opus advisor was not available and `/review` was not run.
 
 ### FEAT-0023 · System providers: cpu, memory, gpu, time, disks, network, battery, audio
-- **State:** Pending · **Spec:** docs/DESIGN.md §7 (catalogue) · **Milestone:** M1
+- **State:** Completed · **Spec:** docs/specs/providers.md (DESIGN §7) · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0017
-- [ ] The `zenith-providers` crate joins the workspace (DESIGN §15); Windows calls behind `zenith-platform-win`
-- [ ] `cpu`, `memory`, `gpu` (PDH, DXGI), `time` (aligned to the second or minute), `disks` and `diskio`, `network`, `battery` (event-driven), `audio` (Core Audio volume and peak meter)
-- [ ] A provider whose hardware is absent returns `Unavailable(reason)`, never an error
-- [ ] Test: each provider samples once; absent hardware is `Unavailable`; value keys documented
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — values match Task Manager for CPU, memory, disk and network; battery reports none on this desktop
-- [ ] Docs: DESIGN §7 · ADR (sysinfo or own PDH calls) · CHANGELOG · CHECKLIST
+- [x] The `zenith-providers` crate joins the workspace (DESIGN §15); Windows calls behind `zenith-platform-win`
+- [x] `cpu`, `memory`, `gpu` (PDH, DXGI), `time` (aligned to the second or minute), `disks` and `diskio`, `network`, `battery` (event-driven), `audio` (Core Audio volume and peak meter)
+- [x] A provider whose hardware is absent returns `Unavailable(reason)`, never an error
+- [x] Test: each provider samples once; absent hardware is `Unavailable`; value keys documented
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — values match Task Manager for CPU, memory, disk and network; battery reports none on this desktop
+- [x] Docs: DESIGN §7 · ADR (sysinfo or own PDH calls) · CHANGELOG · CHECKLIST
+- **Notes:**
+  - Owner, 2026-12-18: own Windows calls, not `sysinfo` (ADR-027). `zenith-platform-win::metrics` holds the calls; the eight providers are in `zenith-providers`; `apps/zenith/src/providers.rs` joins them. Every key is in docs/specs/providers.md. `time` was already there (FEAT-0016).
+  - `battery` is event-driven: `Provider::event_driven` and `Scheduler::poke`, fed by the control window's power notifications (`AppEvent::PowerChanged`). Shown by test only: this PC has no battery, so no notification was ever seen arriving.
+  - Choices made here, for the owner to overrule: the CPU figure is `% Processor Utility` shown as at most 100; the GPU is the adapter with the most dedicated memory and its figure the busiest engine; `network` adds the connected hardware adapters (one chosen adapter comes with the widget's settings); `audio` is polled, volume notifications left for the Volume widget; `gpu` and `disks` run on the worker pool.
+  - Gate, 2026-12-18: fmt, clippy `-D warnings`, 233 tests, `cargo deny check`, `--self-test` (78 values from 8 providers; unavailable here: the three `battery.*`, "no battery"), all by exit code.
+  - App (debug build, `--host --data-dir ./tmp-data`, `ZENITH_DEBUG_PROVIDERS=1`: a panel of every value in place of the clock, read from a `PrintWindow` capture and compared with Windows' own figures read by script at the same time, not with Task Manager's window): memory 19.5 GB / 31.6 GB against 19.46 / 31.65; C: 1.03 TB / 1.82 TB, free 807 GB, against 1,054 GB / 1,862 GB, free 807.5; CPU 18 % and core 0 71 % against 13–26 % and 58–78 % over the same three seconds; GPU 3 % against 2.6 %; GPU memory 3.44 GB against 3,688,792,064 bytes; disk I/O in the range the counter gave; `network.adapters` "Ethernet", the one physical adapter that is up (Tailscale and the Hyper-V switches left out); battery shown as unavailable; volume 100 %, peak moving. No fault or slow sample in the logs. 1.13 s of CPU in about two minutes and 12.7 MB private, debug build, eight providers a second.
+  - Owner, 2026-12-18, by eye beside Task Manager: the values match. The network rate was not compared with a second source by script; the owner's look is its check.
+  - The Opus advisor was not available and `/review` was not run.
 
 ### FEAT-0024 · The seven built-in widget definitions
 - **State:** Pending · **Spec:** docs/DESIGN.md §7, §13 · **Milestone:** M1

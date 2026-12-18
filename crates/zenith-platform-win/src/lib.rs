@@ -6,6 +6,7 @@ pub mod console;
 pub mod fonts;
 pub mod image;
 pub mod instance;
+pub mod metrics;
 pub mod system;
 pub mod tray;
 pub mod widget;
