@@ -149,6 +149,8 @@ OmniToaster file or id, that is where it was learned.
 ## Logging
 - **A log file's size and time in a folder listing stand still while the app has it open.** `perf.log` showed an hour-old time with fresh lines in it. Read the file, don't judge by `LastWriteTime` (FEAT-0022).
 - **Dropping a `tracing-appender` guard is not a flush you can rely on.** It waits about 1.1 s and returns silently; a self-test that read the log right after failed 4 runs in 20 under load. Wait for the line with a bounded loop.
+- **`tracing` remembers each log call's yes or no.** A layer's `enabled()` is asked once per call site and cached, so changing a level only in the layer's own state leaves calls that were off still off. Call `tracing::callsite::rebuild_interest_cache()` after a level change (`LogHandle::set_levels`).
+- **A `[logging] level` with a default of `info` turned every category to `info`.** Render's default is `warn` and animation's is off; an unwritten `level` must leave them alone, so it is an `Option`.
 - **A test that unwraps a process-wide `init()` is order-dependent.** `tracing`'s global subscriber and any `OnceLock` are claimed by one test thread; the others get "already initialised". Tolerate a sibling having initialised first and assert the resulting state, or build a local instance.
 
 ## Storage and Config

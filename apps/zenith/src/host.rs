@@ -432,15 +432,18 @@ impl HostApp {
         );
         let key = widget.0;
         #[allow(unused_mut, reason = "a debug build may show something else instead")]
-        let mut content: Box<dyn WidgetContent> = Box::new(DefinitionWidget::new(
-            definition.clone(),
-            Arc::clone(&self.bus),
-            Rc::clone(&self.fonts),
-            self.appearance,
-            &self.user_fonts,
-            resolved.accent,
-            self.snap,
-        ));
+        let mut content: Box<dyn WidgetContent> = Box::new(
+            DefinitionWidget::new(
+                definition.clone(),
+                Arc::clone(&self.bus),
+                Rc::clone(&self.fonts),
+                self.appearance,
+                &self.user_fonts,
+                resolved.accent,
+                self.snap,
+            )
+            .named(placed.id.to_string()),
+        );
         #[allow(unused_mut, reason = "a debug build may ask for every provider")]
         let mut every_provider = false;
         #[cfg(debug_assertions)]
@@ -702,7 +705,7 @@ fn saved_z_order(z: ZOrder) -> layout::ZOrder {
 }
 
 /// Shows the widgets and the tray icon until Exit in the tray menu.
-pub fn run(data: &Path, launch: Launch) -> ExitCode {
+pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode {
     system::set_per_monitor_dpi_aware();
     let record = data.join("session").join("tray.toml");
     match tray::remove_leftover(&record) {
@@ -726,6 +729,7 @@ pub fn run(data: &Path, launch: Launch) -> ExitCode {
     let session = data.join(session::SESSION_FOLDER);
     let last_good = session.join(session::LAST_GOOD_FOLDER);
     let (loaded, config_read) = load_config(&config_file, &last_good, &mut notices);
+    crate::startup::apply_log_levels(log, &loaded.logging, true);
     if launch.autostart {
         let delay = loaded.startup.start_delay;
         tracing::info!(

@@ -9,10 +9,15 @@ use std::time::Duration;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClockEvent {
     Started,
-    /// How many frames were drawn while it ran, and for how long.
+    /// How many frames were drawn while it ran, and for how long; how
+    /// many took longer to draw than a frame lasts, the longest draw, and
+    /// the time spent drawing in all (the animation log, DESIGN §12.1).
     Stopped {
         frames: u32,
         ran: Duration,
+        slow: u32,
+        longest: Duration,
+        drawing: Duration,
     },
 }
 
@@ -21,6 +26,9 @@ pub struct FrameClock {
     /// When it started, while it runs.
     started: Option<Duration>,
     frames: u32,
+    slow: u32,
+    longest: Duration,
+    drawing: Duration,
 }
 
 impl FrameClock {
@@ -30,6 +38,9 @@ impl FrameClock {
             interval: Duration::from_secs(1) / fps.max(1),
             started: None,
             frames: 0,
+            slow: 0,
+            longest: Duration::ZERO,
+            drawing: Duration::ZERO,
         }
     }
 
@@ -48,6 +59,17 @@ impl FrameClock {
         ended: Duration,
         animating: bool,
     ) -> (Option<Duration>, Option<ClockEvent>) {
+        let took = ended.saturating_sub(began);
+        if animating || self.started.is_some() {
+            if self.started.is_none() {
+                self.slow = 0;
+                self.longest = Duration::ZERO;
+                self.drawing = Duration::ZERO;
+            }
+            self.slow += u32::from(took > self.interval);
+            self.longest = self.longest.max(took);
+            self.drawing += took;
+        }
         let event = match (self.started, animating) {
             (None, true) => {
                 self.started = Some(began);
@@ -63,6 +85,9 @@ impl FrameClock {
                 Some(ClockEvent::Stopped {
                     frames: self.frames + 1,
                     ran: ended.saturating_sub(started),
+                    slow: self.slow,
+                    longest: self.longest,
+                    drawing: self.drawing,
                 })
             }
             (None, false) => None,
@@ -71,7 +96,7 @@ impl FrameClock {
         // doesn't slow the rate; a timer needs at least a millisecond.
         let wait = animating.then(|| {
             self.interval
-                .saturating_sub(ended.saturating_sub(began))
+                .saturating_sub(took)
                 .max(Duration::from_millis(1))
         });
         (wait, event)
@@ -115,12 +140,40 @@ mod tests {
             event,
             Some(ClockEvent::Stopped {
                 frames: 3,
-                ran: ms(51)
+                ran: ms(51),
+                slow: 0,
+                longest: ms(1),
+                drawing: ms(4),
             })
         );
         assert!(!clock.is_running());
         // And stays stopped.
         assert_eq!(clock.drawn(ms(1000), ms(1001), false), (None, None));
+    }
+
+    #[test]
+    fn a_run_counts_its_slow_frames_and_its_longest_draw() {
+        let mut clock = FrameClock::new(60);
+        clock.drawn(ms(0), ms(2), true);
+        clock.drawn(ms(17), ms(40), true); // 23 ms: longer than a sixtieth
+        let (_, event) = clock.drawn(ms(50), ms(53), false);
+        assert_eq!(
+            event,
+            Some(ClockEvent::Stopped {
+                frames: 2,
+                ran: ms(53),
+                slow: 1,
+                longest: ms(23),
+                drawing: ms(28),
+            })
+        );
+        // The next run starts its counts afresh.
+        clock.drawn(ms(100), ms(101), true);
+        let (_, event) = clock.drawn(ms(117), ms(118), false);
+        assert!(matches!(
+            event,
+            Some(ClockEvent::Stopped { slow: 0, longest, drawing, .. }) if longest == ms(1) && drawing == ms(2)
+        ));
     }
 
     #[test]

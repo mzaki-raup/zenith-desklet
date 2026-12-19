@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use zenith_core::bus::Bus;
 use zenith_core::clock::TimeFormat;
@@ -26,6 +26,8 @@ use zenith_render::{ClockEvent, Definition, Fonts, FrameClock, Scene, Theme, Tok
 const FRAMES_PER_SECOND: u32 = 60;
 
 pub struct DefinitionWidget {
+    /// The instance's id (`clock#1`), for the animation log.
+    id: String,
     bus: Arc<Bus>,
     /// One set of loaded fonts for every widget.
     fonts: Rc<RefCell<Fonts>>,
@@ -89,6 +91,7 @@ impl DefinitionWidget {
             began.elapsed().as_millis()
         );
         Self {
+            id: definition.widget.id.to_string(),
             keys: definition.root.keys(),
             dimmed: false,
             dim: Vec::new(),
@@ -107,6 +110,13 @@ impl DefinitionWidget {
             clock: FrameClock::new(FRAMES_PER_SECOND),
             snap,
         }
+    }
+
+    /// Names it in the animation log by its instance's id (`clock#1`)
+    /// rather than its type's.
+    pub fn named(mut self, id: String) -> Self {
+        self.id = id;
+        self
     }
 
     /// For a definition that follows a value (Disk Space and its volumes):
@@ -156,6 +166,41 @@ fn instance_theme(appearance: &Appearance, accent: Option<Rgb>) -> Theme {
     match accent {
         Some(Rgb(r, g, b)) => Theme::nova().with_accent(r, g, b),
         None => global_theme(appearance),
+    }
+}
+
+/// The animation log (DESIGN §12.1) for one draw of `widget`, which took
+/// `took`: the frame clock's start and stop, with the run's frame count,
+/// slow frames and draw times, at info; each frame of a run at debug.
+/// Off by default, and `tracing` checks the level before formatting.
+pub(crate) fn log_animation(
+    widget: &str,
+    running: bool,
+    event: Option<ClockEvent>,
+    took: Duration,
+) {
+    if running || event.is_some() {
+        tracing::debug!(target: "animation", widget, "frame drawn in {} µs", took.as_micros());
+    }
+    match event {
+        Some(ClockEvent::Started) => {
+            tracing::info!(target: "animation", widget, "frame clock started");
+        }
+        Some(ClockEvent::Stopped {
+            frames,
+            ran,
+            slow,
+            longest,
+            drawing,
+        }) => tracing::info!(
+            target: "animation",
+            widget,
+            "frame clock stopped: {frames} frames in {} ms, {slow} slower than a frame, longest {:.2} ms, average {:.2} ms",
+            ran.as_millis(),
+            longest.as_secs_f64() * 1000.0,
+            drawing.as_secs_f64() * 1000.0 / f64::from(frames.max(1)),
+        ),
+        None => {}
     }
 }
 
@@ -212,17 +257,9 @@ impl WidgetContent for DefinitionWidget {
                 next: None,
             };
         };
-        let (next, event) = self
-            .clock
-            .drawn(began, self.started.elapsed(), drawn.animating);
-        if let Some(ClockEvent::Stopped { frames, ran }) = event {
-            tracing::debug!(
-                target: "perf",
-                "{}: frame clock stopped after {frames} frames in {} ms",
-                self.definition.widget.id,
-                ran.as_millis()
-            );
-        }
+        let ended = self.started.elapsed();
+        let (next, event) = self.clock.drawn(began, ended, drawn.animating);
+        log_animation(&self.id, self.clock.is_running(), event, ended - began);
         let rgba = if dimmed {
             dim(drawn.pixmap.data(), &mut self.dim);
             &self.dim

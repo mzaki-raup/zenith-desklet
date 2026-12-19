@@ -61,8 +61,12 @@ fn main() -> ExitCode {
             };
             match startup::start(args.data_dir.as_deref()) {
                 Ok(started) => {
-                    let code =
-                        supervise::run(&started.data, args.data_dir.as_deref(), args.autostart);
+                    let code = supervise::run(
+                        &started.data,
+                        args.data_dir.as_deref(),
+                        args.autostart,
+                        &started.log,
+                    );
                     started.finish();
                     code
                 }
@@ -93,7 +97,7 @@ fn main() -> ExitCode {
                         autostart: args.autostart,
                         data_dir: args.data_dir.is_some().then(|| started.data.clone()),
                     };
-                    let code = host::run(&started.data, launch);
+                    let code = host::run(&started.data, launch, &started.log);
                     started.finish();
                     code
                 }

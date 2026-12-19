@@ -1050,6 +1050,12 @@ Every log line belongs to one category, written to its own rolling file in `logs
 | **ipc** | `ipc.log` | Settings ↔ host messages | warn |
 | **perf** | `perf.log` | Every 5 min: host RAM, CPU %, handle count, top 5 providers and widgets by time | info |
 
+**As built (FEAT-0029).**
+
+- Categories built: activity, error, render, config, supervisor, perf, provider and animation (FEAT-0029). fetch, skin, update and ipc arrive with what they log.
+- `[logging]` levels apply as soon as `config.toml` is read, in the host and the supervisor; logging starts with the defaults above until then. A category's own entry in `[logging.categories]` wins, then `level` if it is written, then the default. `level` never turns the animation log on; it needs `animation = "info"` or `"debug"`. A name of a category not built yet is ignored, with a `config` line. A change to the file needs a restart until Settings (M2) changes levels at runtime through the same call.
+- The animation log, per widget instance: the frame clock's start (info); each frame and its draw time (debug); its stop with the frame count, time, frames slower than a frame, the longest and average draw (info). It runs only while something animates, and writes nothing while off: no file appears.
+
 ### 12.2 Format
 
 Plain text, one line per event, easy to read in Notepad and easy to parse:

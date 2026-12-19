@@ -165,8 +165,9 @@ impl LogLevel {
 /// `[logging]` and `[logging.categories]` (DESIGN §12).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Logging {
-    /// For every category that has no level of its own.
-    pub level: LogLevel,
+    /// For every category that has no level of its own, when written;
+    /// unwritten, each keeps its default (DESIGN §12.1).
+    pub level: Option<LogLevel>,
     /// Bytes before a file rolls over.
     pub max_file: u64,
     pub keep_files: u32,
@@ -179,7 +180,7 @@ pub struct Logging {
 impl Default for Logging {
     fn default() -> Self {
         Self {
-            level: LogLevel::Info,
+            level: None,
             max_file: 2 * 1024 * 1024,
             keep_files: 5,
             keep_days: 14,
@@ -432,10 +433,10 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn level(&mut self, key: &'static str, into: &mut LogLevel) {
+    fn level(&mut self, key: &'static str, into: &mut Option<LogLevel>) {
         let Some(item) = self.get(key) else { return };
         match item.as_str().and_then(LogLevel::parse) {
-            Some(level) => *into = level,
+            Some(level) => *into = Some(level),
             None => self.warn(item, format!("{key} {NOT_A_LEVEL}; using the default")),
         }
     }
@@ -903,7 +904,7 @@ pause_fullscreen = true
         assert_eq!(
             loaded.logging,
             Logging {
-                level: LogLevel::Debug,
+                level: Some(LogLevel::Debug),
                 max_file: 512 * 1024,
                 keep_files: 3,
                 keep_days: 7,

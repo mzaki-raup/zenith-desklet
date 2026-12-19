@@ -15,7 +15,7 @@ use std::collections::VecDeque;
 use std::fmt::{self, Write as _};
 use std::io;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -52,10 +52,11 @@ pub enum Category {
     Supervisor,
     Perf,
     Provider,
+    Animation,
 }
 
 impl Category {
-    pub const COUNT: usize = 7;
+    pub const COUNT: usize = 8;
     pub const ALL: [Category; Self::COUNT] = [
         Category::Activity,
         Category::Error,
@@ -64,6 +65,7 @@ impl Category {
         Category::Supervisor,
         Category::Perf,
         Category::Provider,
+        Category::Animation,
     ];
 
     /// The file stem and the `tracing` target: `activity` → `activity.log`.
@@ -76,6 +78,7 @@ impl Category {
             Category::Supervisor => "supervisor",
             Category::Perf => "perf",
             Category::Provider => "provider",
+            Category::Animation => "animation",
         }
     }
 
@@ -88,13 +91,69 @@ impl Category {
     pub fn default_level(self) -> LevelFilter {
         match self {
             Category::Error | Category::Render => LevelFilter::WARN,
+            Category::Animation => LevelFilter::OFF,
             _ => LevelFilter::INFO,
+        }
+    }
+
+    /// Every category's level from `config.toml`'s `[logging]`: the level
+    /// `named` for it, else `all` (`level`, when it was written), else its
+    /// default. `all` never turns the animation log on, which is too
+    /// chatty to come on with the rest; it needs its own entry. Names of
+    /// categories not built yet (`fetch`, `skin`...) are left out of the
+    /// answer and returned, to be ignored until they exist.
+    pub fn levels<'a>(
+        all: Option<LevelFilter>,
+        named: impl IntoIterator<Item = (&'a str, LevelFilter)>,
+    ) -> ([LevelFilter; Self::COUNT], Vec<&'a str>) {
+        let mut levels = Self::ALL.map(|c| match (c, all) {
+            (Category::Animation, _) | (_, None) => c.default_level(),
+            (_, Some(all)) => all,
+        });
+        let mut unknown = Vec::new();
+        for (name, level) in named {
+            match Self::from_target(name) {
+                Some(c) => levels[c as usize] = level,
+                None => unknown.push(name),
+            }
+        }
+        (levels, unknown)
+    }
+}
+
+/// The levels in use, changed while the logger runs (DESIGN §12.5).
+struct Levels([AtomicU8; Category::COUNT]);
+
+impl Levels {
+    fn new(levels: &[LevelFilter; Category::COUNT]) -> Self {
+        Self(levels.map(|l| AtomicU8::new(level_code(l))))
+    }
+
+    fn get(&self, category: Category) -> LevelFilter {
+        match self.0[category as usize].load(Ordering::Relaxed) {
+            0 => LevelFilter::OFF,
+            1 => LevelFilter::ERROR,
+            2 => LevelFilter::WARN,
+            3 => LevelFilter::INFO,
+            4 => LevelFilter::DEBUG,
+            _ => LevelFilter::TRACE,
         }
     }
 }
 
-/// Logging settings. `config.toml`'s `[logging]` table fills these from M1;
-/// until then the defaults of DESIGN §12 apply.
+fn level_code(level: LevelFilter) -> u8 {
+    match level.into_level() {
+        None => 0,
+        Some(Level::ERROR) => 1,
+        Some(Level::WARN) => 2,
+        Some(Level::INFO) => 3,
+        Some(Level::DEBUG) => 4,
+        Some(Level::TRACE) => 5,
+    }
+}
+
+/// Logging settings at start: the defaults of DESIGN §12. The levels in
+/// `config.toml` are applied once it is read, with [`LogHandle::set_levels`].
 #[derive(Debug, Clone)]
 pub struct LogConfig {
     pub levels: [LevelFilter; Category::COUNT],
@@ -151,6 +210,7 @@ impl Tail {
 pub struct LogHandle {
     tx: SyncSender<writer::Msg>,
     tail: Tail,
+    levels: Arc<Levels>,
 }
 
 impl LogHandle {
@@ -169,6 +229,20 @@ impl LogHandle {
     pub fn tail(&self) -> Tail {
         self.tail.clone()
     }
+
+    /// Uses `levels` from now on. `tracing` remembers whether each log
+    /// call is wanted, so it is asked again (docs/GOTCHAS.md, "Logging").
+    pub fn set_levels(&self, levels: &[LevelFilter; Category::COUNT]) {
+        for c in Category::ALL {
+            self.levels.0[c as usize].store(level_code(levels[c as usize]), Ordering::Relaxed);
+        }
+        tracing::callsite::rebuild_interest_cache();
+    }
+
+    /// The level `category` is written at now.
+    pub fn level(&self, category: Category) -> LevelFilter {
+        self.levels.get(category)
+    }
 }
 
 /// Why logging could not start.
@@ -182,7 +256,7 @@ pub enum LogError {
 
 /// The `tracing` layer that formats lines and hands them to the log thread.
 pub struct CategoryLayer {
-    config: LogConfig,
+    levels: Arc<Levels>,
     tx: SyncSender<writer::Msg>,
     tail: Tail,
     dropped: Arc<AtomicU64>,
@@ -212,12 +286,14 @@ pub fn build(
         .name("zenith-log".into())
         .spawn(move || w.run(rx))?;
     let tail = Tail::default();
+    let levels = Arc::new(Levels::new(&config.levels));
     let handle = LogHandle {
         tx: tx.clone(),
         tail: tail.clone(),
+        levels: Arc::clone(&levels),
     };
     let layer = CategoryLayer {
-        config,
+        levels,
         tx,
         tail,
         dropped,
@@ -241,9 +317,9 @@ pub fn init(
 impl CategoryLayer {
     /// The files an event at `level` with `target` goes to.
     fn destinations(&self, target: &str, level: &Level) -> (Option<Category>, bool) {
-        let own = Category::from_target(target).filter(|&c| self.config.level(c) >= *level);
+        let own = Category::from_target(target).filter(|&c| self.levels.get(c) >= *level);
         let to_error = own != Some(Category::Error)
-            && self.config.level(Category::Error) >= *level
+            && self.levels.get(Category::Error) >= *level
             && *level <= Level::WARN;
         (own, to_error)
     }
@@ -386,6 +462,69 @@ mod tests {
 
     fn read(dir: &Path, name: &str) -> String {
         fs::read_to_string(dir.join(name)).unwrap_or_default()
+    }
+
+    #[test]
+    fn the_animation_log_is_off_until_its_level_is_set_and_then_written() {
+        let dir = scratch("animation");
+        let (layer, handle) = build(&dir, LogConfig::default(), utc()).unwrap();
+        assert_eq!(handle.level(Category::Animation), LevelFilter::OFF);
+        let subscriber = tracing_subscriber::registry().with(layer);
+        tracing::subscriber::with_default(subscriber, || {
+            let frame = |n: u32| tracing::debug!(target: "animation", "frame {n}");
+            frame(1);
+            info!(target: "provider", "cpu started");
+            let mut levels = LogConfig::default().levels;
+            levels[Category::Animation as usize] = LevelFilter::DEBUG;
+            handle.set_levels(&levels);
+            // The same call, asked again after the change.
+            frame(2);
+            levels[Category::Animation as usize] = LevelFilter::OFF;
+            handle.set_levels(&levels);
+            frame(3);
+        });
+        assert!(handle.flush(Duration::from_secs(5)));
+        let animation = read(&dir, "animation.log");
+        assert!(animation.contains("DEBUG animation frame 2"), "{animation}");
+        assert!(
+            !animation.contains("frame 1") && !animation.contains("frame 3"),
+            "{animation}"
+        );
+        assert!(read(&dir, "provider.log").contains("INFO  provider cpu started"));
+    }
+
+    #[test]
+    fn with_the_animation_log_off_its_file_never_appears() {
+        let dir = scratch("animation-off");
+        with_logger(&dir, LogConfig::default(), || {
+            tracing::info!(target: "animation", "frame clock started");
+            tracing::debug!(target: "animation", "frame 1 drawn in 2 ms");
+            info!(target: "activity", "app started");
+        });
+        assert!(dir.join("activity.log").is_file(), "the logger wrote");
+        assert!(!dir.join("animation.log").exists());
+    }
+
+    #[test]
+    fn config_levels_name_a_category_or_fall_back_to_level_then_the_default() {
+        use LevelFilter as L;
+        let level = |levels: &[L; Category::COUNT], c: Category| levels[c as usize];
+        // Nothing written: DESIGN's defaults, animation off.
+        let (levels, unknown) = Category::levels(None, []);
+        assert_eq!(levels, LogConfig::default().levels);
+        assert!(unknown.is_empty());
+        // `level` for everything not named, except animation.
+        let (levels, _) = Category::levels(Some(L::DEBUG), [("render", L::ERROR)]);
+        assert_eq!(level(&levels, Category::Activity), L::DEBUG);
+        assert_eq!(level(&levels, Category::Error), L::DEBUG);
+        assert_eq!(level(&levels, Category::Render), L::ERROR);
+        assert_eq!(level(&levels, Category::Animation), L::OFF);
+        // Animation by name; a category not built yet is handed back.
+        let (levels, unknown) =
+            Category::levels(None, [("animation", L::DEBUG), ("fetch", L::INFO)]);
+        assert_eq!(level(&levels, Category::Animation), L::DEBUG);
+        assert_eq!(level(&levels, Category::Render), L::WARN);
+        assert_eq!(unknown, ["fetch"]);
     }
 
     #[test]

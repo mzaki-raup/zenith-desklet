@@ -6,8 +6,10 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use tracing::level_filters::LevelFilter;
 use zenith_core::DataDir;
-use zenith_log::{CrashContext, LogConfig, LogHandle, OffsetSource};
+use zenith_core::config::{LogLevel, Logging};
+use zenith_log::{Category, CrashContext, LogConfig, LogHandle, OffsetSource};
 use zenith_platform_win::{console, system};
 
 /// A process that got its data folder and its logs.
@@ -69,6 +71,43 @@ pub fn start(data_dir: Option<&Path>) -> Result<Started, String> {
         log,
         data: data.root().to_path_buf(),
     })
+}
+
+/// Writes each log category at the level `config.toml`'s `[logging]` asks
+/// for (DESIGN §12.1), from now until the process ends. Logging starts
+/// before the file is read, so the defaults hold until this is called.
+/// `report` logs what differs from the defaults; one process says it.
+pub fn apply_log_levels(log: &LogHandle, logging: &Logging, report: bool) {
+    let filter = |level: LogLevel| match level {
+        LogLevel::Off => LevelFilter::OFF,
+        LogLevel::Error => LevelFilter::ERROR,
+        LogLevel::Warn => LevelFilter::WARN,
+        LogLevel::Info => LevelFilter::INFO,
+        LogLevel::Debug => LevelFilter::DEBUG,
+        LogLevel::Trace => LevelFilter::TRACE,
+    };
+    let (levels, unknown) = Category::levels(
+        logging.level.map(filter),
+        logging
+            .categories
+            .iter()
+            .map(|(name, &level)| (name.as_str(), filter(level))),
+    );
+    log.set_levels(&levels);
+    if !report {
+        return;
+    }
+    let changed: Vec<String> = Category::ALL
+        .into_iter()
+        .filter(|&c| levels[c as usize] != c.default_level())
+        .map(|c| format!("{}={}", c.name(), levels[c as usize]))
+        .collect();
+    if !changed.is_empty() {
+        tracing::info!(target: "config", "log levels from config.toml: {}", changed.join(", "));
+    }
+    for name in unknown {
+        tracing::info!(target: "config", "[logging.categories] {name}: no such log yet; ignored");
+    }
 }
 
 /// Tells the user why Zenith can't start, then exits non-zero. A release

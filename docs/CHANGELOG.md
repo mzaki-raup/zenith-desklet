@@ -10,6 +10,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- The animation log (`animation.log`), off by default: each widget's frame clock starting and stopping, with frames, slow frames and draw times, and each frame at `debug` (FEAT-0029)
+- Fixed: the levels in `config.toml`'s `[logging]` were read but never used; they now apply when Zenith starts, with `level` for every category not named (the animation log only by name) (FEAT-0029)
+- Frame clock lines move from `perf.log` to `animation.log` (FEAT-0029)
 - The supervisor: a plain run of `ZenithDesklet.exe` starts the widgets in a hidden child process and starts them again after a crash (after 1, 2, 5, 10, 30 s) or a hang (no heartbeat for 30 s); three ends in two minutes stop it, with a crash report naming the loop and a message box saying where it is; the restarted widgets show "Zenith restarted after a problem" at most once per 10 minutes; tray Exit, a logoff and `taskkill` end both processes cleanly (FEAT-0028, ADR-030)
 - Crash reports from the supervisor for a hang or a hard crash, with the last 200 lines of `error.log` and `activity.log`, redacted; the newest 20 reports are kept (FEAT-0028)
 - `session/state.toml` records whether the last run ended cleanly (FEAT-0028)

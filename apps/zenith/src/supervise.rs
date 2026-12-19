@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use zenith_core::config;
+use zenith_log::LogHandle;
 use zenith_platform_win::heartbeat::{self, Signal};
 use zenith_platform_win::process::{self, Child};
 use zenith_platform_win::{console, system};
@@ -88,7 +89,7 @@ impl Host for HostProcess {
 
 /// Supervises the host until it exits on purpose. `data_dir` is
 /// `--data-dir`, passed on to the host.
-pub fn run(data: &Path, data_dir: Option<&Path>, autostart: bool) -> ExitCode {
+pub fn run(data: &Path, data_dir: Option<&Path>, autostart: bool, log: &LogHandle) -> ExitCode {
     let config_file = data.join(config::CONFIG_FILE);
     let loaded = match config::load(&config_file) {
         Ok(loaded) => loaded,
@@ -99,6 +100,8 @@ pub fn run(data: &Path, data_dir: Option<&Path>, autostart: bool) -> ExitCode {
             config::Loaded::default()
         }
     };
+    // The host reports what config.toml asked for.
+    crate::startup::apply_log_levels(log, &loaded.logging, false);
     let r = loaded.recovery;
     #[allow(unused_mut, reason = "a debug build can make it fast for tests")]
     let mut policy = Policy::new(

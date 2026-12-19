@@ -18,12 +18,12 @@ use zenith_core::value::{ImageRef, Key, Value};
 use zenith_platform_win::widget::{Frame, PxRect, Tick, WidgetContent};
 use zenith_platform_win::{image, system, widget};
 use zenith_render::{
-    Align, Animate, ArcMeter, Area, Bar, ClockEvent, Direction, Ease, Element, Fit, Fonts,
-    FrameClock, Glow, Graph, GraphStyle, Group, Histogram, Image, Kind, Layout, Length, Scene,
-    Text, Theme, Thresholds, Token,
+    Align, Animate, ArcMeter, Area, Bar, Direction, Ease, Element, Fit, Fonts, FrameClock, Glow,
+    Graph, GraphStyle, Group, Histogram, Image, Kind, Layout, Length, Scene, Text, Theme,
+    Thresholds, Token,
 };
 
-use crate::definition_widget::{global_theme, windows_time_format};
+use crate::definition_widget::{global_theme, log_animation, windows_time_format};
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 /// The widget's size in DIPs.
@@ -363,20 +363,14 @@ impl WidgetContent for DebugElements {
                 next: None,
             };
         };
-        let (next, event) = self
-            .clock
-            .drawn(began, self.started.elapsed(), drawn.animating);
-        match event {
-            Some(ClockEvent::Started) => {
-                tracing::debug!(target: "perf", "debug elements: frame clock started");
-            }
-            Some(ClockEvent::Stopped { frames, ran }) => tracing::info!(
-                target: "perf",
-                "debug elements: frame clock stopped after {frames} frames in {} ms",
-                ran.as_millis()
-            ),
-            None => {}
-        }
+        let ended = self.started.elapsed();
+        let (next, event) = self.clock.drawn(began, ended, drawn.animating);
+        log_animation(
+            "debug elements",
+            self.clock.is_running(),
+            event,
+            ended - began,
+        );
         Tick {
             frame: (redraw || drawn.changed.is_some()).then(|| Frame {
                 width: drawn.pixmap.width(),

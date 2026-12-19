@@ -648,15 +648,20 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - Found on the way: before this, `WM_CLOSE` to a widget (Alt+F4 on a focused widget, `taskkill`) destroyed that widget alone and unsaved. It now closes Zenith cleanly.
 
 ### FEAT-0029 · Logging for the categories in use: provider and animation
-- **State:** Pending · **Spec:** docs/DESIGN.md §12.1 · **Milestone:** M1
+- **State:** Completed · **Spec:** docs/DESIGN.md §12.1 · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0017, FEAT-0021
-- [ ] `provider` and `animation` categories added (activity, error, render, config, supervisor and perf exist since M0; `fetch` is M4)
-- [ ] The animation log off by default; runtime level changes from `config.toml`
-- [ ] Test: category routing for the new categories; the animation file absent when off
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — a faulted provider shows in the provider log; turning the animation log on writes frames
-- [ ] Docs: DESIGN §12 · CHANGELOG · CHECKLIST
+- [x] `provider` and `animation` categories added (activity, error, render, config, supervisor and perf exist since M0; `fetch` is M4)
+- [x] The animation log off by default; runtime level changes from `config.toml`
+- [x] Test: category routing for the new categories; the animation file absent when off
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — a faulted provider shows in the provider log; turning the animation log on writes frames
+- [x] Docs: DESIGN §12 · CHANGELOG · CHECKLIST
+- **Notes:**
+  - `provider` already existed (FEAT-0017); only `animation` was new. `[logging]` was parsed but never applied, so this item applies it.
+  - Owner, 2026-12-19: levels apply when `config.toml` is read at start; no file watching. A change needs a restart until Settings (M2).
+  - `level` in `config.toml` became optional: unwritten, every category keeps its DESIGN default, rather than all becoming `info`.
+  - 2026-12-20, `tmp-data`: with `ZENITH_DEBUG_FAULT=error:4:cpu` (debug build), `provider.log` showed cpu faulted 1, 2 and 3 in a row with its 5 s, 30 s and 2 min retries; with the defaults no `animation.log` appeared. With `animation = "debug"` (release build, 15 s) it had 33 starts, 31 stops and 724 frame lines, each naming its widget (system monitor, disk space...), slowest draw 0.40 ms, none slower than a frame. `fetch` gave one `config` line, and `config.toml` was restored after.
 
 ## Backlog
 
