@@ -952,6 +952,18 @@ The session is everything needed to rebuild the desktop exactly as it was:
 
 `restore_session = false` starts with the default layout instead. The previous session stays on disk.
 
+**As built (FEAT-0026):**
+
+- One thread, `config-save`, does all of it, so the UI thread never waits for the disk. A layout change is written once changes have stopped for 0.4 s and never later than 0.9 s after the first; only the newest layout is written. Each write is a file beside the target, then a rename.
+- `session/values.bin` ([ADR-028](DECISIONS.md)) is written every 30 s and at a clean exit, so a host that is killed loses at most 30 s of a graph. It holds numbers, percentages, text and series; not times (an old time is wrong, not stale), pictures or "unavailable".
+- At start the saved values go on the bus before any widget subscribes. A widget showing any of them is drawn at 60 % opacity until every value it shows has been published fresh; the fresh value redraws it even when it is the same number.
+- A graph carries on from the saved history only if the file was written in the last 2 minutes (a crash and restart). Older values are still shown dimmed, but the history starts again: a minute of last night is not the last minute.
+- A `values.bin` that is damaged, cut short, larger than 1 MB or not ours is ignored with a warning under `config`; the widgets start empty.
+- Five minutes after start, `config.toml` and `layout.toml` are copied to `session/last-good/`, each only if it was read as it is at start and still reads then.
+- A `config.toml` or `layout.toml` that isn't TOML: the copy in `session/last-good/` is used if there is one, else the defaults. Either way the user is told in a tray notification, and a broken `layout.toml` is **not written** until it parses again (§4.5).
+- `restore_session = false`: the default widgets; `layout.toml` and `values.bin` are neither read nor written.
+- Not yet: `session/state.toml` and `clean_exit` (the supervisor's, FEAT-0028); `[providers.<key>]`.
+
 ### 11.3 Supervisor
 
 ```

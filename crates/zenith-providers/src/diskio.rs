@@ -49,6 +49,11 @@ impl Provider for DiskIoProvider {
         "diskio"
     }
 
+    fn restore(&mut self, last_run: &dyn Fn(&str) -> Option<Value>) {
+        self.read.restore(last_run(READ_HISTORY));
+        self.write.restore(last_run(WRITE_HISTORY));
+    }
+
     fn min_interval(&self) -> Duration {
         Duration::from_secs(1)
     }

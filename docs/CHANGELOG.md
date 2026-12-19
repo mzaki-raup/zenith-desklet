@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Session restore: a layout change is on disk within a second; the values the widgets showed are saved (`session/values.bin`) and drawn dimmed at the next start until fresh ones arrive, with graphs carrying on after a crash or restart; after five minutes up, `config.toml` and `layout.toml` are kept in `session/last-good/` and used when a file can't be read; `restore_session = false` starts with the default widgets and leaves the last session on disk (FEAT-0026)
 - `layout.toml`: the desktop is saved and comes back — each widget's monitor and position (a percentage of the work area), size, lock, click-through, z-order, accent and settings; hand edits, comments and keys Zenith doesn't know are kept; a new desktop writes the file at once (FEAT-0025)
 - The widget menu gains Duplicate, Remove... (asks first) and Close (hides that widget until Show All, and stays hidden after a restart) (FEAT-0025)
 - `config.toml`: `[snap]` is used by every widget; `[startup]`, `[recovery]` and `[logging]` are read and checked; a value that can't be used, an unknown key and an unknown table are each a warning with the file and the line (FEAT-0025)

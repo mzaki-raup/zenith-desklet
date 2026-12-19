@@ -11,6 +11,7 @@ pub mod format;
 pub mod layout;
 pub mod provider;
 pub mod scheduler;
+pub mod session;
 pub mod snap;
 pub mod value;
 pub mod widget;

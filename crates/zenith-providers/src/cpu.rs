@@ -56,6 +56,10 @@ impl Provider for CpuProvider {
         "cpu"
     }
 
+    fn restore(&mut self, last_run: &dyn Fn(&str) -> Option<Value>) {
+        self.history.restore(last_run(HISTORY));
+    }
+
     /// The counter is a rate between two readings; closer together than
     /// this it jumps about.
     fn min_interval(&self) -> Duration {

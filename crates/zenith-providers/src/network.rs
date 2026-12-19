@@ -58,6 +58,11 @@ impl Provider for NetworkProvider {
         "network"
     }
 
+    fn restore(&mut self, last_run: &dyn Fn(&str) -> Option<Value>) {
+        self.down.restore(last_run(DOWN_HISTORY));
+        self.up.restore(last_run(UP_HISTORY));
+    }
+
     fn min_interval(&self) -> Duration {
         Duration::from_secs(1)
     }

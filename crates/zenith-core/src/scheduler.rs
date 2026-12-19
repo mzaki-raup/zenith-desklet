@@ -563,6 +563,9 @@ fn apply(bus: &Bus, schedule: &mut Schedule, command: Command) {
             for (value, epsilon) in values {
                 bus.subscribe(widget, value, epsilon);
             }
+            // Used only if it becomes the instance; asking costs a lookup.
+            let mut provider = provider;
+            provider.restore(&|key| bus.last_run(key));
             let fresh = schedule.instances();
             tracing::debug!(target: "provider", "{widget:?} subscribes to {key} every {interval:?}");
             schedule.subscribe(widget, key.clone(), provider, interval, keys, now);

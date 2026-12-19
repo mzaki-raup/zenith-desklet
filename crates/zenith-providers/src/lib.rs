@@ -42,6 +42,15 @@ impl History {
         self.0.push_back(value);
         Value::Series(self.0.iter().copied().collect())
     }
+
+    /// Carries on from `last_run`, the series the last run ended with, if
+    /// there is one.
+    fn restore(&mut self, last_run: Option<Value>) {
+        if let Some(Value::Series(series)) = last_run {
+            let from = series.len().saturating_sub(HISTORY);
+            self.0 = series[from..].iter().copied().collect();
+        }
+    }
 }
 
 fn key(name: &str) -> Key {
@@ -69,6 +78,28 @@ fn all_unavailable(names: &[&str], reason: &str) -> Vec<(Key, Value)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_history_carries_on_from_the_last_run() {
+        let mut history = History::default();
+        let old: Vec<f32> = (0..70).map(|i| i as f32).collect();
+        history.restore(Some(Value::Series(old.into())));
+        // The last minute of it, then the new sample at the end.
+        let Value::Series(series) = history.push(99.0) else {
+            panic!("not a series");
+        };
+        assert_eq!(series.len(), HISTORY);
+        assert_eq!(series[0], 11.0);
+        assert_eq!(series[HISTORY - 1], 99.0);
+        // Anything else leaves it as it was.
+        history.restore(Some(Value::Number(1.0)));
+        history.restore(None);
+        let Value::Series(series) = history.push(100.0) else {
+            panic!("not a series");
+        };
+        assert_eq!(series[HISTORY - 1], 100.0);
+        assert_eq!(series[HISTORY - 2], 99.0);
+    }
 
     #[test]
     fn a_history_keeps_the_last_minute_oldest_first() {

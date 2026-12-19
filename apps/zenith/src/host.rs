@@ -9,15 +9,16 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use zenith_core::bus::{Bus, WidgetId};
 use zenith_core::config::{self, AppTheme, Appearance};
 use zenith_core::fonts::UserFonts;
 use zenith_core::layout::{self, Placed};
 use zenith_core::scheduler::Scheduler;
+use zenith_core::session::{self, Debounce};
 use zenith_core::snap::{Rect, SnapSettings};
 use zenith_core::widget::{Instances, TypeId, resolve};
 use zenith_providers::audio;
@@ -47,6 +48,23 @@ const COLUMN: f32 = 640.0;
 /// How far down and across from its original a duplicate appears, in DIPs.
 const DUPLICATE_OFFSET: f32 = 24.0;
 
+/// A change to the layout is written once changes have stopped for
+/// `SAVE_QUIET`, and no later than `SAVE_WITHIN` after the first: inside
+/// the second DESIGN §11.2 allows, with room for the write itself.
+const SAVE_QUIET: Duration = Duration::from_millis(400);
+const SAVE_WITHIN: Duration = Duration::from_millis(900);
+/// How often the values on show are written for the next start. A host
+/// that is killed loses at most this much of a graph.
+const VALUES_EVERY: Duration = Duration::from_secs(30);
+/// How long the host stays up before its files count as good (§11.2).
+const LAST_GOOD_AFTER: Duration = Duration::from_secs(5 * 60);
+/// Values saved longer ago than this are still shown until fresh ones
+/// arrive, but no graph carries on from them: a minute of history from
+/// last night is not the last minute.
+const CARRY_ON_WITHIN_MS: i64 = 2 * 60 * 1000;
+/// How long the saver waits when nothing is due.
+const SAVER_IDLE: Duration = Duration::from_secs(60);
+
 /// One widget on the desktop as the host tracks it.
 struct Shown {
     /// What it is made of, for what a click or the wheel does on it.
@@ -67,7 +85,8 @@ enum Save {
 
 /// The layout on its way to `layout.toml`. Only the newest matters, so
 /// however fast the changes come (Lock All is one per widget), the saver
-/// writes the last and the menu never waits for the disk.
+/// writes the last, once they stop, and the menu never waits for the
+/// disk.
 #[derive(Clone)]
 struct LayoutSaver {
     latest: Arc<Mutex<Option<Vec<Placed>>>>,
@@ -561,8 +580,35 @@ pub fn run(data: &Path) -> ExitCode {
     // What went wrong with a file, for the user to see once there is a
     // tray icon to say it.
     let mut notices = Vec::new();
-    let loaded = load_config(&config_file, &mut notices);
-    let (start, frozen) = load_layout(&layout_file, &mut notices);
+    let session = data.join(session::SESSION_FOLDER);
+    let last_good = session.join(session::LAST_GOOD_FOLDER);
+    let (loaded, config_read) = load_config(&config_file, &last_good, &mut notices);
+    let restore = loaded.startup.restore_session;
+    let (start, frozen) = if restore {
+        load_layout(&layout_file, &last_good, &mut notices)
+    } else {
+        // The last session stays on disk as it is (DESIGN §11.2).
+        tracing::info!(
+            target: "config",
+            "restore_session is off: the default widgets, and {} is neither read nor written",
+            layout::LAYOUT_FILE
+        );
+        (Start::New { save: false }, true)
+    };
+    let bus = Arc::new(Bus::new(Box::new(widget::notify_dirty)));
+    let values_file = restore.then(|| session.join(session::VALUES_FILE));
+    if let Some(file) = &values_file {
+        restore_values(&bus, file);
+    }
+    // What is copied to last-good once the host has stayed up: only a
+    // file that was read as it is, never one being worked around.
+    let mut keep = Vec::new();
+    if config_read {
+        keep.push(config_file.clone());
+    }
+    if !frozen {
+        keep.push(layout_file.clone());
+    }
     let appearance = loaded.appearance;
     let menu_theme = menu_theme(appearance.theme);
     if !appearance::set_menu_theme(menu_theme) {
@@ -571,7 +617,14 @@ pub fn run(data: &Path) -> ExitCode {
             "this Windows can't theme popup menus; the menus stay as Windows draws them"
         );
     }
-    let (saver, saver_thread) = start_saver(config_file, layout_file);
+    let (saver, saver_thread) = start_saver(SaverFiles {
+        config: config_file,
+        layout: layout_file,
+        values: values_file,
+        last_good,
+        keep,
+        bus: Arc::clone(&bus),
+    });
     // Lives until the loop ends: dropping it removes the icon.
     let tray = match Tray::new(ICON_RESOURCE, &record, menu_theme) {
         Ok(tray) => Some(tray),
@@ -582,7 +635,6 @@ pub fn run(data: &Path) -> ExitCode {
             None
         }
     };
-    let bus = Arc::new(Bus::new(Box::new(widget::notify_dirty)));
     let scheduler = match Scheduler::start(Arc::clone(&bus)) {
         Ok(s) => s,
         Err(e) => {
@@ -629,7 +681,7 @@ pub fn run(data: &Path) -> ExitCode {
     // The app puts the widgets on the desktop as the loop starts.
     widget::run();
     // The loop dropped the app, and with it the tray and the sender, so
-    // the saver writes what is still queued and ends.
+    // the saver writes what is still waiting, and the values, and ends.
     if let Some(saver) = saver_thread {
         let _ = saver.join();
     }
@@ -661,38 +713,70 @@ fn start_positions(sizes: &[(f32, f32)], origin: (i32, i32), dpi: u32) -> Vec<(i
         .collect()
 }
 
-/// `config.toml`, or every default if it can't be read: the reason is
-/// logged and added to `notices` for the user to see.
-fn load_config(config_file: &Path, notices: &mut Vec<String>) -> config::Loaded {
-    match config::load(config_file) {
+/// `config.toml` and whether it was read as it is. If it can't be read,
+/// the copy in `last_good` if there is one (DESIGN §11.2), or else every
+/// default: the reason is logged and added to `notices` for the user to
+/// see.
+fn load_config(
+    config_file: &Path,
+    last_good: &Path,
+    notices: &mut Vec<String>,
+) -> (config::Loaded, bool) {
+    let e = match config::load(config_file) {
         Ok(loaded) => {
             for warning in &loaded.warnings {
                 tracing::warn!(target: "config", "{warning}");
             }
+            return (loaded, true);
+        }
+        Err(e) => e,
+    };
+    let kept = last_good.join(config::CONFIG_FILE);
+    let loaded = match kept.is_file().then(|| config::load(&kept)) {
+        Some(Ok(loaded)) => {
+            tracing::error!(target: "error", "{e}; using the settings kept as last good");
+            notices.push(format!(
+                "{e}. Zenith is using the last settings that worked."
+            ));
             loaded
         }
-        Err(e) => {
+        _ => {
             tracing::error!(target: "error", "{e}; using the default settings");
             notices.push(format!("{e}. Zenith is using its default settings."));
             config::Loaded::default()
         }
-    }
+    };
+    (loaded, false)
 }
 
 /// What the desktop starts with, and whether `layout.toml` is to be left
 /// alone: its instances; a new desktop if there is no file; or, if the
-/// file can't be read, a new desktop that is never written, with the
-/// reason logged and added to `notices`.
-fn load_layout(layout_file: &Path, notices: &mut Vec<String>) -> (Start, bool) {
-    match layout::load(layout_file) {
+/// file can't be read, the copy in `last_good` if there is one (DESIGN
+/// §11.2) and else a new desktop. A file that can't be read is never
+/// written, and the reason is logged and added to `notices`.
+fn load_layout(layout_file: &Path, last_good: &Path, notices: &mut Vec<String>) -> (Start, bool) {
+    let e = match layout::load(layout_file) {
         Ok(Some(loaded)) => {
             for warning in &loaded.warnings {
                 tracing::warn!(target: "config", "{warning}");
             }
-            (Start::Saved(loaded.instances), false)
+            return (Start::Saved(loaded.instances), false);
         }
-        Ok(None) => (Start::New { save: true }, false),
-        Err(e) => {
+        Ok(None) => return (Start::New { save: true }, false),
+        Err(e) => e,
+    };
+    match layout::load(&last_good.join(layout::LAYOUT_FILE)) {
+        Ok(Some(loaded)) => {
+            tracing::error!(
+                target: "error",
+                "{e}; showing the layout kept as last good and leaving the file alone"
+            );
+            notices.push(format!(
+                "{e}. Zenith is showing the last layout that worked and won't change the file until it is mended."
+            ));
+            (Start::Saved(loaded.instances), true)
+        }
+        _ => {
             tracing::error!(
                 target: "error",
                 "{e}; showing the default widgets and leaving the file alone"
@@ -705,6 +789,37 @@ fn load_layout(layout_file: &Path, notices: &mut Vec<String>) -> (Start, bool) {
     }
 }
 
+/// Puts the values the last run saved on the bus, for the widgets to
+/// show, dimmed, until their providers have fresh ones (DESIGN §11.2). A
+/// file that can't be read is logged and the widgets start empty.
+fn restore_values(bus: &Bus, file: &Path) {
+    match session::load_values(file) {
+        Ok(Some(saved)) => {
+            let age = unix_ms() - saved.saved_unix_ms;
+            tracing::info!(
+                target: "config",
+                "{} value(s) from the last run, saved {} s ago",
+                saved.values.len(),
+                age / 1000
+            );
+            bus.preload(saved.values, (0..=CARRY_ON_WITHIN_MS).contains(&age));
+        }
+        Ok(None) => {}
+        Err(e) => tracing::warn!(
+            target: "config",
+            "{} is ignored: {e}",
+            session::VALUES_FILE
+        ),
+    }
+}
+
+/// Now, in milliseconds since 1970-01-01 UTC.
+fn unix_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
 fn menu_theme(theme: AppTheme) -> MenuTheme {
     match theme {
         AppTheme::Dark => MenuTheme::Dark,
@@ -713,13 +828,25 @@ fn menu_theme(theme: AppTheme) -> MenuTheme {
     }
 }
 
-/// A thread that writes what it is sent into `config.toml` and
-/// `layout.toml`, so a menu click or a drag never waits for the disk.
-/// Session restore (FEAT-0026) replaces it with the debounced saver.
-fn start_saver(
-    config_file: PathBuf,
-    layout_file: PathBuf,
-) -> (LayoutSaver, Option<std::thread::JoinHandle<()>>) {
+/// What the saver thread writes and where.
+struct SaverFiles {
+    config: PathBuf,
+    layout: PathBuf,
+    /// `session/values.bin`; `None` when the session is not restored.
+    values: Option<PathBuf>,
+    /// `session/last-good/`.
+    last_good: PathBuf,
+    /// The files copied there once the host has stayed up.
+    keep: Vec<PathBuf>,
+    bus: Arc<Bus>,
+}
+
+/// The session's saver (DESIGN §11.2), a thread so a menu click or a drag
+/// never waits for the disk. It writes the layout within a second of a
+/// change, the values on show every [`VALUES_EVERY`] and at exit, the
+/// theme when it is chosen, and the last-good copies once the host has
+/// been up [`LAST_GOOD_AFTER`].
+fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandle<()>>) {
     let (send, rx) = sync_channel::<Save>(8);
     let saver = LayoutSaver {
         latest: Arc::default(),
@@ -730,9 +857,21 @@ fn start_saver(
     let thread = std::thread::Builder::new()
         .name("config-save".into())
         .spawn(move || {
-            for save in rx {
-                match save {
-                    Save::Theme(theme) => match config::save_theme(&config_file, theme) {
+            let started = Instant::now();
+            let mut debounce = Debounce::new(SAVE_QUIET, SAVE_WITHIN);
+            let mut values_due = files.values.as_ref().map(|_| started + VALUES_EVERY);
+            let mut last_good_due = (!files.keep.is_empty()).then(|| started + LAST_GOOD_AFTER);
+            loop {
+                // Never one long wait: whatever is due next, and the clock
+                // read again on waking.
+                let now = Instant::now();
+                let next = [debounce.due(), values_due, last_good_due]
+                    .into_iter()
+                    .flatten()
+                    .min()
+                    .unwrap_or(now + SAVER_IDLE);
+                match rx.recv_timeout(next.saturating_duration_since(now)) {
+                    Ok(Save::Theme(theme)) => match config::save_theme(&files.config, theme) {
                         Ok(()) => tracing::info!(
                             target: "config",
                             "saved [appearance] theme = \"{}\"",
@@ -740,26 +879,32 @@ fn start_saver(
                         ),
                         Err(e) => tracing::error!(target: "error", "the theme was not saved: {e}"),
                     },
-                    Save::Layout => {
+                    Ok(Save::Layout) => {
                         // Cleared first: a change made from here on asks
-                        // again, and is not lost behind this write.
+                        // again, and puts the write off a little.
                         queued.store(false, Ordering::Release);
-                        let instances = latest.lock().unwrap_or_else(|e| e.into_inner()).take();
-                        let Some(instances) = instances else { continue };
-                        match layout::save(&layout_file, &instances) {
-                            Ok(()) => tracing::info!(
-                                target: "config",
-                                "saved {} with {} instance(s)",
-                                layout::LAYOUT_FILE,
-                                instances.len()
-                            ),
-                            Err(e) => {
-                                tracing::error!(target: "error", "the layout was not saved: {e}");
-                            }
-                        }
+                        debounce.changed(Instant::now());
                     }
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+                let now = Instant::now();
+                if debounce.take(now) {
+                    write_layout(&files.layout, &latest);
+                }
+                if values_due.is_some_and(|due| now >= due) {
+                    write_values(&files);
+                    values_due = Some(now + VALUES_EVERY);
+                }
+                if last_good_due.is_some_and(|due| now >= due) {
+                    last_good_due = None;
+                    keep_last_good(&files);
                 }
             }
+            // The host is closing: what was still waiting, and the values
+            // as they were at the end.
+            write_layout(&files.layout, &latest);
+            write_values(&files);
         });
     match thread {
         Ok(handle) => (saver, Some(handle)),
@@ -768,6 +913,58 @@ fn start_saver(
             // and is logged where it is made.
             tracing::error!(target: "error", "the config-save thread could not start: {e}");
             (saver, None)
+        }
+    }
+}
+
+/// Writes the newest layout, if one is waiting.
+fn write_layout(file: &Path, latest: &Mutex<Option<Vec<Placed>>>) {
+    let instances = latest.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let Some(instances) = instances else { return };
+    match layout::save(file, &instances) {
+        Ok(()) => tracing::info!(
+            target: "config",
+            "saved {} with {} instance(s)",
+            layout::LAYOUT_FILE,
+            instances.len()
+        ),
+        Err(e) => tracing::error!(target: "error", "the layout was not saved: {e}"),
+    }
+}
+
+/// Writes the values on show for the next start to begin with.
+fn write_values(files: &SaverFiles) {
+    let Some(file) = &files.values else { return };
+    let values = files.bus.snapshot();
+    match session::save_values(file, unix_ms(), &values) {
+        Ok(()) => tracing::debug!(
+            target: "config",
+            "saved {} with {} value(s)",
+            session::VALUES_FILE,
+            values.len()
+        ),
+        Err(e) => tracing::error!(target: "error", "the values were not saved: {e}"),
+    }
+}
+
+/// The host has stayed up: copies the files it started from to
+/// `session/last-good/`, each only if it still reads (a hand edit since
+/// may have broken it).
+fn keep_last_good(files: &SaverFiles) {
+    for file in &files.keep {
+        let reads = if file == &files.config {
+            config::load(file).is_ok()
+        } else {
+            layout::load(file).is_ok()
+        };
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        if !reads {
+            tracing::warn!(target: "config", "{name} no longer reads; not kept as last good");
+            continue;
+        }
+        match session::keep_last_good(file, &files.last_good) {
+            Ok(()) => tracing::info!(target: "config", "kept {name} as last good"),
+            Err(e) => tracing::error!(target: "error", "{name} was not kept as last good: {e}"),
         }
     }
 }

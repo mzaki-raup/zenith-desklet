@@ -46,6 +46,9 @@ impl Provider for Faulty {
     fn min_interval(&self) -> Duration {
         self.inner.min_interval()
     }
+    fn restore(&mut self, last_run: &dyn Fn(&str) -> Option<Value>) {
+        self.inner.restore(last_run);
+    }
     fn sample(&mut self, ctx: &mut SampleCtx) -> Result<Vec<(Key, Value)>, ProviderError> {
         if self.left == 0 {
             return self.inner.sample(ctx);

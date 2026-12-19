@@ -58,7 +58,7 @@ Last updated: 2026-12-18
 | Fonts: bundled, roles, fallback, emoji | Completed | FEAT-0019 built and seen in the running app on 2026-12-17 (each bundled font, Segoe UI Variable and Impact, colour emoji in both styles, Arabic, the missing-font notification); the font pickers are M2, skin fonts M3; not seen at 150 % or 200 % scaling |
 | Layer caching and frame clock | Pending | |
 | System widgets (System Monitor, Clock, Calendar, Disk, Network, Battery, Volume) | In-Progress | FEAT-0023 Completed — the eight system providers built, their values read in the running app against Windows' own figures and seen by the owner to match Task Manager (2026-12-18). FEAT-0024 — the seven widgets built as definitions, golden-tested at three scales and run on the desktop with real values; a failing `cpu` provider showed dashes on its ring while the rest updated (2026-12-19). Volume's wheel, click and sound checked by the owner; a second fixed accent, the Battery widget through its debug switch, and Lock All, Hide and Show on all seven seen (2026-12-19). Other backgrounds, warn and crit in the app, 150 % and 200 % scaling, a second monitor and the Battery widget on a real battery were not checked |
-| Session restore | Pending | |
+| Session restore | In-Progress | FEAT-0026 In-Progress — saves within a second, `values.bin`, last-good and `restore_session` built and seen in the running app after a kill (2026-12-19; startup 49–53 ms); a drag and the notification not yet seen. |
 | Start with Windows | Pending | |
 | Supervisor | Pending | |
 | Provider fault isolation | Completed | FEAT-0017 — panics, errors and hangs show "unavailable", backoff and recovery seen in the app; "others keep updating" shown by test only, one widget so far (2026-12-16) |

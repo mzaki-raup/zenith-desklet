@@ -88,6 +88,10 @@ impl Provider for GpuProvider {
         "gpu"
     }
 
+    fn restore(&mut self, last_run: &dyn Fn(&str) -> Option<Value>) {
+        self.history.restore(last_run(HISTORY));
+    }
+
     fn min_interval(&self) -> Duration {
         Duration::from_secs(1)
     }

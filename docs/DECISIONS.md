@@ -856,3 +856,49 @@ free of Windows. The keys they publish are in
 - Top Processes and uptime, when their widgets come, are also our own calls.
 - A port to another platform writes its own `metrics`; the providers and
   their tests carry over as they are.
+
+## ADR-028 · `session/values.bin` is our own small binary format
+
+**Status:** Accepted 2026-12-19 · **Milestone:** M1 · **Date:** 2026-12-19
+
+**Context.** FEAT-0026 saves the values the widgets showed, so a restart
+draws them at once and graphs are not empty (DESIGN §11.2). The ledger asked
+for the format to be recorded.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **Our own binary, written by `zenith-core::session`** | No new crate; a few hundred bytes of code; 4–5 KB on disk for the built-in widgets; a checksum tells a whole file from a damaged one | A format to keep; not readable in an editor |
+| TOML with `toml_edit` | Readable; the crate is already here | Slow and large for series of floats written every 30 s; invites hand edits to what is only a cache |
+| `bincode` or `postcard` with `serde` | Less code here | Two new crates and `serde` derives on `Value` for one small file |
+
+**Decision.** Our own format, little-endian:
+
+```
+"ZDV1"                      4 bytes
+body length                 u32
+FNV-1a 64 of the body       u64
+body:
+  saved, ms since 1970 UTC  i64
+  count                     u32
+  count entries:
+    key length, key         u16, UTF-8
+    kind                    u8: 1 number (f64) · 2 percent (f32)
+                                3 text (u32 length, UTF-8)
+                                4 series (u32 count, f32 each)
+```
+
+**Consequences.**
+
+- It is a cache, never the only copy of anything: a file with another magic,
+  a wrong length or checksum, a number that is not finite, a key over 256
+  bytes, a text or series over 4096, or over 1 MB in all is ignored as a
+  whole and logged. There is no migration: a new version is a new magic and
+  the old file is ignored once.
+- Times, pictures, records and "unavailable" are not saved.
+- The checksum catches a cut-short or scribbled file. It is not a defence
+  against anyone; the limits and the checked reads are what keep a hostile
+  file from costing memory or a panic.
+- Written whole (a file beside it, then a rename) every 30 s and at exit,
+  by the `config-save` thread. No new thread.

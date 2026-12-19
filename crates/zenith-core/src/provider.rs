@@ -29,6 +29,11 @@ pub trait Provider: Send {
     fn min_interval(&self) -> Duration;
     /// Reads the source once and returns every key it publishes.
     fn sample(&mut self, ctx: &mut SampleCtx) -> Result<Vec<(Key, Value)>, ProviderError>;
+    /// Before the first sample of a run: `last_run` gives what a key held
+    /// when the last run ended, if that was moments ago (DESIGN §11.2). A
+    /// provider that keeps a history carries it on from there, so a graph
+    /// is not empty after a restart.
+    fn restore(&mut self, _last_run: &dyn Fn(&str) -> Option<Value>) {}
     /// Blocking providers (network, disk scans) run on the worker pool.
     fn is_blocking(&self) -> bool {
         false

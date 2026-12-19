@@ -7,7 +7,7 @@
 //! is notified once, and not again until it has taken the marks, so at most
 //! one notification is ever waiting for it.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
@@ -34,6 +34,10 @@ struct Inner {
     values: HashMap<Key, Value>,
     subs: HashMap<Key, Vec<Sub>>,
     dirty: BTreeSet<WidgetId>,
+    /// Keys whose value is the last run's, until one is published.
+    cached: HashSet<Key>,
+    /// The last run's values are recent enough to carry on from.
+    recent: bool,
 }
 
 struct Sub {
@@ -90,13 +94,19 @@ impl Bus {
                 values,
                 subs,
                 dirty,
+                cached,
+                ..
             } = &mut *inner;
             for (key, value) in batch {
+                // A fresh value in place of the last run's is a change to
+                // draw even when it is the same number.
+                let was_cached = !cached.is_empty() && cached.remove(&key);
                 if let Some(subs) = subs.get_mut(&key) {
                     for s in subs {
-                        if s.seen
-                            .as_ref()
-                            .is_none_or(|seen| value.differs(seen, s.epsilon))
+                        if was_cached
+                            || s.seen
+                                .as_ref()
+                                .is_none_or(|seen| value.differs(seen, s.epsilon))
                         {
                             s.seen = Some(value.clone());
                             dirty.insert(s.widget);
@@ -124,6 +134,45 @@ impl Bus {
     pub fn get(&self, key: &str) -> Option<Value> {
         self.lock().values.get(key).cloned()
     }
+
+    /// Puts the last run's `values` in place before anything subscribes
+    /// (DESIGN §11.2), each marked as cached until its provider publishes.
+    /// `recent` says they are new enough for a history to carry on from.
+    pub fn preload(&self, values: Vec<(Key, Value)>, recent: bool) {
+        let mut inner = self.lock();
+        inner.recent = recent;
+        for (key, value) in values {
+            inner.cached.insert(key.clone());
+            inner.values.insert(key, value);
+        }
+    }
+
+    /// Whether any of `keys` still shows the last run's value.
+    pub fn any_cached(&self, keys: &[Key]) -> bool {
+        let inner = self.lock();
+        !inner.cached.is_empty() && keys.iter().any(|key| inner.cached.contains(key))
+    }
+
+    /// The last run's value of `key`, for a provider to carry its history
+    /// on from: only while nothing newer was published, and only if the
+    /// last run is recent.
+    pub fn last_run(&self, key: &str) -> Option<Value> {
+        let inner = self.lock();
+        (inner.recent && inner.cached.contains(key))
+            .then(|| inner.values.get(key).cloned())
+            .flatten()
+    }
+
+    /// Every value published in this run, to save for the next.
+    pub fn snapshot(&self) -> Vec<(Key, Value)> {
+        let inner = self.lock();
+        inner
+            .values
+            .iter()
+            .filter(|(key, _)| !inner.cached.contains(*key))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -132,6 +181,59 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
 
     use super::*;
+
+    #[test]
+    fn a_cached_value_shows_at_once_and_its_fresh_one_redraws_even_when_equal() {
+        let bus = Bus::new(Box::new(|| true));
+        let (load, history) = (Key::from("cpu.total"), Key::from("cpu.history"));
+        bus.preload(
+            vec![
+                (load.clone(), Value::Percent(0.5)),
+                (history.clone(), Value::Series(vec![0.1, 0.2].into())),
+            ],
+            true,
+        );
+        bus.subscribe(WidgetId(1), load.clone(), 0.01);
+        assert_eq!(bus.take_dirty(), [WidgetId(1)]);
+        assert_eq!(bus.get("cpu.total"), Some(Value::Percent(0.5)));
+        assert!(bus.any_cached(std::slice::from_ref(&load)));
+        assert_eq!(
+            bus.last_run("cpu.history"),
+            Some(Value::Series(vec![0.1, 0.2].into()))
+        );
+        // Nothing of this run to save yet.
+        assert!(bus.snapshot().is_empty());
+
+        // The same number, fresh: the widget still redraws, to stop
+        // showing it as old.
+        bus.publish(vec![(load.clone(), Value::Percent(0.5))]);
+        assert_eq!(bus.take_dirty(), [WidgetId(1)]);
+        assert!(!bus.any_cached(std::slice::from_ref(&load)));
+        assert!(bus.any_cached(&[load.clone(), history.clone()]));
+        assert_eq!(bus.snapshot(), [(load.clone(), Value::Percent(0.5))]);
+        // And from then on only a real change does.
+        bus.publish(vec![(load, Value::Percent(0.5))]);
+        assert!(bus.take_dirty().is_empty());
+        // A published history is no longer the last run's.
+        bus.publish(vec![(history, Value::Series(vec![0.3].into()))]);
+        assert_eq!(bus.last_run("cpu.history"), None);
+    }
+
+    #[test]
+    fn values_from_long_ago_are_shown_but_no_history_carries_on_from_them() {
+        let bus = Bus::new(Box::new(|| true));
+        let history = Key::from("cpu.history");
+        bus.preload(
+            vec![(history.clone(), Value::Series(vec![0.1].into()))],
+            false,
+        );
+        assert!(bus.any_cached(&[history]));
+        assert_eq!(
+            bus.get("cpu.history"),
+            Some(Value::Series(vec![0.1].into()))
+        );
+        assert_eq!(bus.last_run("cpu.history"), None);
+    }
 
     fn bus(sent: &Arc<AtomicUsize>, ok: bool) -> Bus {
         let sent = Arc::clone(sent);

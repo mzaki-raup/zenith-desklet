@@ -16,7 +16,7 @@ use zenith_core::config::{AccentMode, Appearance, Rgb};
 use zenith_core::fonts::UserFonts;
 use zenith_core::format::Locale;
 use zenith_core::snap::{Rect, SnapSettings, snap};
-use zenith_core::value::Value;
+use zenith_core::value::{Key, Value};
 use zenith_platform_win::appearance;
 use zenith_platform_win::system;
 use zenith_platform_win::widget::{Frame, PxRect, Tick, WidgetContent};
@@ -45,6 +45,27 @@ pub struct DefinitionWidget {
     started: Instant,
     clock: FrameClock,
     snap: SnapSettings,
+    /// What the scene shows now, to ask whether any of it is the last
+    /// run's.
+    keys: Vec<Key>,
+    /// Drawn dimmed: something it shows is the last run's value, until a
+    /// fresh one arrives (DESIGN §11.2).
+    dimmed: bool,
+    /// The dimmed picture, kept so dimming doesn't allocate each time.
+    dim: Vec<u8>,
+}
+
+/// How much of itself a widget showing the last run's values keeps, of
+/// 255: dimmed slightly, and plainly not live.
+const CACHED_OPACITY: u32 = 153;
+
+/// `rgba` (premultiplied) at [`CACHED_OPACITY`], into `out`.
+fn dim(rgba: &[u8], out: &mut Vec<u8>) {
+    out.clear();
+    out.extend(
+        rgba.iter()
+            .map(|&c| ((u32::from(c) * CACHED_OPACITY + 127) / 255) as u8),
+    );
 }
 
 impl DefinitionWidget {
@@ -68,6 +89,9 @@ impl DefinitionWidget {
             began.elapsed().as_millis()
         );
         Self {
+            keys: definition.root.keys(),
+            dimmed: false,
+            dim: Vec::new(),
             bus,
             fonts,
             user_fonts: user_fonts.clone(),
@@ -98,6 +122,7 @@ impl DefinitionWidget {
             return;
         }
         self.definition = (shape.build)(&text);
+        self.keys = self.definition.root.keys();
         self.scene = Scene::new(
             self.definition.root.clone(),
             &mut self.fonts.borrow_mut(),
@@ -157,6 +182,11 @@ impl WidgetContent for DefinitionWidget {
     fn tick(&mut self, dpi: u32, redraw: bool) -> Tick<'_> {
         let began = self.started.elapsed();
         self.reshape();
+        let dimmed = self.bus.any_cached(&self.keys);
+        // The picture can be the same and still have to be shown again:
+        // the fresh value equal to the cached one.
+        let turned = dimmed != self.dimmed;
+        self.dimmed = dimmed;
         let scale = dpi as f32 / 96.0;
         let bus = &self.bus;
         let values = |key: &str| bus.get(key);
@@ -193,11 +223,17 @@ impl WidgetContent for DefinitionWidget {
                 ran.as_millis()
             );
         }
+        let rgba = if dimmed {
+            dim(drawn.pixmap.data(), &mut self.dim);
+            &self.dim
+        } else {
+            drawn.pixmap.data()
+        };
         Tick {
-            frame: (redraw || drawn.changed.is_some()).then(|| Frame {
+            frame: (redraw || turned || drawn.changed.is_some()).then_some(Frame {
                 width: drawn.pixmap.width(),
                 height: drawn.pixmap.height(),
-                rgba: drawn.pixmap.data(),
+                rgba,
             }),
             next,
         }
@@ -256,6 +292,13 @@ impl WidgetContent for DefinitionWidget {
 mod tests {
     use zenith_core::fonts::{EmojiStyle, FontId, Role};
     use zenith_render::Fonts;
+
+    #[test]
+    fn a_dimmed_picture_keeps_three_fifths_of_every_channel() {
+        let mut out = vec![9; 3];
+        super::dim(&[255, 100, 0, 255, 1, 2, 3, 4], &mut out);
+        assert_eq!(out, [153, 60, 0, 153, 1, 1, 2, 2]);
+    }
 
     /// With the fonts Windows has, as the host loads them.
     #[test]

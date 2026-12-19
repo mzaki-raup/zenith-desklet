@@ -578,17 +578,22 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - Not in this item: hot reload of hand edits (M2; a hand edit made while Zenith runs is overwritten for the keys Zenith writes), last-good and debounce (FEAT-0026), the menu's Opacity, Rename, Refresh, Show Logs and Edit in Settings.
 
 ### FEAT-0026 · Session restore
-- **State:** Pending · **Spec:** docs/DESIGN.md §11.2 · **Milestone:** M1
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §11.2 · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0025
-- [ ] Every change saved within 1 s, debounced and atomic
-- [ ] `session/last-good/` after 5 minutes up; a file that fails to parse falls back to it with an error logged
-- [ ] `session/values.bin`: last values (graph histories) shown dimmed at start until fresh data arrives
-- [ ] `restore_session = false` starts with the default layout and keeps the old one on disk
-- [ ] Test: debounce; last-good fallback; values.bin round trip and a damaged values.bin ignored
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Every change saved within 1 s, debounced and atomic
+- [x] `session/last-good/` after 5 minutes up; a file that fails to parse falls back to it with an error logged
+- [x] `session/values.bin`: last values (graph histories) shown dimmed at start until fresh data arrives
+- [x] `restore_session = false` starts with the default layout and keeps the old one on disk
+- [x] Test: debounce; last-good fallback; values.bin round trip and a damaged values.bin ignored
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — move and restyle widgets, kill the host, start again: the same desktop, graphs not empty; startup to visible under 300 ms (perf log)
-- [ ] Docs: DESIGN §11.2 · ADR (values.bin format) · CHANGELOG · CHECKLIST
+- [x] Docs: DESIGN §11.2 · ADR (values.bin format) · CHANGELOG · CHECKLIST
+- **Notes:** Built 2026-12-19. What ran: the gate, exit code 0 each (fmt, clippy, tests, deny, self-test). In the running app on `./tmp-data` (one monitor, 100 %): three menu changes (Lock, Duplicate, Z-Order) were each in `layout.toml` about 0.4 s later; `values.bin` (4.5 KB, 168 values) appeared 30 s after start; the host was killed by its process id and started again — `layout.toml` byte-for-byte the same, "168 value(s) from the last run, saved 20 s ago" in `config.log`, and System Monitor captured 0.6 s after start drawn dimmed with its last CPU, RAM and a full graph, then 5 s later at full strength with the graph carried on. After 5 minutes up both files were in `session/last-good/`. A `layout.toml` broken by hand then started with the last-good layout, an error naming the file and line, and the broken file left untouched after a menu change; a `values.bin` with one byte changed was ignored ("its checksum is wrong") and the widgets started empty. With `restore_session = false` the default widgets showed and `layout.toml` and `values.bin` were unchanged after a menu change and a clean exit. Release build, three starts: first widget present 49–53 ms after process start (budget 300 ms).
+  - **Not verified, so the App box stays open:** "move" was done from the menu, not by a drag (mouse input is not synthesised), and there is nothing to restyle a widget with yet (Settings, M2); the tray notification for the last-good fallback was sent but not seen by eye; a `config.toml` falling back to its last-good copy is built and not tried in the app.
+  - Choices made here, for the owner to overrule: values are written every 30 s and at a clean exit, so a kill loses at most 30 s of graph; a graph carries on from the saved history only if it was saved in the last 2 minutes, older values are shown dimmed and the history starts again; dimmed is 60 % opacity for the whole widget until every value it shows is fresh; times are not saved, so the Clock is never dimmed; a broken `layout.toml` started from last-good is still not written until it parses (the 2026-12-19 answer for FEAT-0025 carried over), so changes made in that run are not kept; with `restore_session = false` nothing of the session is read or written, including `values.bin`.
+  - Known limit: a widget whose provider never publishes one of its cached keys again would stay dimmed. Every built-in provider publishes all its keys each sample, and a faulted one publishes "unavailable", so none does today.
+  - Not in this item: `session/state.toml` and `clean_exit` (FEAT-0028); `[providers.<key>]`; weather, feeds and public IP in `values.bin` (their widgets, M4; the format already holds them).
 
 ### FEAT-0027 · Start with Windows
 - **State:** Pending · **Spec:** docs/DESIGN.md §11.1 · **Milestone:** M1
