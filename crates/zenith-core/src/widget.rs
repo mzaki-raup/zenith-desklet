@@ -195,8 +195,40 @@ impl Instances {
         &mut self.list[last]
     }
 
+    /// An instance `layout.toml` holds, under the id it has there, so a
+    /// widget keeps its id from one run to the next. New ids count on from
+    /// the highest restored. `None` if that id is already on the desktop.
+    pub fn restore(&mut self, id: InstanceId, type_id: &TypeId) -> Option<&mut Instance> {
+        if self.list.iter().any(|i| i.id == id) {
+            return None;
+        }
+        let highest = self.highest.entry(Arc::clone(&id.name)).or_insert(0);
+        *highest = (*highest).max(id.n);
+        self.widgets += 1;
+        self.list.push(Instance {
+            id,
+            widget: WidgetId(self.widgets),
+            type_id: type_id.clone(),
+            name: None,
+            overrides: Overrides::default(),
+            settings: Settings::new(),
+        });
+        self.list.last_mut()
+    }
+
     pub fn get(&self, widget: WidgetId) -> Option<&Instance> {
         self.list.iter().find(|i| i.widget == widget)
+    }
+
+    pub fn get_mut(&mut self, widget: WidgetId) -> Option<&mut Instance> {
+        self.list.iter_mut().find(|i| i.widget == widget)
+    }
+
+    /// Takes an instance off the desktop. Its number is not given again
+    /// in this run.
+    pub fn remove(&mut self, widget: WidgetId) -> Option<Instance> {
+        let at = self.list.iter().position(|i| i.widget == widget)?;
+        Some(self.list.remove(at))
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Instance> {
@@ -245,6 +277,26 @@ mod tests {
                 .as_deref(),
             Some("clock#2")
         );
+    }
+
+    #[test]
+    fn a_restored_instance_keeps_its_id_and_new_ones_count_on_from_it() {
+        let clock = TypeId::new("zenith-nova/clock");
+        let mut instances = Instances::default();
+        let id: InstanceId = "clock#4".parse().unwrap();
+        let restored = instances.restore(id.clone(), &clock).unwrap().widget;
+        // The same id a second time is not another widget.
+        assert!(instances.restore(id, &clock).is_none());
+        instances
+            .restore("clock#2".parse().unwrap(), &clock)
+            .unwrap();
+        assert_eq!(instances.add(&clock).id.to_string(), "clock#5");
+        // A removed instance's number is not given again.
+        let last = instances.add(&clock).widget;
+        assert_eq!(instances.remove(last).unwrap().id.to_string(), "clock#6");
+        assert!(instances.remove(last).is_none());
+        assert_eq!(instances.add(&clock).id.to_string(), "clock#7");
+        assert_eq!(instances.get(restored).unwrap().id.to_string(), "clock#4");
     }
 
     #[test]

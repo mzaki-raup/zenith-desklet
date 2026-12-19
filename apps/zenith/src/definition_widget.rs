@@ -57,6 +57,7 @@ impl DefinitionWidget {
         appearance: Appearance,
         user_fonts: &UserFonts,
         accent: Option<Rgb>,
+        snap: SnapSettings,
     ) -> Self {
         let began = Instant::now();
         let scene = Scene::new(definition.root.clone(), &mut fonts.borrow_mut(), user_fonts);
@@ -80,8 +81,7 @@ impl DefinitionWidget {
             animations: appearance.animations && system::animations_enabled(),
             started: Instant::now(),
             clock: FrameClock::new(FRAMES_PER_SECOND),
-            // `[snap]` in config.toml once the config model exists (M1).
-            snap: SnapSettings::default(),
+            snap,
         }
     }
 

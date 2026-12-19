@@ -233,7 +233,8 @@ Built so far (`zenith-core::widget`, FEAT-0022):
 - The id's name is the part of the type after the skin (`zenith-nova/clock` → `clock`), and its number counts from 1 per name, so two skins' clocks never share an id. A number is never given twice in a run; keeping that across runs comes with `layout.toml` (FEAT-0025).
 - An instance holds its name, its overrides (the accent, so far) and only the settings it changes. **Resolving** it is one function: each setting the instance names replaces the type's default of that name whole (a list or a table is not merged into), every other default stands, and the label is the instance's name or, without one, the type's title.
 - On the bus and in the scheduler an instance is a number handed out at start (`WidgetId`); the stable id is what the logs show (`[widget=clock#2]`).
-- Not yet: a fault state and a crash-loop entry per instance (they come with the widgets that have data of their own, FEAT-0024, and the supervisor, FEAT-0028), and `layout.toml` itself (FEAT-0025). Until then the desktop is one instance of each built-in widget ([specs/widgets.md](specs/widgets.md)), placed in columns; a debug build adds clocks with `ZENITH_DEBUG_CLOCKS=n` and `ZENITH_DEBUG_CLOCK_ACCENT=#rrggbb`.
+- Not yet: a fault state and a crash-loop entry per instance (they come with the widgets that have data of their own, FEAT-0024, and the supervisor, FEAT-0028), and `layout.toml` itself (FEAT-0025). Until then the desktop is one instance of each built-in widget ([specs/widgets.md](specs/widgets.md)), placed in columns.
+- `layout.toml` is read and written (`zenith-core::layout`, FEAT-0025). An instance keeps its id from run to run, and new ids count on from the highest in the file. A desktop without the file starts with one of each built-in widget in columns and writes the file at once. A second clock, or one with an accent of its own, is a Duplicate from the widget's menu or an `[[instance]]` added by hand; the debug switches `ZENITH_DEBUG_CLOCKS` and `ZENITH_DEBUG_CLOCK_ACCENT` are gone.
 
 **In `layout.toml`**
 
@@ -262,6 +263,25 @@ accent   = "#2EF2A0"          # per-instance accent override
 [instance.settings]
 sources = [{ kind = "file", path = "D:\\Servers\\mc\\logs\\latest.log", parse = "auto" }]
 ```
+
+What an `[[instance]]` holds (FEAT-0025):
+
+| Key | Meaning | Default |
+|---|---|---|
+| `id` | `<name>#<n>`; required, and one id is one widget | |
+| `type` | The widget type, `<skin>/<name>`; required. An instance of a type this build doesn't have is not shown and stays in the file | |
+| `name` | The user's name for it | the type's title |
+| `monitor` | 0 is the primary monitor; the others follow from left to right, then top to bottom. A monitor that isn't there is the primary one | 0 |
+| `pos` | The top-left corner as two percentages of that monitor's **work area** (the monitor minus the taskbar and app bars), as text: `["2%", "60%"]` | `["0%", "0%"]` |
+| `size` | Width and height in DIPs. Written from the widget as drawn; not applied until widgets can be resized | the widget's own |
+| `locked` | Can't be dragged | `false` |
+| `click_through` | Clicks pass through it while locked | `false` |
+| `visible` | `false` once closed from its menu, until it is shown again | `true` |
+| `z_order` | `desktop`, `normal` or `topmost` | `desktop` |
+| `accent` | Its own accent, `#RRGGBB` | the theme's |
+| `[instance.settings]` | What it changes about its type's settings | nothing |
+
+The file is edited in place: comments, keys this build doesn't know and tables it can't read as an instance (no `id`, no `type`) stay where they were. A value that can't be used is its default with a warning under `config` naming the file and the line; so is an unknown key. A file that isn't TOML is reported in a tray notification with the file and the line; Zenith then shows the default widgets and **does not write the file** until it parses again, so a hand edit gone wrong is never replaced.
 
 **In the UI**
 
@@ -341,6 +361,8 @@ DWM system backdrops are not used on widgets: they don't apply to layered window
   - Refresh
   - Hide
   - Remove
+
+  Built so far (FEAT-0025): Lock, Click-Through, Z-Order, Duplicate, Remove... and Close. **Close** is the list's Hide (owner, 2026-12-19): it hides that one widget and is remembered (`visible = false`), so the widget stays away after a restart; its settings are kept, and the tray's Show All brings it back. **Remove...** asks first (No is the default) and deletes the instance. **Duplicate** puts an unlocked copy 24 DIP down and across. Every change, and the end of a drag, is written to `layout.toml`.
 - **Tray menu:**
   - Show / Hide all
   - Lock / Unlock all (Unlock once every widget is locked)
@@ -765,7 +787,7 @@ ZenithDeskletData/
 ```
 
 - All writes are **atomic**: write to `*.tmp`, then rename.
-- The host watches `config.toml`, `layout.toml` and `skins/` and hot-reloads them. Hand edits apply live.
+- The host watches `config.toml`, `layout.toml` and `skins/` and hot-reloads them. Hand edits apply live. (Not built yet: M2. Until then a hand edit is read at the next start, and an edit to `layout.toml` made while Zenith runs is kept only for keys and tables Zenith doesn't write.)
 
 ### 8.3 `config.toml` (excerpt)
 
@@ -835,6 +857,13 @@ manual_location  = { name = "Kuala Lumpur", lat = 3.139, lon = 101.687 }
 channel   = "stable"           # stable | beta
 check     = "weekly"           # never | startup | daily | weekly
 ```
+
+What is read so far (`zenith-core::config`, FEAT-0025): `[fonts]`, `[appearance]`, `[snap]`, `[startup]`, `[recovery]` and `[logging]` with `[logging.categories]`. `[snap]` is used at once; the other three are read and checked, and acted on by start-with-Windows, the supervisor and logging as each is built. `[behaviour]`, `[privacy]` and `[update]` are known names, read when what uses them is built.
+
+- A time is a whole number and a unit: `"500ms"`, `"5s"`, `"2m"`, `"1h"`. A size likewise: `"512KB"`, `"2MB"`.
+- Limits: `grid_size` 1–256 DIP; the gaps and `threshold` 0–256; `start_delay` up to 10 minutes; `max_restarts` 1–20; `crash_window` 10 s to 1 h; `hang_timeout` 5 s to 10 min; `max_file` 64 KB to 100 MB; `keep_files` 1–50; `keep_days` 1–365.
+- A value that can't be used keeps its default and is a warning under `config` naming the file and the line. So is a key Zenith doesn't know in a table it reads, and a table it doesn't know. Nothing is removed from the file.
+- A file that isn't TOML is reported in a tray notification with the file and the line; every setting is then its default, and the file is left alone.
 
 ---
 

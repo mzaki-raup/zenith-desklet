@@ -557,18 +557,25 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - The Opus advisor was not available and `/review` has not run.
 
 ### FEAT-0025 · `config.toml` and `layout.toml`, and the widget context menu
-- **State:** Pending · **Spec:** docs/DESIGN.md §8.2, §8.3, §4.5 · **Milestone:** M1
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §8.2, §8.3, §4.5 · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0022
-- [ ] The config model: `[appearance]`, `[snap]`, `[startup]`, `[recovery]`, `[logging]` read and validated; unknown fields warn; a malformed file names the file and line
-- [ ] `layout.toml` instances with monitor + percentage positions, size, lock, click-through, z-order, overrides and `[instance.settings]`
-- [ ] Widget context menu: Lock, Click-Through, Z-Order, Duplicate, Remove (confirmed), Close
-- [ ] `scripts/perf-smoke.ps1` seeds its scratch folder with the fixed six-widget `layout.toml` of the M1 exit criteria (moved from FEAT-0015)
-- [ ] Test: round trip of both files; unknown-field warning; malformed file message; atomic write lands in the data folder
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] The config model: `[appearance]`, `[snap]`, `[startup]`, `[recovery]`, `[logging]` read and validated; unknown fields warn; a malformed file names the file and line
+- [x] `layout.toml` instances with monitor + percentage positions, size, lock, click-through, z-order, overrides and `[instance.settings]`
+- [x] Widget context menu: Lock, Click-Through, Z-Order, Duplicate, Remove (confirmed), Close
+- [x] `scripts/perf-smoke.ps1` seeds its scratch folder with the fixed six-widget `layout.toml` of the M1 exit criteria (moved from FEAT-0015)
+- [x] Test: round trip of both files; unknown-field warning; malformed file message; atomic write lands in the data folder
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — change a widget from its menu and see `layout.toml` follow; a hand-broken file gives a clear message
-- [ ] Docs: DESIGN §8 · CHANGELOG · CHECKLIST
+- [x] Docs: DESIGN §8 · CHANGELOG · CHECKLIST
 - **Notes:** `[appearance]` is already read, and its `theme` written, by `zenith-core::config` (FEAT-0018, `toml_edit`); this item grows that module rather than starting another. Left for here by FEAT-0018: warnings for unknown keys, and a malformed file's message shown on screen, not only logged.
+  - Built 2026-12-19. The owner's answers that day: **Close** hides that one widget and is remembered (`visible = false`; Show All brings it back; Remove deletes); a `layout.toml` that isn't TOML gives a tray notification, the default widgets, and **no write** to the file until it parses again; `pos` is a percentage of the monitor's work area.
+  - What ran: the gate, exit code 0 each (fmt, clippy, tests, deny, self-test with its new "config and layout" check). In the running app (debug build, `./tmp-data`, one monitor at 100 %), with each menu entry chosen by posting keys to the widget's own menu: a new desktop wrote `layout.toml` with six instances; Lock, Z-Order ▸ Normal, Duplicate and Close each appeared in the file within the second; after Exit and a restart the clock was still locked and normal and the closed copy still hidden; Hide All then Show All brought it back and `visible` left the file; Remove... answered No kept it, answered Yes took it out of the file and off the desktop. A hand edit (a comment, an unknown key, a clock named "Tokyo" with accent `#FF8A00` at 50 %/50 % on a monitor that isn't there, an instance of an unknown type) started with the orange clock mid-screen on the primary monitor, two warnings in `config.log` with their lines, and all four survived the next save. A `layout.toml` and a `config.toml` broken by hand: both errors in `error.log` with file and line, the default widgets shown, and both files byte-for-byte the same after a menu change. `scripts/perf-smoke.ps1` run once on the debug build to see its seeded six widgets at their places (its figures mean nothing on a debug build).
+  - **Not verified, so the App box stays open:** the tray notification for a broken file was sent (no "not shown" line) but not seen by eye, and two files broken at once send two notifications that Windows may show as one; a **drag** writing the new `pos` (the code path is the same `locate` the first save uses, but no drag was made: mouse input is not synthesised); Click-Through from the menu; a second monitor and a scale other than 100 %. The Pester tests for the perf script were not run here (this machine has Pester 3; CI runs them). The owner said on 2026-12-19 to take these as all right without trying them; the box stays open because none of them was seen.
+  - Choices made here, for the owner to overrule: `[startup]`, `[recovery]` and `[logging]` are read and checked only, each acted on by its own item (FEAT-0027, FEAT-0028, FEAT-0029); `[snap]` is used at once. Monitors are numbered primary first, then left to right, top to bottom. An instance on a monitor that isn't there is shown on the primary one and keeps its `monitor` in the file until it is moved. `size` is written and read but not applied (no resizing in M1). `locked` is always written; `click_through`, `visible`, `z_order` and `accent` only when not the default. A duplicate is 24 DIP down and across, unlocked. Saves go through the `config-save` thread, newest layout only; FEAT-0026 replaces it with the debounced saver.
+  - Known limit: the tray says Hide All while any widget is shown, so bringing back one closed widget is Hide All then Show All until the settings app lists instances (M2).
+  - Removed: the debug switches `ZENITH_DEBUG_CLOCKS` and `ZENITH_DEBUG_CLOCK_ACCENT` (Duplicate and `layout.toml` do it). `ZENITH_DEBUG_BATTERY` and `ZENITH_DEBUG_AT` now apply to a new desktop only.
+  - Not in this item: hot reload of hand edits (M2; a hand edit made while Zenith runs is overwritten for the keys Zenith writes), last-good and debounce (FEAT-0026), the menu's Opacity, Rename, Refresh, Show Logs and Edit in Settings.
 
 ### FEAT-0026 · Session restore
 - **State:** Pending · **Spec:** docs/DESIGN.md §11.2 · **Milestone:** M1

@@ -1,15 +1,20 @@
-//! `config.toml` in the data folder (DESIGN §8.3). `[appearance]` and
-//! `[fonts]` are read so far, and `[appearance] theme` written (FEAT-0018,
-//! FEAT-0019); the other tables arrive with FEAT-0025.
+//! `config.toml` in the data folder (DESIGN §8.3): `[fonts]`,
+//! `[appearance]`, `[snap]`, `[startup]`, `[recovery]` and `[logging]` are
+//! read and checked; `[appearance] theme` is written. `[behaviour]`,
+//! `[privacy]` and `[update]` arrive with what uses them.
 //!
 //! The file is the user's: it is edited in place with `toml_edit`, so a
 //! comment or a key this code doesn't know stays where it was.
 
+use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
 use std::path::Path;
+use std::time::Duration;
 
 use toml_edit::{Document, DocumentMut, Item, Table, TableLike, Value, value};
 
 use crate::fonts::{EmojiStyle, FontId, UserFonts};
+use crate::snap::SnapSettings;
 
 /// The file's name inside the data folder.
 pub const CONFIG_FILE: &str = "config.toml";
@@ -85,11 +90,113 @@ impl Default for Appearance {
     }
 }
 
+/// `[startup]` (DESIGN §11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Startup {
+    pub start_with_windows: bool,
+    /// The wait after logon before the widgets appear.
+    pub start_delay: Duration,
+    pub restore_session: bool,
+    pub show_cached_values: bool,
+}
+
+impl Default for Startup {
+    fn default() -> Self {
+        Self {
+            start_with_windows: false,
+            start_delay: Duration::from_secs(5),
+            restore_session: true,
+            show_cached_values: true,
+        }
+    }
+}
+
+/// `[recovery]`: what the supervisor does about a crash or a hang
+/// (DESIGN §11.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Recovery {
+    pub auto_restart: bool,
+    /// Restarts inside `crash_window` before safe mode.
+    pub max_restarts: u32,
+    pub crash_window: Duration,
+    /// No heartbeat for this long is a hang.
+    pub hang_timeout: Duration,
+    pub write_minidump: bool,
+}
+
+impl Default for Recovery {
+    fn default() -> Self {
+        Self {
+            auto_restart: true,
+            max_restarts: 3,
+            crash_window: Duration::from_secs(120),
+            hang_timeout: Duration::from_secs(30),
+            write_minidump: false,
+        }
+    }
+}
+
+/// How much a log category writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LogLevel {
+    Off,
+    Error,
+    Warn,
+    Info,
+    Debug,
+    Trace,
+}
+
+impl LogLevel {
+    fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "off" => Self::Off,
+            "error" => Self::Error,
+            "warn" => Self::Warn,
+            "info" => Self::Info,
+            "debug" => Self::Debug,
+            "trace" => Self::Trace,
+            _ => return None,
+        })
+    }
+}
+
+/// `[logging]` and `[logging.categories]` (DESIGN §12).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Logging {
+    /// For every category that has no level of its own.
+    pub level: LogLevel,
+    /// Bytes before a file rolls over.
+    pub max_file: u64,
+    pub keep_files: u32,
+    pub keep_days: u32,
+    pub redact: bool,
+    /// By category name, as written; the log setup knows which exist.
+    pub categories: BTreeMap<String, LogLevel>,
+}
+
+impl Default for Logging {
+    fn default() -> Self {
+        Self {
+            level: LogLevel::Info,
+            max_file: 2 * 1024 * 1024,
+            keep_files: 5,
+            keep_days: 14,
+            redact: true,
+            categories: BTreeMap::new(),
+        }
+    }
+}
+
 /// What [`load`] read, and what it had to say about values it did not take.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Loaded {
     pub appearance: Appearance,
     pub fonts: UserFonts,
+    pub snap: SnapSettings,
+    pub startup: Startup,
+    pub recovery: Recovery,
+    pub logging: Logging,
     /// One line per value that was replaced by its default.
     pub warnings: Vec<String>,
 }
@@ -133,11 +240,295 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
         Some(table) => read_fonts(table, &file, &text, &mut warnings),
         None => UserFonts::default(),
     };
+    let mut snap = SnapSettings::default();
+    let mut startup = Startup::default();
+    let mut recovery = Recovery::default();
+    let mut logging = Logging::default();
+    if let Some(table) = section(&doc, "snap", &file, &text, &mut warnings) {
+        let mut s = Reader::new(table, "snap", &file, &text, &mut warnings);
+        s.bool("grid", &mut snap.grid);
+        s.int("grid_size", 1..=256, &mut snap.grid_size);
+        s.bool("edges", &mut snap.edges);
+        s.int("edge_gap", 0..=256, &mut snap.edge_gap);
+        s.bool("widgets", &mut snap.widgets);
+        s.int("widget_gap", 0..=256, &mut snap.widget_gap);
+        s.int("threshold", 0..=256, &mut snap.threshold);
+        s.unknown();
+    }
+    if let Some(table) = section(&doc, "startup", &file, &text, &mut warnings) {
+        let mut s = Reader::new(table, "startup", &file, &text, &mut warnings);
+        s.bool("start_with_windows", &mut startup.start_with_windows);
+        s.duration("start_delay", 0..=600, &mut startup.start_delay);
+        s.bool("restore_session", &mut startup.restore_session);
+        s.bool("show_cached_values", &mut startup.show_cached_values);
+        s.unknown();
+    }
+    if let Some(table) = section(&doc, "recovery", &file, &text, &mut warnings) {
+        let mut s = Reader::new(table, "recovery", &file, &text, &mut warnings);
+        s.bool("auto_restart", &mut recovery.auto_restart);
+        s.int("max_restarts", 1..=20, &mut recovery.max_restarts);
+        s.duration("crash_window", 10..=3600, &mut recovery.crash_window);
+        s.duration("hang_timeout", 5..=600, &mut recovery.hang_timeout);
+        s.bool("write_minidump", &mut recovery.write_minidump);
+        s.unknown();
+    }
+    if let Some(table) = section(&doc, "logging", &file, &text, &mut warnings) {
+        let mut s = Reader::new(table, "logging", &file, &text, &mut warnings);
+        s.level("level", &mut logging.level);
+        s.size(
+            "max_file",
+            64 * 1024..=100 * 1024 * 1024,
+            &mut logging.max_file,
+        );
+        s.int("keep_files", 1..=50, &mut logging.keep_files);
+        s.int("keep_days", 1..=365, &mut logging.keep_days);
+        s.bool("redact", &mut logging.redact);
+        s.categories(&mut logging.categories);
+        s.unknown();
+    }
+    for (name, item) in doc.iter() {
+        if !TABLES.contains(&name) {
+            warnings.push(format!(
+                "{file}, line {}: {name} is not something Zenith reads; ignored",
+                line_of(&text, item.span())
+            ));
+        }
+    }
     Ok(Loaded {
         appearance,
         fonts,
+        snap,
+        startup,
+        recovery,
+        logging,
         warnings,
     })
+}
+
+/// Every table `config.toml` may hold (DESIGN §8.3), read yet or not.
+const TABLES: [&str; 9] = [
+    "fonts",
+    "appearance",
+    "behaviour",
+    "snap",
+    "startup",
+    "recovery",
+    "logging",
+    "privacy",
+    "update",
+];
+
+/// Reads one table key by key: a value that can't be used keeps its
+/// default and leaves a warning, and so does a key nothing asked for.
+struct Reader<'a> {
+    table: &'a dyn TableLike,
+    name: &'a str,
+    file: &'a str,
+    text: &'a str,
+    warnings: &'a mut Vec<String>,
+    asked: Vec<&'static str>,
+}
+
+impl<'a> Reader<'a> {
+    fn new(
+        table: &'a dyn TableLike,
+        name: &'a str,
+        file: &'a str,
+        text: &'a str,
+        warnings: &'a mut Vec<String>,
+    ) -> Self {
+        Self {
+            table,
+            name,
+            file,
+            text,
+            warnings,
+            asked: Vec::new(),
+        }
+    }
+
+    fn get(&mut self, key: &'static str) -> Option<&'a Item> {
+        self.asked.push(key);
+        self.table.get(key)
+    }
+
+    fn warn(&mut self, item: &Item, message: String) {
+        self.warnings.push(format!(
+            "{}, line {}: [{}] {message}",
+            self.file,
+            line_of(self.text, item.span()),
+            self.name
+        ));
+    }
+
+    fn bool(&mut self, key: &'static str, into: &mut bool) {
+        let Some(item) = self.get(key) else { return };
+        match item.as_bool() {
+            Some(on) => *into = on,
+            None => self.warn(item, format!("{key} is not true or false; using {into}")),
+        }
+    }
+
+    fn int(&mut self, key: &'static str, range: RangeInclusive<u32>, into: &mut u32) {
+        let Some(item) = self.get(key) else { return };
+        match item
+            .as_integer()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| range.contains(n))
+        {
+            Some(n) => *into = n,
+            None => self.warn(
+                item,
+                format!(
+                    "{key} is not a whole number from {} to {}; using {into}",
+                    range.start(),
+                    range.end()
+                ),
+            ),
+        }
+    }
+
+    /// A time like `"5s"`, between `seconds`.
+    fn duration(&mut self, key: &'static str, seconds: RangeInclusive<u64>, into: &mut Duration) {
+        let Some(item) = self.get(key) else { return };
+        let limits = Duration::from_secs(*seconds.start())..=Duration::from_secs(*seconds.end());
+        match item
+            .as_str()
+            .and_then(parse_duration)
+            .filter(|d| limits.contains(d))
+        {
+            Some(d) => *into = d,
+            None => self.warn(
+                item,
+                format!(
+                    "{key} is not a time like \"30s\" or \"2m\" from {} to {}; using {}",
+                    show_duration(*limits.start()),
+                    show_duration(*limits.end()),
+                    show_duration(*into)
+                ),
+            ),
+        }
+    }
+
+    /// A size like `"2MB"`, between `bytes`.
+    fn size(&mut self, key: &'static str, bytes: RangeInclusive<u64>, into: &mut u64) {
+        let Some(item) = self.get(key) else { return };
+        match item
+            .as_str()
+            .and_then(parse_size)
+            .filter(|n| bytes.contains(n))
+        {
+            Some(n) => *into = n,
+            None => self.warn(
+                item,
+                format!(
+                    "{key} is not a size like \"2MB\" from {} KB to {} MB; using {} KB",
+                    bytes.start() / 1024,
+                    bytes.end() / (1024 * 1024),
+                    *into / 1024
+                ),
+            ),
+        }
+    }
+
+    fn level(&mut self, key: &'static str, into: &mut LogLevel) {
+        let Some(item) = self.get(key) else { return };
+        match item.as_str().and_then(LogLevel::parse) {
+            Some(level) => *into = level,
+            None => self.warn(item, format!("{key} {NOT_A_LEVEL}; using the default")),
+        }
+    }
+
+    /// `[logging.categories]`: a level for each category named.
+    fn categories(&mut self, into: &mut BTreeMap<String, LogLevel>) {
+        let Some(item) = self.get("categories") else {
+            return;
+        };
+        let Some(table) = item.as_table_like() else {
+            self.warn(item, "categories is not a table; ignored".into());
+            return;
+        };
+        for (category, item) in table.iter() {
+            match item.as_str().and_then(LogLevel::parse) {
+                Some(level) => {
+                    into.insert(category.to_owned(), level);
+                }
+                None => self.warn(
+                    item,
+                    format!("categories: {category} {NOT_A_LEVEL}; using the default"),
+                ),
+            }
+        }
+    }
+
+    /// A warning for every key in the table that nothing asked for.
+    fn unknown(&mut self) {
+        for (key, item) in self.table.iter() {
+            if !self.asked.contains(&key) {
+                self.warn(
+                    item,
+                    format!("{key} is not a setting Zenith knows; ignored"),
+                );
+            }
+        }
+    }
+}
+
+const NOT_A_LEVEL: &str = "is not off, error, warn, info, debug or trace";
+
+/// `"500ms"`, `"5s"`, `"2m"` or `"1h"`.
+fn parse_duration(text: &str) -> Option<Duration> {
+    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    let n: u64 = text[..digits].parse().ok()?;
+    Some(match &text[digits..] {
+        "ms" => Duration::from_millis(n),
+        "s" => Duration::from_secs(n),
+        "m" => Duration::from_secs(n.checked_mul(60)?),
+        "h" => Duration::from_secs(n.checked_mul(3600)?),
+        _ => return None,
+    })
+}
+
+fn show_duration(d: Duration) -> String {
+    let s = d.as_secs();
+    match s {
+        0 => format!("{}ms", d.as_millis()),
+        s if s % 3600 == 0 => format!("{}h", s / 3600),
+        s if s % 60 == 0 => format!("{}m", s / 60),
+        s => format!("{s}s"),
+    }
+}
+
+/// `"512KB"`, `"2MB"` or `"1GB"`, in bytes.
+fn parse_size(text: &str) -> Option<u64> {
+    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    let n: u64 = text[..digits].parse().ok()?;
+    let unit: u64 = match &text[digits..] {
+        "KB" => 1024,
+        "MB" => 1024 * 1024,
+        "GB" => 1024 * 1024 * 1024,
+        _ => return None,
+    };
+    n.checked_mul(unit)
+}
+
+/// A warning for every key of `table` that is not in `known`.
+fn warn_unknown(
+    table: &dyn TableLike,
+    name: &str,
+    known: &[&str],
+    file: &str,
+    text: &str,
+    warnings: &mut Vec<String>,
+) {
+    for (key, item) in table.iter() {
+        if !known.contains(&key) {
+            warnings.push(format!(
+                "{file}, line {}: [{name}] {key} is not a setting Zenith knows; ignored",
+                line_of(text, item.span())
+            ));
+        }
+    }
 }
 
 /// The table `name`, if the file has one. Something else under that name
@@ -213,6 +604,14 @@ fn read_appearance(
             None => warn(item, "animations is not true or false; using true".into()),
         }
     }
+    warn_unknown(
+        table,
+        "appearance",
+        &["accent_mode", "accent", "theme", "animations"],
+        file,
+        text,
+        warnings,
+    );
     appearance
 }
 
@@ -272,6 +671,22 @@ fn read_fonts(
             ),
         }
     }
+    warn_unknown(
+        table,
+        "fonts",
+        &[
+            "settings",
+            "widget_text",
+            "widget_display",
+            "widget_mono",
+            "dock_labels",
+            "emoji",
+            "use_my_fonts_in_every_skin",
+        ],
+        file,
+        text,
+        warnings,
+    );
     fonts
 }
 
@@ -315,7 +730,7 @@ fn set_string(table: &mut dyn TableLike, key: &str, text: &str) {
 }
 
 /// The file's text, or `None` if there is no file.
-fn read(path: &Path) -> Result<Option<String>, ConfigError> {
+pub(crate) fn read(path: &Path) -> Result<Option<String>, ConfigError> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -328,13 +743,13 @@ fn read(path: &Path) -> Result<Option<String>, ConfigError> {
 
 /// The name only: the folder is the user's path, which messages and logs
 /// don't need.
-fn file_name(path: &Path) -> String {
+pub(crate) fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| CONFIG_FILE.into())
 }
 
-fn malformed(file: &str, text: &str, e: &toml_edit::TomlError) -> ConfigError {
+pub(crate) fn malformed(file: &str, text: &str, e: &toml_edit::TomlError) -> ConfigError {
     ConfigError::Malformed {
         file: file.into(),
         line: line_of(text, e.span()),
@@ -343,7 +758,7 @@ fn malformed(file: &str, text: &str, e: &toml_edit::TomlError) -> ConfigError {
 }
 
 /// The 1-based line `span` starts on.
-fn line_of(text: &str, span: Option<std::ops::Range<usize>>) -> usize {
+pub(crate) fn line_of(text: &str, span: Option<std::ops::Range<usize>>) -> usize {
     let start = span.map_or(0, |s| s.start).min(text.len());
     text.as_bytes()[..start]
         .iter()
@@ -396,6 +811,170 @@ mod tests {
         // Reading never creates the file.
         assert!(!file.exists());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn snap_startup_recovery_and_logging_are_read() {
+        let loaded = load_text(
+            "tables",
+            r#"
+[snap]
+grid = false
+grid_size = 16
+edges = false
+edge_gap = 0
+widgets = false
+widget_gap = 4
+threshold = 12
+
+[startup]
+start_with_windows = true
+start_delay = "500ms"
+restore_session = false
+show_cached_values = false
+
+[recovery]
+auto_restart = false
+max_restarts = 5
+crash_window = "5m"
+hang_timeout = "45s"
+write_minidump = true
+
+[logging]
+level = "debug"
+max_file = "512KB"
+keep_files = 3
+keep_days = 7
+redact = false
+
+[logging.categories]
+animation = "off"
+perf = "trace"
+
+[behaviour]
+pause_fullscreen = true
+"#,
+        )
+        .unwrap();
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        assert_eq!(
+            loaded.snap,
+            SnapSettings {
+                grid: false,
+                grid_size: 16,
+                edges: false,
+                edge_gap: 0,
+                widgets: false,
+                widget_gap: 4,
+                threshold: 12,
+            }
+        );
+        assert_eq!(
+            loaded.startup,
+            Startup {
+                start_with_windows: true,
+                start_delay: Duration::from_millis(500),
+                restore_session: false,
+                show_cached_values: false,
+            }
+        );
+        assert_eq!(
+            loaded.recovery,
+            Recovery {
+                auto_restart: false,
+                max_restarts: 5,
+                crash_window: Duration::from_secs(300),
+                hang_timeout: Duration::from_secs(45),
+                write_minidump: true,
+            }
+        );
+        assert_eq!(
+            loaded.logging,
+            Logging {
+                level: LogLevel::Debug,
+                max_file: 512 * 1024,
+                keep_files: 3,
+                keep_days: 7,
+                redact: false,
+                categories: BTreeMap::from([
+                    ("animation".to_owned(), LogLevel::Off),
+                    ("perf".to_owned(), LogLevel::Trace),
+                ]),
+            }
+        );
+    }
+
+    #[test]
+    fn a_value_that_cannot_be_used_keeps_its_default_and_names_its_line() {
+        let loaded = load_text(
+            "bad-tables",
+            "[snap]\ngrid_size = 0\ngrid = \"yes\"\n[recovery]\nhang_timeout = \"1s\"\ncrash_window = 120\n[logging]\nlevel = \"loud\"\nmax_file = \"2 MB\"\n[logging.categories]\nperf = 3\n",
+        )
+        .unwrap();
+        assert_eq!(loaded.snap, SnapSettings::default());
+        assert_eq!(loaded.recovery, Recovery::default());
+        assert_eq!(loaded.logging, Logging::default());
+        assert_eq!(
+            loaded.warnings,
+            [
+                "config.toml, line 3: [snap] grid is not true or false; using true",
+                "config.toml, line 2: [snap] grid_size is not a whole number from 1 to 256; using 8",
+                "config.toml, line 6: [recovery] crash_window is not a time like \"30s\" or \"2m\" from 10s to 1h; using 2m",
+                "config.toml, line 5: [recovery] hang_timeout is not a time like \"30s\" or \"2m\" from 5s to 10m; using 30s",
+                "config.toml, line 8: [logging] level is not off, error, warn, info, debug or trace; using the default",
+                "config.toml, line 9: [logging] max_file is not a size like \"2MB\" from 64 KB to 100 MB; using 2048 KB",
+                "config.toml, line 11: [logging] categories: perf is not off, error, warn, info, debug or trace; using the default",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_key_or_a_table_zenith_does_not_know_is_a_warning() {
+        let loaded = load_text(
+            "unknown",
+            "colour = \"red\"\n[appearance]\naccent_colour = \"#112233\"\n[fonts]\nheadings = \"default\"\n[snap]\nmagnet = true\n[startup]\nfast = true\n[recovery]\nretries = 2\n[logging]\nverbose = true\n[plugins]\nx = 1\n",
+        )
+        .unwrap();
+        // Nothing known was touched.
+        assert_eq!(loaded.appearance, Appearance::default());
+        assert_eq!(loaded.snap, SnapSettings::default());
+        assert_eq!(
+            loaded.warnings,
+            [
+                "config.toml, line 3: [appearance] accent_colour is not a setting Zenith knows; ignored",
+                "config.toml, line 5: [fonts] headings is not a setting Zenith knows; ignored",
+                "config.toml, line 7: [snap] magnet is not a setting Zenith knows; ignored",
+                "config.toml, line 9: [startup] fast is not a setting Zenith knows; ignored",
+                "config.toml, line 11: [recovery] retries is not a setting Zenith knows; ignored",
+                "config.toml, line 13: [logging] verbose is not a setting Zenith knows; ignored",
+                "config.toml, line 1: colour is not something Zenith reads; ignored",
+                "config.toml, line 14: plugins is not something Zenith reads; ignored",
+            ]
+        );
+    }
+
+    #[test]
+    fn times_and_sizes_are_read_in_their_units() {
+        assert_eq!(parse_duration("500ms"), Some(Duration::from_millis(500)));
+        assert_eq!(parse_duration("5s"), Some(Duration::from_secs(5)));
+        assert_eq!(parse_duration("2m"), Some(Duration::from_secs(120)));
+        assert_eq!(parse_duration("1h"), Some(Duration::from_secs(3600)));
+        for bad in ["", "s", "5", "5 s", "-5s", "5sec", "1.5s"] {
+            assert_eq!(parse_duration(bad), None, "{bad}");
+        }
+        assert_eq!(parse_size("2MB"), Some(2 * 1024 * 1024));
+        assert_eq!(parse_size("64KB"), Some(64 * 1024));
+        for bad in ["2", "2mb", "2 MB", "MB"] {
+            assert_eq!(parse_size(bad), None, "{bad}");
+        }
+        for (d, text) in [
+            (500, "500ms"),
+            (5_000, "5s"),
+            (120_000, "2m"),
+            (3_600_000, "1h"),
+        ] {
+            assert_eq!(show_duration(Duration::from_millis(d)), text);
+        }
     }
 
     #[test]

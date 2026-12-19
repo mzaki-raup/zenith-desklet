@@ -8,6 +8,7 @@ pub mod config;
 pub mod data_dir;
 pub mod fonts;
 pub mod format;
+pub mod layout;
 pub mod provider;
 pub mod scheduler;
 pub mod snap;

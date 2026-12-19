@@ -10,6 +10,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- `layout.toml`: the desktop is saved and comes back — each widget's monitor and position (a percentage of the work area), size, lock, click-through, z-order, accent and settings; hand edits, comments and keys Zenith doesn't know are kept; a new desktop writes the file at once (FEAT-0025)
+- The widget menu gains Duplicate, Remove... (asks first) and Close (hides that widget until Show All, and stays hidden after a restart) (FEAT-0025)
+- `config.toml`: `[snap]` is used by every widget; `[startup]`, `[recovery]` and `[logging]` are read and checked; a value that can't be used, an unknown key and an unknown table are each a warning with the file and the line (FEAT-0025)
+- A `config.toml` or `layout.toml` that isn't TOML is reported in a tray notification with the file and the line; Zenith starts with its defaults and leaves the file alone (FEAT-0025)
+- `--self-test` checks `config.toml` and `layout.toml`; `scripts/perf-smoke.ps1` measures the fixed six-widget layout (FEAT-0025)
+- Removed: the debug switches `ZENITH_DEBUG_CLOCKS` and `ZENITH_DEBUG_CLOCK_ACCENT` (FEAT-0025)
 - The seven built-in widgets: Clock, Calendar, Volume, Battery, System Monitor, Disk Space and Network, each a definition (elements, providers, actions) drawn by one host widget; a new desktop shows them in columns, Battery only on a PC that has one, Disk Space with a row per volume present (FEAT-0024, docs/specs/widgets.md)
 - Volume: the wheel over the widget changes the volume by 2 % a notch and a click mutes; the level meter is sampled fast only while something plays; when the wheel stops, Windows' default sound plays once so the new volume is heard (FEAT-0024)
 - A `calendar` provider (month, weekday heads from Windows' first day of the week, a 6 × 7 grid, today) that is due again just past local midnight; `audio.state` (FEAT-0024)

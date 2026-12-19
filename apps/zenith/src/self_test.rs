@@ -58,6 +58,22 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
         }
     })
     .is_some();
+    ok &= check("config and layout", || {
+        // A file that is not there is the defaults; one that can't be
+        // read fails, naming itself and the line. Warnings are printed
+        // and pass.
+        use zenith_core::{config, layout};
+        let loaded =
+            config::load(&data.root().join(config::CONFIG_FILE)).map_err(|e| e.to_string())?;
+        let placed =
+            layout::load(&data.root().join(layout::LAYOUT_FILE)).map_err(|e| e.to_string())?;
+        let placed = placed.unwrap_or_default();
+        for warning in loaded.warnings.iter().chain(&placed.warnings) {
+            println!("self-test: warning: {warning}");
+        }
+        Ok(())
+    })
+    .is_some();
     ok &= check("time provider", || {
         // Every built-in provider samples once; Unavailable would pass, an
         // error fails (DESIGN §3, M1 exit criteria).

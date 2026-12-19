@@ -111,14 +111,14 @@ The reason a value is unavailable is logged, not drawn.
 
 ## 9. Implementation notes
 
-- Until `layout.toml` (FEAT-0025) the widgets start one under another from
-  the first widget's place, in columns of at most 640 DIPs, scaled by the
-  primary monitor's DPI. A Disk Space that grows later can overlap the widget
-  under it until positions are saved.
+- A desktop without a `layout.toml` starts the widgets one under another
+  from the first widget's place, in columns of at most 640 DIPs, scaled by
+  the primary monitor's DPI, and writes the file (DESIGN §4.5). A Disk Space
+  that grows later can overlap the widget under it.
 - Debug builds: `ZENITH_DEBUG_FAULT=<panic|error|hang>:<n>[:<kind>]` makes the
   named provider (default `time`) misbehave for its first n samples;
-  `ZENITH_DEBUG_BATTERY=1` shows the Battery widget on a PC without one;
-  `ZENITH_DEBUG_CLOCKS=n` and `ZENITH_DEBUG_CLOCK_ACCENT=#rrggbb` add clocks.
+  `ZENITH_DEBUG_BATTERY=1` puts the Battery widget on a new desktop on a
+  PC without one. More clocks come from Duplicate or `layout.toml`.
   `ZENITH_DEBUG_THRESHOLDS` and `ZENITH_DEBUG_CLOCK_SUFFIX` went with the
   hand-built clock.
 - Golden images: every widget at 1.0, 1.5 and 2.0, with fixed values and with

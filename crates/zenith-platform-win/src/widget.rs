@@ -16,6 +16,7 @@
 //! caller, so this crate knows nothing about clocks, themes or snapping rules.
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -25,9 +26,10 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
-    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC,
-    GetMonitorInfoW, HBITMAP, HDC, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL,
-    MONITORINFO, MonitorFromRect, ReleaseDC, SelectObject,
+    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject,
+    EnumDisplayMonitors, GetDC, GetMonitorInfoW, HBITMAP, HDC, HGDIOBJ, HMONITOR,
+    MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect, ReleaseDC,
+    SelectObject,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::RegisterPowerSettingNotification;
@@ -37,20 +39,21 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE,
     DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW, GWL_EXSTYLE,
     GWLP_HWNDPARENT, GetCursorPos, GetMessageW, GetWindowLongPtrW, GetWindowRect, HC_ACTION, HHOOK,
-    HTCAPTION, HTCLIENT, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, KillTimer,
-    LoadCursorW, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_STRING, MSG, MSLLHOOKSTRUCT,
-    PBT_APMPOWERSTATUSCHANGE, PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE, PostMessageW,
-    PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SC_MINIMIZE, SW_HIDE,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
-    SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx,
-    UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS, WM_APP, WM_DESTROY, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVING, WM_NCHITTEST,
-    WM_NCLBUTTONDOWN, WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE,
-    WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    HTCAPTION, HTCLIENT, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDYES, KillTimer,
+    LoadCursorW, MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
+    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MONITORINFOF_PRIMARY, MSG,
+    MSLLHOOKSTRUCT, MessageBoxW, PBT_APMPOWERSTATUSCHANGE, PBT_APMRESUMEAUTOMATIC,
+    PBT_POWERSETTINGCHANGE, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
+    SC_MINIMIZE, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA,
+    UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS, WM_APP, WM_DESTROY,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVING,
+    WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST, WM_RBUTTONUP,
+    WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
-use windows::core::{GUID, PCWSTR, Result, w};
+use windows::core::{BOOL, GUID, HSTRING, PCWSTR, Result, w};
 
 use crate::appearance::{self, MenuTheme};
 
@@ -106,14 +109,18 @@ pub enum ZOrder {
 }
 
 /// How a widget starts.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct WidgetOptions {
+    /// What the user knows it as; a question about it names it.
+    pub label: String,
     /// Top-left corner, in physical pixels.
     pub x: i32,
     pub y: i32,
     pub z_order: ZOrder,
     pub locked: bool,
     pub click_through: bool,
+    /// `false` starts it hidden, until something shows every widget.
+    pub visible: bool,
 }
 
 /// The caller's name for a widget, given to [`add`] and handed back with
@@ -135,8 +142,17 @@ pub enum WidgetEvent {
     Locked(bool),
     ClickThrough(bool),
     ZOrder(ZOrder),
-    /// Shown or hidden from outside (the tray, a second launch).
+    /// Shown or hidden: by the tray, a second launch, or Close in its menu.
     Visible(bool),
+    /// A drag ended with the widget somewhere else.
+    Moved,
+    /// Close was chosen in its menu; it is hidden already.
+    Closed,
+    /// Duplicate was chosen in its menu.
+    Duplicate,
+    /// Remove was chosen in its menu and confirmed; its window closes as
+    /// soon as this has been heard.
+    Removed,
     /// The left button was pressed and let go on the widget without
     /// dragging it.
     Clicked,
@@ -162,8 +178,13 @@ pub enum AppEvent {
 }
 
 /// Who the windows answer to; supplied by the caller. Called on the UI
-/// thread, never from inside another of its own calls.
+/// thread, never from inside another of its own calls: what a call sets
+/// off (it may [`add`] a widget, which reports in turn) is told once the
+/// call has returned.
 pub trait App {
+    /// The control window exists and [`run`] is about to serve it: the
+    /// moment to [`add`] the widgets.
+    fn started(&mut self);
     /// The widgets the bus marked dirty since the last call. Asked for at
     /// every notification, whether those widgets are shown or not, so the
     /// bus can notify again.
@@ -242,6 +263,9 @@ const CMD_CLICK_THROUGH: usize = 2;
 const CMD_ON_DESKTOP: usize = 3;
 const CMD_NORMAL: usize = 4;
 const CMD_TOPMOST: usize = 5;
+const CMD_DUPLICATE: usize = 6;
+const CMD_REMOVE: usize = 7;
+const CMD_CLOSE: usize = 8;
 
 struct Surface {
     dc: HDC,
@@ -302,6 +326,7 @@ impl Drop for Surface {
 /// `WM_WINDOWPOSCHANGING` at once) is in cells outside `inner`.
 struct Widget {
     key: WidgetKey,
+    label: String,
     hwnd: HWND,
     z_order: Cell<ZOrder>,
     locked: Cell<bool>,
@@ -320,6 +345,8 @@ struct Inner {
 thread_local! {
     static WIDGETS: RefCell<Vec<Rc<Widget>>> = const { RefCell::new(Vec::new()) };
     static APP: RefCell<Option<Box<dyn App>>> = const { RefCell::new(None) };
+    /// What the app has still to be told, in order ([`tell`]).
+    static QUEUE: RefCell<VecDeque<Told>> = const { RefCell::new(VecDeque::new()) };
     static CONTROL: Cell<usize> = const { Cell::new(0) };
     /// The Ctrl hook, installed exactly while some widget is click-through.
     static HOOK: Cell<Option<HHOOK>> = const { Cell::new(None) };
@@ -430,11 +457,12 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
     };
     let widget = Rc::new(Widget {
         key,
+        label: options.label,
         hwnd,
         z_order: Cell::new(options.z_order),
         locked: Cell::new(options.locked),
         click_through: Cell::new(options.click_through),
-        visible: Cell::new(true),
+        visible: Cell::new(options.visible),
         dragged: Cell::new(false),
         inner: RefCell::new(Inner {
             content,
@@ -446,15 +474,74 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
     bring_onto_a_monitor(&widget);
     apply_z_order(&widget);
     apply_click_through(&widget);
-    // SAFETY: shows our own window without activating it.
-    let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+    if options.visible {
+        // SAFETY: shows our own window without activating it.
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+    }
     Ok(())
+}
+
+/// Where the widget `key` is, in physical pixels. `None` if there is no
+/// such widget.
+pub fn rect(key: WidgetKey) -> Option<PxRect> {
+    let widget = WIDGETS.with_borrow(|all| all.iter().find(|w| w.key == key).cloned())?;
+    let r = window_rect(widget.hwnd);
+    Some(PxRect {
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+    })
+}
+
+/// The DPI of the monitor the widget `key` is on.
+pub fn dpi(key: WidgetKey) -> Option<u32> {
+    let widget = WIDGETS.with_borrow(|all| all.iter().find(|w| w.key == key).cloned())?;
+    // SAFETY: the DPI of our own window.
+    Some(unsafe { GetDpiForWindow(widget.hwnd) }.max(96))
+}
+
+/// The work area of every monitor (the monitor minus the taskbar and app
+/// bars), in physical pixels: the primary monitor first, then the others
+/// from left to right and top to bottom. A widget's saved place counts
+/// monitors in this order.
+pub fn monitors() -> Vec<PxRect> {
+    extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, found: LPARAM) -> BOOL {
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `found` is the vector `monitors` passed, which outlives
+        // the enumeration; the info struct has its size set.
+        unsafe {
+            if GetMonitorInfoW(monitor, &mut info).as_bool() {
+                let found = &mut *(found.0 as *mut Vec<(bool, RECT)>);
+                found.push((info.dwFlags & MONITORINFOF_PRIMARY != 0, info.rcWork));
+            }
+        }
+        true.into()
+    }
+    let mut found: Vec<(bool, RECT)> = Vec::new();
+    // SAFETY: the callback is called before this returns, with the pointer
+    // to `found` given here.
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(each), LPARAM(&raw mut found as isize)) };
+    found.sort_by_key(|(primary, r)| (!primary, r.left, r.top));
+    found
+        .into_iter()
+        .map(|(_, r)| PxRect {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        })
+        .collect()
 }
 
 /// Serves every window on this thread (the widgets, the control window and
 /// any made beforehand, such as the tray's) until `WidgetCommand::Exit`,
 /// then drops the app given to [`start`].
 pub fn run() {
+    tell(Told::Started);
     let mut msg = MSG::default();
     // SAFETY: this thread's own message loop.
     unsafe {
@@ -471,24 +558,44 @@ pub fn run() {
     CONTROL.set(0);
     DIRTY_TARGET.store(0, Ordering::Release);
     // Taken out first: dropping it may run the caller's own clean-up.
-    let app = APP.with_borrow_mut(Option::take);
+    let app = APP.take();
     drop(app);
+    QUEUE.with_borrow_mut(VecDeque::clear);
+}
+
+/// Something the app is told.
+enum Told {
+    Started,
+    Widget(WidgetKey, WidgetEvent),
+    App(AppEvent),
+}
+
+/// Tells the app, after everything it was to be told before. The app is
+/// taken out of its cell while it is called, so what it does in a call
+/// (adding a widget, which reports in turn) only joins the queue, and is
+/// told once that call has returned.
+fn tell(told: Told) {
+    QUEUE.with_borrow_mut(|queue| queue.push_back(told));
+    let Some(mut app) = APP.take() else {
+        // In a call already: that call's loop below tells this one.
+        return;
+    };
+    while let Some(next) = QUEUE.with_borrow_mut(VecDeque::pop_front) {
+        match next {
+            Told::Started => app.started(),
+            Told::Widget(key, event) => app.widget_event(key, event),
+            Told::App(event) => app.app_event(event),
+        }
+    }
+    APP.set(Some(app));
 }
 
 fn emit(widget: &Widget, event: WidgetEvent) {
-    APP.with_borrow_mut(|a| {
-        if let Some(a) = a.as_mut() {
-            a.widget_event(widget.key, event);
-        }
-    });
+    tell(Told::Widget(widget.key, event));
 }
 
 fn emit_app(event: AppEvent) {
-    APP.with_borrow_mut(|a| {
-        if let Some(a) = a.as_mut() {
-            a.app_event(event);
-        }
-    });
+    tell(Told::App(event));
 }
 
 /// Asks the content for a frame (forced with `redraw`), presents it, and
@@ -676,6 +783,11 @@ impl Widget {
 /// and keeps the Ctrl hook installed exactly while some widget is.
 fn apply_click_through(widget: &Widget) {
     set_transparent(widget.hwnd, widget.lets_clicks_through());
+    apply_click_through_hook();
+}
+
+/// Installs or removes the Ctrl hook for the widgets there are now.
+fn apply_click_through_hook() {
     let wanted = WIDGETS.with_borrow(|all| all.iter().any(|w| w.lets_clicks_through()));
     match (wanted, HOOK.get()) {
         (true, None) => {
@@ -765,6 +877,11 @@ fn show_menu(widget: &Widget) {
             w!("Topmost"),
         );
         let _ = AppendMenuW(menu, MF_POPUP, z.0 as usize, w!("Z-Order"));
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+        let _ = AppendMenuW(menu, MF_STRING, CMD_DUPLICATE, w!("Duplicate"));
+        let _ = AppendMenuW(menu, MF_STRING, CMD_REMOVE, w!("Remove..."));
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+        let _ = AppendMenuW(menu, MF_STRING, CMD_CLOSE, w!("Close"));
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
         let _ = SetForegroundWindow(hwnd);
@@ -804,9 +921,43 @@ fn run_command(widget: &Widget, cmd: usize) {
             apply_z_order(widget);
             WidgetEvent::ZOrder(widget.z_order.get())
         }
+        CMD_DUPLICATE => WidgetEvent::Duplicate,
+        CMD_CLOSE => {
+            set_visible(widget, false);
+            WidgetEvent::Closed
+        }
+        CMD_REMOVE => {
+            if !confirm_remove(&widget.label) {
+                return;
+            }
+            emit(widget, WidgetEvent::Removed);
+            // SAFETY: our own window, from its own thread.
+            let _ = unsafe { DestroyWindow(widget.hwnd) };
+            apply_click_through_hook();
+            return;
+        }
         _ => return,
     };
     emit(widget, event);
+}
+
+/// Asks whether the widget the user knows as `label` is to go for good.
+/// No is the default button. The box has no owner: a widget pinned to the
+/// desktop would keep it under every other window.
+fn confirm_remove(label: &str) -> bool {
+    let text = HSTRING::from(format!(
+        "Remove \"{label}\" from the desktop? Its own settings go with it."
+    ));
+    // SAFETY: a message box with text that lives through the call.
+    let answer = unsafe {
+        MessageBoxW(
+            None,
+            &text,
+            w!("Zenith Desklet"),
+            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND,
+        )
+    };
+    answer == IDYES
 }
 
 fn set_visible(widget: &Widget, visible: bool) {
@@ -891,9 +1042,15 @@ extern "system" fn control_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             // Taken whether or not the widgets are shown: the bus notifies
             // again only once its marks are taken. The borrow ends before
             // anything is drawn.
-            let dirty = APP
-                .with_borrow_mut(|a| a.as_mut().map(|a| a.take_dirty()))
-                .unwrap_or_default();
+            let Some(mut app) = APP.take() else {
+                // The app is in a call that is serving messages (none
+                // does); asked again once it is back.
+                // SAFETY: a message with no pointers, to our own window.
+                let _ = unsafe { PostMessageW(Some(hwnd), msg, wparam, lparam) };
+                return LRESULT(0);
+            };
+            let dirty = app.take_dirty();
+            APP.set(Some(app));
             let all = widgets();
             for widget in all.iter().filter(|w| dirty.contains(&w.key)) {
                 redraw(widget, false);
@@ -1008,9 +1165,14 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             widget.dragged.set(false);
             // SAFETY: the default handler, which drags the window.
             let result = unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
-            if !widget.dragged.get() {
-                emit(widget, WidgetEvent::Clicked);
-            }
+            emit(
+                widget,
+                if widget.dragged.get() {
+                    WidgetEvent::Moved
+                } else {
+                    WidgetEvent::Clicked
+                },
+            );
             result
         }
         // Locked, the widget is client area and gets the button itself.

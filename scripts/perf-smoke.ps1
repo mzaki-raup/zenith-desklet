@@ -3,8 +3,10 @@
   Measures an idle ZenithDesklet.exe host against the DESIGN §14 budget.
 
 .DESCRIPTION
-  FEAT-0015 (docs/DESIGN.md §14). Starts the host on a scratch data folder,
-  lets it settle, then over the measuring window samples:
+  FEAT-0015 (docs/DESIGN.md §14). Starts the host on a scratch data folder
+  holding the fixed six-widget layout of M1's exit criteria (System Monitor,
+  Clock, Calendar, Disk Space, Network, Volume), lets it settle, then over
+  the measuring window samples:
 
     - private working set (the figure Task Manager shows as Memory),
     - CPU time, as a percentage of a 4-core machine whatever this machine
@@ -46,10 +48,59 @@ function ConvertTo-FourCorePercent([double]$CpuSeconds, [double]$WallSeconds) {
   $CpuSeconds / $WallSeconds / 4 * 100
 }
 
+# The layout every run is measured with, so two runs measure the same thing
+# whatever the machine: no Battery widget, with or without a battery.
+$FixedLayout = @'
+[[instance]]
+id = "clock#1"
+type = "zenith-nova/clock"
+monitor = 0
+pos = ["3%", "6%"]
+locked = false
+
+[[instance]]
+id = "calendar#1"
+type = "zenith-nova/calendar"
+monitor = 0
+pos = ["3%", "16%"]
+locked = false
+
+[[instance]]
+id = "volume#1"
+type = "zenith-nova/volume"
+monitor = 0
+pos = ["3%", "40%"]
+locked = false
+
+[[instance]]
+id = "system-monitor#1"
+type = "zenith-nova/system-monitor"
+monitor = 0
+pos = ["20%", "6%"]
+locked = false
+
+[[instance]]
+id = "disk-space#1"
+type = "zenith-nova/disk-space"
+monitor = 0
+pos = ["20%", "28%"]
+locked = false
+
+[[instance]]
+id = "network#1"
+type = "zenith-nova/network"
+monitor = 0
+pos = ["20%", "50%"]
+locked = false
+'@
+
 function Invoke-PerfSmoke {
   if (-not $Exe -or -not (Test-Path $Exe)) { throw "No executable at '$Exe'." }
   $full = (Resolve-Path $Exe).Path
   $data = Join-Path ([System.IO.Path]::GetDirectoryName($full)) ("perf-smoke-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+
+  New-Item -ItemType Directory -Path $data | Out-Null
+  [System.IO.File]::WriteAllText((Join-Path $data 'layout.toml'), $FixedLayout)
 
   $p = Start-Process -FilePath $full -ArgumentList @('--host', '--data-dir', "`"$data`"") -PassThru
   try {
