@@ -6,7 +6,7 @@
 use std::fmt::Write;
 
 use crate::clock::TimeFormat;
-use crate::value::{Key, Value};
+use crate::value::{Key, Value, days_from_civil, weekday};
 
 /// What a field shows when its value is missing, unavailable or of a kind
 /// its spec can't write.
@@ -256,9 +256,39 @@ fn write_duration(out: &mut String, seconds: u64) {
     };
 }
 
-/// A date in a Windows date pattern. Day and month are numbers whatever
-/// the pattern asks for: names arrive with the Calendar (FEAT-0024).
+/// The months and the days of the week, in English as the rest of the app
+/// (DESIGN §13.2). A short name is the first three letters.
+pub const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+/// From Monday, as [`crate::value::weekday`] counts.
+pub const WEEKDAYS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+
+/// A date in a Windows date pattern: `d` and `dd` the day, `ddd` and
+/// `dddd` the day of the week short and whole, `M` and `MM` the month's
+/// number, `MMM` and `MMMM` its name, `yy` and `yyyy` the year.
 fn write_date(out: &mut String, pattern: &str, year: i64, month: u32, day: u32) {
+    let month_name = MONTHS[(month.clamp(1, 12) - 1) as usize];
+    let day_name = WEEKDAYS[weekday(days_from_civil(year, month, day)) as usize];
     let chars: Vec<char> = pattern.chars().collect();
     let mut i = 0;
     while i < chars.len() {
@@ -275,9 +305,13 @@ fn write_date(out: &mut String, pattern: &str, year: i64, month: u32, day: u32) 
         let run = chars[i..].iter().take_while(|&&d| d == c).count();
         let _ = match (c, run) {
             ('d', 1) => write!(out, "{day}"),
-            ('d', _) => write!(out, "{day:02}"),
+            ('d', 2) => write!(out, "{day:02}"),
+            ('d', 3) => write!(out, "{}", &day_name[..3]),
+            ('d', _) => write!(out, "{day_name}"),
             ('M', 1) => write!(out, "{month}"),
-            ('M', _) => write!(out, "{month:02}"),
+            ('M', 2) => write!(out, "{month:02}"),
+            ('M', 3) => write!(out, "{}", &month_name[..3]),
+            ('M', _) => write!(out, "{month_name}"),
             ('y', 1 | 2) => write!(out, "{:02}", year.rem_euclid(100)),
             ('y', _) => write!(out, "{year}"),
             _ => {
@@ -390,6 +424,27 @@ mod tests {
         let mut out = String::new();
         format.write(&mut out, Some("t"), &|_| Some(time.clone()), &locale);
         assert_eq!(out, "18/12/26 on 18.12 9:05 AM");
+    }
+
+    #[test]
+    fn a_date_pattern_can_ask_for_the_names_of_the_day_and_the_month() {
+        // 2026-12-18, a Friday.
+        let time = Value::Time(Time {
+            unix_ms: 1_797_555_907_000,
+            offset_minutes: 480,
+        });
+        let locale = Locale {
+            time: TimeFormat::fallback(),
+            short_date: "dddd, d MMMM yyyy | ddd dd-MMM-yy".into(),
+        };
+        let mut out = String::new();
+        Format::parse("{:date}").unwrap().write(
+            &mut out,
+            Some("t"),
+            &|_| Some(time.clone()),
+            &locale,
+        );
+        assert_eq!(out, "Friday, 18 December 2026 | Fri 18-Dec-26");
     }
 
     #[test]

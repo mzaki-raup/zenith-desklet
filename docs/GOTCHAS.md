@@ -97,6 +97,7 @@ OmniToaster file or id, that is where it was learned.
 - **A script can't broadcast `WM_TIMECHANGE`.** `PostMessage(HWND_BROADCAST, WM_TIMECHANGE)` returned true and reached nothing, while a registered message broadcast the same way arrived. To check a clock-change handler without changing the clock, post the message to the window itself, and say the real broadcast was not made (FEAT-0022).
 - **A popup menu can be driven without the mouse.** Post `WM_RBUTTONUP` to the widget, then `WM_KEYDOWN`/`WM_KEYUP` for Down, Right and Enter to the same window: the menu's own loop reads them. A submenu opens with nothing selected, so its first item is one Down away (FEAT-0022).
 - **`egui_kittest` reports bounds in physical pixels; panes are in points.** Divide by the scale before comparing, and prove a layout test can fail.
+- **Place a widget by the size it will have, not the size of its template.** Disk Space was laid out as a one-volume widget, then grew to three volumes with its first sample and covered the widget under it. A definition that follows a value (`Shape`) is built from the real value before positions are worked out; `Definition::keys()` likewise holds every key such a widget may come to show, so a test about what is drawn asks `root.keys()`.
 
 ## Settings App (egui)
 - **egui fixes a horizontal row's height when the row opens.** Set the field height before the row, or the label sits high.

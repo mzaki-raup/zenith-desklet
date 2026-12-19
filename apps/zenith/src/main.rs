@@ -6,13 +6,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cli;
-mod clock_widget;
 #[cfg(debug_assertions)]
 mod debug_elements;
 #[cfg(debug_assertions)]
 mod debug_fault;
 #[cfg(debug_assertions)]
 mod debug_providers;
+mod definition_widget;
 mod host;
 mod providers;
 mod self_test;

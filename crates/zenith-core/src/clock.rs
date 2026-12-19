@@ -88,53 +88,6 @@ impl TimeFormat {
         }
         out.trim().to_string()
     }
-
-    /// The longest text this format can show: two-digit hours and the
-    /// longer designator. The widget is sized for it.
-    pub fn widest(&self) -> String {
-        [10, 22]
-            .iter()
-            .map(|&h| self.format(h, 59, 59))
-            .max_by_key(|s| s.chars().count())
-            .unwrap_or_default()
-    }
-}
-
-/// The text a clock shows, and whether a tick changed it.
-#[derive(Debug)]
-pub struct ClockFace {
-    format: TimeFormat,
-    shown: Option<String>,
-}
-
-impl ClockFace {
-    pub fn new(format: TimeFormat) -> Self {
-        Self {
-            format,
-            shown: None,
-        }
-    }
-
-    pub fn format(&self) -> &TimeFormat {
-        &self.format
-    }
-
-    /// The new text if the time shows differently from what is on screen,
-    /// else `None`: then nothing is drawn.
-    pub fn update(&mut self, hour: u32, minute: u32, second: u32) -> Option<&str> {
-        let text = self.format.format(hour, minute, second);
-        if self.shown.as_deref() == Some(text.as_str()) {
-            return None;
-        }
-        self.shown = Some(text);
-        self.shown.as_deref()
-    }
-
-    /// Forgets what is shown, so the next update draws (after a format,
-    /// theme or DPI change).
-    pub fn invalidate(&mut self) {
-        self.shown = None;
-    }
 }
 
 #[cfg(test)]
@@ -185,33 +138,5 @@ mod tests {
     fn an_empty_designator_leaves_no_trailing_space() {
         let f = TimeFormat::new("h:mm:ss tt", "", "");
         assert_eq!(f.format(9, 0, 0), "9:00:00");
-    }
-
-    #[test]
-    fn the_widest_text_has_two_hour_digits_and_the_longer_designator() {
-        assert_eq!(
-            TimeFormat::new("h:mm:ss tt", "AM", "PM.").widest(),
-            "10:59:59 PM."
-        );
-        assert_eq!(TimeFormat::fallback().widest(), "22:59:59");
-    }
-
-    #[test]
-    fn nothing_redraws_until_the_text_changes() {
-        let mut face = ClockFace::new(TimeFormat::fallback());
-        assert_eq!(face.update(12, 0, 0), Some("12:00:00"));
-        // A second wake inside the same second draws nothing.
-        assert_eq!(face.update(12, 0, 0), None);
-        assert_eq!(face.update(12, 0, 1), Some("12:00:01"));
-        face.invalidate();
-        assert_eq!(face.update(12, 0, 1), Some("12:00:01"));
-    }
-
-    #[test]
-    fn a_minute_only_format_redraws_once_a_minute() {
-        let mut face = ClockFace::new(TimeFormat::new("HH:mm", "", ""));
-        assert!(face.update(9, 30, 0).is_some());
-        assert!((1..60).all(|s| face.update(9, 30, s).is_none()));
-        assert!(face.update(9, 31, 0).is_some());
     }
 }

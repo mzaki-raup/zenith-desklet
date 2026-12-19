@@ -23,7 +23,7 @@ use zenith_render::{
     Text, Theme, Thresholds, Token,
 };
 
-use crate::clock_widget::{global_theme, windows_time_format};
+use crate::definition_widget::{global_theme, windows_time_format};
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 /// The widget's size in DIPs.
@@ -350,6 +350,7 @@ impl WidgetContent for DebugElements {
                 values: &values,
                 scale,
                 background,
+                radius: 0.0,
                 now: began,
                 animations: self.animations,
             },

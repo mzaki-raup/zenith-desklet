@@ -67,7 +67,7 @@ impl Time {
 
 /// Days since 1970-01-01 to (year, month, day) in the proleptic Gregorian
 /// calendar (Howard Hinnant's `civil_from_days`).
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
+pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -78,6 +78,26 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
     (yoe + era * 400 + i64::from(month <= 2), month, day)
+}
+
+/// The other way: a date to its days since 1970-01-01 (Howard Hinnant's
+/// `days_from_civil`). A day past the month's end counts on into the next.
+pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    // March is month 0 of the shifted year.
+    let mp = (i64::from(month) + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + i64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// The day of the week `days` after 1970-01-01, a Thursday: 0 is Monday,
+/// 6 Sunday.
+pub fn weekday(days: i64) -> u32 {
+    // In 0..7.
+    (days + 3).rem_euclid(7) as u32
 }
 
 /// A decoded picture: premultiplied RGBA, four bytes a pixel, rows from the
@@ -180,6 +200,25 @@ mod tests {
             }),
             (2024, 2, 29, 0, 0, 0)
         );
+    }
+
+    #[test]
+    fn a_date_goes_to_days_and_back_and_has_its_weekday() {
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(weekday(0), 3, "a Thursday");
+        for (y, m, d, day) in [
+            (2026, 12, 19, 5), // a Saturday
+            (2024, 2, 29, 3),
+            (2000, 1, 1, 5),
+            (1969, 12, 31, 2),
+            (2027, 1, 1, 4),
+        ] {
+            let days = days_from_civil(y, m, d);
+            assert_eq!(civil_from_days(days), (y, m, d));
+            assert_eq!(weekday(days), day, "{y}-{m}-{d}");
+        }
+        // The day after the 31st of December is the 1st of January.
+        assert_eq!(civil_from_days(days_from_civil(2026, 12, 32)), (2027, 1, 1));
     }
 
     #[test]

@@ -9,9 +9,14 @@ news ticker, log scrollers, a world map with your location, your IP addresses,
 and a macOS-style app dock — and keeps all of its data in a
 `ZenithDeskletData/` folder next to the executable.
 
-**Status: M0 done.** The Cargo workspace exists, and milestone M0
-(platform spikes and a first clock widget) is complete; M1 is next. The clock widget runs
-(`ZenithDesklet.exe --host`) and closes from its tray icon. What is planned, and how far it has got, is in
+**Status: M0 done, M1 under way.** The Cargo workspace exists, and milestone M0
+(platform spikes and a first clock widget) is complete. Seven widgets run
+(`ZenithDesklet.exe --host`): Clock, Calendar, Volume, Battery (on a PC that has one),
+System Monitor, Disk Space and Network; they close from the tray icon. Their places are not
+saved yet.
+
+![The built-in widgets, drawn with fixed values](docs/screenshots/widgets.png)
+ What is planned, and how far it has got, is in
 [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/CHECKLIST.md](docs/CHECKLIST.md).
 
 ## What it will do

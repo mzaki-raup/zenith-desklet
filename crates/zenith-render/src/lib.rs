@@ -2,13 +2,12 @@
 //! buffers (DESIGN §2, §13). No Windows dependencies: the platform layer
 //! presents what this crate draws.
 
-pub mod clock;
 mod element;
 mod frame_clock;
 pub mod text;
 pub mod theme;
+pub mod widgets;
 
-pub use clock::ClockRenderer;
 pub use element::{
     Align, Animate, ArcMeter, Area, Bar, Direction, Drawn, Ease, Element, Fit, Frame, Glow, Graph,
     GraphStyle, Group, Histogram, Image, Kind, Layout, Length, Scene, Text,
@@ -16,3 +15,4 @@ pub use element::{
 pub use frame_clock::{ClockEvent, FrameClock};
 pub use text::{Face, FontNotice, Fonts, Line, LocateSystemFont};
 pub use theme::{Overrides, Theme, Thresholds, Token};
+pub use widgets::{Action, Definition, Shape, Source};

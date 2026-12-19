@@ -233,7 +233,7 @@ Built so far (`zenith-core::widget`, FEAT-0022):
 - The id's name is the part of the type after the skin (`zenith-nova/clock` → `clock`), and its number counts from 1 per name, so two skins' clocks never share an id. A number is never given twice in a run; keeping that across runs comes with `layout.toml` (FEAT-0025).
 - An instance holds its name, its overrides (the accent, so far) and only the settings it changes. **Resolving** it is one function: each setting the instance names replaces the type's default of that name whole (a list or a table is not merged into), every other default stands, and the label is the instance's name or, without one, the type's title.
 - On the bus and in the scheduler an instance is a number handed out at start (`WidgetId`); the stable id is what the logs show (`[widget=clock#2]`).
-- Not yet: a fault state and a crash-loop entry per instance (they come with the widgets that have data of their own, FEAT-0024, and the supervisor, FEAT-0028), and `layout.toml` itself (FEAT-0025). Until then the desktop is one clock; a debug build shows more with `ZENITH_DEBUG_CLOCKS=n` and `ZENITH_DEBUG_CLOCK_ACCENT=#rrggbb`.
+- Not yet: a fault state and a crash-loop entry per instance (they come with the widgets that have data of their own, FEAT-0024, and the supervisor, FEAT-0028), and `layout.toml` itself (FEAT-0025). Until then the desktop is one instance of each built-in widget ([specs/widgets.md](specs/widgets.md)), placed in columns; a debug build adds clocks with `ZENITH_DEBUG_CLOCKS=n` and `ZENITH_DEBUG_CLOCK_ACCENT=#rrggbb`.
 
 **In `layout.toml`**
 
@@ -495,7 +495,7 @@ Every widget is a **live, multi-source, interactive card** (the idea taken from 
 | **Disk Space** | `disks` (`GetDiskFreeSpaceExW`) plus `diskio` (PDH) | Bar per volume and read/write graph | Hot-plug aware. |
 | **News / Feed Ticker** 🌐 | `feed` (`feed-rs`; RSS and Atom URLs chosen by the user) | Horizontal ticker or card list | Click opens the link in the browser (confirmed once per domain). Respects caching headers. |
 | **Clock** | `time` (ticks aligned to the second or minute boundary) | Digital, analog or neon-ring seconds | A minute-only clock wakes once a minute. |
-| **Calendar** | `time` plus optional local `.ics` file | Month grid with today highlighted | Hijri and Gregorian dual display. |
+| **Calendar** | `calendar` (the month grid, due again just past local midnight) plus optional local `.ics` file | Month grid with today highlighted | Hijri and Gregorian dual display. |
 | **Battery** | `battery` (`GetSystemPowerStatus` plus `RegisterPowerSettingNotification`) | Arc, time remaining, charging glyph | Event-driven. Hidden automatically on desktops. |
 | **Volume** | `audio` (Core Audio `IAudioEndpointVolume` plus `IAudioMeterInformation` for peaks) | Volume level and live VU meter | Scroll to change volume, click to mute. The VU meter animates only while audio plays. |
 | **Network Monitor** | `network` (`GetIfTable2` deltas; per interface) | Up/down graphs and totals | Selectable interface or auto (default route). |

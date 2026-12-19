@@ -14,7 +14,6 @@ use zenith_core::fonts::{FontId, Role, UserFonts};
 use zenith_core::format::{Format, FormatError, Locale};
 use zenith_core::value::{ImageRef, Key, Value};
 
-use crate::clock::rounded_rect;
 use crate::text::{Face, Fonts, Line, over};
 use crate::theme::{Theme, Thresholds, Token};
 
@@ -90,6 +89,15 @@ impl Element {
     pub fn at(mut self, area: Area) -> Self {
         self.area = area;
         self
+    }
+
+    /// Every key this element and those inside it show, each once.
+    pub fn keys(&self) -> Vec<Key> {
+        let mut keys = Vec::new();
+        collect_keys(self, &mut keys);
+        keys.sort();
+        keys.dedup();
+        keys
     }
 }
 
@@ -371,6 +379,10 @@ pub struct Frame<'a> {
     pub scale: f32,
     /// What is under everything; clear for nothing.
     pub background: tiny_skia::Color,
+    /// The background's corner radius in DIPs. Above 0 it is a rounded
+    /// panel with a frame line in `panel_line` (DESIGN §13.3); 0 fills the
+    /// whole picture.
+    pub radius: f32,
     /// The time since any fixed moment: what a moving meter goes by.
     pub now: Duration,
     /// Off, and a meter jumps to its value (the user's setting, or
@@ -511,6 +523,7 @@ struct Layers {
     scale: f32,
     theme: Theme,
     background: tiny_skia::ColorU8,
+    radius: f32,
 }
 
 /// What [`Scene::render`] made.
@@ -550,11 +563,7 @@ impl Scene {
 
     /// Every key the scene shows, each once: what its widget subscribes to.
     pub fn keys(&self) -> Vec<Key> {
-        let mut keys = Vec::new();
-        collect_keys(&self.root, &mut keys);
-        keys.sort();
-        keys.dedup();
-        keys
+        self.root.keys()
     }
 
     /// How many times the static layer has been drawn. A value changing
@@ -592,13 +601,14 @@ impl Scene {
                 && l.scale == frame.scale
                 && l.theme == *frame.theme
                 && l.background == background
+                && l.radius == frame.radius
         }) && !static_moved(&self.root, &self.node);
         if !fresh {
             let (mut statics, shown) = match self.layers.take().filter(fits) {
                 Some(layers) => (layers.statics, layers.frame),
                 None => (Pixmap::new(width, height)?, Pixmap::new(width, height)?),
             };
-            statics.fill(frame.background);
+            paint_background(&mut statics, frame);
             paint_static(&self.root, &mut self.node, fonts, frame, &mut statics);
             self.static_builds += 1;
             tracing::debug!(
@@ -611,6 +621,7 @@ impl Scene {
                 scale: frame.scale,
                 theme: *frame.theme,
                 background,
+                radius: frame.radius,
             });
         }
         self.leaves.clear();
@@ -698,6 +709,62 @@ fn build(element: &Element, fonts: &mut Fonts, user_fonts: &UserFonts) -> Node {
         _ => {}
     }
     node
+}
+
+/// The background: the whole picture filled, or a rounded panel with its
+/// frame line.
+fn paint_background(statics: &mut Pixmap, frame: &Frame<'_>) {
+    if frame.radius <= 0.0 {
+        statics.fill(frame.background);
+        return;
+    }
+    statics.fill(tiny_skia::Color::TRANSPARENT);
+    let line = frame.scale.max(1.0);
+    let inset = line / 2.0;
+    let (w, h) = (statics.width() as f32, statics.height() as f32);
+    let Some(path) = rounded_rect(
+        inset,
+        inset,
+        w - 2.0 * inset,
+        h - 2.0 * inset,
+        frame.radius * frame.scale,
+    ) else {
+        return;
+    };
+    let mut paint = Paint {
+        anti_alias: true,
+        ..Paint::default()
+    };
+    paint.set_color(frame.background);
+    statics.fill_path(
+        &path,
+        &paint,
+        FillRule::Winding,
+        Transform::identity(),
+        None,
+    );
+    paint.set_color(frame.theme.color(Token::PanelLine));
+    let stroke = Stroke {
+        width: line,
+        ..Stroke::default()
+    };
+    statics.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+}
+
+fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
+    let r = r.min(w / 2.0).min(h / 2.0);
+    let mut pb = PathBuilder::new();
+    pb.move_to(x + r, y);
+    pb.line_to(x + w - r, y);
+    pb.quad_to(x + w, y, x + w, y + r);
+    pb.line_to(x + w, y + h - r);
+    pb.quad_to(x + w, y + h, x + w - r, y + h);
+    pb.line_to(x + r, y + h);
+    pb.quad_to(x, y + h, x, y + h - r);
+    pb.line_to(x, y + r);
+    pb.quad_to(x, y, x + r, y);
+    pb.close();
+    pb.finish()
 }
 
 fn collect_keys(element: &Element, keys: &mut Vec<Key>) {
@@ -1864,6 +1931,7 @@ mod tests {
                     values: &lookup,
                     scale: 1.0,
                     background: Color::TRANSPARENT,
+                    radius: 0.0,
                     now: Duration::from_millis(ms),
                     animations,
                 },
@@ -2440,6 +2508,7 @@ mod tests {
                     values: &|_| None,
                     scale: 2.0,
                     background: Color::WHITE,
+                    radius: 0.0,
                     now: Duration::ZERO,
                     animations: true,
                 },
@@ -2507,6 +2576,7 @@ mod tests {
                         values: &|_| Some(Value::Percent(0.5)),
                         scale,
                         background,
+                        radius: 0.0,
                         now: Duration::ZERO,
                         animations: true,
                     },

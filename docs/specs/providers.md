@@ -143,12 +143,32 @@ less.
 | `audio.volume` | Percent | The master volume |
 | `audio.muted` | Number | 1 when muted, 0 when not |
 | `audio.peak` | Percent | The peak level of what is playing now |
+| `audio.state` | Text | `muted` when muted, else empty |
+
+The provider also takes requests (`audio::Control`): wheel notches and a
+mute toggle, kept until its next sample, done there on the sampling thread
+and published with that sample ([widgets.md](widgets.md) §6). While the last
+peak was above zero it is due at the interval asked for; otherwise no sooner
+than 500 ms. After a wheel change it is due within 250 ms, to play the
+sound that lets the new volume be heard.
 
 ### 4.9 `time`
 
 | Key | Type | Meaning |
 |---|---|---|
 | `time.now` | Time | Now, with the local offset; ticks on the second |
+
+### 4.10 `calendar`
+
+The month the local date is in. At least 60 s between samples; due just
+past the next local midnight or after its interval, whichever is sooner.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `calendar.title` | Text | Month and year: `December 2026` |
+| `calendar.weekday.<0–6>` | Text | The two-letter heads, from the first day of the week Windows gives |
+| `calendar.day.<0–41>` | Text | The day number in that cell of a 6 × 7 grid; empty outside the month and for today |
+| `calendar.today.<0–41>` | Text | Today's number in today's cell, empty elsewhere |
 
 ## 5. Data
 
@@ -169,8 +189,9 @@ run.
   subscriber arrives or resumes, or everything is re-planned (resume, clock
   change). A fault is still retried with the usual backoff.
 - `audio` is polled, because a peak level has no notification. Volume and
-  mute do (`IAudioEndpointVolumeCallback`); using it is left for the Volume
-  widget, with its own item. The default device is asked for again every
+  mute do (`IAudioEndpointVolumeCallback`); it is not used: the Volume
+  widget pokes the provider when it changes the volume itself, and a change
+  made elsewhere shows at the next sample. The default device is asked for again every
   5 s and after any failed call.
 - Performance counters are opened on the sampling thread at the first
   sample, which publishes nothing: a rate needs two readings.
@@ -190,7 +211,7 @@ stay on this PC like every value.
 | No graphics adapter | Every `gpu.*` value unavailable: "no graphics adapter" |
 | An adapter Windows keeps no counters for | `gpu.percent`, `gpu.history` and the memory figures unavailable, each with its reason; the name and total still shown |
 | No connected adapter | Every `network.*` value unavailable: "no network connection" |
-| No output device | The three `audio.*` values unavailable: "no audio device" |
+| No output device | The four `audio.*` values unavailable: "no audio device" |
 | A Windows with no processor or disk counters | The provider's values unavailable from its second sample |
 | A Windows call that fails | A fault: the scheduler marks the values unavailable and retries with backoff (DESIGN §3) |
 
@@ -214,5 +235,6 @@ None.
 
 ## What is implemented (2026-12-18)
 
-Everything above. Not yet: a per-adapter `network` parameter, volume
+Everything above (`calendar`, `audio.state` and the audio requests with
+FEAT-0024, 2026-12-19). Not yet: a per-adapter `network` parameter, volume
 notifications, processes and uptime.

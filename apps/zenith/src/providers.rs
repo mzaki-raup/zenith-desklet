@@ -1,12 +1,12 @@
-//! The built-in system providers joined to the Windows calls they read
+//! The built-in providers joined to the Windows calls they read
 //! (DESIGN §7, docs/specs/providers.md): the one place that knows both.
 
 use std::time::Duration;
 
 use zenith_core::provider::{Provider, ProviderKey};
 use zenith_core::value::Key;
-use zenith_platform_win::metrics;
-use zenith_providers::{audio, battery, cpu, diskio, disks, gpu, memory, network};
+use zenith_platform_win::{metrics, system};
+use zenith_providers::{audio, battery, calendar, cpu, diskio, disks, gpu, memory, network, time};
 
 /// One provider, ready to be subscribed to.
 pub struct Source {
@@ -43,8 +43,24 @@ fn power() -> Option<battery::Power> {
     })
 }
 
+/// Whether this PC has a battery at all: a desktop PC shows no Battery
+/// widget (DESIGN §7).
+pub fn has_battery() -> bool {
+    metrics::power().is_some_and(|power| power.has_battery)
+}
+
+/// The letters of the volumes present now, as `disks.letters` gives them,
+/// so Disk Space starts at the size it will have.
+pub fn volume_letters() -> String {
+    let letters: Vec<String> = metrics::volumes()
+        .iter()
+        .map(|(letter, ..)| letter.to_ascii_uppercase().to_string())
+        .collect();
+    letters.join(" ")
+}
+
 /// The volume Windows is on, for the keys a first look shows.
-fn system_volume() -> char {
+pub fn system_volume() -> char {
     std::env::var("SystemDrive")
         .ok()
         .and_then(|drive| drive.chars().next())
@@ -55,8 +71,9 @@ fn keys(names: &[&str]) -> Vec<Key> {
     names.iter().map(|name| Key::from(*name)).collect()
 }
 
-/// Every system provider (`time` aside, which the clock subscribes to).
-pub fn system() -> Vec<Source> {
+/// Every built-in provider. `audio` does what `volume` is asked before
+/// each sample.
+pub fn system(volume_control: &audio::Control) -> Vec<Source> {
     const SECOND: Duration = Duration::from_secs(1);
     let volume = system_volume();
     let mut disk_keys = keys(&[disks::LETTERS]);
@@ -66,6 +83,21 @@ pub fn system() -> Vec<Source> {
             .map(|part| Key::from(disks::volume_key(volume, part))),
     );
     vec![
+        Source {
+            key: time::key(),
+            provider: Box::new(time::TimeProvider::new(system::utc_offset_minutes)),
+            keys: keys(&[time::NOW]),
+            interval: SECOND,
+        },
+        Source {
+            key: calendar::provider_key(),
+            provider: Box::new(calendar::CalendarProvider::new(
+                system::utc_offset_minutes,
+                system::first_day_of_week,
+            )),
+            keys: keys(&[calendar::TITLE]),
+            interval: Duration::from_secs(3600),
+        },
         Source {
             key: cpu::provider_key(),
             provider: Box::new(cpu::CpuProvider::new(counters(cpu::COUNTERS))),
@@ -138,8 +170,14 @@ pub fn system() -> Vec<Source> {
         },
         Source {
             key: audio::provider_key(),
-            provider: Box::new(audio::AudioProvider::new(metrics::audio_level)),
-            keys: keys(&[audio::VOLUME, audio::MUTED, audio::PEAK]),
+            provider: Box::new(
+                audio::AudioProvider::new(metrics::audio_level).with_control(
+                    volume_control.clone(),
+                    metrics::audio_adjust,
+                    metrics::volume_sound,
+                ),
+            ),
+            keys: keys(&[audio::VOLUME, audio::MUTED, audio::PEAK, audio::STATE]),
             interval: SECOND,
         },
     ]

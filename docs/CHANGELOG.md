@@ -10,6 +10,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- The seven built-in widgets: Clock, Calendar, Volume, Battery, System Monitor, Disk Space and Network, each a definition (elements, providers, actions) drawn by one host widget; a new desktop shows them in columns, Battery only on a PC that has one, Disk Space with a row per volume present (FEAT-0024, docs/specs/widgets.md)
+- Volume: the wheel over the widget changes the volume by 2 % a notch and a click mutes; the level meter is sampled fast only while something plays; when the wheel stops, Windows' default sound plays once so the new volume is heard (FEAT-0024)
+- A `calendar` provider (month, weekday heads from Windows' first day of the week, a 6 × 7 grid, today) that is due again just past local midnight; `audio.state` (FEAT-0024)
+- Elements: a threshold pair with `crit_at` below `warn_at` is a falling one (battery); date patterns take day and month names; a frame can have rounded corners with a frame line (FEAT-0024)
+- Widget windows report a click and the wheel (`WidgetEvent::Clicked`, `Scrolled`) (FEAT-0024)
+- Golden images of every built-in widget at 1.0, 1.5 and 2.0: with fixed values, with every value unavailable, and past warn and crit where the widget has thresholds; the self-test draws every built-in widget from sampled values (FEAT-0024)
+- Debug builds: `ZENITH_DEBUG_FAULT` takes a provider (`error:3:cpu`); `ZENITH_DEBUG_BATTERY=1` shows the Battery widget on a PC without a battery; `ZENITH_DEBUG_THRESHOLDS` and `ZENITH_DEBUG_CLOCK_SUFFIX` are gone with the hand-built clock (FEAT-0024)
+- Removed: the M0 `ClockRenderer`, `ClockFace` and `TimeFormat::widest`, replaced by the Clock definition (FEAT-0024)
 - System providers: `cpu` (the figure Task Manager shows, with every core), `memory`, `gpu` (load, name and dedicated memory), `disks` (each volume by letter), `diskio`, `network` (rates, totals and the adapters counted), `battery` and `audio` (volume, mute and peak), each with its keys documented in docs/specs/providers.md; hardware a PC lacks reads as unavailable with its reason, never as an error (FEAT-0023)
 - The battery is sampled when Windows reports a change, not on a timer: providers can be event-driven (`Provider::event_driven`, `Scheduler::poke`) (FEAT-0023)
 - Decided: system figures come from Zenith's own Windows calls, not the `sysinfo` crate (ADR-027); DESIGN §2 and §7 reworded (FEAT-0023)

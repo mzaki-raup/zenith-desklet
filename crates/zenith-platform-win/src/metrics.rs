@@ -23,6 +23,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
 };
+use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::Performance::{
     PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
     PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
@@ -30,6 +31,7 @@ use windows::Win32::System::Performance::{
 };
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows::Win32::UI::WindowsAndMessaging::MB_OK;
 use windows::core::{HRESULT, HSTRING, PCWSTR};
 
 /// `PDH_NO_DATA`: the query has nothing to give yet.
@@ -419,6 +421,54 @@ pub fn audio_level() -> Result<Option<(f32, bool, f32)>, String> {
         }
         Err("the audio device could not be read".into())
     })
+}
+
+/// How far one notch of the mouse wheel turns the volume: 2 %, as Windows'
+/// own volume keys.
+const VOLUME_STEP: f32 = 0.02;
+
+/// Plays Windows' "Default Beep" sound without waiting for it, so a new
+/// volume can be heard, as Windows' own volume slider does. Silent when
+/// the user's sound scheme has no such sound.
+pub fn volume_sound() {
+    // SAFETY: takes a sound type; the sound is queued and the call returns.
+    if let Err(e) = unsafe { MessageBeep(MB_OK) } {
+        tracing::debug!(target: "provider", "the volume sound was not played: {e}");
+    }
+}
+
+/// Turns the default output device's volume by a mouse-wheel `delta` (120
+/// to a notch) and, with `toggle_mute`, switches mute; turning it up
+/// unmutes, as Windows does. Nothing happens without an output device.
+/// Call it on the thread that calls [`audio_level`]: the device is that
+/// thread's.
+pub fn audio_adjust(delta: i32, toggle_mute: bool) -> Result<(), String> {
+    // Opens the device on this thread if it isn't open yet.
+    if audio_level()?.is_none() {
+        return Ok(());
+    }
+    OUTPUT
+        .with_borrow(|held| {
+            let Some(output) = held else { return Ok(()) };
+            // SAFETY: calls on COM objects this thread made. The null pointer
+            // is the event context, which we don't use.
+            unsafe {
+                if delta != 0 {
+                    let now = output.volume.GetMasterVolumeLevelScalar()?;
+                    let to = (now + delta as f32 / 120.0 * VOLUME_STEP).clamp(0.0, 1.0);
+                    output
+                        .volume
+                        .SetMasterVolumeLevelScalar(to, std::ptr::null())?;
+                }
+                let muted = output.volume.GetMute()?.as_bool();
+                let wanted = (muted != toggle_mute) && delta <= 0;
+                if wanted != muted {
+                    output.volume.SetMute(wanted, std::ptr::null())?;
+                }
+                windows::core::Result::Ok(())
+            }
+        })
+        .map_err(|e| format!("the volume could not be changed: {e}"))
 }
 
 #[cfg(test)]

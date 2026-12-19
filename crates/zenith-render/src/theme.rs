@@ -114,7 +114,9 @@ impl Theme {
 }
 
 /// `warn_at` and `crit_at` on an element (DESIGN §4.4): a value at or past
-/// one switches the element to the `warn` or `crit` token.
+/// one switches the element to the `warn` or `crit` token. With `crit_at`
+/// below `warn_at` it is a falling value that warns (a battery): one at or
+/// under a threshold switches.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Thresholds {
     pub warn_at: Option<f32>,
@@ -124,9 +126,11 @@ pub struct Thresholds {
 impl Thresholds {
     /// The token an element whose own token is `normal` draws `value` with.
     pub fn token(&self, value: f32, normal: Token) -> Token {
-        if self.crit_at.is_some_and(|at| value >= at) {
+        let falling = matches!((self.warn_at, self.crit_at), (Some(w), Some(c)) if c < w);
+        let past = |at: f32| if falling { value <= at } else { value >= at };
+        if self.crit_at.is_some_and(past) {
             Token::Crit
-        } else if self.warn_at.is_some_and(|at| value >= at) {
+        } else if self.warn_at.is_some_and(past) {
             Token::Warn
         } else {
             normal
@@ -220,6 +224,20 @@ mod tests {
     }
 
     #[test]
+    fn with_crit_below_warn_a_falling_value_switches_the_token() {
+        let t = Thresholds {
+            warn_at: Some(0.2),
+            crit_at: Some(0.1),
+        };
+        assert_eq!(t.token(0.8, Token::Accent), Token::Accent);
+        assert_eq!(t.token(0.21, Token::Accent), Token::Accent);
+        assert_eq!(t.token(0.2, Token::Accent), Token::Warn);
+        assert_eq!(t.token(0.11, Token::Accent), Token::Warn);
+        assert_eq!(t.token(0.1, Token::Accent), Token::Crit);
+        assert_eq!(t.token(0.0, Token::Accent), Token::Crit);
+    }
+
+    #[test]
     fn an_element_without_thresholds_keeps_its_token() {
         let none = Thresholds::default();
         assert_eq!(none.token(1.0, Token::AccentAlt), Token::AccentAlt);
@@ -231,9 +249,9 @@ mod tests {
         assert_eq!(crit_only.token(0.95, Token::Accent), Token::Crit);
     }
 
-    /// Until widget definitions exist (FEAT-0024) the built-in widgets are
-    /// Rust in this crate, so the check reads the sources: a colour is made
-    /// in this file only.
+    /// The built-in widgets are definitions written in Rust in this crate
+    /// (`widgets.rs`), so the check reads the sources: a colour is made in
+    /// this file only.
     #[test]
     fn no_built_in_widget_makes_a_colour_of_its_own() {
         let src = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));

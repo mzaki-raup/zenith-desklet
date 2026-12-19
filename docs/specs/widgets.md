@@ -1,0 +1,134 @@
+# Built-in widgets
+
+**Status:** Built (FEAT-0024) · **Design:** [DESIGN §7](../DESIGN.md#7-widget-catalogue), [§4.5](../DESIGN.md#45-widget-instances), [§13](../DESIGN.md#13-visual-design--built-in-skin-zenith-nova)
+
+## 1. Purpose
+
+The seven widgets M1 ships: System Monitor, Clock, Calendar, Disk Space,
+Network, Battery and Volume. Each is a **definition**: the elements it is made
+of, the providers it needs, and what a click or the wheel does on it. The
+definitions are written in Rust now and are the type M3's TOML loader will
+produce, so the host that draws them does not change when skins arrive.
+
+## 2. User stories
+
+- I start Zenith on a new PC and see the seven widgets, with real figures.
+- A provider that fails shows dashes on its own widget; the others carry on.
+- I turn the wheel over Volume to change the volume and click it to mute.
+- The Calendar shows the new day at midnight, not an hour later.
+
+## 3. Surfaces
+
+- `zenith-render::widgets` — `Definition`, `Source`, `Action`, `Shape`, the
+  seven definitions and `built_in()`.
+- `apps/zenith::definition_widget` — the one widget the host has: it draws any
+  definition from the bus's values.
+- `zenith-providers::calendar` and the control half of `zenith-providers::audio`.
+- `zenith-platform-win::widget` — `WidgetEvent::Clicked` and `Scrolled`.
+
+## 4. A definition
+
+| Field | Meaning |
+|---|---|
+| `widget` | The widget type (id, name, default settings), as `resolve` takes it |
+| `size` | Width and height in DIPs |
+| `radius` | Corner radius of the panel in DIPs; the panel has a `panel_line` frame line |
+| `sources` | Each provider it needs, by kind, with the interval it asks for |
+| `root` | The element tree ([elements.md](elements.md)) |
+| `on_click`, `on_scroll` | An `Action`, or nothing |
+| `shape` | For a widget whose elements follow a value: the key, and a function building the definition from that value's text |
+
+A widget subscribes to every key its elements name. A key belongs to the
+source whose kind is the part before its first `.` (`cpu.total` → `cpu`).
+One epsilon is used for every key: 0.002.
+
+The actions are `ToggleMute` and `ChangeVolume`. A definition can't name
+anything else, so a skin never reaches a Windows call of its own.
+
+## 5. The seven
+
+| Widget | Size (DIPs) | Sources and intervals | Shows | Thresholds |
+|---|---|---|---|---|
+| Clock | 272 × 88 | `time` 1 s | The time in Windows' format, the short date under it | none |
+| Calendar | 272 × 236 | `calendar` 1 h, and at midnight | Month and year, the weekday heads, a 6 × 7 grid with today in the accent | none |
+| Volume | 240 × 84 | `audio` 66 ms while something plays, else 500 ms | The volume as a figure and a bar, "muted", the peak level as a second bar | peak: warn 0.8, crit 0.95 |
+| Battery | 160 × 160 | `battery` (event-driven) | Charge as an arc and a figure, the state, the time left | falling: warn 0.2, crit 0.1 |
+| System Monitor | 320 × 200 | `cpu`, `memory`, `gpu` 1 s | Three segmented rings, the CPU history, RAM and GPU memory used and total | warn 0.75, crit 0.9 |
+| Disk Space | 300 × (76 + 34 per volume) | `disks` 30 s, `diskio` 1 s | Per volume: letter, label, free of total, a bar; read and write rates with their histories | bar: warn 0.85, crit 0.95 |
+| Network | 300 × 160 | `network` 1 s | Down and up rates with their histories, totals, the adapters counted | none |
+
+- **Battery** is left off the desktop when Windows reports no battery.
+- **Disk Space** follows `disks.letters`: when a volume comes or goes the
+  definition is built again and the window resizes. It subscribes to the keys
+  of all 26 letters so a new volume has its values at once.
+- Month and day names are English (`MMMM`, `dddd` and their short forms in a
+  date pattern, [elements.md](elements.md)); the first day of the week is
+  Windows' (`LOCALE_IFIRSTDAYOFWEEK`).
+- Deferred by the owner (2026-12-16): the analog clock face (M3), the Hijri
+  date (M4), `.ics` events (M5).
+
+## 6. Click and wheel
+
+- Unlocked, a widget is all caption so it can be dragged. A press that ends
+  without the window having moved is a click. Locked, the button-up is the
+  click. A click-through widget gets neither.
+- The wheel arrives as `WM_MOUSEWHEEL`, 120 to a notch. A widget is never the
+  focused window, so this relies on Windows' "Scroll inactive windows when
+  hovering over them" (on by default).
+- The host turns the event into a request on `audio::Control` and pokes the
+  `audio` provider. The provider does it on its own thread before its next
+  sample (`metrics::audio_adjust`) and publishes the new volume with it. One
+  notch is 2 %. Raising the volume un-mutes.
+- Once the wheel has rested for 250 ms after a change, Windows' "Default
+  Beep" is played once, so the new volume is heard, as Windows' own slider
+  does (owner, 2026-12-19). A click makes no sound. A sound scheme without
+  that sound stays silent. There is no switch for it until the settings app
+  (M2).
+
+## 7. Threads and idle cost
+
+- No new thread. Volume changes run on the thread that samples `audio`.
+- The `calendar` provider is due just past the next local midnight or after
+  its interval, whichever is sooner; the scheduler's bounded waits and its
+  re-plan on resume and clock change cover a sleeping laptop.
+- `audio` is sampled every 66 ms only while its last peak was above zero;
+  otherwise at 500 ms or slower. The peak bar therefore starts up to half a
+  second after sound begins.
+- A widget redraws only when a value it shows changed by more than the
+  epsilon, or while one of its meters is moving.
+
+## 8. Failure and offline behaviour
+
+| Case | What the user sees |
+|---|---|
+| A provider faults | Its texts show `--`, its meters are empty; other providers' elements on the same widget keep updating |
+| No GPU counters, no audio device | The same, for those elements |
+| No battery | No Battery widget |
+| A volume unplugged | Disk Space rebuilds without it |
+| The volume can't be changed | The provider faults with Windows' message in `provider.log` |
+
+The reason a value is unavailable is logged, not drawn.
+
+## 9. Implementation notes
+
+- Until `layout.toml` (FEAT-0025) the widgets start one under another from
+  the first widget's place, in columns of at most 640 DIPs, scaled by the
+  primary monitor's DPI. A Disk Space that grows later can overlap the widget
+  under it until positions are saved.
+- Debug builds: `ZENITH_DEBUG_FAULT=<panic|error|hang>:<n>[:<kind>]` makes the
+  named provider (default `time`) misbehave for its first n samples;
+  `ZENITH_DEBUG_BATTERY=1` shows the Battery widget on a PC without one;
+  `ZENITH_DEBUG_CLOCKS=n` and `ZENITH_DEBUG_CLOCK_ACCENT=#rrggbb` add clocks.
+  `ZENITH_DEBUG_THRESHOLDS` and `ZENITH_DEBUG_CLOCK_SUFFIX` went with the
+  hand-built clock.
+- Golden images: every widget at 1.0, 1.5 and 2.0, with fixed values and with
+  every value unavailable; the four with thresholds also past warn and past
+  crit. Clock, Calendar and Network have no threshold, so no warn or crit
+  picture.
+- The self-test draws each definition from freshly sampled values and fails
+  if a definition names a key no provider published.
+
+## 10. Open questions
+
+- An unavailable Calendar draws `--` in all 42 cells. Readable, not pretty.
+- Thousands separators in figures are not built.

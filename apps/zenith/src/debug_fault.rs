@@ -1,6 +1,7 @@
 //! Debug builds only: `ZENITH_DEBUG_FAULT=panic:N`, `error:N` or `hang:N`
-//! makes the clock's time provider misbehave for its first N samples and
-//! then recover, to see fault isolation (DESIGN §3) in the running app.
+//! makes the time provider misbehave for its first N samples and then
+//! recover, to see fault isolation (DESIGN §3) in the running app. A third
+//! part names another provider: `error:5:cpu`.
 
 use std::time::{Duration, SystemTime};
 
@@ -15,17 +16,22 @@ struct Faulty {
 
 /// `provider`, or a faulty wrapper round it when the variable is set.
 pub fn wrap(provider: Box<dyn Provider>) -> Box<dyn Provider> {
-    let Some((how, n)) = std::env::var("ZENITH_DEBUG_FAULT")
-        .ok()
-        .and_then(|v| {
-            v.split_once(':')
-                .map(|(h, n)| (h.to_string(), n.parse().ok()))
-        })
-        .and_then(|(h, n)| Some((h, n?)))
-    else {
+    let Ok(asked) = std::env::var("ZENITH_DEBUG_FAULT") else {
         return provider;
     };
-    tracing::warn!(target: "provider", "debug: the time provider will {how} for {n} samples");
+    let mut parts = asked.split(':');
+    let (Some(how), Some(Ok(n))) = (parts.next(), parts.next().map(str::parse)) else {
+        return provider;
+    };
+    if parts.next().unwrap_or("time") != provider.kind() {
+        return provider;
+    }
+    let how = how.to_string();
+    tracing::warn!(
+        target: "provider",
+        "debug: the {} provider will {how} for {n} samples",
+        provider.kind()
+    );
     Box::new(Faulty {
         inner: provider,
         how,
@@ -46,14 +52,12 @@ impl Provider for Faulty {
         }
         self.left -= 1;
         match self.how.as_str() {
-            "panic" => panic!("debug: the time provider panicking on purpose"),
+            "panic" => panic!("debug: a provider panicking on purpose"),
             "hang" => {
                 std::thread::sleep(Duration::from_secs(4));
                 self.inner.sample(ctx)
             }
-            _ => Err(ProviderError(
-                "debug: the time provider failing on purpose".into(),
-            )),
+            _ => Err(ProviderError("debug: a provider failing on purpose".into())),
         }
     }
     /// A hang must run on the pool, where it can be abandoned.
@@ -62,6 +66,9 @@ impl Provider for Faulty {
     }
     fn next_due(&self, now: SystemTime, interval: Duration) -> Option<Duration> {
         self.inner.next_due(now, interval)
+    }
+    fn event_driven(&self) -> bool {
+        self.inner.event_driven()
     }
     fn timeout(&self) -> Duration {
         Duration::from_secs(2)

@@ -1,0 +1,279 @@
+//! A widget on the desktop, drawn from its definition (DESIGN §4.5,
+//! docs/specs/widgets.md): `zenith-render` says what it is made of and
+//! draws it, the bus holds the values it shows, `zenith-platform-win` puts
+//! it in a window. It redraws when the bus says a value changed, and runs
+//! the frame clock only while one of its meters is moving (DESIGN §13.4).
+//! It has no timer of its own.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Instant;
+
+use zenith_core::bus::Bus;
+use zenith_core::clock::TimeFormat;
+use zenith_core::config::{AccentMode, Appearance, Rgb};
+use zenith_core::fonts::UserFonts;
+use zenith_core::format::Locale;
+use zenith_core::snap::{Rect, SnapSettings, snap};
+use zenith_core::value::Value;
+use zenith_platform_win::appearance;
+use zenith_platform_win::system;
+use zenith_platform_win::widget::{Frame, PxRect, Tick, WidgetContent};
+use zenith_render::{ClockEvent, Definition, Fonts, FrameClock, Scene, Theme, Token};
+
+/// DESIGN §13.4.
+const FRAMES_PER_SECOND: u32 = 60;
+
+pub struct DefinitionWidget {
+    bus: Arc<Bus>,
+    /// One set of loaded fonts for every widget.
+    fonts: Rc<RefCell<Fonts>>,
+    user_fonts: UserFonts,
+    definition: Definition,
+    /// The text the definition was last shaped by, if it follows one.
+    shaped: Option<Arc<str>>,
+    scene: Scene,
+    appearance: Appearance,
+    /// This instance's own accent, if it has one (DESIGN §4.5).
+    accent: Option<Rgb>,
+    theme: Theme,
+    locale: Locale,
+    /// The user's setting and Windows' "Animation effects", both on.
+    animations: bool,
+    /// What the scene's time and the frame clock's are counted from.
+    started: Instant,
+    clock: FrameClock,
+    snap: SnapSettings,
+}
+
+impl DefinitionWidget {
+    /// Loads the fonts the definition's texts use here, before the window
+    /// exists, so no frame waits for Windows' font cache.
+    pub fn new(
+        definition: Definition,
+        bus: Arc<Bus>,
+        fonts: Rc<RefCell<Fonts>>,
+        appearance: Appearance,
+        user_fonts: &UserFonts,
+        accent: Option<Rgb>,
+    ) -> Self {
+        let began = Instant::now();
+        let scene = Scene::new(definition.root.clone(), &mut fonts.borrow_mut(), user_fonts);
+        tracing::info!(
+            target: "perf",
+            "{} built in {} ms",
+            definition.widget.id,
+            began.elapsed().as_millis()
+        );
+        Self {
+            bus,
+            fonts,
+            user_fonts: user_fonts.clone(),
+            definition,
+            shaped: None,
+            scene,
+            appearance,
+            accent,
+            theme: instance_theme(&appearance, accent),
+            locale: windows_locale(),
+            animations: appearance.animations && system::animations_enabled(),
+            started: Instant::now(),
+            clock: FrameClock::new(FRAMES_PER_SECOND),
+            // `[snap]` in config.toml once the config model exists (M1).
+            snap: SnapSettings::default(),
+        }
+    }
+
+    /// For a definition that follows a value (Disk Space and its volumes):
+    /// builds it again when that value's text is another.
+    fn reshape(&mut self) {
+        let Some(shape) = self.definition.shape else {
+            return;
+        };
+        let Some(Value::Text(text)) = self.bus.get(shape.key) else {
+            return;
+        };
+        if self.shaped.as_ref() == Some(&text) {
+            return;
+        }
+        self.definition = (shape.build)(&text);
+        self.scene = Scene::new(
+            self.definition.root.clone(),
+            &mut self.fonts.borrow_mut(),
+            &self.user_fonts,
+        );
+        tracing::info!(target: "activity", "{} is now \"{text}\"", shape.key);
+        self.shaped = Some(text);
+    }
+}
+
+/// The global theme (DESIGN §4.4): Zenith Nova with the user's accent, the
+/// fixed one or Windows'.
+pub(crate) fn global_theme(appearance: &Appearance) -> Theme {
+    let Rgb(r, g, b) = appearance.accent;
+    let (r, g, b) = match appearance.accent_mode {
+        AccentMode::Fixed => (r, g, b),
+        AccentMode::Windows => appearance::accent_color().unwrap_or_else(|| {
+            tracing::warn!(
+                target: "render",
+                "Windows gave no accent colour; using the fixed accent"
+            );
+            (r, g, b)
+        }),
+    };
+    Theme::nova().with_accent(r, g, b)
+}
+
+/// The theme one instance is drawn in: its own accent over the global
+/// theme's (DESIGN §4.4, widget override), whatever the accent mode.
+fn instance_theme(appearance: &Appearance, accent: Option<Rgb>) -> Theme {
+    match accent {
+        Some(Rgb(r, g, b)) => Theme::nova().with_accent(r, g, b),
+        None => global_theme(appearance),
+    }
+}
+
+/// Windows' time format, or 24-hour time if Windows doesn't answer.
+pub fn windows_time_format() -> TimeFormat {
+    match system::time_format() {
+        Some((pattern, am, pm)) => TimeFormat::new(&pattern, &am, &pm),
+        None => {
+            tracing::warn!(target: "render", "Windows gave no time format; showing 24-hour time");
+            TimeFormat::fallback()
+        }
+    }
+}
+
+/// How Windows writes times and short dates.
+pub(crate) fn windows_locale() -> Locale {
+    Locale {
+        time: windows_time_format(),
+        short_date: system::short_date_format().unwrap_or_else(|| Locale::fallback().short_date),
+    }
+}
+
+impl WidgetContent for DefinitionWidget {
+    fn tick(&mut self, dpi: u32, redraw: bool) -> Tick<'_> {
+        let began = self.started.elapsed();
+        self.reshape();
+        let scale = dpi as f32 / 96.0;
+        let bus = &self.bus;
+        let values = |key: &str| bus.get(key);
+        let (width, height) = self.definition.size;
+        let drawn = self.scene.render(
+            &mut self.fonts.borrow_mut(),
+            &zenith_render::Frame {
+                theme: &self.theme,
+                locale: &self.locale,
+                values: &values,
+                scale,
+                background: self.theme.color(Token::Bg),
+                radius: self.definition.radius,
+                now: began,
+                animations: self.animations,
+            },
+            (width * scale).round() as u32,
+            (height * scale).round() as u32,
+        );
+        let Some(drawn) = drawn else {
+            return Tick {
+                frame: None,
+                next: None,
+            };
+        };
+        let (next, event) = self
+            .clock
+            .drawn(began, self.started.elapsed(), drawn.animating);
+        if let Some(ClockEvent::Stopped { frames, ran }) = event {
+            tracing::debug!(
+                target: "perf",
+                "{}: frame clock stopped after {frames} frames in {} ms",
+                self.definition.widget.id,
+                ran.as_millis()
+            );
+        }
+        Tick {
+            frame: (redraw || drawn.changed.is_some()).then(|| Frame {
+                width: drawn.pixmap.width(),
+                height: drawn.pixmap.height(),
+                rgba: drawn.pixmap.data(),
+            }),
+            next,
+        }
+    }
+
+    fn snap(&mut self, proposed: PxRect, work_area: PxRect, others: &[PxRect], dpi: u32) -> PxRect {
+        let r = |p: PxRect| Rect {
+            left: p.left,
+            top: p.top,
+            right: p.right,
+            bottom: p.bottom,
+        };
+        let others: Vec<Rect> = others.iter().map(|&o| r(o)).collect();
+        let to = snap(
+            r(proposed),
+            r(work_area),
+            &others,
+            &self.snap,
+            f64::from(dpi) / 96.0,
+        );
+        PxRect {
+            left: to.left,
+            top: to.top,
+            right: to.right,
+            bottom: to.bottom,
+        }
+    }
+
+    fn locale_changed(&mut self) {
+        self.locale = windows_locale();
+        tracing::info!(target: "activity", "Windows' time or date format changed");
+    }
+
+    fn colors_changed(&mut self) {
+        let theme = instance_theme(&self.appearance, self.accent);
+        if theme != self.theme {
+            // The scene draws its static layer again for a new theme.
+            self.theme = theme;
+            tracing::info!(target: "activity", "Windows' accent colour changed; widget redrawn");
+        }
+    }
+
+    fn animations_changed(&mut self) {
+        let animations = self.appearance.animations && system::animations_enabled();
+        if animations != self.animations {
+            self.animations = animations;
+            tracing::info!(
+                target: "activity",
+                "animations are {}", if animations { "on" } else { "off" }
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zenith_core::fonts::{EmojiStyle, FontId, Role};
+    use zenith_render::Fonts;
+
+    /// With the fonts Windows has, as the host loads them.
+    #[test]
+    fn arabic_after_latin_text_has_glyphs_in_every_role() {
+        for role in [Role::WidgetDisplay, Role::WidgetText, Role::WidgetMono] {
+            let mut fonts = Fonts::new(
+                Box::new(zenith_platform_win::fonts::family_files),
+                EmojiStyle::default(),
+            );
+            let face = fonts.face(&FontId::Default, role);
+            // "Fajr" in Arabic, a Hebrew letter and a Cyrillic one.
+            let line = fonts.line(
+                &face,
+                "Fajr \u{0627}\u{0644}\u{0641}\u{062C}\u{0631} \u{05D0} \u{0416}",
+                24.0,
+                false,
+            );
+            assert_eq!(line.missing_glyphs(), 0, "{role:?}");
+        }
+    }
+}

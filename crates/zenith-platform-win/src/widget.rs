@@ -45,10 +45,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, TPM_RETURNCMD,
     TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx,
     UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS, WM_APP, WM_DESTROY, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_MOUSEMOVE, WM_MOVING, WM_NCHITTEST, WM_NCRBUTTONUP, WM_NULL,
-    WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER,
-    WM_WINDOWPOSCHANGING, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    WM_DPICHANGED, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVING, WM_NCHITTEST,
+    WM_NCLBUTTONDOWN, WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{GUID, PCWSTR, Result, w};
 
@@ -137,6 +137,12 @@ pub enum WidgetEvent {
     ZOrder(ZOrder),
     /// Shown or hidden from outside (the tray, a second launch).
     Visible(bool),
+    /// The left button was pressed and let go on the widget without
+    /// dragging it.
+    Clicked,
+    /// The wheel was turned over the widget: 120 to a notch, away from the
+    /// user positive.
+    Scrolled(i32),
 }
 
 /// What the control window reports: things that belong to no one widget.
@@ -301,6 +307,8 @@ struct Widget {
     locked: Cell<bool>,
     click_through: Cell<bool>,
     visible: Cell<bool>,
+    /// The press now held has moved the widget.
+    dragged: Cell<bool>,
     inner: RefCell<Inner>,
 }
 
@@ -427,6 +435,7 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
         locked: Cell::new(options.locked),
         click_through: Cell::new(options.click_through),
         visible: Cell::new(true),
+        dragged: Cell::new(false),
         inner: RefCell::new(Inner {
             content,
             surface: None,
@@ -992,7 +1001,31 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             bring_onto_a_monitor(widget);
             LRESULT(0)
         }
+        WM_NCLBUTTONDOWN => {
+            // Unlocked, the whole widget is its caption: Windows runs the
+            // drag inside this call and returns once the button is up. A
+            // press that never moved the widget was a click.
+            widget.dragged.set(false);
+            // SAFETY: the default handler, which drags the window.
+            let result = unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+            if !widget.dragged.get() {
+                emit(widget, WidgetEvent::Clicked);
+            }
+            result
+        }
+        // Locked, the widget is client area and gets the button itself.
+        WM_LBUTTONUP => {
+            emit(widget, WidgetEvent::Clicked);
+            LRESULT(0)
+        }
+        WM_MOUSEWHEEL => {
+            // The high word of wParam, signed.
+            let delta = i32::from((wparam.0 >> 16) as u16 as i16);
+            emit(widget, WidgetEvent::Scrolled(delta));
+            LRESULT(0)
+        }
         WM_MOVING => {
+            widget.dragged.set(true);
             // SAFETY: lParam is the proposed window RECT for this message.
             let proposed = unsafe { &mut *(lparam.0 as *mut RECT) };
             // A widget never has the keyboard focus, so read Alt itself.

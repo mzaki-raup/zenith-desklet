@@ -6,13 +6,14 @@ use std::time::Duration;
 use windows::Wdk::System::SystemServices::RtlGetVersion;
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::Globalization::{
-    GetLocaleInfoEx, LOCALE_S1159, LOCALE_S2359, LOCALE_SSHORTDATE, LOCALE_STIMEFORMAT,
+    GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_S1159, LOCALE_S2359, LOCALE_SSHORTDATE,
+    LOCALE_STIMEFORMAT,
 };
 use windows::Win32::System::SystemInformation::{GetSystemTimeAsFileTime, OSVERSIONINFOW};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
 use windows::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
@@ -87,6 +88,22 @@ pub fn time_format() -> Option<(String, String, String)> {
 /// (`d/M/yyyy`, `yyyy-MM-dd`, ...). `None` if Windows doesn't answer.
 pub fn short_date_format() -> Option<String> {
     locale_info(LOCALE_SSHORTDATE)
+}
+
+/// The day the user's region settings start a week on: 0 for Monday to 6
+/// for Sunday. Monday if Windows doesn't answer.
+pub fn first_day_of_week() -> u32 {
+    locale_info(LOCALE_IFIRSTDAYOFWEEK)
+        .and_then(|day| day.trim().parse().ok())
+        .filter(|day| *day < 7)
+        .unwrap_or(0)
+}
+
+/// The DPI of the primary monitor: what a widget is sized by before it has
+/// a window on a monitor of its own.
+pub fn system_dpi() -> u32 {
+    // SAFETY: no arguments; returns a number.
+    unsafe { GetDpiForSystem() }.max(96)
 }
 
 /// Windows' "Animation effects" setting (Settings, Accessibility, Visual
@@ -170,6 +187,12 @@ mod tests {
         // UTC-12:00 to UTC+14:00 are the extremes in use.
         let offset = utc_offset_minutes();
         assert!((-12 * 60..=14 * 60).contains(&offset), "{offset}");
+    }
+
+    #[test]
+    fn a_week_starts_on_a_day_of_the_week_and_the_dpi_is_at_least_100_percent() {
+        assert!(first_day_of_week() < 7);
+        assert!(system_dpi() >= 96);
     }
 
     #[test]

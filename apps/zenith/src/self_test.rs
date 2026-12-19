@@ -77,12 +77,12 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
         }
     })
     .is_some();
-    ok &= check("system providers", || {
+    let sampled = check("system providers", || {
         // Twice, a second apart: rates (cpu, disk I/O, network) need two
         // readings. Hardware this PC lacks must come back as Unavailable.
         use zenith_core::provider::SampleCtx;
         use zenith_core::value::Value;
-        let mut sources = crate::providers::system();
+        let mut sources = crate::providers::system(&Default::default());
         let mut seen = std::collections::BTreeMap::new();
         for pass in 0..2 {
             if pass == 1 {
@@ -116,32 +116,70 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
             sources.len(),
             if lacking.is_empty() { "none".to_owned() } else { lacking.join(", ") }
         );
-        Ok(())
-    })
-    .is_some();
-    ok &= check("clock widget", || {
-        // Rendered off-screen, as the host would, in Windows' time format.
-        let format = crate::clock_widget::windows_time_format();
+        Ok(seen)
+    });
+    ok &= sampled.is_some();
+    ok &= check("built-in widgets", || {
+        // Each one drawn off-screen from what the providers just gave, as
+        // the host would. A key no provider published would stay "--" for
+        // ever, so it fails.
+        use zenith_core::value::Value;
+        let Some(seen) = &sampled else {
+            return Err("the providers gave nothing to draw".into());
+        };
         let mut fonts = zenith_render::Fonts::bundled();
-        let face = fonts.face(
-            &zenith_core::fonts::FontId::Default,
-            zenith_core::fonts::Role::WidgetDisplay,
-        );
         let theme = zenith_render::Theme::nova();
-        let mut clock =
-            zenith_render::ClockRenderer::new(&mut fonts, &theme, 1.0, &format.widest(), &face);
-        let frame = clock.render(
-            &mut fonts,
-            &theme,
-            &format.format(12, 34, 56),
-            zenith_render::Token::Accent,
-        );
-        let inked = frame.pixels().iter().filter(|p| p.alpha() > 200).count();
-        if inked > 100 {
-            Ok(())
-        } else {
-            Err(format!("the clock drew only {inked} opaque pixels"))
+        let locale = crate::definition_widget::windows_locale();
+        let volume = crate::providers::system_volume().to_string();
+        for definition in zenith_render::widgets::built_in() {
+            let definition = match definition.shape {
+                Some(shape) => (shape.build)(&volume),
+                None => definition,
+            };
+            let id = definition.widget.id.clone();
+            if let Some(key) = definition
+                .root
+                .keys()
+                .iter()
+                .find(|k| !seen.contains_key(*k))
+            {
+                return Err(format!("{id} shows {key}, which no provider published"));
+            }
+            let mut scene = zenith_render::Scene::new(
+                definition.root,
+                &mut fonts,
+                &zenith_core::fonts::UserFonts::default(),
+            );
+            let values = |key: &str| -> Option<Value> { seen.get(key).cloned() };
+            let (width, height) = definition.size;
+            let drawn = scene
+                .render(
+                    &mut fonts,
+                    &zenith_render::Frame {
+                        theme: &theme,
+                        locale: &locale,
+                        values: &values,
+                        scale: 1.0,
+                        background: theme.color(zenith_render::Token::Bg),
+                        radius: definition.radius,
+                        now: Duration::ZERO,
+                        animations: false,
+                    },
+                    width as u32,
+                    height as u32,
+                )
+                .ok_or_else(|| format!("{id} could not be drawn"))?;
+            let inked = drawn
+                .pixmap
+                .pixels()
+                .iter()
+                .filter(|p| p.alpha() > 200)
+                .count();
+            if inked < 100 {
+                return Err(format!("{id} drew only {inked} opaque pixels"));
+            }
         }
+        Ok(())
     })
     .is_some();
     ok &= check("crash folder", || {

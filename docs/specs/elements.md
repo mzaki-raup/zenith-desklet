@@ -38,7 +38,7 @@ element in place of the clock, to look at them on the desktop
 | `rect` | `[x, y, w, h]`, each a number of DIPs or a `"n%"` of the parent's width (x, w) or height (y, h). Used as written in an absolute group; in a row or column only `w` and `h` are used, in a grid none of it. | from its place to the parent's far edge; a text, its text's size |
 | `bind` | The key whose value it shows | none |
 | `color` | A theme token (§4.4 of DESIGN); never a literal colour | per element |
-| `warn_at`, `crit_at` | The value from which `color` becomes the `warn` / `crit` token. Compared with a percent's 0–1, or a number as it is | none |
+| `warn_at`, `crit_at` | The value from which `color` becomes the `warn` / `crit` token. Compared with a percent's 0–1, or a number as it is. With `crit_at` below `warn_at` the value is a falling one (a battery): at or under each threshold switches | none |
 
 An element is drawn only from its definition, the theme, and the values of
 the keys it binds. It never reads a provider, a file or a setting.
@@ -138,7 +138,7 @@ never a panic.
 | `rate` | Number (bytes per second) | as `bytes`, with `/s` |
 | `duration` | Number (seconds) | `45s`, `12m 05s`, `3h 07m`, `2d 4h` |
 | `time` | Time | Windows' time format, as the clock |
-| `date` | Time | Windows' short date |
+| `date` | Time | Windows' short date. A date pattern may also hold `ddd` / `dddd` and `MMM` / `MMMM`: the day's and the month's name, short or full, in English |
 
 Any other combination, an unknown spec, a missing key or an unavailable value
 is `--`. Thousands separators, month and day names, and long dates arrive with
@@ -259,7 +259,10 @@ this area does not choose files. Nothing is sent anywhere.
 
 ## What is implemented (2026-12-18)
 
-FEAT-0020: §4.1–§4.9. FEAT-0021: §4.10 and §4.11.
+FEAT-0020: §4.1–§4.9. FEAT-0021: §4.10 and §4.11. FEAT-0024 (2026-12-19):
+falling thresholds, day and month names, and `Frame.radius`: a frame drawn
+with a radius has a rounded panel with a `panel_line` frame line instead of
+a filled rectangle.
 
 - FEAT-0021, tested: a value change does not draw the static layer again
   and a new scale, theme, background or size does; only the changed
