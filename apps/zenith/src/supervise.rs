@@ -1,0 +1,308 @@
+//! The supervisor role (DESIGN §11.3): a plain run. It starts `--host`,
+//! watches its process and heartbeat, starts it again after a crash or a
+//! hang, and stops after a crash loop. No window, no tray, no providers;
+//! it reads only `[recovery]` and `start_delay` from `config.toml`. It logs
+//! under `supervisor`, which the host never writes; the only lines it adds
+//! to a file the host also writes are "Zenith started" and "Zenith stopped"
+//! in `activity.log`.
+
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use zenith_core::config;
+use zenith_platform_win::heartbeat::{self, Signal};
+use zenith_platform_win::process::{self, Child};
+use zenith_platform_win::{console, system};
+use zenith_supervisor::{Ended, Event, Host, Outcome, Policy};
+
+/// The environment variable that tells a restarted host how many restarts
+/// came before it, so it can tell the user (DESIGN §11.3).
+pub const RESTARTED_ENV: &str = "ZENITH_RESTARTED";
+
+/// What the heartbeat thread has heard from the host now running.
+struct Heard {
+    last_beat: Instant,
+    clean_exit: bool,
+}
+
+/// The host process, through `zenith-platform-win`.
+struct HostProcess {
+    exe: PathBuf,
+    data_dir: Option<PathBuf>,
+    pipe: String,
+    heard: Arc<Mutex<Heard>>,
+    child: Option<Child>,
+}
+
+impl HostProcess {
+    fn heard(&self) -> std::sync::MutexGuard<'_, Heard> {
+        self.heard.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl Host for HostProcess {
+    fn spawn(&mut self, restart: u32) -> Result<(), String> {
+        *self.heard() = Heard {
+            last_beat: Instant::now(),
+            clean_exit: false,
+        };
+        let mut args: Vec<&OsStr> = vec![OsStr::new("--host")];
+        if let Some(dir) = &self.data_dir {
+            args.extend([OsStr::new("--data-dir"), dir.as_os_str()]);
+        }
+        let restarts = OsString::from(restart.to_string());
+        let mut env = vec![(heartbeat::PIPE_ENV, OsStr::new(&self.pipe))];
+        if restart > 0 {
+            env.push((RESTARTED_ENV, restarts.as_os_str()));
+        }
+        let child = process::spawn_hidden(&self.exe, &args, &env)
+            .map_err(|e| format!("the widgets could not be started: {e}"))?;
+        tracing::info!(target: "supervisor", "host started (process {})", child.id());
+        self.child = Some(child);
+        Ok(())
+    }
+
+    fn wait(&mut self, timeout: Duration) -> Option<u32> {
+        let code = self.child.as_mut()?.wait_timeout(timeout)?;
+        self.child = None;
+        Some(code)
+    }
+
+    fn last_beat(&self) -> Instant {
+        self.heard().last_beat
+    }
+
+    fn said_clean_exit(&self) -> bool {
+        self.heard().clean_exit
+    }
+
+    fn terminate(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            child.terminate();
+        }
+    }
+}
+
+/// Supervises the host until it exits on purpose. `data_dir` is
+/// `--data-dir`, passed on to the host.
+pub fn run(data: &Path, data_dir: Option<&Path>, autostart: bool) -> ExitCode {
+    let config_file = data.join(config::CONFIG_FILE);
+    let loaded = match config::load(&config_file) {
+        Ok(loaded) => loaded,
+        Err(e) => {
+            // The host reports it to the user; the supervisor carries on
+            // with the defaults.
+            tracing::warn!(target: "supervisor", "{e}; using the default [recovery]");
+            config::Loaded::default()
+        }
+    };
+    let r = loaded.recovery;
+    #[allow(unused_mut, reason = "a debug build can make it fast for tests")]
+    let mut policy = Policy::new(
+        r.auto_restart,
+        r.max_restarts,
+        r.crash_window,
+        r.hang_timeout,
+    );
+    #[allow(unused_mut, reason = "a debug build's tests can keep it quiet")]
+    let mut dialog = true;
+    #[cfg(debug_assertions)]
+    if std::env::var_os(crate::debug_test_host::FAST_ENV).is_some() {
+        policy.backoff = [100, 200, 300].map(Duration::from_millis).to_vec();
+        policy.hang_timeout = Duration::from_millis(1500);
+        dialog = false;
+        tracing::warn!(target: "supervisor", "debug: fast backoff, 1.5 s hang timeout, no dialog");
+    }
+    if autostart {
+        let delay = loaded.startup.start_delay;
+        tracing::info!(target: "supervisor", "started by Windows at logon; waiting {} ms first", delay.as_millis());
+        std::thread::sleep(delay);
+    }
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(e) => {
+            return crate::startup::refuse(&format!(
+                "can't find ZenithDesklet.exe's own path: {e}"
+            ));
+        }
+    };
+    let pipe = heartbeat::pipe_name(std::process::id());
+    let heard = Arc::new(Mutex::new(Heard {
+        last_beat: Instant::now(),
+        clean_exit: false,
+    }));
+    let served = heartbeat::Server::create(&pipe).and_then(|server| {
+        let heard = Arc::clone(&heard);
+        server.serve(move |signal| {
+            let mut heard = heard.lock().unwrap_or_else(|e| e.into_inner());
+            match signal {
+                Signal::Beat => heard.last_beat = Instant::now(),
+                Signal::CleanExit => heard.clean_exit = true,
+            }
+        })
+    });
+    if let Err(e) = served {
+        return crate::startup::refuse(&format!("can't open the supervisor's pipe: {e}"));
+    }
+    let mut host = HostProcess {
+        exe,
+        data_dir: data_dir.map(Path::to_path_buf),
+        pipe,
+        heard,
+        child: None,
+    };
+    let reports = Reports {
+        data,
+        app: crate::startup::exe_dir().ok(),
+    };
+    let mut started_at = Instant::now();
+    let outcome = zenith_supervisor::supervise(
+        &mut host,
+        &policy,
+        &mut |wait| std::thread::sleep(wait),
+        &mut |event| match event {
+            Event::Started { restart } => {
+                started_at = Instant::now();
+                if restart > 0 {
+                    tracing::info!(target: "supervisor", "restart {restart}");
+                }
+            }
+            Event::Ended(ended) => {
+                tracing::info!(target: "supervisor", "host ended: {}", describe(ended));
+                if ended != Ended::Clean {
+                    reports.ended(ended, started_at.elapsed());
+                }
+            }
+            Event::Backoff(wait) => {
+                tracing::info!(target: "supervisor", "starting it again in {} ms", wait.as_millis());
+            }
+        },
+    );
+    match outcome {
+        Outcome::Clean => {
+            tracing::info!(target: "supervisor", "the host exited on purpose; the supervisor exits too");
+            ExitCode::SUCCESS
+        }
+        Outcome::NotRestarted(ended) => {
+            tracing::warn!(
+                target: "supervisor",
+                "auto_restart is off: the host is not started again after it {}",
+                describe(ended)
+            );
+            ExitCode::FAILURE
+        }
+        Outcome::CrashLoop { ends } => {
+            let window = policy.crash_window.as_secs();
+            let what = format!(
+                "Crash loop: the widgets ended {ends} times within {window} s, so Zenith stopped starting them."
+            );
+            tracing::error!(target: "supervisor", "{what}");
+            let file = reports.write(
+                &format!("{what}\nThe reports before this one say how each ended."),
+                Duration::ZERO,
+            );
+            if dialog {
+                let place = file.as_deref().map_or_else(
+                    || "the crash folder".to_string(),
+                    |name| format!("crash\\{name}"),
+                );
+                console::show_error(
+                    "Zenith Desklet stopped",
+                    &format!(
+                        "The widgets crashed {ends} times in {} so Zenith stopped starting them. The report is in {place}.",
+                        span(policy.crash_window)
+                    ),
+                );
+            }
+            ExitCode::FAILURE
+        }
+        Outcome::SpawnFailed(e) => crate::startup::refuse(&e),
+    }
+}
+
+/// Where the supervisor's reports go, and what they redact.
+struct Reports<'a> {
+    data: &'a Path,
+    app: Option<PathBuf>,
+}
+
+impl Reports<'_> {
+    /// A report for an end the host could not report itself: a hang or a
+    /// hard crash. A panic's report is the host's own.
+    fn ended(&self, ended: Ended, uptime: Duration) {
+        if ended.reported_by_host() {
+            tracing::info!(target: "supervisor", "the host panicked; its own report is in the crash folder");
+            self.keep_newest();
+            return;
+        }
+        let what = match ended {
+            Ended::Hung => {
+                "Host: hung (no heartbeat for the hang timeout); the supervisor ended it"
+                    .to_string()
+            }
+            Ended::Crashed(code) => {
+                format!("Host: exited with code {code:#010X} without saying it was exiting")
+            }
+            Ended::Clean => return,
+        };
+        self.write(&what, uptime);
+    }
+
+    /// Writes a report saying `what`; its file name, if it was written.
+    fn write(&self, what: &str, uptime: Duration) -> Option<String> {
+        let app = self.app.clone().unwrap_or_default();
+        let result = zenith_log::write_supervisor_report(&zenith_log::SupervisorReport {
+            version: crate::VERSION,
+            windows: &system::windows_version(),
+            what,
+            host_uptime: uptime,
+            crash_dir: &self.data.join("crash"),
+            logs_dir: &self.data.join("logs"),
+            data_dir: self.data,
+            app_dir: &app,
+            offset: system::utc_offset_minutes(),
+        });
+        self.keep_newest();
+        match result {
+            Ok(path) => {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+                tracing::info!(target: "supervisor", "report written: crash\\{}", name.as_deref().unwrap_or("?"));
+                name
+            }
+            Err(e) => {
+                tracing::error!(target: "supervisor", "the report could not be written: {e}");
+                None
+            }
+        }
+    }
+
+    fn keep_newest(&self) {
+        if let Err(e) =
+            zenith_log::keep_newest_reports(&self.data.join("crash"), zenith_log::KEEP_REPORTS)
+        {
+            tracing::warn!(target: "supervisor", "old reports could not be removed: {e}");
+        }
+    }
+}
+
+fn describe(ended: Ended) -> String {
+    match ended {
+        Ended::Clean => "exited on purpose".into(),
+        Ended::Crashed(code) => format!("crashed (exit code {code:#010X})"),
+        Ended::Hung => "hung".into(),
+    }
+}
+
+/// "2 minutes", "90 seconds".
+fn span(d: Duration) -> String {
+    let s = d.as_secs();
+    if s.is_multiple_of(60) && s >= 60 {
+        let m = s / 60;
+        format!("{m} minute{}", if m == 1 { "" } else { "s" })
+    } else {
+        format!("{s} seconds")
+    }
+}

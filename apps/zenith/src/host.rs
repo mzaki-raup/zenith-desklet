@@ -26,6 +26,7 @@ use zenith_render::{Action, Definition, Fonts, widgets};
 
 use zenith_platform_win::appearance::{self, MenuTheme};
 use zenith_platform_win::autostart::{self, RunKey};
+use zenith_platform_win::heartbeat;
 use zenith_platform_win::system;
 use zenith_platform_win::tray::{self, Leftover, Tray};
 use zenith_platform_win::widget::{
@@ -65,6 +66,8 @@ const LAST_GOOD_AFTER: Duration = Duration::from_secs(5 * 60);
 const CARRY_ON_WITHIN_MS: i64 = 2 * 60 * 1000;
 /// How long the saver waits when nothing is due.
 const SAVER_IDLE: Duration = Duration::from_secs(60);
+/// The restart notice is shown at most this often (DESIGN §11.3).
+const RESTART_NOTICE_EVERY_MS: i64 = 10 * 60 * 1000;
 
 /// One widget on the desktop as the host tracks it.
 struct Shown {
@@ -219,6 +222,8 @@ struct HostApp {
     user_fonts: UserFonts,
     snap: SnapSettings,
     start_with_windows: StartWithWindows,
+    /// `session/state.toml`.
+    state_file: PathBuf,
     /// What the Volume widget asks; the `audio` provider does it.
     volume: audio::Control,
     instances: Instances,
@@ -382,6 +387,9 @@ impl App for HostApp {
                 }
             }
             AppEvent::StartWithWindows => self.switch_start_with_windows(),
+            // Written now: Windows may end the process soon after the
+            // windows close.
+            AppEvent::EndSession => mark_clean_exit(&self.state_file),
             // Each widget reported being shown.
             AppEvent::HandedOver => {}
         }
@@ -734,6 +742,25 @@ pub fn run(data: &Path, launch: Launch) -> ExitCode {
         launch.data_dir,
         &mut notices,
     );
+    let state_file = session.join(session::STATE_FILE);
+    let mut state = session::load_state(&state_file);
+    state.clean_exit = false;
+    if let Some(n) = std::env::var_os(crate::supervise::RESTARTED_ENV) {
+        tracing::info!(target: "activity", "started again by the supervisor (restart {})", n.to_string_lossy());
+        let now = unix_ms();
+        let shown_lately = state
+            .restart_notice_ms
+            .is_some_and(|at| (0..RESTART_NOTICE_EVERY_MS).contains(&(now - at)));
+        if !shown_lately {
+            notices.push(
+                "Zenith restarted after a problem. The report is in the crash folder.".into(),
+            );
+            state.restart_notice_ms = Some(now);
+        }
+    }
+    if let Err(e) = session::save_state(&state_file, &state) {
+        tracing::error!(target: "error", "{} was not written: {e}", session::STATE_FILE);
+    }
     let restore = loaded.startup.restore_session;
     let (start, frozen) = if restore {
         load_layout(&layout_file, &last_good, &mut notices)
@@ -814,6 +841,7 @@ pub fn run(data: &Path, launch: Launch) -> ExitCode {
         user_fonts: loaded.fonts,
         snap: loaded.snap,
         start_with_windows,
+        state_file: state_file.clone(),
         volume: audio::Control::default(),
         instances: Instances::default(),
         widgets: BTreeMap::new(),
@@ -830,6 +858,12 @@ pub fn run(data: &Path, launch: Launch) -> ExitCode {
         tracing::error!(target: "error", "the widgets could not start: {e}");
         return ExitCode::FAILURE;
     }
+    // Started by the supervisor: beat to it from the UI thread.
+    match heartbeat::Client::from_env() {
+        Some(Ok(client)) => widget::set_heartbeat(client),
+        Some(Err(e)) => tracing::error!(target: "error", "the supervisor can't be reached: {e}"),
+        None => {}
+    }
     // The app puts the widgets on the desktop as the loop starts.
     widget::run();
     // The loop dropped the app, and with it the tray and the sender, so
@@ -837,6 +871,7 @@ pub fn run(data: &Path, launch: Launch) -> ExitCode {
     if let Some(saver) = saver_thread {
         let _ = saver.join();
     }
+    mark_clean_exit(&state_file);
     tracing::info!(target: "activity", "widgets closed from the tray");
     ExitCode::SUCCESS
 }
@@ -962,6 +997,17 @@ fn restore_values(bus: &Bus, file: &Path) {
             "{} is ignored: {e}",
             session::VALUES_FILE
         ),
+    }
+}
+
+/// Records in `session/state.toml` that the host is exiting on purpose.
+fn mark_clean_exit(file: &Path) {
+    let state = session::State {
+        clean_exit: true,
+        ..session::load_state(file)
+    };
+    if let Err(e) = session::save_state(file, &state) {
+        tracing::error!(target: "error", "{} was not written: {e}", session::STATE_FILE);
     }
 }
 

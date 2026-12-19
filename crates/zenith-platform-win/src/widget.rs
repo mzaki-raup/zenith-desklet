@@ -47,15 +47,17 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SC_MINIMIZE, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow,
     TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA,
-    UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS, WM_APP, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVING,
-    WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST, WM_RBUTTONUP,
-    WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS, WM_APP, WM_CLOSE, WM_DESTROY,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_MOVING, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST,
+    WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER,
+    WM_WINDOWPOSCHANGING, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, Result, w};
 
 use crate::appearance::{self, MenuTheme};
+use crate::heartbeat;
 
 /// A rectangle in physical pixels; `right` and `bottom` are exclusive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,6 +179,8 @@ pub enum AppEvent {
     Theme(MenuTheme),
     /// Start with Windows was clicked in the tray.
     StartWithWindows,
+    /// Windows is logging off or shutting down; the windows close next.
+    EndSession,
 }
 
 /// Who the windows answer to; supplied by the caller. Called on the UI
@@ -361,6 +365,8 @@ thread_local! {
     /// first failure under `render`; later ones are not, so a widget that
     /// can't be shown doesn't fill the log once a second.
     static PRESENTED: Cell<bool> = const { Cell::new(false) };
+    /// The supervisor's pipe, when there is a supervisor ([`set_heartbeat`]).
+    static HEARTBEAT: RefCell<Option<heartbeat::Client>> = const { RefCell::new(None) };
     static PRESENT_FAILED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -437,6 +443,55 @@ pub fn start(app: Box<dyn App>) -> Result<()> {
         DIRTY_TARGET.store(hwnd.0 as usize, Ordering::Release);
     }
     Ok(())
+}
+
+/// Beats to the supervisor through `client` every
+/// [`heartbeat::BEAT_EVERY`] from this thread's control window, so a frozen
+/// message loop is a hang (DESIGN §11.3), and tells it before an exit on
+/// purpose. Call after [`start`].
+pub fn set_heartbeat(mut client: heartbeat::Client) {
+    let hwnd = HWND(CONTROL.get() as *mut _);
+    if hwnd.is_invalid() {
+        return;
+    }
+    if let Err(e) = client.beat() {
+        tracing::error!(target: "supervisor", "the supervisor can't be reached: {e}");
+        return;
+    }
+    HEARTBEAT.set(Some(client));
+    let ms = heartbeat::BEAT_EVERY.as_millis() as u32;
+    // SAFETY: a timer on our own window, on its own thread.
+    unsafe { SetTimer(Some(hwnd), HEARTBEAT_TIMER, ms, None) };
+}
+
+/// The control window's timer that beats.
+const HEARTBEAT_TIMER: usize = 1;
+
+/// Sends a heartbeat, or with `clean_exit` the exit-on-purpose byte, to
+/// the supervisor if there is one. A supervisor
+/// that has gone is logged once and not tried again.
+fn tell_supervisor(clean_exit: bool) {
+    let failed = HEARTBEAT.with_borrow_mut(|client| {
+        let result = client
+            .as_mut()
+            .map(|c| if clean_exit { c.clean_exit() } else { c.beat() });
+        matches!(result, Some(Err(_))).then(|| client.take())
+    });
+    if failed.is_some() {
+        tracing::error!(target: "supervisor", "the supervisor can't be reached any more; no more heartbeats");
+    }
+}
+
+/// Closes every widget and then the control window, which ends the loop.
+fn close_all(control: HWND) {
+    // SAFETY: our own windows, from their own thread; the control window
+    // last.
+    unsafe {
+        for widget in widgets() {
+            let _ = DestroyWindow(widget.hwnd);
+        }
+        let _ = DestroyWindow(control);
+    }
 }
 
 /// Puts one more widget on the desktop, named `key` in everything it
@@ -1010,14 +1065,9 @@ fn run_widget_command(control: HWND, code: usize) {
             widgets().iter().for_each(|w| set_locked(w, false))
         }
         c if c == WidgetCommand::Exit.code() => {
-            // SAFETY: our own windows, from their own thread; the control
-            // window last, which ends the loop.
-            unsafe {
-                for widget in widgets() {
-                    let _ = DestroyWindow(widget.hwnd);
-                }
-                let _ = DestroyWindow(control);
-            }
+            // The supervisor first, so it doesn't start the host again.
+            tell_supervisor(true);
+            close_all(control);
         }
         c if c == WidgetCommand::StartWithWindows.code() => emit_app(AppEvent::StartWithWindows),
         c => {
@@ -1066,6 +1116,25 @@ extern "system" fn control_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
         }
         WM_TIMECHANGE => {
             emit_app(AppEvent::ClockChanged);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == HEARTBEAT_TIMER => {
+            tell_supervisor(false);
+            LRESULT(0)
+        }
+        // Asked to close (`taskkill` without /F, which sends it to a
+        // widget, passed on here): an exit on purpose, as the tray's Exit.
+        WM_CLOSE => {
+            tell_supervisor(true);
+            close_all(hwnd);
+            LRESULT(0)
+        }
+        // Logoff and shutdown are exits on purpose (DESIGN §11.3).
+        WM_QUERYENDSESSION => LRESULT(1),
+        WM_ENDSESSION if wparam.0 != 0 => {
+            tell_supervisor(true);
+            emit_app(AppEvent::EndSession);
+            close_all(hwnd);
             LRESULT(0)
         }
         WM_POWERBROADCAST => {
@@ -1242,6 +1311,15 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_SYSCOMMAND if (wparam.0 & 0xFFF0) == SC_MINIMIZE as usize => LRESULT(0),
+        // A close asked of one widget closes Zenith, cleanly: the control
+        // window does it (left to the default, the widget would vanish
+        // unsaved).
+        WM_CLOSE => {
+            let control = HWND(CONTROL.get() as *mut _);
+            // SAFETY: a message with no pointers, to our own window.
+            let _ = unsafe { PostMessageW(Some(control), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+            LRESULT(0)
+        }
         WM_NCHITTEST => LRESULT(if widget.locked.get() {
             HTCLIENT
         } else {

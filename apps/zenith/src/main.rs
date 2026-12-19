@@ -12,16 +12,19 @@ mod debug_elements;
 mod debug_fault;
 #[cfg(debug_assertions)]
 mod debug_providers;
+#[cfg(debug_assertions)]
+mod debug_test_host;
 mod definition_widget;
 mod host;
 mod providers;
 mod self_test;
 mod startup;
+mod supervise;
 
 use std::process::ExitCode;
 
 use cli::Mode;
-use zenith_platform_win::{console, instance};
+use zenith_platform_win::{console, heartbeat, instance};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -49,19 +52,43 @@ fn main() -> ExitCode {
             console::attach_parent_console();
             self_test::run(args.data_dir.as_deref())
         }
-        Mode::Host => {
-            // Claimed before logging starts, so a second copy never writes
-            // to the first one's logs; held until the host returns.
-            let _instance = match instance::SingleInstance::claim(instance::MUTEX_NAME) {
+        Mode::Supervisor => {
+            // The supervisor holds the mutex for the host it starts.
+            let _instance = match claim() {
                 Ok(Some(guard)) => guard,
-                Ok(None) => {
-                    instance::hand_over();
-                    return ExitCode::SUCCESS;
-                }
-                Err(e) => return startup::refuse(&format!("can't check for a running copy: {e}")),
+                Ok(None) => return ExitCode::SUCCESS,
+                Err(code) => return code,
             };
             match startup::start(args.data_dir.as_deref()) {
                 Ok(started) => {
+                    let code =
+                        supervise::run(&started.data, args.data_dir.as_deref(), args.autostart);
+                    started.finish();
+                    code
+                }
+                Err(message) => startup::refuse(&message),
+            }
+        }
+        Mode::Host => {
+            // A host the supervisor started runs under its mutex; one
+            // started by hand claims it, or hands over to the copy running.
+            let _instance = if std::env::var_os(heartbeat::PIPE_ENV).is_some() {
+                None
+            } else {
+                match claim() {
+                    Ok(Some(guard)) => Some(guard),
+                    Ok(None) => return ExitCode::SUCCESS,
+                    Err(code) => return code,
+                }
+            };
+            match startup::start(args.data_dir.as_deref()) {
+                Ok(started) => {
+                    #[cfg(debug_assertions)]
+                    if let Some(step) = debug_test_host::step() {
+                        let code = debug_test_host::run(&step);
+                        started.finish();
+                        return code;
+                    }
                     let launch = host::Launch {
                         autostart: args.autostart,
                         data_dir: args.data_dir.is_some().then(|| started.data.clone()),
@@ -78,5 +105,25 @@ fn main() -> ExitCode {
             Ok(_started) => panic!("forced by --debug-panic to check the crash report"),
             Err(message) => startup::refuse(&message),
         },
+    }
+}
+
+/// Claims the single-instance mutex before logging starts, so a second copy
+/// never writes to the first one's logs. `Ok(None)` when another copy has
+/// it: that copy was told to show its widgets.
+fn claim() -> Result<Option<instance::SingleInstance>, ExitCode> {
+    #[cfg(debug_assertions)]
+    let name = debug_test_host::mutex_name();
+    #[cfg(not(debug_assertions))]
+    let name = instance::MUTEX_NAME.to_string();
+    match instance::SingleInstance::claim(&name) {
+        Ok(Some(guard)) => Ok(Some(guard)),
+        Ok(None) => {
+            instance::hand_over();
+            Ok(None)
+        }
+        Err(e) => Err(startup::refuse(&format!(
+            "can't check for a running copy: {e}"
+        ))),
     }
 }

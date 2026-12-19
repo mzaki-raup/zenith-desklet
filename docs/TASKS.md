@@ -623,19 +623,29 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - Known limit: a copy started by hand during the start delay finds no window to hand over to and exits.
 
 ### FEAT-0028 · The supervisor
-- **State:** Pending · **Spec:** docs/DESIGN.md §11.3, §3 · **Milestone:** M1
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §11.3, §3 · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0022
-- [ ] The `zenith-supervisor` crate joins the workspace (DESIGN §15); a plain run is the supervisor, which holds `Local\ZenithDesklet` and spawns `--host` with `CREATE_NO_WINDOW`; a hand-started `--host` while a supervisor runs hands over instead of adding a second tray icon
-- [ ] Heartbeat from the host's UI thread every 5 s over a named pipe that rejects remote clients; no heartbeat for `hang_timeout` = hang: terminate, report, restart
-- [ ] Crash restart with backoff 1 s, 2 s, 5 s, 10 s, 30 s; after `max_restarts` within `crash_window` the supervisor stops, writes a report naming the loop, and exits (owner, 2026-12-16; safe mode is M3)
-- [ ] Clean exit: tray Exit tells the supervisor first; `WM_CLOSE`, `WM_QUERYENDSESSION` and `WM_ENDSESSION` exit cleanly and write `clean_exit` to `session/state.toml`
-- [ ] The restarted host shows the restart notice (at most one per 10 minutes); crash reports from both processes, newest 20 kept
-- [ ] `scripts/perf-smoke.ps1` measures the supervisor process on its own against < 3 MB (moved from FEAT-0015)
-- [ ] Test: a test host that panics, hangs or exits on command: restart, backoff, hang detection, stop after the crash loop, clean exit
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] The `zenith-supervisor` crate joins the workspace (DESIGN §15); a plain run is the supervisor, which holds `Local\ZenithDesklet` and spawns `--host` with `CREATE_NO_WINDOW`; a hand-started `--host` while a supervisor runs hands over instead of adding a second tray icon
+- [x] Heartbeat from the host's UI thread every 5 s over a named pipe that rejects remote clients; no heartbeat for `hang_timeout` = hang: terminate, report, restart
+- [x] Crash restart with backoff 1 s, 2 s, 5 s, 10 s, 30 s; after `max_restarts` within `crash_window` the supervisor stops, writes a report naming the loop, and exits (owner, 2026-12-16; safe mode is M3)
+- [x] Clean exit: tray Exit tells the supervisor first; `WM_CLOSE`, `WM_QUERYENDSESSION` and `WM_ENDSESSION` exit cleanly and write `clean_exit` to `session/state.toml`
+- [x] The restarted host shows the restart notice (at most one per 10 minutes); crash reports from both processes, newest 20 kept
+- [x] `scripts/perf-smoke.ps1` measures the supervisor process on its own against < 3 MB (moved from FEAT-0015)
+- [x] Test: a test host that panics, hangs or exits on command: restart, backoff, hang detection, stop after the crash loop, clean exit
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — kill the host at random points: widgets back in under 2 s with the same layout; a hang restarts; tray Exit ends both processes; supervisor under 3 MB measured on its own; a real logoff checked by the owner or noted as not made
-- [ ] Docs: DESIGN §3, §11.3 · ADR (process and pipe) · build-and-run.md · CHANGELOG · CHECKLIST · GOTCHAS
+- [x] Docs: DESIGN §3, §11.3 · ADR (process and pipe) · build-and-run.md · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:**
+  - 2026-12-19, release build, `tmp-data`: a killed host was replaced and its first widget drawn in 1112–1134 ms with `layout.toml` unchanged. A second kill within the crash window waits the 2 s backoff, so its widgets were back in 2229 ms: by design, past the 2 s of the App box.
+  - A host frozen with `NtSuspendProcess` was ended and replaced after 28.9 s (`hang_timeout` 30 s from its last beat) and a report written.
+  - Two kills and a hang inside two minutes stopped the supervisor: a report naming the loop, then the message box, whose text was read from its window ("The widgets crashed 3 times in 2 minutes so Zenith stopped starting them. The report is in crash\2026-12-19-200048-2.txt.").
+  - A hand-started `--host` handed over and exited (code 0), leaving one host. Tray Exit and `taskkill` without `/F` each ended both processes with code 0 and `clean_exit = true`.
+  - Supervisor idle: 0 ms of CPU in 20 s, 1.79 MB private; perf-smoke 1.76 MB against 3 MB, host 13.4 MB, CPU 0.17 %, first present 48 ms.
+  - Reports are redacted (no `D:\WORKSPACES` left, `<data>` in its place).
+  - Integration tests (`apps/zenith/tests/supervisor.rs`) run the real exe with the debug test host: clean exit, crash and restart, hang, panic (the host's report only), crash loop.
+  - Not checked: a real logoff or shutdown (`WM_ENDSESSION`), left for the owner; the restart notice was written (`session/state.toml`, the activity log), but not seen on screen.
+  - Found on the way: before this, `WM_CLOSE` to a widget (Alt+F4 on a focused widget, `taskkill`) destroyed that widget alone and unsaved. It now closes Zenith cleanly.
 
 ### FEAT-0029 · Logging for the categories in use: provider and animation
 - **State:** Pending · **Spec:** docs/DESIGN.md §12.1 · **Milestone:** M1

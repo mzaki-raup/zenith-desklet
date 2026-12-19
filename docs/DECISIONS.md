@@ -942,3 +942,66 @@ needs elevation was not tried.
   to and exits.
 - Tests load a private hive from a file (`RegLoadAppKey`) and never open the
   real `Run` key.
+
+## ADR-030 · The supervisor: one exe, a hidden child, a one-way heartbeat pipe
+
+**Status:** Accepted 2026-12-19 · **Milestone:** M1 · **Date:** 2026-12-19
+
+**Context.** FEAT-0028 builds the supervisor ADR-002 and ADR-011 describe.
+The ledger asked for the process and pipe design to be recorded. The owner
+answered on 2026-12-16 that a crash loop stops the supervisor in M1 (safe
+mode is M3), and on 2026-12-19 that the user then sees one message box.
+
+**Options for the heartbeat.**
+
+| Option | For | Against |
+|---|---|---|
+| **A named pipe the supervisor serves; the host writes one byte per beat** | Local only (`PIPE_REJECT_REMOTE_CLIENTS`); default security lets only this user, SYSTEM and administrators write; the host's end is a plain file write; the supervisor reads on one blocking thread | A thread in the supervisor |
+| A shared-memory counter the supervisor reads | No thread | Polling to read it; a section object and its name to secure |
+| Window messages to a hidden supervisor window | Familiar | The supervisor would need a window and a message loop, which DESIGN keeps out of it |
+
+**Decision.**
+
+- A plain run is the supervisor. It claims `Local\ZenithDesklet`, reads
+  `[recovery]` and `start_delay`, and starts `ZenithDesklet.exe --host`
+  (plus `--data-dir` when it was given) through
+  `zenith-platform-win::process::spawn_hidden`, with `CREATE_NO_WINDOW`.
+- Pipe `\\.\pipe\ZenithDesklet.Supervisor.<supervisor pid>`, inbound, one
+  instance, `FILE_FLAG_FIRST_PIPE_INSTANCE`. Its name reaches the host in
+  `ZENITH_SUPERVISOR_PIPE`. A host with that variable doesn't claim the
+  mutex. A host started by hand claims it, or hands over to the running
+  copy's widgets.
+- The host's UI thread writes `H` every 5 s from a timer on the control
+  window, so a frozen message loop is a hang. It writes `X` before an exit
+  on purpose: tray Exit, or `WM_ENDSESSION` at logoff and shutdown.
+- The supervisor waits on the process handle until the next heartbeat is
+  due: no polling. An exit after `X` is clean, and the supervisor exits too.
+  Any other exit (code 0 included) is a crash. No heartbeat for
+  `hang_timeout` is a hang: the host is terminated.
+- A crash or hang restarts the host after 1, 2, 5, 10, 30 s (the last
+  repeats). `max_restarts` ends within `crash_window` (default 3 in 2
+  minutes, hangs included) stops it. The supervisor then writes a report
+  naming the loop, shows one message box saying where the report is, and
+  exits.
+- A restarted host gets `ZENITH_RESTARTED=<n>` and shows "Zenith restarted
+  after a problem" at most once per 10 minutes, tracked in
+  `session/state.toml` with `clean_exit`.
+- The supervisor writes a report for a hang or a hard crash. A panic (exit
+  code 101) has the host's own report, so the supervisor writes none. The
+  newest 20 reports are kept.
+- `--autostart` makes the supervisor wait `start_delay` before the first
+  start. Restarts never wait it.
+- The decisions live in `zenith-supervisor`, which has no Windows code; the
+  process and the pipe are behind its `Host` trait.
+
+**Consequences.**
+
+- The supervisor and the host write different log files, except the two
+  "Zenith started" and "Zenith stopped" lines in `activity.log`.
+- A debug build has a test host (`ZENITH_DEBUG_HOST`) and a fast,
+  dialog-free supervisor for tests (`ZENITH_DEBUG_SUPERVISOR_FAST`,
+  `ZENITH_DEBUG_MUTEX`). The integration tests run the real exe with these
+  and never open a window.
+- Not built: minidumps (`write_minidump` is read and not acted on yet), safe
+  mode (M3), "View report" in the notice (a notification can't carry a
+  button yet).

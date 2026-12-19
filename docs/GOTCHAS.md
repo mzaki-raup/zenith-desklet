@@ -49,6 +49,7 @@ OmniToaster file or id, that is where it was learned.
 ## Windows Environment and Build
 - **Paging file exhaustion.** `cargo test --workspace` can fail with "the paging file is too small" (os error 1455), then "found invalid metadata files" on every later run. Delete `target/debug` and use `-j 4`.
 - **`LNK1140: limit exceeded for program database`.** Usually a full disk or an oversized PDB, not code. Check free space first; delete `target/debug/incremental`. Don't set `CARGO_PROFILE_DEV_DEBUG=0` on the command line — it changes every fingerprint and rebuilds everything.
+- **PowerShell variables ignore case, parameters included.** In `perf-smoke.ps1`, `$supervisorMb = ...` overwrote the `-SupervisorMB` budget parameter, so the supervisor was always "within its budget" of itself. Give a measured value a name no parameter has.
 - **Release build fails with "Access is denied".** A running exe keeps its own file locked. `Stop-Process -Name ZenithDesklet -Force` first; with the supervisor and settings app there may be several processes.
 - **The CI runner (if it is a service) is LocalSystem, whose HKCU has no `Run` subkey.** Registry code that assumes the Run key exists works on every developer account and fails only on CI. Treat a missing key as "nothing set" and create it on write.
 - **A settings file that falls back to defaults must not act on them.** `start_with_windows` defaults to false, so a host that synced the `Run` value from a broken `config.toml` (every setting its default) would delete the value on every start, and a typo in an unrelated table would turn Start with Windows off. Act only on a file read as it is; otherwise read the registry and change nothing (FEAT-0027).
@@ -69,6 +70,7 @@ OmniToaster file or id, that is where it was learned.
 
 ## Clippy and Lints
 - **`allow-unwrap-in-tests` covers `#[test]` functions and `#[cfg(test)]` modules, not the helper functions of an integration test file.** `clippy::unwrap_used` failed on `fn manifests()` in `apps/zenith/tests/`. Use `expect("what must hold")` in those helpers.
+- **A `match` arm naming a constant that isn't imported is a catch-all binding.** `WM_CLOSE => ...` without `WM_CLOSE` in the `use` list compiled as a variable pattern that swallowed every later arm; only clippy's "unreachable pattern" showed it. Read that lint as "missing import" first.
 - **Don't let lints pile up.** Fix them, or use a scoped `#[allow(...)]` with a reason. Never a crate-wide allow.
 - **Clippy must pass with `-D warnings` on every crate, including Linux.** Only `zenith-platform-win` may hold Windows-only code.
 
@@ -130,6 +132,8 @@ OmniToaster file or id, that is where it was learned.
 - **Explorer forgets every AppBar when it restarts.** Register again on `TaskbarCreated`, or maximised windows start covering the dock.
 
 ## Tray, Startup and Supervisor
+- **`taskkill` without `/F` sends `WM_CLOSE` to one visible top-level window, here a widget, never the hidden control window.** Left to `DefWindowProc`, that destroyed the widget alone and unsaved and the host ran on. A widget passes `WM_CLOSE` to the control window, which exits cleanly.
+- **Exit code 0 is not a clean exit under a supervisor.** A host can return 0 from a path nobody meant to be an exit. Only the `X` byte on the heartbeat pipe before the exit counts as one; everything else is a crash.
 - **`tray-icon` 0.24 gives its first icon id 2, not 1.** `TrayIconBuilder::new()` spends the first value of the same counter on a default `TrayIconId`, so a `NIM_DELETE` for id 1 finds nothing. Find the id with `NIM_MODIFY` (no flags) on the icon's own window instead of assuming it.
 - **`Shell_NotifyIconW` from another process works** for a live icon when the window and id are right; a wrong id looks exactly like Explorer refusing the call. Probe with ids 1..n before concluding anything.
 - **`tray-icon` and `muda` queue every event on an unbounded channel until a handler is set**, and the icon sends one per pointer move over it. Set `TrayIconEvent::set_event_handler` and `MenuEvent::set_event_handler`, even to a no-op.

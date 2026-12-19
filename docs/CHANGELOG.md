@@ -10,6 +10,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- The supervisor: a plain run of `ZenithDesklet.exe` starts the widgets in a hidden child process and starts them again after a crash (after 1, 2, 5, 10, 30 s) or a hang (no heartbeat for 30 s); three ends in two minutes stop it, with a crash report naming the loop and a message box saying where it is; the restarted widgets show "Zenith restarted after a problem" at most once per 10 minutes; tray Exit, a logoff and `taskkill` end both processes cleanly (FEAT-0028, ADR-030)
+- Crash reports from the supervisor for a hang or a hard crash, with the last 200 lines of `error.log` and `activity.log`, redacted; the newest 20 reports are kept (FEAT-0028)
+- `session/state.toml` records whether the last run ended cleanly (FEAT-0028)
+- `scripts/perf-smoke.ps1` starts the app through the supervisor and measures it on its own against 3 MB (FEAT-0028)
+- Fixed: closing one widget with Alt+F4 or `taskkill` removed it unsaved; it now closes Zenith cleanly (FEAT-0028)
 - Start with Windows, in the tray menu: writes the per-user `Run` value only while it is on and deletes it when turned off; each start points the value at the exe again if the folder moved; Zenith turned off in Task Manager's startup apps is shown and never turned back on; `--autostart` waits `start_delay` (5 s by default) before the widgets appear; a broken `config.toml` never turns it off (FEAT-0027, ADR-029)
 - Session restore: a layout change is on disk within a second; the values the widgets showed are saved (`session/values.bin`) and drawn dimmed at the next start until fresh ones arrive, with graphs carrying on after a crash or restart; after five minutes up, `config.toml` and `layout.toml` are kept in `session/last-good/` and used when a file can't be read; `restore_session = false` starts with the default widgets and leaves the last session on disk (FEAT-0026)
 - `layout.toml`: the desktop is saved and comes back — each widget's monitor and position (a percentage of the work area), size, lock, click-through, z-order, accent and settings; hand edits, comments and keys Zenith doesn't know are kept; a new desktop writes the file at once (FEAT-0025)

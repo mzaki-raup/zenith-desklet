@@ -6,8 +6,10 @@ use std::path::PathBuf;
 /// What the process was asked to be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mode {
-    /// The widgets and the tray. Until the supervisor arrives in M1, a plain
-    /// run is this too (DESIGN §3).
+    /// A plain run: starts the host and restarts it after a crash or hang
+    /// (DESIGN §11.3).
+    Supervisor,
+    /// The widgets and the tray (`--host`).
     Host,
     SelfTest,
     Version,
@@ -37,10 +39,12 @@ Zenith Desklet: desktop widgets for Windows.
 
 Usage: ZenithDesklet.exe [options]
 
-  (no options)        Start the widgets and the tray.
-  --host              The same, without a supervisor (for debugging).
-  --autostart         Started by Windows at logon: wait the start delay,
-                      then start the widgets and the tray.
+  (no options)        Start the widgets and the tray, and start them again
+                      after a crash.
+  --host              The widgets and the tray alone, without a supervisor
+                      (for debugging).
+  --autostart         Started by Windows at logon: wait the start delay
+                      first.
   --data-dir <path>   Keep all data in <path> instead of ZenithDeskletData
                       beside the exe.
   --self-test         Run the built-in checks without opening a window;
@@ -93,8 +97,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, UsageErro
         }
         mode = Some(next_mode);
     }
-    let mode = mode.unwrap_or(Mode::Host);
-    if autostart && mode != Mode::Host {
+    let mode = mode.unwrap_or(Mode::Supervisor);
+    if autostart && !matches!(mode, Mode::Supervisor | Mode::Host) {
         return Err(UsageError(
             "--autostart only goes with starting the widgets".into(),
         ));
@@ -115,11 +119,11 @@ mod tests {
     }
 
     #[test]
-    fn no_arguments_is_the_host() {
+    fn no_arguments_is_the_supervisor() {
         assert_eq!(
             parse_strs(&[]).unwrap(),
             Args {
-                mode: Mode::Host,
+                mode: Mode::Supervisor,
                 data_dir: None,
                 autostart: false,
             }
@@ -129,7 +133,8 @@ mod tests {
     #[test]
     fn autostart_starts_the_widgets_with_or_without_a_data_folder() {
         let args = parse_strs(&["--autostart", "--data-dir", r"E:\z"]).unwrap();
-        assert_eq!((args.mode, args.autostart), (Mode::Host, true));
+        assert_eq!((args.mode, args.autostart), (Mode::Supervisor, true));
+        assert!(parse_strs(&["--host", "--autostart"]).unwrap().autostart);
         assert_eq!(args.data_dir, Some(PathBuf::from(r"E:\z")));
         assert!(parse_strs(&["--autostart", "--self-test"]).is_err());
     }

@@ -49,8 +49,9 @@ workspace — see [testing.md](testing.md).
 | `ZenithDesklet.exe --self-test` | The headless smoke check. |
 
 While developing, a plain run goes through the supervisor as a user's copy
-would (until M1 brings the supervisor, a plain run is the host itself). Pass `--host` when you want the widgets in one process, so a debugger
-or a panic backtrace isn't swallowed by a restart.
+would. The host it starts gets no console window (`CREATE_NO_WINDOW`); read its logs.
+Pass `--host` when you want the widgets in one process, so a debugger or a
+panic backtrace isn't swallowed by a restart.
 
 ## Running the app while developing
 

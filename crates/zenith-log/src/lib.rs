@@ -28,7 +28,10 @@ use tracing_subscriber::Layer;
 use tracing_subscriber::layer::{Context, SubscriberExt};
 use tracing_subscriber::registry::LookupSpan;
 
-pub use crash::{CrashContext, install_panic_hook, redact};
+pub use crash::{
+    CrashContext, KEEP_REPORTS, SupervisorReport, install_panic_hook, keep_newest_reports, redact,
+    write_supervisor_report,
+};
 pub use time::LocalTime;
 
 /// The local time's offset from UTC in minutes, asked for each line. The

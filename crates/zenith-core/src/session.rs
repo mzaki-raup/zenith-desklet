@@ -233,6 +233,50 @@ pub fn keep_last_good(file: &Path, folder: &Path) -> io::Result<()> {
     std::fs::rename(&tmp, to)
 }
 
+/// `session/state.toml`: how the host last ended, and when the user was last
+/// told it had been restarted (DESIGN §11.2, §11.3).
+pub const STATE_FILE: &str = "state.toml";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct State {
+    /// The host last exited on purpose (tray Exit, logoff).
+    pub clean_exit: bool,
+    /// When the restart notice was last shown, ms since 1970 UTC.
+    pub restart_notice_ms: Option<i64>,
+}
+
+/// The state in `path`. A missing or damaged file is the default: this is
+/// Zenith's own bookkeeping, not settings.
+pub fn load_state(path: &Path) -> State {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let mut state = State::default();
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        match key.trim() {
+            "clean_exit" => state.clean_exit = value.trim() == "true",
+            "restart_notice" => state.restart_notice_ms = value.trim().parse().ok(),
+            _ => {}
+        }
+    }
+    state
+}
+
+/// Writes `state` to `path` whole or not at all.
+pub fn save_state(path: &Path, state: &State) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut text = format!("clean_exit = {}\n", state.clean_exit);
+    if let Some(ms) = state.restart_notice_ms {
+        text.push_str(&format!("restart_notice = {ms}\n"));
+    }
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
 /// When changes are due on disk: once they have stopped for `quiet`, and
 /// no later than `longest` after the first, however long they keep coming.
 #[derive(Debug)]
@@ -286,6 +330,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn the_state_round_trips_and_a_damaged_one_is_the_default() {
+        let dir = folder("state");
+        let file = dir.join(SESSION_FOLDER).join(STATE_FILE);
+        assert_eq!(load_state(&file), State::default());
+        let state = State {
+            clean_exit: true,
+            restart_notice_ms: Some(1_766_000_000_000),
+        };
+        save_state(&file, &state).unwrap();
+        assert_eq!(load_state(&file), state);
+        assert!(!file.with_extension("toml.tmp").exists());
+        std::fs::write(&file, "clean_exit = maybe\nrestart_notice = soon\n").unwrap();
+        assert_eq!(load_state(&file), State::default());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn sample() -> Vec<(Key, Value)> {

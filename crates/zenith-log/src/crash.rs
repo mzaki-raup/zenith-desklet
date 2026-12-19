@@ -11,7 +11,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::time::LocalTime;
 use crate::{OffsetSource, Tail};
@@ -107,6 +107,84 @@ pub(crate) fn report_text(
         let _ = writeln!(text, "{line}");
     }
     redact(&text, &[(&ctx.data_dir, "<data>"), (&ctx.app_dir, "<app>")])
+}
+
+/// The reports kept in `crash/` (DESIGN §11.3).
+pub const KEEP_REPORTS: usize = 20;
+/// How many lines of each log a supervisor report carries.
+const TAIL_LINES: usize = 200;
+
+/// A report the supervisor writes about the host: a hang, an exit with no
+/// panic report of its own (a hard crash), or a crash loop.
+pub struct SupervisorReport<'a> {
+    pub version: &'a str,
+    pub windows: &'a str,
+    /// What happened, one or two lines: "Host: hung …".
+    pub what: &'a str,
+    /// How long the host had been running.
+    pub host_uptime: Duration,
+    pub crash_dir: &'a Path,
+    /// `<data>/logs`, for the last lines of `error.log` and `activity.log`.
+    pub logs_dir: &'a Path,
+    pub data_dir: &'a Path,
+    pub app_dir: &'a Path,
+    pub offset: i32,
+}
+
+/// Writes `report` as a new file in its crash folder, redacted, and returns
+/// where it went.
+pub fn write_supervisor_report(report: &SupervisorReport<'_>) -> io::Result<PathBuf> {
+    let now = LocalTime::new(SystemTime::now(), report.offset);
+    let mut text = String::with_capacity(32 * 1024);
+    let _ = writeln!(text, "Zenith Desklet crash report (from the supervisor)");
+    let _ = writeln!(text, "Version: {}", report.version);
+    let _ = writeln!(text, "Windows: {}", report.windows);
+    let _ = writeln!(text, "Time: {}", now.rfc3339());
+    let _ = writeln!(
+        text,
+        "Host uptime: {:.1} s",
+        report.host_uptime.as_secs_f64()
+    );
+    let _ = writeln!(text, "{}", report.what);
+    for name in ["error.log", "activity.log"] {
+        let lines = last_lines(&report.logs_dir.join(name), TAIL_LINES);
+        let _ = writeln!(text, "\nLast {} lines of {name}:", lines.len());
+        for line in lines {
+            let _ = writeln!(text, "{line}");
+        }
+    }
+    let text = redact(
+        &text,
+        &[(report.data_dir, "<data>"), (report.app_dir, "<app>")],
+    );
+    fs::create_dir_all(report.crash_dir)?;
+    write_new(report.crash_dir, &now.file_stamp(), text.as_bytes())
+}
+
+/// Deletes all but the newest `keep` reports in `dir`.
+pub fn keep_newest_reports(dir: &Path, keep: usize) -> io::Result<()> {
+    let mut reports: Vec<(SystemTime, PathBuf)> = fs::read_dir(dir)?
+        .filter_map(Result::ok)
+        .filter(|e| e.path().extension().is_some_and(|x| x == "txt"))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    reports.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    for (_, path) in reports.into_iter().skip(keep) {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+/// The last `n` lines of a text file; none if it can't be read.
+fn last_lines(path: &Path, n: usize) -> Vec<String> {
+    let text = fs::read(path)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(n)..]
+        .iter()
+        .map(|l| (*l).to_string())
+        .collect()
 }
 
 /// Writes `crash/<stamp>.txt`, or `<stamp>-2.txt` and so on if two panics
@@ -255,5 +333,83 @@ mod tests {
         assert_eq!(a, dir.join("2026-12-14-100000.txt"));
         assert_eq!(b, dir.join("2026-12-14-100000-2.txt"));
         assert_eq!(fs::read_to_string(a).unwrap(), "one");
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::path::absolute(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../target/test-scratch"
+        ))
+        .unwrap()
+        .join(format!("{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_supervisor_report_carries_the_log_tails_redacted_where_asked() {
+        let root = scratch("supervisor-report");
+        let data = root.join("ZenithDeskletData");
+        let logs = data.join("logs");
+        fs::create_dir_all(&logs).unwrap();
+        let many: String = (0..250).map(|i| format!("activity line {i}\n")).collect();
+        fs::write(logs.join("activity.log"), many).unwrap();
+        fs::write(
+            logs.join("error.log"),
+            format!("opened {}\\layout.toml\n", data.display()),
+        )
+        .unwrap();
+        let path = write_supervisor_report(&SupervisorReport {
+            version: "0.0.0",
+            windows: "Windows 10.0.26300",
+            what: "Host: hung (no heartbeat for 30 s); the supervisor ended it",
+            host_uptime: Duration::from_secs(42),
+            crash_dir: &data.join("crash"),
+            logs_dir: &logs,
+            data_dir: &data,
+            app_dir: &root,
+            offset: 480,
+        })
+        .unwrap();
+        assert_eq!(path.parent().unwrap(), data.join("crash"));
+        let text = fs::read_to_string(&path).unwrap();
+        for expected in [
+            "Host uptime: 42.0 s",
+            "Host: hung",
+            "Last 1 lines of error.log:",
+            r"opened <data>\layout.toml",
+            "Last 200 lines of activity.log:",
+            "activity line 249",
+        ] {
+            assert!(text.contains(expected), "missing {expected:?} in:\n{text}");
+        }
+        assert!(
+            !text.contains("activity line 49\n"),
+            "only the last 200 lines"
+        );
+        assert!(!text.contains(&root.display().to_string()), "{text}");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn only_the_newest_reports_are_kept() {
+        let dir = scratch("keep-newest");
+        for i in 0..5 {
+            fs::write(dir.join(format!("2026-12-19-10000{i}.txt")), "r").unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        fs::write(dir.join("notes.md"), "not a report").unwrap();
+        keep_newest_reports(&dir, 2).unwrap();
+        let mut left: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            ["2026-12-19-100003.txt", "2026-12-19-100004.txt", "notes.md"]
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

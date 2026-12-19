@@ -1173,6 +1173,7 @@ dependencies = [
  "zenith-platform-win",
  "zenith-providers",
  "zenith-render",
+ "zenith-supervisor",
 ]
 
 [[package]]
@@ -1223,6 +1224,10 @@ dependencies = [
  "unicode-script",
  "zenith-core",
 ]
+
+[[package]]
+name = "zenith-supervisor"
+version = "0.0.0"
 
 [[package]]
 name = "zeno"

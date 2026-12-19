@@ -1,9 +1,11 @@
 <#
 .SYNOPSIS
-  Measures an idle ZenithDesklet.exe host against the DESIGN §14 budget.
+  Measures an idle ZenithDesklet.exe, host and supervisor, against the
+  DESIGN §14 budget.
 
 .DESCRIPTION
-  FEAT-0015 (docs/DESIGN.md §14). Starts the host on a scratch data folder
+  FEAT-0015 (docs/DESIGN.md §14). Starts the app (the supervisor, which
+  starts the host) on a scratch data folder
   holding the fixed six-widget layout of M1's exit criteria (System Monitor,
   Clock, Calendar, Disk Space, Network, Volume), lets it settle, then over
   the measuring window samples:
@@ -11,13 +13,15 @@
     - private working set (the figure Task Manager shows as Memory),
     - CPU time, as a percentage of a 4-core machine whatever this machine
       has (§14's basis), and
-    - startup to the first widget present, from the host's perf log.
+    - startup to the first widget present, from the host's perf log, and
+    - the supervisor's private working set on its own (FEAT-0028).
 
   Each figure is printed beside its budget. Over the budget is a warning;
   over the budget plus the margin (20 %) fails the run with exit code 1.
   The exit criteria of a milestone are the budget itself, not the margin.
 
-  The host is stopped by its own process id and the scratch folder deleted.
+  The supervisor, then the host, are stopped by their own process ids and
+  the scratch folder deleted.
   Run against a release build only: a debug build's numbers mean nothing.
 
 .EXAMPLE
@@ -30,6 +34,7 @@ param(
   [double]$RamMB = 40,
   [double]$CpuPercent = 0.5,
   [double]$StartupMs = 300,
+  [double]$SupervisorMB = 3,
   [double]$Margin = 0.2
 )
 
@@ -102,8 +107,17 @@ function Invoke-PerfSmoke {
   New-Item -ItemType Directory -Path $data | Out-Null
   [System.IO.File]::WriteAllText((Join-Path $data 'layout.toml'), $FixedLayout)
 
-  $p = Start-Process -FilePath $full -ArgumentList @('--host', '--data-dir', "`"$data`"") -PassThru
+  $sup = Start-Process -FilePath $full -ArgumentList @('--data-dir', "`"$data`"") -PassThru
+  $p = $null
   try {
+    # The host is the supervisor's child.
+    for ($i = 0; $i -lt 50 -and -not $p; $i++) {
+      Start-Sleep -Milliseconds 100
+      if ($sup.HasExited) { throw "The supervisor exited with code $($sup.ExitCode); is another copy running?" }
+      $child = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($sup.Id) AND Name = 'ZenithDesklet.exe'" | Select-Object -First 1
+      if ($child) { $p = Get-Process -Id $child.ProcessId }
+    }
+    if (-not $p) { throw "The supervisor started no host within 5 s." }
     Start-Sleep -Seconds $Warm
     if ($p.HasExited) { throw "The host exited with code $($p.ExitCode) while settling." }
     $p.Refresh(); $cpu0 = $p.TotalProcessorTime; $t0 = Get-Date
@@ -113,6 +127,8 @@ function Invoke-PerfSmoke {
 
     $proc = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess = $($p.Id)"
     $privateMb = [double]$proc.WorkingSetPrivate / 1MB
+    $supProc = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess = $($sup.Id)"
+    $supervisorPrivate = [double]$supProc.WorkingSetPrivate / 1MB
     $cpuSeconds = ($cpu1 - $cpu0).TotalSeconds
     $cpuPct = ConvertTo-FourCorePercent $cpuSeconds ($t1 - $t0).TotalSeconds
 
@@ -123,14 +139,18 @@ function Invoke-PerfSmoke {
       if ($m) { $startup = [double]$m.Matches[0].Groups[1].Value }
     }
   } finally {
-    if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
-    $p.WaitForExit()
+    # The supervisor first, so it doesn't start the host again.
+    if (-not $sup.HasExited) { Stop-Process -Id $sup.Id -Force }
+    $sup.WaitForExit()
+    if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+    if ($p) { $p.WaitForExit() }
     Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction SilentlyContinue
   }
 
   $rows = @(
     [pscustomobject]@{ Name = 'private working set'; Value = $privateMb; Budget = $RamMB; Unit = 'MB' }
     [pscustomobject]@{ Name = 'CPU (4-core basis)'; Value = $cpuPct; Budget = $CpuPercent; Unit = '%' }
+    [pscustomobject]@{ Name = 'supervisor private set'; Value = $supervisorPrivate; Budget = $SupervisorMB; Unit = 'MB' }
   )
   if ($null -ne $startup) {
     $rows += [pscustomobject]@{ Name = 'startup to first present'; Value = $startup; Budget = $StartupMs; Unit = 'ms' }

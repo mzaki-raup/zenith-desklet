@@ -85,7 +85,7 @@
 
 | Flag | Does |
 |---|---|
-| *(none)* | Supervisor: starts and watches the host. Until the supervisor arrives in M1, a plain run starts the host in the same process, as `--host` does. |
+| *(none)* | Supervisor: starts and watches the host (§11.3). |
 | `--host` | The widget host on its own, without a supervisor. Use while debugging so a panic backtrace isn't swallowed by a restart. |
 | `--settings` | The settings window. |
 | `--data-dir <path>` | Use this data folder instead of `ZenithDeskletData\` beside the exe. |
@@ -971,7 +971,8 @@ The session is everything needed to rebuild the desktop exactly as it was:
 - Five minutes after start, `config.toml` and `layout.toml` are copied to `session/last-good/`, each only if it was read as it is at start and still reads then.
 - A `config.toml` or `layout.toml` that isn't TOML: the copy in `session/last-good/` is used if there is one, else the defaults. Either way the user is told in a tray notification, and a broken `layout.toml` is **not written** until it parses again (§4.5).
 - `restore_session = false`: the default widgets; `layout.toml` and `values.bin` are neither read nor written.
-- Not yet: `session/state.toml` and `clean_exit` (the supervisor's, FEAT-0028); `[providers.<key>]`.
+- `session/state.toml` holds `clean_exit` (false while the host runs, true after tray Exit or a logoff) and when the restart notice was last shown (FEAT-0028).
+- Not yet: `[providers.<key>]`.
 
 ### 11.3 Supervisor
 
@@ -991,7 +992,7 @@ The session is everything needed to rebuild the desktop exactly as it was:
 ```
 
 **What it does:**
-- **Single instance.** A named mutex `Local\ZenithDesklet` stops a second copy. Launching the exe again just tells the running host to open Settings. Until the supervisor exists (M1) the host holds the mutex, claimed before logging starts, and a second launch shows the widgets instead, since there is no Settings yet.
+- **Single instance.** A named mutex `Local\ZenithDesklet` stops a second copy. Launching the exe again just tells the running host to open Settings. The supervisor holds the mutex, claimed before logging starts; until there is a Settings app (M2) a second launch shows the widgets instead.
 - **Watches the host** through its process handle (`WaitForSingleObject`) and a heartbeat over a named pipe every 5 s.
 - **Crash:** the host exits with a non-zero code, or without the clean-exit message. The supervisor waits (1 s, 2 s, 5 s, 10 s, 30 s backoff) and starts it again with the same session.
 - **Hang:** no heartbeat for `hang_timeout` (30 s). The UI thread sends the heartbeat, so a frozen message loop counts as a hang. The supervisor terminates the host, writes a report and restarts it.
@@ -1013,6 +1014,18 @@ The session is everything needed to rebuild the desktop exactly as it was:
 - Kept: the newest 20 reports. Nothing is sent anywhere.
 
 The supervisor is deliberately tiny: no rendering, no network, no scripts, no TOML beyond `[recovery]`. It is the part of the app least likely to crash.
+
+**As built (FEAT-0028, ADR-030).** The decisions are in `zenith-supervisor`, which has no Windows code; the process and the pipe are in `zenith-platform-win` (`process`, `heartbeat`), wired in `apps/zenith/src/supervise.rs`.
+
+- The supervisor starts `--host` (plus `--data-dir` when it was given) with `CREATE_NO_WINDOW`. It hands over the pipe `\\.\pipe\ZenithDesklet.Supervisor.<pid>` in `ZENITH_SUPERVISOR_PIPE`, and on a restart `ZENITH_RESTARTED=<n>`. A host with the pipe variable doesn't claim the mutex. A `--host` started by hand claims it, or hands over to the copy running.
+- The pipe is inbound only, one instance, and local only. The host's UI thread writes `H` every 5 s from a timer on its control window. It writes `X` before tray Exit, on `WM_CLOSE` (to the control window or any widget, as `taskkill` without `/F` sends it), and at `WM_ENDSESSION` for a logoff or shutdown, which also writes `clean_exit` at once.
+- The supervisor waits on the host's process handle until the next heartbeat is due, never polling. An exit after `X` is clean. Any other exit, code 0 included, is a crash. A hang is terminated. Crashes and hangs count alike toward `max_restarts` within `crash_window`.
+- A crash loop stops the supervisor: a report naming the loop, then one message box ("The widgets crashed 3 times in 2 minutes so Zenith stopped starting them. The report is in crash\\<file>."). Safe mode is M3.
+- Reports: the supervisor writes one for a hang or a hard crash, with the host's uptime, its exit code and the last 200 lines of `error.log` and `activity.log`, redacted. A panic (exit code 101) has the host's own report. The newest 20 are kept.
+- The restarted host's notice says "Zenith restarted after a problem. The report is in the crash folder.", at most once per 10 minutes (`session/state.toml`). It has no "View report" button yet.
+- `--autostart` waits `start_delay` in the supervisor, before the first start only. `auto_restart = false` lets the supervisor end with the host.
+- The supervisor logs under `supervisor`; the host never does.
+- Not yet: minidumps (`write_minidump`), safe mode and its notice (M3).
 
 ---
 
