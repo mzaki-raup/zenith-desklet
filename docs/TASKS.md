@@ -596,17 +596,31 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - Not in this item: `session/state.toml` and `clean_exit` (FEAT-0028); `[providers.<key>]`; weather, feeds and public IP in `values.bin` (their widgets, M4; the format already holds them).
 
 ### FEAT-0027 · Start with Windows
-- **State:** Pending · **Spec:** docs/DESIGN.md §11.1 · **Milestone:** M1
+- **State:** Completed · **Spec:** docs/DESIGN.md §11.1 · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0025
-- [ ] HKCU `Run` value with `--autostart` written only while the option is on, deleted when turned off, refreshed when the exe has moved
-- [ ] `StartupApproved` read: disabled in Task Manager is reported, never re-enabled
-- [ ] Start delay; `--autostart` goes straight to the tray
-- [ ] Task Scheduler alternative evaluated and recorded in an ADR
-- [ ] Test: against a throwaway key, never the real `Run` key: written, fixed after a move, removed, a missing key treated as nothing set
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — with the owner's OK: turn the option on, check the value, move the folder, start, check the value, turn it off
-- [ ] Docs: DESIGN §11.1 · ADR · CHANGELOG · CHECKLIST
+- [x] HKCU `Run` value with `--autostart` written only while the option is on, deleted when turned off, refreshed when the exe has moved
+- [x] `StartupApproved` read: disabled in Task Manager is reported, never re-enabled
+- [x] Start delay; `--autostart` goes straight to the tray
+- [x] Task Scheduler alternative evaluated and recorded in an ADR
+- [x] Test: against a throwaway key, never the real `Run` key: written, fixed after a move, removed, a missing key treated as nothing set
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — with the owner's OK: turn the option on, check the value, move the folder, start, check the value, turn it off
+- [x] Docs: DESIGN §11.1 · ADR · CHANGELOG · CHECKLIST
+- **Notes:**
+  - Built: `zenith-platform-win::autostart` (the `Run` value, `StartupApproved`, `sync`, `status`); the tray item *Start with Windows* (it reads *(Disabled by Windows)* when Task Manager has Zenith off); `--autostart`; `[startup] start_with_windows` saved by the tray switch. ADR-029 (Run value over a Task Scheduler task); GOTCHAS ×3.
+  - The command includes `--data-dir "<folder>"` when the data folder was given on the command line, so the copy Windows starts reads the same settings. With the option off, a value that starts another copy of the exe is left alone.
+  - A `config.toml` that could not be read as it is never changes the value (otherwise its default `false` would delete it on every start).
+  - Tests use a private hive file (`RegLoadAppKey`) under `target/test-scratch`; the real `Run` key was read before and after the gate and had no `ZenithDesklet` value either time.
+  - Seen in the app (2026-12-19): `--autostart --data-dir ./tmp-data` with the option off logged "waiting 5000 ms first", and the widgets appeared 5.07 s later. The `Run` value stayed absent.
+  - The Task Scheduler task was evaluated on paper only: none was created on this machine.
+  - App check on the real `Run` key with the owner's OK (2026-12-19). The switch was sent as the tray's own command (code 9) to our window, not clicked.
+    - Turned on: the value was written as `"…\target\debug\ZenithDesklet.exe" --autostart --data-dir "…\tmp-data"`, and `config.toml` got `start_with_windows = true`.
+    - A copy started from `target/test-scratch/moved-27/`: the value was rewritten to that path.
+    - The original started again: rewritten back. Turned off: the value was deleted and `start_with_windows = false` saved.
+    - The value was absent before and after.
+  - Not seen: the tray item drawn on screen, the *(Disabled by Windows)* text and notification with a real Task Manager switch (covered by the hive test), and a real logon.
+  - Known limit: a copy started by hand during the start delay finds no window to hand over to and exits.
 
 ### FEAT-0028 · The supervisor
 - **State:** Pending · **Spec:** docs/DESIGN.md §11.3, §3 · **Milestone:** M1

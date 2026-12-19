@@ -902,3 +902,43 @@ body:
   file from costing memory or a panic.
 - Written whole (a file beside it, then a rename) every 30 s and at exit,
   by the `config-save` thread. No new thread.
+
+## ADR-029 · Start with Windows is the HKCU `Run` value, not a Task Scheduler task
+
+**Status:** Accepted 2026-12-19 · **Milestone:** M1 · **Date:** 2026-12-19
+
+**Context.** DESIGN §11.1 made the `Run` value the default and asked for a
+Task Scheduler logon task to be evaluated in M1 (FEAT-0027). The task's
+draws are a delay built into the trigger and "only on AC power".
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\ZenithDesklet`** | One value, per user, no admin rights; deleting it leaves nothing behind; Task Manager's startup apps lists it, so the user can turn it off where they expect, and Zenith can read that (`StartupApproved`) | No delay of its own, so Zenith waits `start_delay` itself; no "AC only" |
+| Task Scheduler logon task (Task Scheduler COM API or `schtasks.exe`) | Delay and power conditions in the trigger | A task with its own XML, folder and history to clean up; COM or a child process for a few registry bytes; Task Manager's startup apps doesn't list it, so a user can't find what starts Zenith; a portable folder that moves leaves a task pointing at nothing until Zenith runs again, same as the value, but harder for a user to see and remove by hand |
+
+**Decision.** The `Run` value. The task was evaluated on paper only: no task
+was created on this machine, and whether a logon trigger for the current user
+needs elevation was not tried.
+
+**Consequences.**
+
+- Written by `zenith-platform-win::autostart` only while the option is on,
+  with `--autostart` and, when the data folder isn't the one beside the exe,
+  `--data-dir "<folder>"`, so the copy Windows starts reads the same
+  settings. Each start rewrites a value that starts another path (the folder
+  moved). With the option off, a value that starts this exe is deleted; one
+  that starts another copy is that copy's and is left alone.
+- A `config.toml` that could not be read as it is (defaults or last-good in
+  use) never changes the value, so a broken hand edit can't turn Start with
+  Windows off.
+- `StartupApproved\Run` is read, never written: a first byte with the low bit
+  set (03, 07) means turned off in Task Manager (02 and 03 seen on this
+  machine). Zenith says so in the tray item and a notification and leaves it.
+- `--autostart` waits `start_delay` (default 5 s, at most 10 minutes) before
+  making any window; the widgets and the tray then appear as on any start.
+  A second copy started by hand during the wait finds no window to hand over
+  to and exits.
+- Tests load a private hive from a file (`RegLoadAppKey`) and never open the
+  real `Run` key.

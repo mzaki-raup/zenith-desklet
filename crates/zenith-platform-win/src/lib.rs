@@ -1,7 +1,9 @@
 //! Every piece of Windows-only code: widget windows, present paths,
-//! backdrops, z-order, the tray, the single-instance mutex (DESIGN §5).
+//! backdrops, z-order, the tray, the single-instance mutex, the Start with
+//! Windows value (DESIGN §5, §11.1).
 
 pub mod appearance;
+pub mod autostart;
 pub mod console;
 pub mod fonts;
 pub mod image;

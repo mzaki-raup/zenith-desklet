@@ -22,6 +22,9 @@ pub enum Mode {
 pub struct Args {
     pub mode: Mode,
     pub data_dir: Option<PathBuf>,
+    /// Started by Windows at logon (DESIGN §11.1): wait the start delay
+    /// first.
+    pub autostart: bool,
 }
 
 /// A command line that could not be understood. The message names the
@@ -36,6 +39,8 @@ Usage: ZenithDesklet.exe [options]
 
   (no options)        Start the widgets and the tray.
   --host              The same, without a supervisor (for debugging).
+  --autostart         Started by Windows at logon: wait the start delay,
+                      then start the widgets and the tray.
   --data-dir <path>   Keep all data in <path> instead of ZenithDeskletData
                       beside the exe.
   --self-test         Run the built-in checks without opening a window;
@@ -48,6 +53,7 @@ Usage: ZenithDesklet.exe [options]
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, UsageError> {
     let mut mode: Option<Mode> = None;
     let mut data_dir = None;
+    let mut autostart = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let Some(text) = arg.to_str() else {
@@ -72,6 +78,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, UsageErro
                 }
                 continue;
             }
+            "--autostart" => {
+                autostart = true;
+                continue;
+            }
             other => return Err(UsageError(format!("unknown argument {other}"))),
         };
         if let Some(previous) = &mode
@@ -83,9 +93,16 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, UsageErro
         }
         mode = Some(next_mode);
     }
+    let mode = mode.unwrap_or(Mode::Host);
+    if autostart && mode != Mode::Host {
+        return Err(UsageError(
+            "--autostart only goes with starting the widgets".into(),
+        ));
+    }
     Ok(Args {
-        mode: mode.unwrap_or(Mode::Host),
+        mode,
         data_dir,
+        autostart,
     })
 }
 
@@ -103,9 +120,18 @@ mod tests {
             parse_strs(&[]).unwrap(),
             Args {
                 mode: Mode::Host,
-                data_dir: None
+                data_dir: None,
+                autostart: false,
             }
         );
+    }
+
+    #[test]
+    fn autostart_starts_the_widgets_with_or_without_a_data_folder() {
+        let args = parse_strs(&["--autostart", "--data-dir", r"E:\z"]).unwrap();
+        assert_eq!((args.mode, args.autostart), (Mode::Host, true));
+        assert_eq!(args.data_dir, Some(PathBuf::from(r"E:\z")));
+        assert!(parse_strs(&["--autostart", "--self-test"]).is_err());
     }
 
     #[test]

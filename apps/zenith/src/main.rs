@@ -62,7 +62,11 @@ fn main() -> ExitCode {
             };
             match startup::start(args.data_dir.as_deref()) {
                 Ok(started) => {
-                    let code = host::run(&started.data);
+                    let launch = host::Launch {
+                        autostart: args.autostart,
+                        data_dir: args.data_dir.is_some().then(|| started.data.clone()),
+                    };
+                    let code = host::run(&started.data, launch);
                     started.finish();
                     code
                 }

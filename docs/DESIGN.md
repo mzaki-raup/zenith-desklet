@@ -926,7 +926,16 @@ It's started from the tray or with a double-click on the exe while the host is a
 - **Portable exe moved?** On every start, the app compares the Run value with its own path. If the option is on and the path differs, it updates the value. If the old path no longer exists, Windows just skips it, so nothing breaks.
 - **Disabled in Task Manager?** Windows records that under `...\Explorer\StartupApproved\Run`. The settings page reads it and shows "Disabled by Windows Startup settings" instead of silently re-enabling it.
 - **Start delay** (default 5 s) after logon so Zenith doesn't compete with Explorer and other startup apps. With `--autostart` the app starts straight to the tray, with no window and no splash.
-- **Alternative to evaluate in M1:** a Task Scheduler logon task allows a built-in delay and "run only on AC power", but it is harder to clean up. The Run key is the default.
+- **Alternative evaluated in M1:** a Task Scheduler logon task allows a built-in delay and "run only on AC power", but it is harder to clean up and Task Manager's startup apps doesn't list it. The Run key stays (ADR-029).
+
+**As built (FEAT-0027).** `zenith-platform-win::autostart`; the switch is the tray's *Start with Windows* item until Settings arrives (M2).
+
+- The value is named `ZenithDesklet` and holds `"<exe>" --autostart`, plus `--data-dir "<folder>"` when the data folder was given on the command line, so the copy Windows starts reads the same settings.
+- Each start compares the value with that command: with the option on, a missing or different value is written; with it off, a value that starts this exe is deleted and one that starts another copy is left to that copy.
+- A `config.toml` that could not be read as it is (defaults or the last-good copy in use) never changes the value: a broken hand edit can't turn the option off.
+- A click on the tray item writes or deletes the value first and then saves `[startup] start_with_windows`; if the registry refuses, nothing is saved and a notification says why.
+- `StartupApproved\Run` is read, never written: a first byte with the low bit set means turned off in Task Manager. The tray item then reads *Start with Windows (Disabled by Windows)*, and a notification says so at start and when the option is turned on.
+- `--autostart` waits `start_delay` before any window is made; then the widgets and the tray appear as on any other start (there is no splash or settings window to skip). A copy started by hand during the wait exits without handing over.
 
 ### 11.2 Restore the last session
 

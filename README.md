@@ -12,8 +12,9 @@ and a macOS-style app dock — and keeps all of its data in a
 **Status: M0 done, M1 under way.** The Cargo workspace exists, and milestone M0
 (platform spikes and a first clock widget) is complete. Seven widgets run
 (`ZenithDesklet.exe --host`): Clock, Calendar, Volume, Battery (on a PC that has one),
-System Monitor, Disk Space and Network; they close from the tray icon. Their places are not
-saved yet.
+System Monitor, Disk Space and Network; they close from the tray icon. Their places
+are saved in `layout.toml` and come back at the next start, and the tray menu has
+Start with Windows.
 
 ![The built-in widgets, drawn with fixed values](docs/screenshots/widgets.png)
  What is planned, and how far it has got, is in

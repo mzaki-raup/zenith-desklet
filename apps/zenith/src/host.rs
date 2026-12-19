@@ -25,6 +25,7 @@ use zenith_providers::audio;
 use zenith_render::{Action, Definition, Fonts, widgets};
 
 use zenith_platform_win::appearance::{self, MenuTheme};
+use zenith_platform_win::autostart::{self, RunKey};
 use zenith_platform_win::system;
 use zenith_platform_win::tray::{self, Leftover, Tray};
 use zenith_platform_win::widget::{
@@ -79,6 +80,7 @@ struct Shown {
 /// What the saver thread is asked to write.
 enum Save {
     Theme(AppTheme),
+    StartWithWindows(bool),
     /// Whatever [`LayoutSaver::latest`] holds.
     Layout,
 }
@@ -108,6 +110,100 @@ impl LayoutSaver {
     }
 }
 
+/// How the host was started.
+pub struct Launch {
+    /// By Windows at logon (`--autostart`).
+    pub autostart: bool,
+    /// The data folder, when `--data-dir` named it.
+    pub data_dir: Option<PathBuf>,
+}
+
+/// What the user sees when Task Manager has Zenith turned off.
+const DISABLED_BY_WINDOWS: &str = "Start with Windows is on, but Zenith is turned off in Windows' startup apps (Task Manager, Startup apps). Zenith won't turn it back on itself.";
+
+/// Start with Windows as the host keeps it (DESIGN §11.1).
+struct StartWithWindows {
+    on: bool,
+    disabled_by_windows: bool,
+    /// This exe; `None` if Windows wouldn't say, and then nothing is
+    /// written.
+    exe: Option<PathBuf>,
+    /// `--data-dir`, named in the command so the copy Windows starts reads
+    /// the same settings.
+    data_dir: Option<PathBuf>,
+}
+
+impl StartWithWindows {
+    /// Brings the `Run` value in line with the option `on` from
+    /// `config.toml`: written if missing or the exe has moved, deleted if
+    /// the option is off and it still starts this exe. With `None` (the
+    /// file could not be read as it is, so the option is not known) the
+    /// value is only read: a broken file never turns Start with Windows
+    /// off. What went wrong is logged and added to `notices`.
+    fn start(on: Option<bool>, data_dir: Option<PathBuf>, notices: &mut Vec<String>) -> Self {
+        let exe = std::env::current_exe()
+            .inspect_err(|e| tracing::error!(target: "error", "ZenithDesklet.exe's own path is unknown: {e}"))
+            .ok();
+        let mut this = Self {
+            on: false,
+            disabled_by_windows: false,
+            exe,
+            data_dir,
+        };
+        let result = match on {
+            Some(on) => this.apply(on),
+            None => this.read().map(|()| autostart::Fix::Nothing),
+        };
+        match result {
+            Ok(autostart::Fix::Write) => tracing::info!(
+                target: "activity",
+                "Start with Windows: the Run value now starts this copy"
+            ),
+            Ok(autostart::Fix::Delete) => tracing::info!(
+                target: "activity",
+                "Start with Windows is off: the Run value left behind was deleted"
+            ),
+            Ok(autostart::Fix::Nothing) => {}
+            Err(e) => {
+                tracing::error!(target: "error", "{e}");
+                notices.push(format!("Start with Windows couldn't be set up: {e}."));
+            }
+        }
+        if this.on && this.disabled_by_windows {
+            tracing::warn!(target: "activity", "Start with Windows is on, but turned off in Task Manager");
+            notices.push(DISABLED_BY_WINDOWS.into());
+        }
+        this
+    }
+
+    /// Reads how the `Run` value stands, changing nothing.
+    fn read(&mut self) -> Result<(), String> {
+        let exe = self
+            .exe
+            .as_deref()
+            .ok_or("ZenithDesklet.exe's own path is unknown")?;
+        let status = autostart::status(&RunKey::current_user(), exe).map_err(|e| e.to_string())?;
+        self.on = status.on;
+        self.disabled_by_windows = status.disabled_by_windows;
+        Ok(())
+    }
+
+    /// Makes the `Run` value match `on`. The option is what the registry
+    /// now holds: unchanged if it could not be written.
+    fn apply(&mut self, on: bool) -> Result<autostart::Fix, String> {
+        let exe = self
+            .exe
+            .as_deref()
+            .ok_or("ZenithDesklet.exe's own path is unknown")?;
+        let (status, fix) =
+            autostart::sync(&RunKey::current_user(), on, exe, self.data_dir.as_deref())
+                .map_err(|e| e.to_string())?;
+        self.on = status.on;
+        self.disabled_by_windows = status.disabled_by_windows;
+        Ok(fix)
+    }
+}
+
 /// What the windows report to (DESIGN §3): it puts the widgets on the
 /// desktop, hands the bus's dirty marks to them, and keeps the scheduler,
 /// the tray, `layout.toml` and the saved theme in step with what happens
@@ -122,6 +218,7 @@ struct HostApp {
     appearance: Appearance,
     user_fonts: UserFonts,
     snap: SnapSettings,
+    start_with_windows: StartWithWindows,
     /// What the Volume widget asks; the `audio` provider does it.
     volume: audio::Control,
     instances: Instances,
@@ -284,6 +381,7 @@ impl App for HostApp {
                     );
                 }
             }
+            AppEvent::StartWithWindows => self.switch_start_with_windows(),
             // Each widget reported being shown.
             AppEvent::HandedOver => {}
         }
@@ -461,12 +559,49 @@ impl HostApp {
     }
 
     /// Hide All while any is shown; Unlock All once all are locked
-    /// (DESIGN §5.3).
+    /// (DESIGN §5.3); Start with Windows as the registry has it.
     fn update_tray(&self) {
         if let Some(tray) = &self.tray {
             tray.set_shown(self.widgets.values().any(|w| w.visible));
             tray.set_locked(self.widgets.values().all(|w| w.placed.locked));
+            tray.set_start_with_windows(
+                self.start_with_windows.on,
+                self.start_with_windows.disabled_by_windows,
+            );
         }
+    }
+
+    /// The tray's Start with Windows was clicked: the `Run` value written
+    /// or deleted, then `config.toml` (DESIGN §11.1).
+    fn switch_start_with_windows(&mut self) {
+        let on = !self.start_with_windows.on;
+        let word = if on { "on" } else { "off" };
+        match self.start_with_windows.apply(on) {
+            Ok(_) => {
+                tracing::info!(target: "activity", "Start with Windows turned {word}");
+                if self
+                    .saver
+                    .send
+                    .try_send(Save::StartWithWindows(on))
+                    .is_err()
+                {
+                    tracing::error!(
+                        target: "error",
+                        "Start with Windows was not saved: earlier changes are still being written"
+                    );
+                }
+                if on && self.start_with_windows.disabled_by_windows {
+                    self.notify(DISABLED_BY_WINDOWS);
+                }
+            }
+            Err(e) => {
+                tracing::error!(target: "error", "Start with Windows was not turned {word}: {e}");
+                self.notify(&format!(
+                    "Start with Windows couldn't be turned {word}: {e}."
+                ));
+            }
+        }
+        self.update_tray();
     }
 
     /// Something the user has to see, as a notification from the tray
@@ -559,7 +694,7 @@ fn saved_z_order(z: ZOrder) -> layout::ZOrder {
 }
 
 /// Shows the widgets and the tray icon until Exit in the tray menu.
-pub fn run(data: &Path) -> ExitCode {
+pub fn run(data: &Path, launch: Launch) -> ExitCode {
     system::set_per_monitor_dpi_aware();
     let record = data.join("session").join("tray.toml");
     match tray::remove_leftover(&record) {
@@ -583,6 +718,22 @@ pub fn run(data: &Path) -> ExitCode {
     let session = data.join(session::SESSION_FOLDER);
     let last_good = session.join(session::LAST_GOOD_FOLDER);
     let (loaded, config_read) = load_config(&config_file, &last_good, &mut notices);
+    if launch.autostart {
+        let delay = loaded.startup.start_delay;
+        tracing::info!(
+            target: "activity",
+            "started by Windows at logon; waiting {} ms first",
+            delay.as_millis()
+        );
+        // No window exists yet, so nothing waits on this thread: the
+        // widgets and the tray just appear after the delay (DESIGN §11.1).
+        std::thread::sleep(delay);
+    }
+    let start_with_windows = StartWithWindows::start(
+        config_read.then_some(loaded.startup.start_with_windows),
+        launch.data_dir,
+        &mut notices,
+    );
     let restore = loaded.startup.restore_session;
     let (start, frozen) = if restore {
         load_layout(&layout_file, &last_good, &mut notices)
@@ -662,6 +813,7 @@ pub fn run(data: &Path) -> ExitCode {
         appearance,
         user_fonts: loaded.fonts,
         snap: loaded.snap,
+        start_with_windows,
         volume: audio::Control::default(),
         instances: Instances::default(),
         widgets: BTreeMap::new(),
@@ -879,6 +1031,18 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                         ),
                         Err(e) => tracing::error!(target: "error", "the theme was not saved: {e}"),
                     },
+                    Ok(Save::StartWithWindows(on)) => {
+                        match config::save_start_with_windows(&files.config, on) {
+                            Ok(()) => tracing::info!(
+                                target: "config",
+                                "saved [startup] start_with_windows = {on}"
+                            ),
+                            Err(e) => tracing::error!(
+                                target: "error",
+                                "Start with Windows was not saved: {e}"
+                            ),
+                        }
+                    }
                     Ok(Save::Layout) => {
                         // Cleared first: a change made from here on asks
                         // again, and puts the write off a little.

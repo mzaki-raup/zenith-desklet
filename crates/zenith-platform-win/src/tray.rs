@@ -28,6 +28,7 @@ use crate::widget::{self, WidgetCommand};
 const MAX_ICON_ID: u32 = 16;
 const SHOW: &str = "show";
 const LOCK: &str = "lock";
+const AUTOSTART: &str = "autostart";
 const EXIT: &str = "exit";
 /// The Theme submenu's items, in the order they are shown.
 const THEMES: [(&str, &str, MenuTheme); 3] = [
@@ -35,6 +36,8 @@ const THEMES: [(&str, &str, MenuTheme); 3] = [
     ("theme-light", "Light", MenuTheme::Light),
     ("theme-system", "System", MenuTheme::System),
 ];
+
+const AUTOSTART_TEXT: &str = "Start with Windows";
 
 /// Whether the widgets are shown, as the tray last heard; the menu
 /// handler reads it to choose between Show and Hide.
@@ -60,6 +63,7 @@ pub struct Tray {
     show: MenuItem,
     lock: MenuItem,
     themes: [CheckMenuItem; 3],
+    autostart: CheckMenuItem,
     record: PathBuf,
     /// The icon's window and id, if Windows told us; a balloon needs them.
     icon: Option<(usize, u32)>,
@@ -68,8 +72,8 @@ pub struct Tray {
 impl Tray {
     /// Shows the tray icon (the exe's icon resource `resource`) with Hide
     /// All, Lock All (each turns into its opposite), a Theme submenu with
-    /// `theme` ticked, and Exit, and records it in `record` for the next
-    /// start.
+    /// `theme` ticked, Start with Windows, and Exit, and records it in
+    /// `record` for the next start.
     pub fn new(resource: u16, record: &Path, theme: MenuTheme) -> Result<Self, TrayError> {
         // SAFETY: plain metric queries.
         let size = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()) }.max(16) as u32;
@@ -80,11 +84,13 @@ impl Tray {
             THEMES.map(|(id, text, t)| CheckMenuItem::with_id(id, text, true, t == theme, None));
         let theme_menu = Submenu::new("Theme", true);
         theme_menu.append_items(&[&themes[0], &themes[1], &themes[2]])?;
+        let autostart = CheckMenuItem::with_id(AUTOSTART, AUTOSTART_TEXT, true, false, None);
         let menu = Menu::new();
         menu.append_items(&[
             &show,
             &lock,
             &theme_menu,
+            &autostart,
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id(EXIT, "Exit", true, None),
         ])?;
@@ -98,6 +104,7 @@ impl Tray {
                 LOCK if LOCKED.load(Ordering::Relaxed) => WidgetCommand::UnlockAll,
                 LOCK => WidgetCommand::LockAll,
                 EXIT => WidgetCommand::Exit,
+                AUTOSTART => WidgetCommand::StartWithWindows,
                 id => match THEMES.iter().find(|(theme_id, ..)| *theme_id == id) {
                     Some(&(_, _, theme)) => WidgetCommand::Theme(theme),
                     None => return,
@@ -129,6 +136,7 @@ impl Tray {
             show,
             lock,
             themes,
+            autostart,
             record: record.to_path_buf(),
             icon: id.map(|id| (window, id)),
         })
@@ -169,6 +177,18 @@ impl Tray {
         for (item, (_, _, t)) in self.themes.iter().zip(THEMES) {
             item.set_checked(t == theme);
         }
+    }
+
+    /// Ticks Start with Windows when `on`, and says so in the item when
+    /// Task Manager has Zenith turned off. A click ticks or unticks the
+    /// item by itself, so this runs after every click.
+    pub fn set_start_with_windows(&self, on: bool, disabled_by_windows: bool) {
+        self.autostart.set_checked(on);
+        self.autostart.set_text(if on && disabled_by_windows {
+            "Start with Windows (Disabled by Windows)"
+        } else {
+            AUTOSTART_TEXT
+        });
     }
 
     /// Keeps the Show/Hide item in step with the widgets.

@@ -175,6 +175,8 @@ pub enum AppEvent {
     PowerChanged,
     /// A theme was chosen in the tray; the menus are already drawn in it.
     Theme(MenuTheme),
+    /// Start with Windows was clicked in the tray.
+    StartWithWindows,
 }
 
 /// Who the windows answer to; supplied by the caller. Called on the UI
@@ -203,6 +205,8 @@ pub enum WidgetCommand {
     Exit,
     /// Draw Zenith's menus in this theme.
     Theme(MenuTheme),
+    /// Switch Start with Windows; the app decides which way.
+    StartWithWindows,
 }
 
 impl WidgetCommand {
@@ -216,6 +220,7 @@ impl WidgetCommand {
             Self::Theme(MenuTheme::Dark) => 6,
             Self::Theme(MenuTheme::Light) => 7,
             Self::Theme(MenuTheme::System) => 8,
+            Self::StartWithWindows => 9,
         }
     }
 }
@@ -990,7 +995,8 @@ fn set_locked(widget: &Widget, locked: bool) {
     }
 }
 
-/// A command from the tray: all but Exit and Theme go to every widget.
+/// A command from the tray: all but Exit, Theme and Start with Windows go
+/// to every widget.
 fn run_widget_command(control: HWND, code: usize) {
     match code {
         c if c == WidgetCommand::Show.code() => widgets().iter().for_each(|w| set_visible(w, true)),
@@ -1013,6 +1019,7 @@ fn run_widget_command(control: HWND, code: usize) {
                 let _ = DestroyWindow(control);
             }
         }
+        c if c == WidgetCommand::StartWithWindows.code() => emit_app(AppEvent::StartWithWindows),
         c => {
             let themes = [MenuTheme::Dark, MenuTheme::Light, MenuTheme::System];
             if let Some(&theme) = themes

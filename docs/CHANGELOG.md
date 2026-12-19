@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Start with Windows, in the tray menu: writes the per-user `Run` value only while it is on and deletes it when turned off; each start points the value at the exe again if the folder moved; Zenith turned off in Task Manager's startup apps is shown and never turned back on; `--autostart` waits `start_delay` (5 s by default) before the widgets appear; a broken `config.toml` never turns it off (FEAT-0027, ADR-029)
 - Session restore: a layout change is on disk within a second; the values the widgets showed are saved (`session/values.bin`) and drawn dimmed at the next start until fresh ones arrive, with graphs carrying on after a crash or restart; after five minutes up, `config.toml` and `layout.toml` are kept in `session/last-good/` and used when a file can't be read; `restore_session = false` starts with the default widgets and leaves the last session on disk (FEAT-0026)
 - `layout.toml`: the desktop is saved and comes back — each widget's monitor and position (a percentage of the work area), size, lock, click-through, z-order, accent and settings; hand edits, comments and keys Zenith doesn't know are kept; a new desktop writes the file at once (FEAT-0025)
 - The widget menu gains Duplicate, Remove... (asks first) and Close (hides that widget until Show All, and stays hidden after a restart) (FEAT-0025)

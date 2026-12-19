@@ -1,6 +1,7 @@
 //! `config.toml` in the data folder (DESIGN §8.3): `[fonts]`,
 //! `[appearance]`, `[snap]`, `[startup]`, `[recovery]` and `[logging]` are
-//! read and checked; `[appearance] theme` is written. `[behaviour]`,
+//! read and checked; `[appearance] theme` and `[startup]
+//! start_with_windows` are written. `[behaviour]`,
 //! `[privacy]` and `[update]` arrive with what uses them.
 //!
 //! The file is the user's: it is edited in place with `toml_edit`, so a
@@ -11,7 +12,7 @@ use std::ops::RangeInclusive;
 use std::path::Path;
 use std::time::Duration;
 
-use toml_edit::{Document, DocumentMut, Item, Table, TableLike, Value, value};
+use toml_edit::{Document, DocumentMut, Item, Table, TableLike, Value};
 
 use crate::fonts::{EmojiStyle, FontId, UserFonts};
 use crate::snap::SnapSettings;
@@ -693,20 +694,31 @@ fn read_fonts(
 /// Writes `[appearance] theme` into `path` and leaves the rest of the file
 /// as it was. A file that isn't TOML is left alone and reported.
 pub fn save_theme(path: &Path, theme: AppTheme) -> Result<(), ConfigError> {
+    save_value(path, "appearance", "theme", Value::from(theme.as_str()))
+}
+
+/// Writes `[startup] start_with_windows` into `path` and leaves the rest of
+/// the file as it was. A file that isn't TOML is left alone and reported.
+pub fn save_start_with_windows(path: &Path, on: bool) -> Result<(), ConfigError> {
+    save_value(path, "startup", "start_with_windows", Value::from(on))
+}
+
+/// Sets `[section] key` in `path` to `new`, keeping everything else.
+fn save_value(path: &Path, section: &str, key: &str, new: Value) -> Result<(), ConfigError> {
     let file = file_name(path);
     let text = read(path)?.unwrap_or_default();
     let mut doc: DocumentMut = text.parse().map_err(|e| malformed(&file, &text, &e))?;
-    let section = doc
-        .entry("appearance")
+    let item = doc
+        .entry(section)
         .or_insert_with(|| Item::Table(Table::new()));
-    let Some(table) = section.as_table_like_mut() else {
+    let Some(table) = item.as_table_like_mut() else {
         return Err(ConfigError::Malformed {
             file,
             line: 1,
-            message: "appearance is not a table".into(),
+            message: format!("{section} is not a table"),
         });
     };
-    set_string(table, "theme", theme.as_str());
+    set_value(table, key, new);
     // Written beside the file and renamed over it, so a crash mid-write
     // leaves the old file whole.
     let tmp = path.with_extension("toml.tmp");
@@ -715,16 +727,16 @@ pub fn save_theme(path: &Path, theme: AppTheme) -> Result<(), ConfigError> {
         .map_err(|source| ConfigError::Write { file, source })
 }
 
-/// Sets `key` to `text`, keeping a comment that follows the old value.
-fn set_string(table: &mut dyn TableLike, key: &str, text: &str) {
+/// Sets `key` to `new`, keeping a comment that follows the old value.
+fn set_value(table: &mut dyn TableLike, key: &str, new: Value) {
     match table.get_mut(key).and_then(Item::as_value_mut) {
         Some(old) => {
             let decor = old.decor().clone();
-            *old = Value::from(text);
+            *old = new;
             *old.decor_mut() = decor;
         }
         None => {
-            table.insert(key, value(text));
+            table.insert(key, Item::Value(new));
         }
     }
 }
@@ -1111,6 +1123,20 @@ pause_fullscreen = true
         let e = save_theme(&file, AppTheme::Light).unwrap_err();
         assert!(e.to_string().starts_with("config.toml, line 1: "), "{e}");
         assert_eq!(fs::read_to_string(&file).unwrap(), before);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn start_with_windows_is_saved_keeping_the_rest_and_read_back() {
+        let (dir, file) = scratch("save-startup");
+        let before = "[startup]\nstart_with_windows = false # Run value\nstart_delay = \"5s\"\n";
+        fs::write(&file, before).unwrap();
+        save_start_with_windows(&file, true).unwrap();
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            before.replace("= false", "= true")
+        );
+        assert!(load(&file).unwrap().startup.start_with_windows);
         fs::remove_dir_all(&dir).unwrap();
     }
 }
