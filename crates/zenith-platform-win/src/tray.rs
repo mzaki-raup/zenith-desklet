@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
-use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{
@@ -26,6 +26,7 @@ use crate::widget::{self, WidgetCommand};
 /// gives the icon: in 0.24 it is 2, because making the builder spends the
 /// first value of the same counter (GOTCHAS).
 const MAX_ICON_ID: u32 = 16;
+const SETTINGS: &str = "settings";
 const SHOW: &str = "show";
 const LOCK: &str = "lock";
 const AUTOSTART: &str = "autostart";
@@ -70,8 +71,8 @@ pub struct Tray {
 }
 
 impl Tray {
-    /// Shows the tray icon (the exe's icon resource `resource`) with Hide
-    /// All, Lock All (each turns into its opposite), a Theme submenu with
+    /// Shows the tray icon (the exe's icon resource `resource`) with
+    /// Settings (also a double-click on the icon), Hide All, Lock All (each turns into its opposite), a Theme submenu with
     /// `theme` ticked, Start with Windows, and Exit, and records it in
     /// `record` for the next start.
     pub fn new(resource: u16, record: &Path, theme: MenuTheme) -> Result<Self, TrayError> {
@@ -87,6 +88,8 @@ impl Tray {
         let autostart = CheckMenuItem::with_id(AUTOSTART, AUTOSTART_TEXT, true, false, None);
         let menu = Menu::new();
         menu.append_items(&[
+            &MenuItem::with_id(SETTINGS, "Settings", true, None),
+            &PredefinedMenuItem::separator(),
             &show,
             &lock,
             &theme_menu,
@@ -96,9 +99,18 @@ impl Tray {
         ])?;
         // Both crates queue events on an unbounded channel unless a handler
         // takes them, and the icon sends one for every pointer move over it.
-        TrayIconEvent::set_event_handler(Some(|_| {}));
+        TrayIconEvent::set_event_handler(Some(|e| {
+            if let TrayIconEvent::DoubleClick {
+                button: MouseButton::Left,
+                ..
+            } = e
+            {
+                widget::post(WidgetCommand::OpenSettings);
+            }
+        }));
         MenuEvent::set_event_handler(Some(|e: MenuEvent| {
             let command = match e.id.as_ref() {
+                SETTINGS => WidgetCommand::OpenSettings,
                 SHOW if SHOWN.load(Ordering::Relaxed) => WidgetCommand::Hide,
                 SHOW => WidgetCommand::Show,
                 LOCK if LOCKED.load(Ordering::Relaxed) => WidgetCommand::UnlockAll,

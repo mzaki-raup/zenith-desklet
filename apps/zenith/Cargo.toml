@@ -20,6 +20,7 @@ zenith-log = { path = "../../crates/zenith-log" }
 zenith-platform-win = { path = "../../crates/zenith-platform-win" }
 zenith-providers = { path = "../../crates/zenith-providers" }
 zenith-render = { path = "../../crates/zenith-render" }
+zenith-settings = { path = "../../crates/zenith-settings" }
 zenith-supervisor = { path = "../../crates/zenith-supervisor" }
 
 [build-dependencies]

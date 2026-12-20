@@ -9,6 +9,7 @@ pub mod fonts;
 pub mod heartbeat;
 pub mod image;
 pub mod instance;
+pub mod ipc;
 pub mod metrics;
 pub mod process;
 pub mod system;

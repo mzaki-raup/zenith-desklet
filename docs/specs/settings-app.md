@@ -36,9 +36,9 @@ or `layout.toml`: the host owns both files and is their only writer.
 
 **The window.** One window, 1100 × 720 DIPs by default (its size and place are
 remembered in `config.toml` `[settings_window]`), minimum 860 × 560. A sidebar
-lists all nine pages of DESIGN §9 in its order. The five M2 builds are
-Desktop, Widgets, Appearance, Startup & Recovery and Logs; the other four —
-Skins, Import / Export (M3), Data & Privacy, Updates (M4) — and About (M5)
+lists all ten pages of DESIGN §9 in its order. The five M2 builds are
+Desktop, Widgets, Appearance, Startup & Recovery and Logs; the other five —
+Skins, Import / Export (M3), Data & Privacy, Updates (M4) and About (M5) —
 are listed too and show one sentence saying which milestone brings them
 (owner, 2026-12-20). They hold no controls.
 
@@ -68,20 +68,32 @@ the colour picker (wheel, hex, the presets, "follow Windows"), the font picker
 ### 4.1 The process and the pipe
 
 - The host is the pipe server; `--settings` is the client. The host spawns
-  `--settings` through the `zenith-platform-win` process helper
-  (`CREATE_NO_WINDOW` does not apply: it is a GUI process with a window) and
-  passes `--data-dir` when it has one. It keeps the child's handle, so a second
-  request sends **Focus** to the running window instead of starting another.
+  `--settings` through the `zenith-platform-win` process helper (its
+  `CREATE_NO_WINDOW` keeps a debug build's console away; a release build is
+  a GUI program either way) and always passes `--data-dir` with the folder it
+  resolved, so both ends name the same pipe. It keeps the child's handle, so
+  a second request lets the window take the foreground and sends **Focus**
+  instead of starting another. The window's pipe thread acts on **Focus**
+  (restore and bring to the front) and **Exit** (close) itself, through
+  `zenith-platform-win`: eframe runs no frame while the window is minimised,
+  so `ui()` would never see the request (GOTCHAS).
+- One window per data folder: `--settings` claims the mutex
+  `Local\<pipe name>`; a second one started by hand brings the first to the
+  front by its title and exits.
 - The pipe name is per user session and per data folder:
   `\\.\pipe\ZenithDesklet.Settings.<session id>.<hash of the data folder>` —
   so two portable copies in different folders never talk to each other, and a
   settings window can find a restarted host without being told its pid.
 - The server end is created with `FILE_FLAG_FIRST_PIPE_INSTANCE` and
-  `PIPE_REJECT_REMOTE_CLIENTS`, and its default security admits only this user,
-  SYSTEM and administrators. The client checks that the server process is this
-  same exe (`GetNamedPipeServerProcessId`, then its image path) before it sends
-  anything; a squatter is refused and logged.
-- One client at a time. A second connection is closed at once.
+  `PIPE_REJECT_REMOTE_CLIENTS`, and an explicit DACL that lets only this user
+  and SYSTEM open it (a pipe's default lets everyone read). Each end checks
+  that the process at the other end runs this same exe
+  (`GetNamedPipeServerProcessId` / `GetNamedPipeClientProcessId`, then its
+  image path) before it trusts a byte; anything else is refused and logged.
+  The window connects with identification-level impersonation only.
+- One client at a time: the pipe has one instance, so a second window gets
+  "pipe busy". Overlapped I/O lets one thread wait for a frame while another
+  writes.
 - **Framing:** each frame is a `u32` little-endian length, a `u8` kind and the
   body. Kind 0 is a message, its body TOML through the `toml` crate already in
   the workspace (no new encoding dependency), at most 64 KiB. Kind 1 is a
@@ -97,7 +109,11 @@ the colour picker (wheel, hex, the presets, "follow Windows"), the font picker
   areas and scales, the widget types), `State` (config and every instance,
   sent on connect and after every change from either side), `Snapshot`,
   `Refused` (an edit the host could not apply, with the reason the page
-  shows), `Focus`.
+  shows), `Focus`, and `Exit` (Zenith was exited on purpose — tray Exit,
+  `WM_CLOSE`, a logoff — so the window closes too; after a crash there is no
+  `Exit` and the window waits for the restarted host). Each item adds the
+  messages its page needs; FEAT-0030 has `Hello`, `Welcome`, `State` (theme
+  and instances), `Refused`, `Focus` and `Exit`.
 - A version mismatch in `Hello` / `Welcome` (an update replaced one side)
   shows "Zenith was updated — reopen Settings" and disables the controls.
 - Every edit is applied by the host on its UI thread exactly as the same
@@ -260,14 +276,16 @@ build ignores it with the unknown-key warning.
 
 ## 6. Threads and idle cost
 
-- **Host:** one new thread, `settings-ipc`, blocked in `ConnectNamedPipe` or a
-  read; it costs nothing while no window is open. Messages reach the UI thread
-  through a bounded channel (64) and one `PostMessage`, as dirty marks do; a
-  full channel closes the connection (a client that floods is broken). Edits
-  are applied on the UI thread. Snapshots are copied out on the UI thread
-  after a present (the pixels are already there) only while subscribed, and
-  written by the IPC thread; a slow reader means older snapshots are replaced,
-  not queued.
+- **Host:** two new threads. `settings-ipc` waits in `ConnectNamedPipe` or a
+  read and costs nothing while no window is open; messages reach the UI
+  thread through a bounded channel (64) and one `PostMessage`, as dirty marks
+  do, and a full channel closes the connection (a client that floods is
+  broken). `settings-ipc-out` writes what the UI thread queues (bounded, 64;
+  a full queue drops the message with a log line), so a window that stops
+  reading never freezes the widgets. Edits are applied on the UI thread.
+  Snapshots are copied out on the UI thread after a present (the pixels are
+  already there) only while subscribed, and written by the out thread; a
+  slow reader means older snapshots are replaced, not queued.
 - **With the window closed, the host's idle cost does not change** — M1's
   exit criterion 1 is measured again at the end of M2.
 - **Settings process:** eframe in reactive mode — it repaints on input, on a
@@ -310,7 +328,8 @@ build ignores it with the unknown-key warning.
   scan) come through `zenith-platform-win`, which the binary passes in, so
   clippy on Linux still checks it.
 - **`zenith-core`**: the message types and their TOML encoding (`ipc`
-  module), the new config and layout keys, and `size` honoured in resolve.
+  module, through `toml_edit`, which the crate already uses — no serde), the
+  new config and layout keys, and `size` honoured in resolve.
 - **`zenith-platform-win`**: the pipe server and client (`ipc`), the server's
   image check, the wallpaper crop (from the M0 `spike_wallcrop`), shell open,
   the identify flash.

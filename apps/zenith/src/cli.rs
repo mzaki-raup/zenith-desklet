@@ -11,6 +11,8 @@ pub enum Mode {
     Supervisor,
     /// The widgets and the tray (`--host`).
     Host,
+    /// The settings window (`--settings`).
+    Settings,
     SelfTest,
     Version,
     Help,
@@ -43,6 +45,7 @@ Usage: ZenithDesklet.exe [options]
                       after a crash.
   --host              The widgets and the tray alone, without a supervisor
                       (for debugging).
+  --settings          Open the settings window.
   --autostart         Started by Windows at logon: wait the start delay
                       first.
   --data-dir <path>   Keep all data in <path> instead of ZenithDeskletData
@@ -68,6 +71,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, UsageErro
         };
         let next_mode = match text {
             "--host" => Mode::Host,
+            "--settings" => Mode::Settings,
             "--self-test" => Mode::SelfTest,
             "--version" => Mode::Version,
             "--help" | "-h" | "/?" => Mode::Help,
@@ -168,6 +172,14 @@ mod tests {
     fn two_modes_are_refused() {
         let err = parse_strs(&["--version", "--self-test"]).unwrap_err();
         assert!(err.0.contains("--self-test"), "{}", err.0);
+    }
+
+    #[test]
+    fn settings_is_a_mode_of_its_own() {
+        let args = parse_strs(&["--settings", "--data-dir", "tmp-data"]).unwrap();
+        assert_eq!(args.mode, Mode::Settings);
+        assert!(parse_strs(&["--settings", "--host"]).is_err());
+        assert!(parse_strs(&["--settings", "--autostart"]).is_err());
     }
 
     #[test]

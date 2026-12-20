@@ -1,0 +1,167 @@
+//! The settings window (`ZenithDesklet.exe --settings`,
+//! docs/specs/settings-app.md): an egui app in its own process, talking to
+//! the host over the settings pipe. No Windows code lives here: the pipe
+//! and the font files come in through [`Options`], so this crate builds and
+//! is linted anywhere.
+
+mod link;
+mod look;
+mod pages;
+
+use std::io::{self, Read, Write};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use eframe::egui;
+use zenith_core::config::AppTheme;
+
+use link::{Shared, Status};
+use pages::Page;
+
+pub use look::settings_font;
+
+/// The window's title; a second `--settings` finds the first by it.
+pub const WINDOW_TITLE: &str = "Zenith Desklet — Settings";
+
+/// One connection to the host: its two directions.
+pub struct Link {
+    pub read: Box<dyn Read + Send>,
+    pub write: Box<dyn Write + Send>,
+}
+
+/// Connects to the host's settings pipe, or says why not.
+pub type Connect = Box<dyn Fn() -> io::Result<Link> + Send>;
+
+/// Something done to the window from outside egui, which draws nothing
+/// while the window is minimised and so would never act on a request.
+pub type WindowCall = Box<dyn Fn() + Send>;
+
+/// What the binary gives the window.
+pub struct Options {
+    /// This build's version, said to the host in `Hello`.
+    pub version: String,
+    /// The theme to open in, from `config.toml`, until the host says.
+    pub theme: AppTheme,
+    /// The text font: a name and the file's bytes ([`settings_font`]).
+    pub font: (String, Vec<u8>),
+    pub connect: Connect,
+    /// Restores the window and brings it to the front (`Focus`).
+    pub raise: WindowCall,
+    /// Closes the window (`Exit`).
+    pub close: WindowCall,
+}
+
+/// The files of an installed font family, from the platform layer.
+pub type LocateFont = dyn Fn(&str) -> Vec<PathBuf>;
+
+/// Opens the window and returns when it is closed.
+pub fn run(options: Options) -> Result<(), String> {
+    let Options {
+        version,
+        theme,
+        font,
+        connect,
+        raise,
+        close,
+    } = options;
+    let native = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(WINDOW_TITLE)
+            .with_inner_size([1100.0, 720.0])
+            .with_min_inner_size([860.0, 560.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        WINDOW_TITLE,
+        native,
+        Box::new(move |cc| {
+            look::install(&cc.egui_ctx, font);
+            let shared = Arc::new(Mutex::new(Shared::default()));
+            let calls = link::Calls { raise, close };
+            link::start(
+                connect,
+                calls,
+                version,
+                Arc::clone(&shared),
+                cc.egui_ctx.clone(),
+            )
+            .map_err(|e| format!("the settings pipe thread could not start: {e}"))?;
+            Ok(Box::new(SettingsApp {
+                page: Page::Desktop,
+                shared,
+                theme: None,
+                start_theme: theme,
+            }))
+        }),
+    )
+    .map_err(|e| e.to_string())
+}
+
+struct SettingsApp {
+    page: Page,
+    shared: Arc<Mutex<Shared>>,
+    /// The theme last applied; `None` before the first frame.
+    theme: Option<AppTheme>,
+    start_theme: AppTheme,
+}
+
+impl eframe::App for SettingsApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let (status, theme, widgets) = {
+            let shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            (
+                shared.status.clone(),
+                shared.state.as_ref().map(|s| s.theme),
+                shared.state.as_ref().map(|s| s.instances.len()),
+            )
+        };
+        let ctx = ui.ctx().clone();
+        let theme = theme.unwrap_or(self.start_theme);
+        if self.theme != Some(theme) {
+            look::apply_theme(&ctx, theme);
+            self.theme = Some(theme);
+        }
+        egui::Panel::bottom("status").show(ui, |ui| {
+            ui.add_space(4.0);
+            match &status {
+                Status::Connecting => {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        "Not connected to Zenith — reconnecting…",
+                    );
+                }
+                Status::Connected => {
+                    let count = widgets.unwrap_or(0);
+                    let noun = if count == 1 { "widget" } else { "widgets" };
+                    ui.label(format!("Connected · {count} {noun}"));
+                }
+                Status::Mismatch { host } => {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        format!("Zenith was updated to {host} — close Settings and open it again"),
+                    );
+                }
+            }
+            ui.add_space(4.0);
+        });
+        egui::Panel::left("pages")
+            .resizable(false)
+            .exact_size(190.0)
+            .show(ui, |ui| {
+                ui.add_space(8.0);
+                for page in Page::ALL {
+                    if ui
+                        .selectable_label(self.page == page, page.title())
+                        .clicked()
+                    {
+                        self.page = page;
+                    }
+                }
+            });
+        egui::CentralPanel::default_margins().show(ui, |ui| {
+            ui.heading(self.page.title());
+            ui.add_space(8.0);
+            ui.label(self.page.note());
+        });
+    }
+}

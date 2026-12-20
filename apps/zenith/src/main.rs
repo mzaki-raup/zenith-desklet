@@ -18,6 +18,8 @@ mod definition_widget;
 mod host;
 mod providers;
 mod self_test;
+mod settings;
+mod settings_pipe;
 mod startup;
 mod supervise;
 
@@ -104,6 +106,15 @@ fn main() -> ExitCode {
                 Err(message) => startup::refuse(&message),
             }
         }
+        // Never claims the widgets' mutex: it runs beside them.
+        Mode::Settings => match startup::start(args.data_dir.as_deref()) {
+            Ok(started) => {
+                let code = settings::run(&started.data);
+                started.finish();
+                code
+            }
+            Err(message) => startup::refuse(&message),
+        },
         #[cfg(debug_assertions)]
         Mode::DebugPanic => match startup::start(args.data_dir.as_deref()) {
             Ok(_started) => panic!("forced by --debug-panic to check the crash report"),
@@ -114,7 +125,7 @@ fn main() -> ExitCode {
 
 /// Claims the single-instance mutex before logging starts, so a second copy
 /// never writes to the first one's logs. `Ok(None)` when another copy has
-/// it: that copy was told to show its widgets.
+/// it: that copy was told to open Settings.
 fn claim() -> Result<Option<instance::SingleInstance>, ExitCode> {
     #[cfg(debug_assertions)]
     let name = debug_test_host::mutex_name();

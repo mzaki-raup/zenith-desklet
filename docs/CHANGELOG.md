@@ -10,6 +10,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- The settings window, `ZenithDesklet.exe --settings`: opened from the tray's new Settings item, a double-click on the tray icon, a widget's new Edit in Settings, or a second launch of the exe (which used to show every widget); one window per data folder, brought to the front when asked again; all ten pages in the sidebar, each still to be built saying when it comes; Dark, Light and System like the tray; text in the Settings font role (FEAT-0030, ADR-009)
+- The settings pipe between Zenith and its settings window: local only, only this user and SYSTEM may open it, each end checks the other runs the same exe, size-limited frames; the window shows "Not connected" while Zenith is down and reconnects every second; Exit from the tray closes it too (FEAT-0030, ADR-031)
+- `--self-test` sends every settings message over a real pipe and checks it comes back unchanged (FEAT-0030)
+- Zenith Nova's light palette for the settings window (FEAT-0030)
 - M2 planned: the settings app spec (`docs/specs/settings-app.md`), M2's eight exit criteria in the roadmap, widget backgrounds added to M2, and items FEAT-0030 to FEAT-0037 under task version v0.0.3
 - The animation log (`animation.log`), off by default: each widget's frame clock starting and stopping, with frames, slow frames and draw times, and each frame at `debug` (FEAT-0029)
 - Fixed: the levels in `config.toml`'s `[logging]` were read but never used; they now apply when Zenith starts, with `level` for every category not named (the animation log only by name) (FEAT-0029)

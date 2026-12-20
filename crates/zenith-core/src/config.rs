@@ -66,6 +66,13 @@ impl AppTheme {
             Self::System => "system",
         }
     }
+
+    /// The theme [`Self::as_str`] names.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Dark, Self::Light, Self::System]
+            .into_iter()
+            .find(|theme| theme.as_str() == text)
+    }
 }
 
 /// `[appearance]`.

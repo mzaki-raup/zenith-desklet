@@ -67,6 +67,22 @@ impl Theme {
         }
     }
 
+    /// Zenith Nova's light palette, for the settings window in the Light
+    /// app theme (DESIGN §13.1, docs/specs/settings-app.md §3). Widgets
+    /// keep the dark one. The accent is a deeper cyan, readable on white.
+    pub fn nova_light() -> Self {
+        Self {
+            bg: rgb(0xF3F6FB, 1.0),
+            panel_line: rgb(0xC8D2E1, 1.0),
+            accent: rgb(0x0089A8, 1.0),
+            accent_alt: rgb(0x8A2BE2, 1.0),
+            text: rgb(0x0E1626, 1.0),
+            text_dim: rgb(0x56637A, 1.0),
+            warn: rgb(0xB86E00, 1.0),
+            crit: rgb(0xD12C2C, 1.0),
+        }
+    }
+
     /// This theme with the user's accent (fixed, or Windows').
     pub fn with_accent(mut self, r: u8, g: u8, b: u8) -> Self {
         self.accent = Color::from_rgba8(r, g, b, 255);

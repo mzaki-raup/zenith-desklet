@@ -144,7 +144,7 @@ pub enum WidgetEvent {
     Locked(bool),
     ClickThrough(bool),
     ZOrder(ZOrder),
-    /// Shown or hidden: by the tray, a second launch, or Close in its menu.
+    /// Shown or hidden: by the tray, or Close in its menu.
     Visible(bool),
     /// A drag ended with the widget somewhere else.
     Moved,
@@ -161,14 +161,22 @@ pub enum WidgetEvent {
     /// The wheel was turned over the widget: 120 to a notch, away from the
     /// user positive.
     Scrolled(i32),
+    /// Edit in Settings was chosen in its menu.
+    EditInSettings,
 }
 
 /// What the control window reports: things that belong to no one widget.
 #[derive(Debug)]
 pub enum AppEvent {
-    /// The user launched the exe again; it handed over to this copy, and
-    /// every widget is shown.
+    /// The user launched the exe again; it handed over to this copy, which
+    /// opens Settings.
     HandedOver,
+    /// Settings was chosen in the tray menu, or the tray icon was
+    /// double-clicked.
+    OpenSettings,
+    /// The settings pipe has something for the UI thread
+    /// ([`notify_settings`]).
+    Settings,
     /// The system clock or time zone changed.
     ClockChanged,
     /// Windows resumed from sleep.
@@ -211,6 +219,8 @@ pub enum WidgetCommand {
     Theme(MenuTheme),
     /// Switch Start with Windows; the app decides which way.
     StartWithWindows,
+    /// Open the settings window, or bring it to the front.
+    OpenSettings,
 }
 
 impl WidgetCommand {
@@ -225,6 +235,7 @@ impl WidgetCommand {
             Self::Theme(MenuTheme::Light) => 7,
             Self::Theme(MenuTheme::System) => 8,
             Self::StartWithWindows => 9,
+            Self::OpenSettings => 10,
         }
     }
 }
@@ -261,12 +272,25 @@ pub fn notify_dirty() -> bool {
     unsafe { PostMessageW(Some(hwnd), WM_APP_DIRTY, WPARAM(0), LPARAM(0)) }.is_ok()
 }
 
+/// Tells the control window, from any thread, that the settings pipe has
+/// something for the UI thread: the app hears [`AppEvent::Settings`].
+/// `false` if there is no window.
+pub fn notify_settings() -> bool {
+    let hwnd = HWND(DIRTY_TARGET.load(Ordering::Acquire) as *mut _);
+    if hwnd.is_invalid() {
+        return false;
+    }
+    // SAFETY: a message with no pointers in it, as for notify_dirty.
+    unsafe { PostMessageW(Some(hwnd), WM_APP_SETTINGS, WPARAM(0), LPARAM(0)) }.is_ok()
+}
+
 /// The control window, for [`notify_dirty`] on other threads.
 static DIRTY_TARGET: AtomicUsize = AtomicUsize::new(0);
 
 const TICK: usize = 1;
 const WM_APP_COMMAND: u32 = WM_APP + 1;
 const WM_APP_DIRTY: u32 = WM_APP + 2;
+const WM_APP_SETTINGS: u32 = WM_APP + 3;
 const CMD_LOCK: usize = 1;
 const CMD_CLICK_THROUGH: usize = 2;
 const CMD_ON_DESKTOP: usize = 3;
@@ -275,6 +299,7 @@ const CMD_TOPMOST: usize = 5;
 const CMD_DUPLICATE: usize = 6;
 const CMD_REMOVE: usize = 7;
 const CMD_CLOSE: usize = 8;
+const CMD_EDIT_IN_SETTINGS: usize = 9;
 
 struct Surface {
     dc: HDC,
@@ -938,6 +963,12 @@ fn show_menu(widget: &Widget) {
         );
         let _ = AppendMenuW(menu, MF_POPUP, z.0 as usize, w!("Z-Order"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+        let _ = AppendMenuW(
+            menu,
+            MF_STRING,
+            CMD_EDIT_IN_SETTINGS,
+            w!("Edit in Settings"),
+        );
         let _ = AppendMenuW(menu, MF_STRING, CMD_DUPLICATE, w!("Duplicate"));
         let _ = AppendMenuW(menu, MF_STRING, CMD_REMOVE, w!("Remove..."));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
@@ -982,6 +1013,7 @@ fn run_command(widget: &Widget, cmd: usize) {
             WidgetEvent::ZOrder(widget.z_order.get())
         }
         CMD_DUPLICATE => WidgetEvent::Duplicate,
+        CMD_EDIT_IN_SETTINGS => WidgetEvent::EditInSettings,
         CMD_CLOSE => {
             set_visible(widget, false);
             WidgetEvent::Closed
@@ -1070,6 +1102,7 @@ fn run_widget_command(control: HWND, code: usize) {
             close_all(control);
         }
         c if c == WidgetCommand::StartWithWindows.code() => emit_app(AppEvent::StartWithWindows),
+        c if c == WidgetCommand::OpenSettings.code() => emit_app(AppEvent::OpenSettings),
         c => {
             let themes = [MenuTheme::Dark, MenuTheme::Light, MenuTheme::System];
             if let Some(&theme) = themes
@@ -1086,7 +1119,6 @@ fn run_widget_command(control: HWND, code: usize) {
 /// The control window: everything that belongs to no single widget.
 extern "system" fn control_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if msg != 0 && msg == HAND_OVER.get() {
-        widgets().iter().for_each(|w| set_visible(w, true));
         emit_app(AppEvent::HandedOver);
         return LRESULT(0);
     }
@@ -1112,6 +1144,10 @@ extern "system" fn control_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             for widget in all.iter().filter(|w| dirty.contains(&w.key)) {
                 redraw(widget, false);
             }
+            LRESULT(0)
+        }
+        WM_APP_SETTINGS => {
+            emit_app(AppEvent::Settings);
             LRESULT(0)
         }
         WM_TIMECHANGE => {

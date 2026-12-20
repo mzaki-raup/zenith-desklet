@@ -198,6 +198,42 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
         Ok(())
     })
     .is_some();
+    ok &= check("settings pipe", || {
+        // Every message the host and the window exchange crosses a real
+        // local pipe and comes back as it was sent; no window is opened.
+        use zenith_core::ipc::{self, Frame};
+        use zenith_platform_win::ipc::Pipe;
+        let name = format!("ZenithDesklet.SelfTest.{}", std::process::id());
+        let server = std::sync::Arc::new(Pipe::create(&name).map_err(|e| e.to_string())?);
+        let host = std::sync::Arc::clone(&server);
+        let echo = std::thread::spawn(move || -> Result<(), String> {
+            host.accept().map_err(|e| e.to_string())?;
+            for _ in ipc::samples() {
+                match ipc::read_frame(&mut &*host).map_err(|e| e.to_string())? {
+                    Frame::Message(m) => {
+                        ipc::write_message(&mut &*host, &m).map_err(|e| e.to_string())?
+                    }
+                    Frame::Snapshot(_) => return Err("an unexpected snapshot".into()),
+                }
+            }
+            Ok(())
+        });
+        let client = Pipe::connect(&name).map_err(|e| e.to_string())?;
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        if !client.peer_runs(&exe) {
+            return Err("the pipe's server is not this exe".into());
+        }
+        for message in ipc::samples() {
+            ipc::write_message(&mut &client, &message).map_err(|e| e.to_string())?;
+            match ipc::read_frame(&mut &client).map_err(|e| e.to_string())? {
+                Frame::Message(back) if back == message => {}
+                other => return Err(format!("sent {message:?}, got back {other:?}")),
+            }
+        }
+        echo.join()
+            .map_err(|_| "the echo thread panicked".to_string())?
+    })
+    .is_some();
     ok &= check("crash folder", || {
         data.subdir("crash").map(|_| ()).map_err(|e| e.to_string())
     })

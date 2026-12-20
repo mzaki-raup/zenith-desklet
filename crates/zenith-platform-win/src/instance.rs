@@ -5,7 +5,10 @@ use windows::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, LPARAM, WPARAM,
 };
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, RegisterWindowMessageW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    AllowSetForegroundWindow, FindWindowW, IsIconic, PostMessageW, RegisterWindowMessageW,
+    SW_RESTORE, SetForegroundWindow, ShowWindow, WM_CLOSE,
+};
 use windows::core::{HSTRING, Result, w};
 
 /// The mutex every copy of Zenith Desklet claims. The supervisor holds it
@@ -55,6 +58,40 @@ pub fn hand_over() -> bool {
             return false;
         };
         PostMessageW(Some(hwnd), hand_over_message(), WPARAM(0), LPARAM(0)).is_ok()
+    }
+}
+
+/// Lets process `pid` bring its window to the front: Windows allows it only
+/// to a process the user is working with, which a tray click makes us.
+pub fn allow_foreground(pid: u32) {
+    // SAFETY: a plain call with a process id.
+    let _ = unsafe { AllowSetForegroundWindow(pid) };
+}
+
+/// Brings the top-level window titled `title` to the front, restoring it if
+/// it is minimised. `false` if there is none.
+pub fn bring_to_front(title: &str) -> bool {
+    // SAFETY: a window lookup by title, then calls on the window found.
+    unsafe {
+        let Ok(hwnd) = FindWindowW(None, &HSTRING::from(title)) else {
+            return false;
+        };
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        SetForegroundWindow(hwnd).as_bool()
+    }
+}
+
+/// Asks the top-level window titled `title` to close, as its close button
+/// would. `false` if there is none.
+pub fn close_window(title: &str) -> bool {
+    // SAFETY: a window lookup by title, then a posted message to it.
+    unsafe {
+        let Ok(hwnd) = FindWindowW(None, &HSTRING::from(title)) else {
+            return false;
+        };
+        PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok()
     }
 }
 

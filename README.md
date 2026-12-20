@@ -105,6 +105,13 @@ cargo run -p zenith -- --data-dir ./tmp-data
 cargo run -p zenith -- --self-test
 ```
 
+Settings opens from the tray icon (**Settings**, or a double-click on the
+icon), from a second launch of the exe while Zenith runs, or on its own:
+
+```powershell
+cargo run -p zenith -- --settings --data-dir ./tmp-data
+```
+
 Always develop against a scratch `--data-dir`, so a real
 `ZenithDeskletData/` is never touched.
 

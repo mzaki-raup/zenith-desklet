@@ -16,6 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use zenith_core::bus::{Bus, WidgetId};
 use zenith_core::config::{self, AppTheme, Appearance};
 use zenith_core::fonts::UserFonts;
+use zenith_core::ipc::{InstanceInfo, Message, State};
 use zenith_core::layout::{self, Placed};
 use zenith_core::scheduler::Scheduler;
 use zenith_core::session::{self, Debounce};
@@ -34,6 +35,7 @@ use zenith_platform_win::widget::{
 };
 
 use crate::definition_widget::DefinitionWidget;
+use crate::settings_pipe::{Inbound, SettingsPipe};
 
 /// The app icon's resource id (`zenith.rc`).
 const ICON_RESOURCE: u16 = 1;
@@ -226,6 +228,8 @@ struct HostApp {
     state_file: PathBuf,
     /// What the Volume widget asks; the `audio` provider does it.
     volume: audio::Control,
+    /// The settings window's pipe, and the window when it is open.
+    settings: SettingsPipe,
     instances: Instances,
     widgets: BTreeMap<WidgetKey, Shown>,
     /// What to put on the desktop once the windows can be made.
@@ -331,6 +335,11 @@ impl App for HostApp {
                 }
                 return;
             }
+            // The Widgets page selects it once there is one (FEAT-0035).
+            WidgetEvent::EditInSettings => {
+                self.open_settings();
+                return;
+            }
             _ => {}
         }
         tracing::info!(target: "activity", "{event:?}");
@@ -379,6 +388,8 @@ impl App for HostApp {
                     MenuTheme::Light => AppTheme::Light,
                     MenuTheme::System => AppTheme::System,
                 };
+                self.appearance.theme = theme;
+                self.send_settings_state();
                 if self.saver.send.try_send(Save::Theme(theme)).is_err() {
                     tracing::error!(
                         target: "error",
@@ -390,8 +401,9 @@ impl App for HostApp {
             // Written now: Windows may end the process soon after the
             // windows close.
             AppEvent::EndSession => mark_clean_exit(&self.state_file),
-            // Each widget reported being shown.
-            AppEvent::HandedOver => {}
+            // A second launch opens Settings (docs/specs/settings-app.md §3).
+            AppEvent::HandedOver | AppEvent::OpenSettings => self.open_settings(),
+            AppEvent::Settings => self.heard_from_settings(),
         }
     }
 }
@@ -567,6 +579,62 @@ impl HostApp {
             .collect();
         instances.extend(self.unshown.iter().cloned());
         self.saver.save(instances);
+        self.send_settings_state();
+    }
+
+    /// Opens Settings, or brings it to the front; the user is told if it
+    /// can't start.
+    fn open_settings(&mut self) {
+        if let Err(e) = self.settings.open() {
+            tracing::error!(target: "error", "{e}");
+            self.notify(&format!("{e}."));
+        }
+    }
+
+    /// What the settings window sent.
+    fn heard_from_settings(&mut self) {
+        for inbound in self.settings.take() {
+            match inbound {
+                Inbound::Message(Message::Hello { version }) => {
+                    if version == crate::VERSION {
+                        tracing::info!(target: "activity", "settings: connected");
+                    } else {
+                        tracing::warn!(
+                            target: "activity",
+                            "settings: connected, but the window is version {version} and Zenith {}",
+                            crate::VERSION
+                        );
+                    }
+                    self.settings.send(Message::Welcome {
+                        version: crate::VERSION.into(),
+                    });
+                    self.send_settings_state();
+                }
+                Inbound::Message(other) => tracing::warn!(
+                    target: "error",
+                    "settings: {other:?} is not a message for Zenith; ignored"
+                ),
+                Inbound::Gone => tracing::info!(target: "activity", "settings: disconnected"),
+            }
+        }
+    }
+
+    /// Tells an open settings window how things stand now.
+    fn send_settings_state(&self) {
+        let instances = self
+            .widgets
+            .values()
+            .map(|shown| InstanceInfo {
+                id: shown.placed.id.to_string(),
+                type_id: shown.placed.type_id.as_str().to_string(),
+                name: shown.placed.name.clone(),
+                visible: shown.placed.visible,
+            })
+            .collect();
+        self.settings.send(Message::State(State {
+            theme: self.appearance.theme,
+            instances,
+        }));
     }
 
     /// Hide All while any is shown; Unlock All once all are locked
@@ -835,6 +903,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
             None => crate::debug_elements::from_env(&bus, appearance, &loaded.fonts)
                 .map(|elements| (Box::new(elements) as Box<dyn WidgetContent>, false)),
         };
+    let (settings, goodbye) = SettingsPipe::start(data);
     let app = HostApp {
         bus,
         scheduler,
@@ -847,6 +916,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         start_with_windows,
         state_file: state_file.clone(),
         volume: audio::Control::default(),
+        settings,
         instances: Instances::default(),
         widgets: BTreeMap::new(),
         start,
@@ -870,6 +940,9 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
     }
     // The app puts the widgets on the desktop as the loop starts.
     widget::run();
+    // An exit on purpose: an open settings window closes too. A crash
+    // never gets here, and the window waits for the restarted host.
+    goodbye.say();
     // The loop dropped the app, and with it the tray and the sender, so
     // the saver writes what is still waiting, and the values, and ends.
     if let Some(saver) = saver_thread {

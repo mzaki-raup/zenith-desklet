@@ -1,0 +1,178 @@
+//! How the window looks: its colours from the theme tokens (dark or light
+//! Zenith Nova), and its text in the Settings font role
+//! (docs/specs/settings-app.md §3, DESIGN §13.2).
+
+use std::sync::Arc;
+
+use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Stroke, Theme};
+use zenith_core::config::AppTheme;
+use zenith_core::fonts::{Bundled, FontId, Role};
+use zenith_render::text::bundled_bytes;
+
+use crate::LocateFont;
+
+/// The font the window's text is drawn in: the user's choice for the
+/// Settings role if it is installed, else the role's defaults, the first
+/// that is (DESIGN §13.2). A name and the file's bytes. Reads one font
+/// file, so it runs before the window opens.
+pub fn settings_font(choice: &FontId, locate: &LocateFont) -> (String, Vec<u8>) {
+    let chosen = std::iter::once(choice.clone()).filter(|id| *id != FontId::Default);
+    let defaults = Role::Settings.defaults().iter().map(|d| FontId::from(*d));
+    for id in chosen.chain(defaults) {
+        match &id {
+            FontId::Bundled(b) => return (b.name().to_string(), bundled_bytes(*b).to_vec()),
+            FontId::System(family) => {
+                let read = locate(family)
+                    .into_iter()
+                    .find_map(|file| std::fs::read(file).ok());
+                if let Some(bytes) = read {
+                    return (family.clone(), bytes);
+                }
+                if *choice == id {
+                    tracing::warn!(
+                        target: "render",
+                        "settings: font {id} isn't installed on this PC; using the default"
+                    );
+                }
+            }
+            FontId::Skin(_) | FontId::Default => {}
+        }
+    }
+    // The defaults end in a bundled font, so this is not reached.
+    let mono = Bundled::JetBrainsMonoNf;
+    (mono.name().to_string(), bundled_bytes(mono).to_vec())
+}
+
+/// Gives egui the window's fonts and both palettes.
+pub fn install(ctx: &egui::Context, font: (String, Vec<u8>)) {
+    let (name, bytes) = font;
+    let mono = Bundled::JetBrainsMonoNf;
+    let mut fonts = FontDefinitions::empty();
+    fonts
+        .font_data
+        .insert(name.clone(), Arc::new(FontData::from_owned(bytes)));
+    fonts.font_data.insert(
+        mono.name().into(),
+        Arc::new(FontData::from_static(bundled_bytes(mono))),
+    );
+    // The mono font fills in glyphs the text font lacks, as it does for
+    // widgets.
+    fonts
+        .families
+        .insert(FontFamily::Proportional, vec![name, mono.name().into()]);
+    fonts
+        .families
+        .insert(FontFamily::Monospace, vec![mono.name().into()]);
+    ctx.set_fonts(fonts);
+    ctx.set_visuals_of(Theme::Dark, visuals(&zenith_render::Theme::nova(), true));
+    ctx.set_visuals_of(
+        Theme::Light,
+        visuals(&zenith_render::Theme::nova_light(), false),
+    );
+}
+
+/// Switches the window to `theme`; System follows Windows' app mode, live.
+pub fn apply_theme(ctx: &egui::Context, theme: AppTheme) {
+    ctx.set_theme(match theme {
+        AppTheme::Dark => egui::ThemePreference::Dark,
+        AppTheme::Light => egui::ThemePreference::Light,
+        AppTheme::System => egui::ThemePreference::System,
+    });
+}
+
+/// egui's look, every colour from a token of `theme`.
+fn visuals(theme: &zenith_render::Theme, dark: bool) -> egui::Visuals {
+    let bg = opaque(theme.bg);
+    let line = color(theme.panel_line);
+    let text = color(theme.text);
+    let accent = color(theme.accent);
+    let mut v = if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    v.panel_fill = bg;
+    v.window_fill = bg;
+    v.faint_bg_color = mix(bg, text, 0.04);
+    v.extreme_bg_color = mix(bg, line, 0.5);
+    v.override_text_color = Some(text);
+    v.weak_text_color = Some(color(theme.text_dim));
+    v.hyperlink_color = accent;
+    v.warn_fg_color = color(theme.warn);
+    v.error_fg_color = color(theme.crit);
+    v.window_stroke = Stroke::new(1.0, line);
+    v.selection.bg_fill = mix(bg, accent, 0.35);
+    v.selection.stroke = Stroke::new(1.0, accent);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, line);
+    v.widgets.noninteractive.bg_fill = bg;
+    v.widgets.inactive.bg_fill = mix(bg, line, 0.6);
+    v.widgets.inactive.weak_bg_fill = mix(bg, line, 0.6);
+    v.widgets.hovered.bg_fill = mix(bg, line, 0.9);
+    v.widgets.hovered.weak_bg_fill = mix(bg, line, 0.9);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, accent);
+    v.widgets.active.bg_fill = mix(bg, accent, 0.5);
+    v.widgets.active.weak_bg_fill = mix(bg, accent, 0.5);
+    v
+}
+
+fn color(c: tiny_skia::Color) -> Color32 {
+    let c = c.to_color_u8();
+    Color32::from_rgba_unmultiplied(c.red(), c.green(), c.blue(), c.alpha())
+}
+
+/// A token drawn as a solid window background.
+fn opaque(c: tiny_skia::Color) -> Color32 {
+    let c = c.to_color_u8();
+    Color32::from_rgb(c.red(), c.green(), c.blue())
+}
+
+/// `a` moved `t` of the way to `b`.
+fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let step = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
+    Color32::from_rgb(step(a.r(), b.r()), step(a.g(), b.g()), step(a.b(), b.b()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn nothing_installed(_: &str) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    #[test]
+    fn with_no_installed_font_the_window_falls_back_to_the_bundled_one() {
+        let (name, bytes) =
+            settings_font(&FontId::System("Missing Font".into()), &nothing_installed);
+        assert_eq!(name, Bundled::JetBrainsMonoNf.name());
+        assert_eq!(bytes, bundled_bytes(Bundled::JetBrainsMonoNf));
+    }
+
+    #[test]
+    fn a_bundled_choice_is_used_as_it_is() {
+        let (name, _) = settings_font(&FontId::Bundled(Bundled::Orbitron), &nothing_installed);
+        assert_eq!(name, "Orbitron");
+    }
+
+    #[test]
+    fn mixing_goes_the_asked_part_of_the_way() {
+        let a = Color32::from_rgb(0, 100, 200);
+        let b = Color32::from_rgb(100, 0, 200);
+        assert_eq!(mix(a, b, 0.0), a);
+        assert_eq!(mix(a, b, 1.0), b);
+        assert_eq!(mix(a, b, 0.5), Color32::from_rgb(50, 50, 200));
+    }
+
+    #[test]
+    fn both_palettes_take_their_text_and_accent_from_the_tokens() {
+        let nova = zenith_render::Theme::nova();
+        let dark = visuals(&nova, true);
+        assert_eq!(dark.override_text_color, Some(color(nova.text)));
+        assert_eq!(dark.hyperlink_color, color(nova.accent));
+        let light = zenith_render::Theme::nova_light();
+        let v = visuals(&light, false);
+        assert_eq!(v.panel_fill, opaque(light.bg));
+        assert!(!v.dark_mode);
+    }
+}

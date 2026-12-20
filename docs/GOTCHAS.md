@@ -108,6 +108,7 @@ OmniToaster file or id, that is where it was learned.
 - **egui fixes a horizontal row's height when the row opens.** Set the field height before the row, or the label sits high.
 - **A `Label`'s text is its accesskit value, not its label.** Read `value()` for labels and `label()` for buttons in tests.
 - **egui can be driven through AccessKit / UI Automation** (Invoke, Toggle, RangeValue) for checks, but it can't scroll that way; use the real mouse wheel, arriving from a few pixels away each time.
+- **eframe doesn't run `ui()` while the window is minimised**, so a `ViewportCommand` sent from `ui()` in answer to an outside request (come to the front, close) never goes out, and a minimised Settings window stayed minimised. Act on the window from the thread that heard the request, through `zenith-platform-win` (`bring_to_front`, `close_window`), not through `ui()` (FEAT-0030).
 
 ## Providers and Data Sources
 - **A test's HTTP server that serves one connection at a time can time out the next request**, only sometimes, when the client holds a keep-alive connection. Serve each connection on its own thread.
@@ -144,6 +145,8 @@ OmniToaster file or id, that is where it was learned.
 - **A popup menu that is already dark proves nothing about dark menus.** On this machine (Windows 11 26300 with Windhawk) an untouched Win32 popup menu is `#2B2B2B` before any theming call, where stock Windows draws it light. Prove a menu theme by switching to Light (`#F9F9F9`) and back, and read the colour off the open menu (window class `#32768`) rather than trusting the call's return (FEAT-0018, ADR-025).
 - **`muda`'s `MenuTheme` is for menu bars only.** Its tray and context menus are plain `TrackPopupMenu` and ignore it; they follow `uxtheme`'s process-wide app mode (ADR-025).
 - **A `muda` `CheckMenuItem` ticks and unticks itself when clicked.** For a pick-one group, set all of them after every choice, or clicking the ticked item leaves none ticked.
+- **An overlapped pipe server can see `ERROR_NO_DATA` (232) from `ConnectNamedPipe` and from a read**: a client that connected and closed before the server got there. It is not a failure of the pipe: disconnect and wait for the next client; a read treats it as end of stream, like `ERROR_BROKEN_PIPE` (FEAT-0030).
+- **A named pipe's default security lets Everyone read it.** On an inbound pipe nothing can be read, but on a duplex one another user could connect first and take its one instance. Give a duplex pipe an explicit DACL (this user and SYSTEM) and check the image at the other end (ADR-031).
 - **A hidden window may still be "visible".** A window parked off-screen at -32000 reads true from `IsWindowVisible`; check its rect.
 
 ## Logging

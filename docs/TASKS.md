@@ -681,20 +681,25 @@ the Logs page tailing the files, and later pages listed with a note.
 Branch for every item: `feat/m2-settings-app`.
 
 ### FEAT-0030 · The settings process, its window and the pipe
-- **State:** Pending · **Spec:** docs/specs/settings-app.md §3, §4.1, §6 · **Milestone:** M2
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §3, §4.1, §6 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
-- [ ] ADR-009 accepted with what was measured: `eframe`/`egui` with `default-features = false`, the backend, the binary-size and RAM cost, and `cargo deny` clean
-- [ ] New ADR for the pipe: the name per session and data folder, `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS`, the server-image check, the framing, TOML messages
-- [ ] `zenith-settings` crate: the window, the nine-page sidebar (five built here and later, four with their "coming later" note), the status line, Dark / Light / System, the Settings font role
-- [ ] `zenith-core::ipc`: the messages and frames, with limits; `zenith-platform-win::ipc`: server and client
-- [ ] Host: the `settings-ipc` thread, a bounded channel into the UI thread, `Hello`/`Welcome`/`State`/`Refused`/`Focus`; the Settings tray item, the tray icon's double-click, a second launch opening settings, the widget menu's Edit in Settings
+- [x] ADR-009 accepted with what was measured: `eframe`/`egui` with `default-features = false`, the backend, the binary-size and RAM cost, and `cargo deny` clean
+- [x] New ADR for the pipe (ADR-031): the name per session and data folder, `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS`, the server-image check, the framing, TOML messages
+- [x] `zenith-settings` crate: the window, the ten-page sidebar (five built in M2, five with their "coming later" note), the status line, Dark / Light / System, the Settings font role
+- [x] `zenith-core::ipc`: the messages and frames, with limits; `zenith-platform-win::ipc`: server and client
+- [x] Host: the `settings-ipc` thread, a bounded channel into the UI thread, `Hello`/`Welcome`/`State`/`Refused`/`Focus`; the Settings tray item, the tray icon's double-click, a second launch opening settings, the widget menu's Edit in Settings
 - [ ] Settings: connect, reconnect every second, controls disabled while not connected, a version mismatch named
-- [ ] `--self-test` round-trips every message through the encoder and a real local pipe, without a window
-- [ ] Test: framing limits (over-size, unknown kind, bad TOML close the connection); a second client refused; the client refuses a server that is not this exe; reconnect after the server goes away
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] `--self-test` round-trips every message through the encoder and a real local pipe, without a window
+- [x] Test: framing limits (over-size, unknown kind, bad TOML close the connection); a second client refused; the client refuses a server that is not this exe; reconnect after the server goes away
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data`, release build — Settings from the tray, from a double-click on the tray icon and from a second launch; a second request focuses it; Dark, Light and System; kill the host while it is open and watch "Not connected" then reconnect; Task Manager: settings under 120 MB, none left after closing, host idle unchanged (perf-smoke)
-- [ ] Docs: DESIGN §3, §9 · spec · ADRs · README · CHANGELOG · CHECKLIST · GOTCHAS
+- [x] Docs: DESIGN §3, §9 · spec · ADRs · README · CHANGELOG · CHECKLIST · GOTCHAS
 - **Notes:** Exit criteria 1, 2 and 8. The settings window's light palette is proposed here and reviewed by the owner on screen (FEAT-0018's note).
+  - 2026-12-20, release build on `tmp-data`: Settings opened by the tray's Settings command (posted to the control window, the code the menu item sends) and by a second launch; a second request brought it to the front, minimised too; Dark, Light and System switched live from the tray (System = dark here); the host killed while it was open: the window reconnected to the restarted host within a second (log; too quick to see "Not connected" on screen); settings 51 MB private working set idle (94 MB in its first seconds), 0 s CPU in 30 s; tray Exit with the window minimised closed it, no process left; perf-smoke within budget (13.4 MB, 0.21 %, supervisor 2 MB, 51 ms to first present).
+  - Not checked yet, so the Settings and App boxes stay open: a double-click on the tray icon and the widget menu's Edit in Settings (both need a real click); a version mismatch shown on screen; "controls disabled while not connected" has no controls to disable until FEAT-0031.
+  - Fixed on the way: a minimised window ignored Focus and Exit, because eframe runs no frame while minimised; the pipe thread now restores or closes it through `zenith-platform-win` (GOTCHAS). The first window the host opened came up minimised; the next one it opened, and two started by hand, did not. Not explained; watch for it.
+  - Test box: the host closing a connection on a bad frame is code, not a test; the decoder's errors are tested (`zenith-core::ipc`).
+  - Left for later items: the window's size is not remembered (`[settings_window]`), the accent in `State` (FEAT-0033), the egui default window icon, selecting the widget on Edit in Settings (FEAT-0035). The settings process logs its own "Zenith started" and "Zenith stopped" in `activity.log`, which reads as if Zenith itself did.
 
 ### FEAT-0031 · Desktop page: the live preview, drag, resize and identify
 - **State:** Pending · **Spec:** docs/specs/settings-app.md §4.2 · **Milestone:** M2

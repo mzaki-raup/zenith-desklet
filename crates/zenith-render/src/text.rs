@@ -56,6 +56,17 @@ impl Fallback for GlyphFallback {
     }
 }
 
+/// The file of a bundled font, as the exe carries it. The settings window
+/// hands it to egui; widgets load it through [`Fonts`].
+pub fn bundled_bytes(bundled: Bundled) -> &'static [u8] {
+    match bundled {
+        Bundled::JetBrainsMonoNf => JETBRAINS_MONO,
+        Bundled::FiraCodeNf => FIRA_CODE,
+        Bundled::BitstromWeraNf => BITSTROM_WERA,
+        Bundled::Orbitron => ORBITRON,
+    }
+}
+
 /// Finds the files of a font family installed on this machine; none if it
 /// isn't installed. Supplied by the platform layer.
 pub type LocateSystemFont = Box<dyn Fn(&str) -> Vec<PathBuf>>;
@@ -267,12 +278,7 @@ impl Fonts {
             return known.clone();
         }
         let family = match id {
-            FontId::Bundled(bundled) => self.load_bytes(match bundled {
-                Bundled::JetBrainsMonoNf => JETBRAINS_MONO,
-                Bundled::FiraCodeNf => FIRA_CODE,
-                Bundled::BitstromWeraNf => BITSTROM_WERA,
-                Bundled::Orbitron => ORBITRON,
-            }),
+            FontId::Bundled(bundled) => self.load_bytes(bundled_bytes(*bundled)),
             FontId::System(family) => self.load_system(family),
             // A skin's font is loaded by the skin (M3); nothing asks by
             // this id before then.

@@ -167,7 +167,7 @@ for solid, transparent and image backgrounds: ADR-020.
 
 ## ADR-009 · The settings app in egui
 
-**Status:** Proposed · **Milestone:** M2
+**Status:** Accepted 2026-12-20 (FEAT-0030) · **Milestone:** M2
 
 **Context.** The settings app is a rich form UI that is open rarely.
 
@@ -178,6 +178,17 @@ matter because the process lives only while open (DESIGN §9).
 
 **Consequences.** The look is drawn to match the widget theme by hand. Font
 roles apply to it too (ADR-015).
+
+**Measured (FEAT-0030, 2026-12-20).** `eframe` 0.38.1 with
+`default-features = false, features = ["glow"]`: the OpenGL backend, no
+`wgpu`, no bundled fonts, no persistence. Release exe 24.7 MB → 29.8 MB
+(+5.1 MB). The open window on this machine (32 logical processors): a
+private working set of 51 MB idle (94 MB in the first seconds), 0 s of CPU
+in 30 s idle — it draws only on input or a message from the host. The
+host's own figures are unchanged (perf-smoke: 13.4 MB, 0.21 % CPU).
+`cargo deny check` is clean with the new tree; its duplicate-version
+warnings (`windows-sys`, `syn`, `read-fonts`, `skrifa` and others) are
+warnings only.
 
 ---
 
@@ -1005,3 +1016,60 @@ mode is M3), and on 2026-12-19 that the user then sees one message box.
 - Not built: minidumps (`write_minidump` is read and not acted on yet), safe
   mode (M3), "View report" in the notice (a notification can't carry a
   button yet).
+
+---
+
+## ADR-031 · The settings pipe: one duplex pipe per session and data folder, TOML messages
+
+**Status:** Accepted 2026-12-20 · **Milestone:** M2 · **Date:** 2026-12-20
+
+**Context.** The settings window is its own process (ADR-002, ADR-009), so
+everything it shows and changes crosses to the host. FEAT-0030 builds the
+link; [specs/settings-app.md](specs/settings-app.md) §4.1 is the spec.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **One duplex named pipe the host serves, overlapped, with length-prefixed frames** | Local only; one connection to reason about; a reader and a writer thread can share it; snapshots and messages on one channel | Overlapped I/O to write; the host needs a thread to read and one to write |
+| Two one-way pipes (as the heartbeat is one) | Plain blocking I/O on each | Two names, two security checks, two connections that can half-break |
+| `WM_COPYDATA` between windows | No threads | Needs the host's control window to answer synchronously on the UI thread, which a slow window would stall; no streaming |
+
+| Encoding | For | Against |
+|---|---|---|
+| **TOML through `toml_edit`** (already in `zenith-core`) | No new dependency; readable in a log; the same reader style as `config.toml` | Hand-written encode and decode per message |
+| serde + `postcard` or `bincode` | Derived | A new dependency and serde in `zenith-core` for one link |
+
+**Decision.**
+
+- Pipe `\\.\pipe\ZenithDesklet.Settings.<session id>.<FNV-1a of the data
+  folder, lower-cased>`: two portable copies never meet, and a window finds
+  a restarted host by name. One instance, `FILE_FLAG_FIRST_PIPE_INSTANCE`,
+  `PIPE_REJECT_REMOTE_CLIENTS`, duplex, overlapped, 64 KiB each way.
+- An explicit DACL, `D:P(A;;GA;;;<this user>)(A;;GA;;;SY)`. A pipe's
+  default security lets everyone *read*, which on a duplex pipe would let
+  another user take the one instance.
+- Each end checks that the process at the other end runs this same exe
+  (`GetNamedPipe{Server,Client}ProcessId`, then `QueryFullProcessImageNameW`)
+  before it trusts a byte. The window connects with
+  `SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION`.
+- Frames: `u32` LE length, a kind byte, the body. Kind 0 is a message
+  (TOML, at most 64 KiB), kind 1 a snapshot (at most 16 MiB). The length is
+  checked before anything is allocated. Anything else closes the
+  connection with one `error` line; the host carries on.
+- The host's `settings-ipc` thread accepts and reads; `settings-ipc-out`
+  writes what the UI thread queues. The UI thread never touches the pipe.
+- The host spawns `--settings` with `--data-dir` and keeps the child, so a
+  second request becomes `AllowSetForegroundWindow` and a `Focus` message.
+  A second launch of the exe now opens Settings instead of showing every
+  widget. On an exit on purpose the host sends `Exit` and the window closes.
+
+**Consequences.**
+
+- `--settings` holds the mutex `Local\<pipe name>`: one window per data
+  folder.
+- ADR-030's heartbeat pipe keeps the default security. It is inbound, so a
+  reader finds nothing to read, but another signed-in user could still take
+  its one instance; the same explicit DACL would close that. Not changed
+  here: it is M1's code and a follow-up of its own.
+- `--self-test` round-trips every message over a real pipe without a window.

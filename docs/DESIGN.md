@@ -87,7 +87,7 @@
 |---|---|
 | *(none)* | Supervisor: starts and watches the host (§11.3). |
 | `--host` | The widget host on its own, without a supervisor. Use while debugging so a panic backtrace isn't swallowed by a restart. |
-| `--settings` | The settings window. |
+| `--settings` | The settings window: one per data folder; a second brings the first to the front. A second launch of the exe with no flags while Zenith runs opens it too ([specs/settings-app.md](specs/settings-app.md) §4.1). |
 | `--data-dir <path>` | Use this data folder instead of `ZenithDeskletData\` beside the exe. |
 | `--autostart` | Started by Windows at logon: waits for the start delay, no window (§11.1). |
 | `--safe-mode` | Built-in skin only, scripts off, animations off (§11.3). |
@@ -101,7 +101,7 @@
 | **UI thread** (main) | Win32 message loop, all widget windows, tray, input (drag, resize, lock), layout and render, present. |
 | **Scheduler thread** | Keeps each provider instance's next due time and wakes for the earliest (a scan: there are dozens at most, so no heap). Runs cheap providers (CPU, RAM, clock) inline and sends blocking or network work to the pool. Waits at most 60 s before reading the clock again. |
 | **Worker pool** (2 threads, started with the first blocking provider) | Network fetches (weather, feeds, public IP, JAKIM prayer times), disk scans, Event Log reads. |
-| **IPC thread** | Named-pipe server for the settings process: config edits, live preview and "identify widget" flashes. |
+| **IPC threads** (`settings-ipc`, `settings-ipc-out`) | The named-pipe server for the settings process (ADR-031): one waits for the window and reads, one writes what the UI thread queues, so a window that stops reading never stalls the widgets. Config edits, live preview and "identify widget" flashes. |
 
 **Data flow.** A provider emits a `Value`. The bus compares it with the last value. Only if it changed (taking a per-element epsilon into account), the bus marks the subscribed widgets dirty. Then it sends **one** `PostMessage(WM_APP_DIRTY)` to the UI thread. Several dirty marks are merged into that one message. The UI thread renders every dirty widget in one pass.
 

@@ -7,6 +7,7 @@ members = [
     "crates/zenith-platform-win",
     "crates/zenith-log",
     "crates/zenith-providers",
+    "crates/zenith-settings",
     "crates/zenith-supervisor",
 ]
 
