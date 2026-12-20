@@ -445,14 +445,14 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - Not checked: 150 % and 200 % scaling and a second monitor in the running app (the renderer's scale tests pass); a PC without Segoe UI Variable (Windows 10); a notification while Windows' Do Not Disturb is on, which Windows may hide (the log line is still written). The Opus advisor was not available and `/review` was not run.
 
 ### FEAT-0020 · Elements: text, bar, arc, graph, histogram, group, image
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §4.3, docs/specs/elements.md · **Milestone:** M1
+- **State:** Completed · **Spec:** docs/DESIGN.md §4.3, docs/specs/elements.md · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0019
 - [x] Each element drawn by `zenith-render` from its resolved definition and bound values only
 - [x] `text` with one shared number/date formatter and tabular numerals; `image` decoded off the UI thread with a pixel limit and a magic-byte check
 - [x] Test: golden images of each element at 1.0, 1.5 and 2.0 scale with fixed values
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — a debug layout with every element on solid and transparent backgrounds
+- [x] App: `--data-dir ./tmp-data` — a debug layout with every element on solid and transparent backgrounds
 - [x] Docs: DESIGN §4.3 · CHANGELOG · CHECKLIST
 - **Notes:**
   - DESIGN §4.3 is one table, so `docs/specs/elements.md` was written first (2026-12-18) and the code built from it.
@@ -464,6 +464,7 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - App (debug build, `--host --data-dir ./tmp-data`, `ZENITH_DEBUG_ELEMENTS=1`, pixels read with `PrintWindow`): on the solid panel, every element with live values for 45 s: both arcs and three bars moving through accent, warn and crit; line and area graphs and the histogram growing by a sample a second; the icon decoded and drawn plain and tinted; a long name cut with an ellipsis; `Sensor -- °C` dimmed; Windows' time and `18/12/2026`; `1d 22h` and `1.91 MB/s`; colour emoji.
   - **App box open:** with `ZENITH_DEBUG_ELEMENTS=transparent` the widget ran and drew the same elements, but a window capture shows black where the widget is clear, so whether the wallpaper shows through and the text stays readable over it was not judged. It needs a look at the desktop.
   - Not checked: 150 % and 200 % scaling and a second monitor in the running app (the goldens cover the drawing at 1.5 and 2.0). The Opus advisor was not available and `/review` was not run.
+  - **App box closed 2026-12-20:** the transparent debug widget placed over the Disk Space and Network widgets and seen in a screenshot of the desktop: their bars, graphs and labels show through every gap between its elements, and its own elements draw on top of them. This desktop's wallpaper is solid black, so a light or picture wallpaper was not tried.
 
 ### FEAT-0021 · Static and dynamic layers, and the frame clock
 - **State:** Completed · **Spec:** docs/DESIGN.md §13.4, docs/specs/elements.md §4.10–§4.11, ui.md (Redraw cost) · **Milestone:** M1
@@ -532,7 +533,7 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - The Opus advisor was not available and `/review` was not run.
 
 ### FEAT-0024 · The seven built-in widget definitions
-- **State:** In-Progress · **Spec:** docs/specs/widgets.md, docs/DESIGN.md §7, §13 · **Milestone:** M1
+- **State:** Completed · **Spec:** docs/specs/widgets.md, docs/DESIGN.md §7, §13 · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0020, FEAT-0021, FEAT-0022, FEAT-0023
 - [x] System Monitor, Clock (digital), Calendar (Gregorian month grid), Disk Space, Network, Battery (hidden on a desktop) and Volume, as hard-coded definitions of the same type M3's TOML loader will produce, outside `apps/zenith` so golden tests and the single resolve function reach them
@@ -552,12 +553,14 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - Found by the gate and the app: a test of mine asserted on `Definition::keys()` where it meant the root's keys (fixed in the test, before any commit); Disk Space was placed by its one-volume size and then grew over Network (now sized from the volumes present at start).
   - App, 2026-12-19, debug build, `--host --data-dir ./tmp-data`, 100 % scaling, one monitor, follow-Windows accent (#0078D4), windows captured with `PrintWindow`: six widgets (no battery here) with no overlap; the clock in Windows' 12-hour format with the short date; December 2026 with Sunday first as Windows has it and the 19th in the accent; CPU 3 %, RAM 57 %, GPU 0 % with RAM 18.2 / 31.6 GB; three volumes with labels, free space and bars; read/write and down/up rates with graphs; Volume 100 %. With `ZENITH_DEBUG_FAULT=error:3:cpu`: the CPU ring read `--%` and its graph was empty while RAM moved from 18.2 to 18.1 GB beside it, and `provider.log` had "cpu{} faulted ... retried in 120s". The widget shows dashes, not the word "unavailable" (docs/specs/elements.md). Idle: 0.33 s of CPU in 20 s in the debug build with every widget live (about 0.4 % of this PC); a release build was not measured.
   - ui.md's checklist, second pass (2026-12-19, debug build, `accent_mode = "fixed"`, `accent = "#FF8A00"`, `ZENITH_DEBUG_BATTERY=1`): seven widgets, every accent part orange and the second series purple (`accent_alt`), no cyan left anywhere; with the first pass's Windows accent that is items 2's two accents and "follow Windows". The Battery widget stood under Volume with an empty arc and dashes for figure, state and time, as a PC without a battery reports. Lock All, Hide, Show and Unlock All (posted tray commands) reached all seven: every window answered locked, then hidden, then shown, then unlocked, and `provider.log` had each widget's subscriptions paused and resumed. The owner's Volume check covered a drag and a locked click on that widget.
-  - ui.md's checklist, still not made, so the App box stays open: backgrounds other than the solid panel and a light wallpaper (no way to choose one until the config model, FEAT-0025); warn and crit colours in the running app (goldens only, since the debug switch for them went with the old clock); 150 % and 200 % (a Windows setting, the owner's); a second monitor (one here); a drag and the right-click menu on the six widgets other than Volume; click-through; the Battery widget on a PC with a real battery; idle cost in a release build.
+  - Third pass (2026-12-20, debug build, desktop screenshot): with memory in heavy use System Monitor's RAM ring and figure turned the `warn` colour at 84 % and the `crit` colour at 92–94 %, then back to the accent at 47 %. Click-Through chosen from System Monitor's own menu once locked: the window took `WS_EX_TRANSPARENT` and the file `click_through = true`; Unlock All cleared it from the window (the file keeps the choice, which acts only while locked, as DESIGN §8.3 says).
+  - ui.md's checklist, still not made, so the App box stays open: backgrounds other than the solid panel (no way to choose one for a built-in widget until the settings app's Appearance page, M2) and a light wallpaper; warn and crit in the running app for Disk Space, Battery and Volume (seen for System Monitor); 150 % and 200 % (a Windows setting, the owner's); a second monitor (one here); a drag on the six widgets other than Volume; the Battery widget on a PC with a real battery; idle cost in a release build.
   - Screenshot: `docs/screenshots/widgets.png` is put together from the 1.0 golden images, so it holds fixed values and no drive labels from this PC. A capture of the real desktop is the owner's to add.
   - The Opus advisor was not available and `/review` has not run.
+  - **Closed by the owner 2026-12-20 with the App box open** ("record as not made"). Not made: backgrounds other than the solid panel (nothing can choose one before M2's Appearance page); a light or picture wallpaper; warn and crit in the app for Disk Space, Battery and Volume; 150 % and 200 % scaling; a second monitor and a real battery (neither on this PC); a drag on the six widgets other than Volume; idle cost of a release build on its own (perf-smoke measured the six-widget layout: 13.4 MB, 0.17 % CPU, 2026-12-19).
 
 ### FEAT-0025 · `config.toml` and `layout.toml`, and the widget context menu
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §8.2, §8.3, §4.5 · **Milestone:** M1
+- **State:** Completed · **Spec:** docs/DESIGN.md §8.2, §8.3, §4.5 · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0022
 - [x] The config model: `[appearance]`, `[snap]`, `[startup]`, `[recovery]`, `[logging]` read and validated; unknown fields warn; a malformed file names the file and line
@@ -571,14 +574,16 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
 - **Notes:** `[appearance]` is already read, and its `theme` written, by `zenith-core::config` (FEAT-0018, `toml_edit`); this item grows that module rather than starting another. Left for here by FEAT-0018: warnings for unknown keys, and a malformed file's message shown on screen, not only logged.
   - Built 2026-12-19. The owner's answers that day: **Close** hides that one widget and is remembered (`visible = false`; Show All brings it back; Remove deletes); a `layout.toml` that isn't TOML gives a tray notification, the default widgets, and **no write** to the file until it parses again; `pos` is a percentage of the monitor's work area.
   - What ran: the gate, exit code 0 each (fmt, clippy, tests, deny, self-test with its new "config and layout" check). In the running app (debug build, `./tmp-data`, one monitor at 100 %), with each menu entry chosen by posting keys to the widget's own menu: a new desktop wrote `layout.toml` with six instances; Lock, Z-Order ▸ Normal, Duplicate and Close each appeared in the file within the second; after Exit and a restart the clock was still locked and normal and the closed copy still hidden; Hide All then Show All brought it back and `visible` left the file; Remove... answered No kept it, answered Yes took it out of the file and off the desktop. A hand edit (a comment, an unknown key, a clock named "Tokyo" with accent `#FF8A00` at 50 %/50 % on a monitor that isn't there, an instance of an unknown type) started with the orange clock mid-screen on the primary monitor, two warnings in `config.log` with their lines, and all four survived the next save. A `layout.toml` and a `config.toml` broken by hand: both errors in `error.log` with file and line, the default widgets shown, and both files byte-for-byte the same after a menu change. `scripts/perf-smoke.ps1` run once on the debug build to see its seeded six widgets at their places (its figures mean nothing on a debug build).
-  - **Not verified, so the App box stays open:** the tray notification for a broken file was sent (no "not shown" line) but not seen by eye, and two files broken at once send two notifications that Windows may show as one; a **drag** writing the new `pos` (the code path is the same `locate` the first save uses, but no drag was made: mouse input is not synthesised); Click-Through from the menu; a second monitor and a scale other than 100 %. The Pester tests for the perf script were not run here (this machine has Pester 3; CI runs them). The owner said on 2026-12-19 to take these as all right without trying them; the box stays open because none of them was seen.
+  - 2026-12-20: Click-Through from a widget's menu checked (see FEAT-0024). A `layout.toml` broken by hand again started with the last-good layout and logged the error with its line; two desktop screenshots, 2 and 5 s after start, showed no notification. Whether Windows held it back (Do Not Disturb, the app's notification setting) or the screenshot left it out was not found.
+  - **Not verified, so the App box stays open:** the tray notification for a broken file was sent (no "not shown" line) but not seen by eye, and two files broken at once send two notifications that Windows may show as one; a **drag** writing the new `pos` (the code path is the same `locate` the first save uses, but no drag was made: mouse input is not synthesised); a second monitor and a scale other than 100 %. The Pester tests for the perf script were not run here (this machine has Pester 3; CI runs them). The owner said on 2026-12-19 to take these as all right without trying them; the box stays open because none of them was seen.
   - Choices made here, for the owner to overrule: `[startup]`, `[recovery]` and `[logging]` are read and checked only, each acted on by its own item (FEAT-0027, FEAT-0028, FEAT-0029); `[snap]` is used at once. Monitors are numbered primary first, then left to right, top to bottom. An instance on a monitor that isn't there is shown on the primary one and keeps its `monitor` in the file until it is moved. `size` is written and read but not applied (no resizing in M1). `locked` is always written; `click_through`, `visible`, `z_order` and `accent` only when not the default. A duplicate is 24 DIP down and across, unlocked. Saves go through the `config-save` thread, newest layout only; FEAT-0026 replaces it with the debounced saver.
   - Known limit: the tray says Hide All while any widget is shown, so bringing back one closed widget is Hide All then Show All until the settings app lists instances (M2).
   - Removed: the debug switches `ZENITH_DEBUG_CLOCKS` and `ZENITH_DEBUG_CLOCK_ACCENT` (Duplicate and `layout.toml` do it). `ZENITH_DEBUG_BATTERY` and `ZENITH_DEBUG_AT` now apply to a new desktop only.
+  - **Closed by the owner 2026-12-20 with the App box open** ("record as not made"). Not made: the tray notification for a broken file seen on screen; a drag writing the new `pos`; a second monitor and a scale other than 100 %.
   - Not in this item: hot reload of hand edits (M2; a hand edit made while Zenith runs is overwritten for the keys Zenith writes), last-good and debounce (FEAT-0026), the menu's Opacity, Rename, Refresh, Show Logs and Edit in Settings.
 
 ### FEAT-0026 · Session restore
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §11.2 · **Milestone:** M1
+- **State:** Completed · **Spec:** docs/DESIGN.md §11.2 · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0025
 - [x] Every change saved within 1 s, debounced and atomic
@@ -593,6 +598,7 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - **Not verified, so the App box stays open:** "move" was done from the menu, not by a drag (mouse input is not synthesised), and there is nothing to restyle a widget with yet (Settings, M2); the tray notification for the last-good fallback was sent but not seen by eye; a `config.toml` falling back to its last-good copy is built and not tried in the app.
   - Choices made here, for the owner to overrule: values are written every 30 s and at a clean exit, so a kill loses at most 30 s of graph; a graph carries on from the saved history only if it was saved in the last 2 minutes, older values are shown dimmed and the history starts again; dimmed is 60 % opacity for the whole widget until every value it shows is fresh; times are not saved, so the Clock is never dimmed; a broken `layout.toml` started from last-good is still not written until it parses (the 2026-12-19 answer for FEAT-0025 carried over), so changes made in that run are not kept; with `restore_session = false` nothing of the session is read or written, including `values.bin`.
   - Known limit: a widget whose provider never publishes one of its cached keys again would stay dimmed. Every built-in provider publishes all its keys each sample, and a faulted one publishes "unavailable", so none does today.
+  - **Closed by the owner 2026-12-20 with the App box open** ("record as not made"). Not made: a move by drag; a restyle (nothing to restyle with before M2); the last-good notification seen on screen; a `config.toml` falling back to its last-good copy in the running app.
   - Not in this item: `session/state.toml` and `clean_exit` (FEAT-0028); `[providers.<key>]`; weather, feeds and public IP in `values.bin` (their widgets, M4; the format already holds them).
 
 ### FEAT-0027 · Start with Windows
@@ -623,7 +629,7 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - Known limit: a copy started by hand during the start delay finds no window to hand over to and exits.
 
 ### FEAT-0028 · The supervisor
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §11.3, §3 · **Milestone:** M1
+- **State:** Completed · **Spec:** docs/DESIGN.md §11.3, §3 · **Milestone:** M1
 - **Branch:** feat/m1-engine-core
 - **Depends on:** FEAT-0022
 - [x] The `zenith-supervisor` crate joins the workspace (DESIGN §15); a plain run is the supervisor, which holds `Local\ZenithDesklet` and spawns `--host` with `CREATE_NO_WINDOW`; a hand-started `--host` while a supervisor runs hands over instead of adding a second tray icon
@@ -645,6 +651,7 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - Reports are redacted (no `D:\WORKSPACES` left, `<data>` in its place).
   - Integration tests (`apps/zenith/tests/supervisor.rs`) run the real exe with the debug test host: clean exit, crash and restart, hang, panic (the host's report only), crash loop.
   - Not checked: a real logoff or shutdown (`WM_ENDSESSION`), left for the owner; the restart notice was written (`session/state.toml`, the activity log), but not seen on screen.
+  - **Closed by the owner 2026-12-20 with the App box open** ("record as not made"). Not made: a real logoff or shutdown (`WM_QUERYENDSESSION`/`WM_ENDSESSION`); the restart notice seen on screen. A second kill inside the crash window brings the widgets back in 2.2 s, past the box's 2 s, because of the 2 s backoff (DESIGN §11.3), accepted as designed.
   - Found on the way: before this, `WM_CLOSE` to a widget (Alt+F4 on a focused widget, `taskkill`) destroyed that widget alone and unsaved. It now closes Zenith cleanly.
 
 ### FEAT-0029 · Logging for the categories in use: provider and animation
