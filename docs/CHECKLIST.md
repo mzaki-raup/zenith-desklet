@@ -73,7 +73,7 @@ Last updated: 2026-12-20
 | Item | State | Notes |
 |---|---|---|
 | Settings process and IPC | In-Progress | FEAT-0030 |
-| Desktop preview page | Pending | FEAT-0031 |
+| Desktop preview page | In-Progress | FEAT-0031 |
 | Widget backgrounds | Pending | FEAT-0032 (added by the owner, 2026-12-20) |
 | Appearance page and font pickers | Pending | FEAT-0033, FEAT-0034 |
 | Widgets gallery and instances | Pending | FEAT-0035 |

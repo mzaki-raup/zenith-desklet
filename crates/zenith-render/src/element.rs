@@ -1879,6 +1879,124 @@ fn tint(picture: &Arc<ImageRef>, color: [u8; 4]) -> Option<Tinted> {
     })
 }
 
+/// Draws a frame line of `color` just inside the edge of `rgba` (premultiplied,
+/// `width` × `height`), following corners of `radius` DIPs: the accent frame
+/// a widget flashes when Settings identifies it.
+pub fn outline(
+    rgba: &mut [u8],
+    width: u32,
+    height: u32,
+    color: tiny_skia::Color,
+    scale: f32,
+    radius: f32,
+) {
+    let Some(mut pixmap) = tiny_skia::PixmapMut::from_bytes(rgba, width, height) else {
+        return;
+    };
+    let line = (3.0 * scale).max(2.0);
+    let inset = line / 2.0;
+    let Some(path) = rounded_rect(
+        inset,
+        inset,
+        width as f32 - line,
+        height as f32 - line,
+        (radius * scale - inset).max(0.0),
+    ) else {
+        return;
+    };
+    let mut paint = Paint {
+        anti_alias: true,
+        ..Paint::default()
+    };
+    paint.set_color(color);
+    let stroke = Stroke {
+        width: line,
+        ..Stroke::default()
+    };
+    pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+}
+
+impl Scene {
+    /// What the last [`Scene::render`] laid out badly, one line each: a
+    /// child of a row, column or grid outside its group or over the one
+    /// before it, an element outside an absolute group, a text cut off at
+    /// the top or bottom, a label (a text that shows no value) cut short,
+    /// and a value's text shortened with an ellipsis, which the caller may
+    /// allow for user data of any length (ui.md, Text). For the tests that
+    /// choose each widget's minimum size.
+    pub fn layout_problems(&self, scale: f32) -> Vec<String> {
+        let mut problems = Vec::new();
+        check_layout(&self.root, &self.node, scale, "root", &mut problems);
+        problems
+    }
+}
+
+fn check_layout(
+    element: &Element,
+    node: &Node,
+    scale: f32,
+    path: &str,
+    problems: &mut Vec<String>,
+) {
+    // Rounding to whole pixels moves an edge by up to one.
+    const SLACK: f32 = 1.0;
+    let r = node.rect;
+    if let (Kind::Text(text), Some(state)) = (&element.kind, &node.text) {
+        if state.natural.1 > r.h + SLACK {
+            problems.push(format!(
+                "{path}: a text {:.0} px high in {:.0} px",
+                state.natural.1, r.h
+            ));
+        }
+        if !text.format.has_fields() && state.natural.0 > r.w + SLACK {
+            problems.push(format!(
+                "{path}: the label \"{}\" is {:.0} px wide in {:.0} px",
+                state.full, state.natural.0, r.w
+            ));
+        } else if state.fitted.is_some() {
+            problems.push(format!("{path}: the value \"{}\" is cut short", state.full));
+        }
+    }
+    let Kind::Group(group) = &element.kind else {
+        return;
+    };
+    let pad = group.padding * scale;
+    let inner = Px {
+        x: r.x + pad,
+        y: r.y + pad,
+        w: r.w - 2.0 * pad,
+        h: r.h - 2.0 * pad,
+    };
+    let mut before: Option<Px> = None;
+    for (n, (child, node)) in group.children.iter().zip(&node.children).enumerate() {
+        let c = node.rect;
+        let at = format!("{path}/{n}");
+        let outside = c.x < inner.x - SLACK
+            || c.y < inner.y - SLACK
+            || c.x + c.w > inner.x + inner.w + SLACK
+            || c.y + c.h > inner.y + inner.h + SLACK;
+        if outside {
+            problems.push(format!("{at}: {c:?} is outside its group's {inner:?}"));
+        }
+        if group.layout != Layout::Absolute
+            && let Some(b) = before
+        {
+            let apart = match group.layout {
+                Layout::Row => b.x + b.w <= c.x + SLACK,
+                Layout::Column => b.y + b.h <= c.y + SLACK,
+                _ => {
+                    b.x + b.w <= c.x + SLACK || c.x + c.w <= b.x + SLACK || b.y + b.h <= c.y + SLACK
+                }
+            };
+            if !apart {
+                problems.push(format!("{at}: {c:?} overlaps {b:?}"));
+            }
+        }
+        before = Some(c);
+        check_layout(child, node, scale, &at, problems);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

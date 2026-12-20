@@ -83,6 +83,12 @@ pub fn bring_to_front(title: &str) -> bool {
     }
 }
 
+/// The top-level window titled `title` is there and minimised.
+pub fn is_minimized(title: &str) -> bool {
+    // SAFETY: a window lookup by title, then a state query on it.
+    unsafe { FindWindowW(None, &HSTRING::from(title)).is_ok_and(|hwnd| IsIconic(hwnd).as_bool()) }
+}
+
 /// Asks the top-level window titled `title` to close, as its close button
 /// would. `false` if there is none.
 pub fn close_window(title: &str) -> bool {

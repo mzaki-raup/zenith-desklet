@@ -3,18 +3,19 @@
 //! to the front when it is open already.
 //!
 //! Two threads: `settings-ipc` waits for a window and reads what it sends;
-//! `settings-ipc-out` writes what the UI thread sends it. The UI thread
-//! never touches the pipe, so a window that stops reading can't freeze the
-//! widgets. Nothing runs while no window is open but a blocked wait.
+//! `settings-ipc-out` writes what the UI thread sends it, and the snapshots
+//! the pacer lets out. The UI thread never touches the pipe, so a window
+//! that stops reading can't freeze the widgets. Nothing runs while no
+//! window is open but a blocked wait.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use zenith_core::ipc::{self, Frame, IpcError, Message};
+use zenith_core::ipc::{self, Frame, IpcError, Message, Pacer, Snapshot};
 use zenith_platform_win::ipc::{Pipe, session_id};
 use zenith_platform_win::{instance, process, widget};
 
@@ -25,6 +26,13 @@ const OUTBOX: usize = 64;
 /// How long an exit waits for its goodbye to reach the window.
 const GOODBYE_WITHIN: Duration = Duration::from_millis(500);
 
+/// What the UI thread hands the writing thread.
+enum Out {
+    Message(Message),
+    /// The pacer holds a new snapshot.
+    Wake,
+}
+
 /// What the reading thread hands the UI thread.
 pub enum Inbound {
     Message(Message),
@@ -34,7 +42,9 @@ pub enum Inbound {
 
 pub struct SettingsPipe {
     inbox: Receiver<Inbound>,
-    outbox: SyncSender<Message>,
+    outbox: SyncSender<Out>,
+    /// The newest snapshot of each widget, until the writer may send it.
+    pacer: Arc<Mutex<Pacer>>,
     connected: Arc<AtomicBool>,
     /// The window this host started, while it may still run.
     child: Option<process::Child>,
@@ -44,7 +54,7 @@ pub struct SettingsPipe {
 /// Says goodbye to the window when Zenith exits on purpose; kept apart
 /// from the pipe, which goes with the app.
 pub struct Goodbye {
-    outbox: SyncSender<Message>,
+    outbox: SyncSender<Out>,
     connected: Arc<AtomicBool>,
     /// Hears that the goodbye was written.
     said: Receiver<()>,
@@ -57,7 +67,7 @@ impl Goodbye {
         if !self.connected.load(Ordering::Acquire) {
             return;
         }
-        if self.outbox.try_send(Message::Exit).is_ok() {
+        if self.outbox.try_send(Out::Message(Message::Exit)).is_ok() {
             let _ = self.said.recv_timeout(GOODBYE_WITHIN);
         }
     }
@@ -69,14 +79,20 @@ impl SettingsPipe {
     /// says it can't connect.
     pub fn start(data: &Path) -> (Self, Goodbye) {
         let (in_tx, inbox) = sync_channel(INBOX);
-        let (outbox, out_rx) = sync_channel::<Message>(OUTBOX);
+        let (outbox, out_rx) = sync_channel::<Out>(OUTBOX);
         let (said_tx, said_rx) = std::sync::mpsc::channel();
         let connected = Arc::new(AtomicBool::new(false));
+        let pacer = Arc::new(Mutex::new(Pacer::new(Pacer::GAP)));
         let name = ipc::pipe_name(session_id(), data);
         match Pipe::create(&name) {
             Ok(pipe) => {
                 let pipe = Arc::new(pipe);
-                if let Err(e) = spawn_threads(&pipe, in_tx, out_rx, said_tx, &connected) {
+                let writer = Writer {
+                    outbox: out_rx,
+                    pacer: Arc::clone(&pacer),
+                    said: said_tx,
+                };
+                if let Err(e) = spawn_threads(&pipe, in_tx, writer, &connected) {
                     tracing::error!(target: "error", "the settings pipe's threads could not start: {e}");
                 }
             }
@@ -94,6 +110,7 @@ impl SettingsPipe {
             Self {
                 inbox,
                 outbox,
+                pacer,
                 connected,
                 child: None,
                 data: data.to_path_buf(),
@@ -112,9 +129,30 @@ impl SettingsPipe {
         if !self.connected.load(Ordering::Acquire) {
             return;
         }
-        if let Err(TrySendError::Full(m)) = self.outbox.try_send(message) {
+        if let Err(TrySendError::Full(Out::Message(m))) =
+            self.outbox.try_send(Out::Message(message))
+        {
             tracing::warn!(target: "error", "settings: {m:?} was dropped; the window is not reading");
         }
+    }
+
+    /// Hands `snapshot` to the pacer, in place of any of the same widget
+    /// not yet sent.
+    pub fn send_snapshot(&self, snapshot: Snapshot) {
+        if !self.connected.load(Ordering::Acquire) {
+            return;
+        }
+        self.pacer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .put(snapshot);
+        // A full queue has a wake in it already, or a message to send first.
+        let _ = self.outbox.try_send(Out::Wake);
+    }
+
+    /// Drops the snapshots not yet sent: the page closed or the window went.
+    pub fn clear_snapshots(&self) {
+        self.pacer.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     /// Opens the settings window, or brings the open one to the front.
@@ -145,11 +183,18 @@ impl SettingsPipe {
     }
 }
 
+/// What the writing thread works from.
+struct Writer {
+    outbox: Receiver<Out>,
+    pacer: Arc<Mutex<Pacer>>,
+    /// Told when the goodbye has been written.
+    said: std::sync::mpsc::Sender<()>,
+}
+
 fn spawn_threads(
     pipe: &Arc<Pipe>,
     inbox: SyncSender<Inbound>,
-    outbox: Receiver<Message>,
-    said: std::sync::mpsc::Sender<()>,
+    writer: Writer,
     connected: &Arc<AtomicBool>,
 ) -> std::io::Result<()> {
     let exe = std::env::current_exe()?;
@@ -160,19 +205,46 @@ fn spawn_threads(
     let (writing, flag) = (Arc::clone(pipe), Arc::clone(connected));
     std::thread::Builder::new()
         .name("settings-ipc-out".into())
-        .spawn(move || {
-            for message in outbox {
-                if flag.load(Ordering::Acquire)
-                    && let Err(e) = ipc::write_message(&mut &*writing, &message)
+        .spawn(move || write_until_closed(&writing, &writer, &flag))?;
+    Ok(())
+}
+
+/// Writes each message the UI thread queues, and each snapshot as the
+/// pacer lets it out, until the host's end of the queue is dropped.
+fn write_until_closed(pipe: &Pipe, writer: &Writer, connected: &AtomicBool) {
+    let pacer = || writer.pacer.lock().unwrap_or_else(|e| e.into_inner());
+    loop {
+        let wait = pacer().next_due(Instant::now());
+        let got = match wait {
+            Some(wait) => writer.outbox.recv_timeout(wait),
+            None => writer
+                .outbox
+                .recv()
+                .map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        match got {
+            Ok(Out::Message(message)) => {
+                if connected.load(Ordering::Acquire)
+                    && let Err(e) = ipc::write_message(&mut &*pipe, &message)
                 {
                     tracing::debug!(target: "activity", "settings: {message:?} not sent: {e}");
                 }
                 if message == Message::Exit {
-                    let _ = said.send(());
+                    let _ = writer.said.send(());
                 }
             }
-        })?;
-    Ok(())
+            Ok(Out::Wake) | Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        let due = pacer().take_due(Instant::now());
+        for snapshot in due {
+            if connected.load(Ordering::Acquire)
+                && let Err(e) = ipc::write_snapshot(&mut &*pipe, &snapshot)
+            {
+                tracing::debug!(target: "activity", "settings: a snapshot of {} not sent: {e}", snapshot.id);
+            }
+        }
+    }
 }
 
 /// Serves one window after another until the pipe fails.

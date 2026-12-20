@@ -18,7 +18,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use windows::Win32::Foundation::{
@@ -33,7 +33,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::RegisterPowerSettingNotification;
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE,
@@ -100,6 +100,13 @@ pub trait WidgetContent {
     /// ([`crate::system::animations_enabled`]). Content that never
     /// animates has nothing to do.
     fn animations_changed(&mut self) {}
+    /// Be `size` DIPs from the next tick, or as near as the content allows
+    /// (its minimum). Content of a fixed size ignores it.
+    fn resize(&mut self, _size: (f32, f32)) {}
+    /// Flash a frame for the user to find it by; the next ticks draw it.
+    fn identify(&mut self) {}
+    /// Draw in this accent from the next tick; `None` is the global one.
+    fn set_accent(&mut self, _accent: Option<(u8, u8, u8)>) {}
 }
 
 /// Where a widget sits among other windows (DESIGN §5.2 spike 3).
@@ -123,6 +130,29 @@ pub struct WidgetOptions {
     pub click_through: bool,
     /// `false` starts it hidden, until something shows every widget.
     pub visible: bool,
+    /// Its size in DIPs, if not its content's own ([`WidgetContent::resize`]).
+    pub size: Option<(f32, f32)>,
+}
+
+/// One monitor: its work area (the monitor minus the taskbar and app
+/// bars), in physical pixels, and its DPI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Monitor {
+    pub work: PxRect,
+    pub dpi: u32,
+}
+
+/// An edit to one widget from outside it (the settings window), done as
+/// its menu does it and reported the same way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    Lock(bool),
+    ClickThrough(bool),
+    ZOrder(ZOrder),
+    /// Already confirmed by the user: no question is asked.
+    Remove,
+    Identify,
+    Accent(Option<(u8, u8, u8)>),
 }
 
 /// The caller's name for a widget, given to [`add`] and handed back with
@@ -163,6 +193,9 @@ pub enum WidgetEvent {
     Scrolled(i32),
     /// Edit in Settings was chosen in its menu.
     EditInSettings,
+    /// A new frame was presented; reported only while
+    /// [`report_presents`] is on.
+    Presented,
 }
 
 /// What the control window reports: things that belong to no one widget.
@@ -286,6 +319,8 @@ pub fn notify_settings() -> bool {
 
 /// The control window, for [`notify_dirty`] on other threads.
 static DIRTY_TARGET: AtomicUsize = AtomicUsize::new(0);
+/// [`WidgetEvent::Presented`] is reported ([`report_presents`]).
+static REPORT_PRESENTS: AtomicBool = AtomicBool::new(false);
 
 const TICK: usize = 1;
 const WM_APP_COMMAND: u32 = WM_APP + 1;
@@ -555,6 +590,9 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
         }),
     });
     WIDGETS.with_borrow_mut(|all| all.push(Rc::clone(&widget)));
+    if let Some(size) = options.size {
+        widget.inner.borrow_mut().content.resize(size);
+    }
     redraw(&widget, true);
     bring_onto_a_monitor(&widget);
     apply_z_order(&widget);
@@ -566,10 +604,15 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
     Ok(())
 }
 
+/// The open widget `key`.
+fn by_key(key: WidgetKey) -> Option<Rc<Widget>> {
+    WIDGETS.with_borrow(|all| all.iter().find(|w| w.key == key).cloned())
+}
+
 /// Where the widget `key` is, in physical pixels. `None` if there is no
 /// such widget.
 pub fn rect(key: WidgetKey) -> Option<PxRect> {
-    let widget = WIDGETS.with_borrow(|all| all.iter().find(|w| w.key == key).cloned())?;
+    let widget = by_key(key)?;
     let r = window_rect(widget.hwnd);
     Some(PxRect {
         left: r.left,
@@ -581,7 +624,7 @@ pub fn rect(key: WidgetKey) -> Option<PxRect> {
 
 /// The DPI of the monitor the widget `key` is on.
 pub fn dpi(key: WidgetKey) -> Option<u32> {
-    let widget = WIDGETS.with_borrow(|all| all.iter().find(|w| w.key == key).cloned())?;
+    let widget = by_key(key)?;
     // SAFETY: the DPI of our own window.
     Some(unsafe { GetDpiForWindow(widget.hwnd) }.max(96))
 }
@@ -591,35 +634,168 @@ pub fn dpi(key: WidgetKey) -> Option<u32> {
 /// from left to right and top to bottom. A widget's saved place counts
 /// monitors in this order.
 pub fn monitors() -> Vec<PxRect> {
+    monitor_info().into_iter().map(|m| m.work).collect()
+}
+
+/// Every monitor in the order of [`monitors`], with its DPI.
+pub fn monitor_info() -> Vec<Monitor> {
     extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, found: LPARAM) -> BOOL {
         let mut info = MONITORINFO {
             cbSize: size_of::<MONITORINFO>() as u32,
             ..Default::default()
         };
-        // SAFETY: `found` is the vector `monitors` passed, which outlives
-        // the enumeration; the info struct has its size set.
+        // SAFETY: `found` is the vector `monitor_info` passed, which
+        // outlives the enumeration; the info struct has its size set.
         unsafe {
             if GetMonitorInfoW(monitor, &mut info).as_bool() {
-                let found = &mut *(found.0 as *mut Vec<(bool, RECT)>);
-                found.push((info.dwFlags & MONITORINFOF_PRIMARY != 0, info.rcWork));
+                let found = &mut *(found.0 as *mut Vec<(bool, RECT, u32)>);
+                found.push((
+                    info.dwFlags & MONITORINFOF_PRIMARY != 0,
+                    info.rcWork,
+                    monitor_dpi(monitor),
+                ));
             }
         }
         true.into()
     }
-    let mut found: Vec<(bool, RECT)> = Vec::new();
+    let mut found: Vec<(bool, RECT, u32)> = Vec::new();
     // SAFETY: the callback is called before this returns, with the pointer
     // to `found` given here.
     let _ = unsafe { EnumDisplayMonitors(None, None, Some(each), LPARAM(&raw mut found as isize)) };
-    found.sort_by_key(|(primary, r)| (!primary, r.left, r.top));
+    found.sort_by_key(|(primary, r, _)| (!primary, r.left, r.top));
     found
         .into_iter()
-        .map(|(_, r)| PxRect {
-            left: r.left,
-            top: r.top,
-            right: r.right,
-            bottom: r.bottom,
-        })
+        .map(|(_, r, dpi)| Monitor { work: px(r), dpi })
         .collect()
+}
+
+/// A monitor's DPI; 96 if Windows won't say.
+fn monitor_dpi(monitor: HMONITOR) -> u32 {
+    let (mut x, mut y) = (0, 0);
+    // SAFETY: a DPI query on a monitor handle Windows gave us.
+    match unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y) } {
+        Ok(()) => x.max(96),
+        Err(_) => 96,
+    }
+}
+
+fn px(r: RECT) -> PxRect {
+    PxRect {
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+    }
+}
+
+/// Reports [`WidgetEvent::Presented`] from now on (`true`) or no longer:
+/// on only while the settings window's Desktop page shows the widgets.
+pub fn report_presents(on: bool) {
+    REPORT_PRESENTS.store(on, Ordering::Release);
+}
+
+/// What the widget `key` shows now: its width, height and premultiplied
+/// BGRA pixels. `None` if it has not been drawn or is not open.
+pub fn pixels(key: WidgetKey) -> Option<(u32, u32, Vec<u8>)> {
+    let widget = by_key(key)?;
+    let inner = widget.inner.try_borrow().ok()?;
+    let surface = inner.surface.as_ref()?;
+    let len = (surface.width * surface.height * 4) as usize;
+    // SAFETY: the DIB section holds exactly width × height 32-bit pixels,
+    // and lives as long as `inner` is borrowed.
+    let bgra = unsafe { std::slice::from_raw_parts(surface.bits, len) }.to_vec();
+    Some((surface.width, surface.height, bgra))
+}
+
+/// Puts the widget `key` at `to` (physical pixels): moved, and drawn at
+/// that size in DIPs at the DPI of the monitor `to` is on, or as near as
+/// its content allows; kept inside that monitor's work area. With `done`
+/// the move is reported as a drag's end is ([`WidgetEvent::Moved`]).
+pub fn place(key: WidgetKey, to: PxRect, done: bool) {
+    let Some(widget) = by_key(key) else {
+        return;
+    };
+    let r = RECT {
+        left: to.left,
+        top: to.top,
+        right: to.right,
+        bottom: to.bottom,
+    };
+    let work = work_area(&r);
+    // SAFETY: a monitor lookup by rectangle.
+    let dpi = monitor_dpi(unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST) });
+    let scale = dpi as f32 / 96.0;
+    let width = (to.right - to.left).clamp(1, (work.right - work.left).max(1));
+    let height = (to.bottom - to.top).clamp(1, (work.bottom - work.top).max(1));
+    widget
+        .inner
+        .borrow_mut()
+        .content
+        .resize((width as f32 / scale, height as f32 / scale));
+    // Moved first, so a new monitor's DPI is known (`WM_DPICHANGED`) when
+    // the content draws at its new size.
+    move_window(widget.hwnd, to.left, to.top);
+    redraw(&widget, true);
+    // The content may be larger than asked (its minimum): kept inside.
+    let shown = window_rect(widget.hwnd);
+    let (w, h) = (shown.right - shown.left, shown.bottom - shown.top);
+    let x = to.left.clamp(work.left, (work.right - w).max(work.left));
+    let y = to.top.clamp(work.top, (work.bottom - h).max(work.top));
+    if (x, y) != (shown.left, shown.top) {
+        move_window(widget.hwnd, x, y);
+    }
+    if done {
+        emit(&widget, WidgetEvent::Moved);
+    }
+}
+
+fn move_window(hwnd: HWND, x: i32, y: i32) {
+    // SAFETY: moves our own window.
+    let _ = unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    };
+}
+
+/// Makes `change` to the widget `key` as its menu would, and reports it
+/// the same way.
+pub fn change(key: WidgetKey, change: Change) {
+    let Some(widget) = by_key(key) else {
+        return;
+    };
+    match change {
+        Change::Lock(on) => set_locked(&widget, on),
+        Change::ClickThrough(on) => {
+            if widget.click_through.get() != on {
+                widget.click_through.set(on);
+                apply_click_through(&widget);
+                emit(&widget, WidgetEvent::ClickThrough(on));
+            }
+        }
+        Change::ZOrder(z) => {
+            if widget.z_order.get() != z {
+                widget.z_order.set(z);
+                apply_z_order(&widget);
+                emit(&widget, WidgetEvent::ZOrder(z));
+            }
+        }
+        Change::Remove => remove(&widget),
+        Change::Identify => {
+            widget.inner.borrow_mut().content.identify();
+            redraw(&widget, true);
+        }
+        Change::Accent(accent) => {
+            widget.inner.borrow_mut().content.set_accent(accent);
+            redraw(&widget, true);
+        }
+    }
 }
 
 /// Serves every window on this thread (the widgets, the control window and
@@ -690,12 +866,14 @@ fn redraw(widget: &Widget, redraw: bool) {
         return;
     }
     let hwnd = widget.hwnd;
+    let mut presented = false;
     {
         let state = &mut *widget.inner.borrow_mut();
         // SAFETY: the DPI of our own window.
         let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
         let tick = state.content.tick(dpi, redraw);
         if let Some(frame) = tick.frame {
+            presented = true;
             let fits = state
                 .surface
                 .as_ref()
@@ -732,6 +910,11 @@ fn redraw(widget: &Widget, redraw: bool) {
                 let _ = KillTimer(Some(hwnd), TICK);
             },
         }
+    }
+    // Told once the content is no longer borrowed: the app reads the
+    // pixels.
+    if presented && REPORT_PRESENTS.load(Ordering::Acquire) {
+        emit(widget, WidgetEvent::Presented);
     }
 }
 
@@ -1019,18 +1202,22 @@ fn run_command(widget: &Widget, cmd: usize) {
             WidgetEvent::Closed
         }
         CMD_REMOVE => {
-            if !confirm_remove(&widget.label) {
-                return;
+            if confirm_remove(&widget.label) {
+                remove(widget);
             }
-            emit(widget, WidgetEvent::Removed);
-            // SAFETY: our own window, from its own thread.
-            let _ = unsafe { DestroyWindow(widget.hwnd) };
-            apply_click_through_hook();
             return;
         }
         _ => return,
     };
     emit(widget, event);
+}
+
+/// Takes the widget off the desktop for good; the user has said so.
+fn remove(widget: &Widget) {
+    emit(widget, WidgetEvent::Removed);
+    // SAFETY: our own window, from its own thread.
+    let _ = unsafe { DestroyWindow(widget.hwnd) };
+    apply_click_through_hook();
 }
 
 /// Asks whether the widget the user knows as `label` is to go for good.

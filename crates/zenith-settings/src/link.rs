@@ -1,17 +1,24 @@
 //! The window's end of the settings pipe: one thread, `settings-pipe`, that
 //! connects, says `Hello`, reads what the host sends, and connects again a
-//! second after the host goes (docs/specs/settings-app.md §4.1).
+//! second after the host goes (docs/specs/settings-app.md §4.1); and for
+//! each connection one `settings-pipe-out` thread that writes what the
+//! window sends, so the UI thread never waits on the pipe.
 
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eframe::egui;
-use zenith_core::ipc::{self, Frame, IpcError, Message, State};
+use zenith_core::ipc::{self, Frame, IpcError, Message, Snapshot, State};
 
 use crate::{Connect, Link, WindowCall};
 
 /// How long the window waits before trying the host again.
 const RETRY: Duration = Duration::from_secs(1);
+/// Messages waiting to be written; a drag sends one a frame.
+const OUTBOX: usize = 64;
 
 /// What the pipe thread has heard, for the UI thread to show.
 #[derive(Default)]
@@ -19,6 +26,29 @@ pub struct Shared {
     pub status: Status,
     /// The host's settings, once it has sent them.
     pub state: Option<State>,
+    /// How many `State`s have come, so the page knows one has.
+    pub states: u64,
+    /// How many connections there have been: the page subscribes again on
+    /// each.
+    pub connection: u64,
+    /// The newest snapshot of each widget not yet taken by the page.
+    pub snapshots: BTreeMap<String, Snapshot>,
+    /// Where to send a message while connected.
+    outbox: Option<SyncSender<Message>>,
+}
+
+impl Shared {
+    /// Sends `message` to the host if connected; dropped, and logged, if
+    /// not, or if the host has stopped reading.
+    pub fn send(&self, message: Message) {
+        let Some(outbox) = &self.outbox else {
+            tracing::debug!(target: "activity", "settings: {message:?} not sent: not connected");
+            return;
+        };
+        if let Err(TrySendError::Full(m)) = outbox.try_send(message) {
+            tracing::warn!(target: "error", "settings: {m:?} was dropped; Zenith is not reading");
+        }
+    }
 }
 
 /// What the host can ask of the window itself.
@@ -100,27 +130,62 @@ fn serve(
             continue;
         }
         tracing::info!(target: "activity", "settings: connected to Zenith");
-        if read_until_gone(&mut link, calls, version, &window) {
+        let Link { mut read, write } = link;
+        let (outbox, out_rx) = sync_channel(OUTBOX);
+        if let Err(e) = std::thread::Builder::new()
+            .name("settings-pipe-out".into())
+            .spawn(move || write_until_closed(write, &out_rx))
+        {
+            tracing::error!(target: "error", "settings: the pipe's writing thread could not start: {e}");
+        }
+        window.set(|s| {
+            s.outbox = Some(outbox);
+            s.connection += 1;
+        });
+        if read_until_gone(&mut read, calls, version, &window) {
             (calls.close)();
             return;
         }
+        // Dropping the outbox ends the writing thread.
         window.set(|s| {
             s.status = Status::Connecting;
             s.state = None;
+            s.outbox = None;
+            s.snapshots.clear();
         });
         tracing::info!(target: "activity", "settings: Zenith went away; reconnecting");
         std::thread::sleep(RETRY);
     }
 }
 
+/// Writes each message the window sends until the connection's outbox is
+/// dropped, or the pipe breaks.
+fn write_until_closed(mut write: Box<dyn Write + Send>, outbox: &Receiver<Message>) {
+    for message in outbox {
+        if let Err(e) = ipc::write_message(&mut write, &message) {
+            tracing::debug!(target: "activity", "settings: {message:?} not sent: {e}");
+            return;
+        }
+    }
+}
+
 /// Reads frames until the connection ends. `true` if the host said Zenith
 /// is exiting.
-fn read_until_gone(link: &mut Link, calls: &Calls, version: &str, window: &Window) -> bool {
+fn read_until_gone(
+    read: &mut Box<dyn Read + Send>,
+    calls: &Calls,
+    version: &str,
+    window: &Window,
+) -> bool {
     loop {
-        let message = match ipc::read_frame(&mut link.read) {
+        let message = match ipc::read_frame(read) {
             Ok(Frame::Message(message)) => message,
-            // Snapshots are for the Desktop page (FEAT-0031).
-            Ok(Frame::Snapshot(_)) => continue,
+            Ok(Frame::Snapshot(snapshot)) => {
+                window.set(|s| {
+                    s.snapshots.insert(snapshot.id.clone(), snapshot);
+                });
+                continue;
+            }
             Err(IpcError::Closed) => return false,
             Err(e) => {
                 tracing::error!(target: "error", "settings: the connection to Zenith broke: {e}");
@@ -135,15 +200,22 @@ fn read_until_gone(link: &mut Link, calls: &Calls, version: &str, window: &Windo
                 tracing::warn!(target: "activity", "settings: Zenith runs {host}, this window {version}");
                 window.set(|s| s.status = Status::Mismatch { host });
             }
-            Message::State(state) => window.set(|s| s.state = Some(state)),
+            Message::State(state) => window.set(|s| {
+                s.state = Some(state);
+                s.states += 1;
+            }),
             Message::Focus => (calls.raise)(),
             Message::Exit => return true,
             Message::Refused { reason } => {
                 // Shown beside its control once there are controls (FEAT-0031 on).
                 tracing::warn!(target: "activity", "settings: Zenith refused a change: {reason}");
             }
-            Message::Hello { .. } => {
-                tracing::warn!(target: "error", "settings: the host sent a hello; ignored");
+            Message::Hello { .. }
+            | Message::Subscribe
+            | Message::Unsubscribe
+            | Message::Place { .. }
+            | Message::Change { .. } => {
+                tracing::warn!(target: "error", "settings: the host sent {message:?}; ignored");
             }
         }
     }
@@ -182,12 +254,19 @@ mod tests {
         let tries = Arc::clone(&attempts);
         let connect: Connect = Box::new(move || match tries.fetch_add(1, Ordering::SeqCst) {
             0 => Err(io::Error::from(io::ErrorKind::NotFound)),
-            1 => Ok(host_saying(&[
-                Message::Welcome {
-                    version: "1".into(),
-                },
-                Message::Focus,
-            ])),
+            1 => {
+                let mut link = host_saying(&[
+                    Message::Welcome {
+                        version: "1".into(),
+                    },
+                    Message::Focus,
+                ]);
+                let mut bytes = Vec::new();
+                link.read.read_to_end(&mut bytes).expect("read");
+                ipc::write_snapshot(&mut bytes, &ipc::sample_snapshot()).expect("encode");
+                link.read = Box::new(Cursor::new(bytes));
+                Ok(link)
+            }
             _ => Ok(host_saying(&[Message::Exit])),
         });
         let (raised, closed) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
@@ -206,5 +285,8 @@ mod tests {
         let shared = shared.lock().expect("lock");
         assert_eq!(shared.status, Status::Connecting);
         assert!(shared.state.is_none());
+        assert_eq!(shared.connection, 2);
+        // Kept until the host went; then dropped with its widgets.
+        assert!(shared.snapshots.is_empty());
     }
 }

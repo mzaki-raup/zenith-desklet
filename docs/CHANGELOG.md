@@ -10,6 +10,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- The Settings window's Desktop page: your monitors in miniature with every widget as it looks now; drag a widget to move the real one, across monitors too, or its edges and corners to resize it, width and height apart; the selected widget's row with its size, Lock, Click-Through, Z-Order, its own accent, Identify (its accent frame flashes three times on the desktop), Edit Widget…, Duplicate and Remove (FEAT-0031)
+- Every built-in widget has a minimum size and lays itself out again at any size above it; the size in `layout.toml` is now used when Zenith starts (FEAT-0031)
+- Widget pictures reach the Desktop page only while it is open and the window isn't minimised, at most 10 a second per widget (FEAT-0031)
 - The settings window, `ZenithDesklet.exe --settings`: opened from the tray's new Settings item, a double-click on the tray icon, a widget's new Edit in Settings, or a second launch of the exe (which used to show every widget); one window per data folder, brought to the front when asked again; all ten pages in the sidebar, each still to be built saying when it comes; Dark, Light and System like the tray; text in the Settings font role (FEAT-0030, ADR-009)
 - The settings pipe between Zenith and its settings window: local only, only this user and SYSTEM may open it, each end checks the other runs the same exe, size-limited frames; the window shows "Not connected" while Zenith is down and reconnects every second; Exit from the tray closes it too (FEAT-0030, ADR-031)
 - `--self-test` sends every settings message over a real pipe and checks it comes back unchanged (FEAT-0030)

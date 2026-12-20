@@ -31,7 +31,8 @@ produce, so the host that draws them does not change when skins arrive.
 | Field | Meaning |
 |---|---|
 | `widget` | The widget type (id, name, default settings), as `resolve` takes it |
-| `size` | Width and height in DIPs |
+| `size` | Width and height in DIPs: what a new instance is made at |
+| `min_size` | The smallest an instance may be resized to, in DIPs (FEAT-0031): at it, and at the default and twice the default, at 100 % and 200 %, nothing overlaps or leaves its group and no label or figure is cut short; only user data of any length (an adapter's or a volume's name) may end in an ellipsis. Disk Space's minimum height is its height for the drives it has |
 | `radius` | Corner radius of the panel in DIPs; the panel has a `panel_line` frame line |
 | `sources` | Each provider it needs, by kind, with the interval it asks for |
 | `root` | The element tree ([elements.md](elements.md)) |

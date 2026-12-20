@@ -577,3 +577,65 @@ fn the_comparison_can_fail() {
     assert_eq!(differs(&golden, &close), None);
     assert!(differs(&golden, &render(bar_scene(), 2.0)).is_some());
 }
+
+/// Each built-in widget laid out at its minimum size, its default size and
+/// twice its default, at 100 % and 200 %: nothing overlaps, nothing leaves
+/// its group, no label or figure is cut short. Only user data of any
+/// length (an adapter's name, a volume's label) may end in an ellipsis
+/// (docs/specs/settings-app.md §4.2).
+#[test]
+fn widgets_reflow_at_their_minimum_default_and_twice_default_size() {
+    let mut problems = Vec::new();
+    for definition in built_in() {
+        let (w, h) = definition.size;
+        for size in [definition.min_size, (w, h), (2.0 * w, 2.0 * h)] {
+            for scale in [1.0_f32, 2.0] {
+                problems.extend(
+                    layout_problems(&definition, size, scale)
+                        .into_iter()
+                        .map(|p| format!("{} at {size:?} x{scale}: {p}", definition.widget.id)),
+                );
+            }
+        }
+        // The check can fail: at half its minimum, every widget is cramped.
+        let (mw, mh) = definition.min_size;
+        assert!(
+            !layout_problems(&definition, (mw / 2.0, mh / 2.0), 1.0).is_empty(),
+            "{}",
+            definition.widget.id
+        );
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// What [`Scene::layout_problems`] says of `definition` at `size` DIPs and
+/// `scale`, but for user data that may be cut short.
+fn layout_problems(definition: &Definition, size: (f32, f32), scale: f32) -> Vec<String> {
+    let mut fonts = Fonts::bundled();
+    let mut scene = Scene::new(definition.root.clone(), &mut fonts, &UserFonts::default());
+    let theme = Theme::nova();
+    let locale = Locale::fallback();
+    let values = |key: &str| widget_value("normal", key);
+    scene
+        .render(
+            &mut fonts,
+            &Frame {
+                theme: &theme,
+                locale: &locale,
+                values: &values,
+                scale,
+                background: theme.color(Token::Bg),
+                radius: definition.radius,
+                now: Duration::ZERO,
+                animations: false,
+            },
+            (size.0 * scale).round() as u32,
+            (size.1 * scale).round() as u32,
+        )
+        .expect("a non-zero size");
+    scene
+        .layout_problems(scale)
+        .into_iter()
+        .filter(|p| !p.contains("Intel(R)") && !p.contains("A long label"))
+        .collect()
+}

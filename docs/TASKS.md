@@ -702,19 +702,24 @@ Branch for every item: `feat/m2-settings-app`.
   - Left for later items: the window's size is not remembered (`[settings_window]`), the accent in `State` (FEAT-0033), the egui default window icon, selecting the widget on Edit in Settings (FEAT-0035). The settings process logs its own "Zenith started" and "Zenith stopped" in `activity.log`, which reads as if Zenith itself did.
 
 ### FEAT-0031 · Desktop page: the live preview, drag, resize and identify
-- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.2 · **Milestone:** M2
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.2 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Depends on:** FEAT-0030
-- [ ] Monitors drawn to scale as Windows arranges them, each with its number and scale
-- [ ] Snapshots: sent only while subscribed, at most 10 a second per widget, newest only; none while the page is closed or the window minimised
+- [x] Monitors drawn to scale as Windows arranges them, each with its number and scale
+- [x] Snapshots: sent only while subscribed, at most 10 a second per widget, newest only; none while the page is closed or the window minimised
 - [ ] Drag moves the real widget (across monitors too); the end is saved as monitor + percentage
 - [ ] Resize by edge and corner, width and height apart; each built-in definition has a minimum size and reflows (zenith-render); the host honours `size`
 - [ ] The selected widget's row: size, Lock, Click-Through, Z-Order, Background, Opacity, Accent, Identify (three accent flashes), Edit widget…, Duplicate, Remove (asks)
-- [ ] Test: snapshot coalescing; percent placement round trip across monitors; each built-in widget laid out at its minimum, its default and twice its default without overlap
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Test: snapshot coalescing; percent placement round trip across monitors; each built-in widget laid out at its minimum, its default and twice its default without overlap
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — drag and resize each built-in widget in the preview and watch the desktop; `layout.toml` written within 1 s; Identify; ui.md item 7 for every built-in widget; 150 % and 200 %, a second monitor if there is one; idle CPU with the page closed
 - [ ] Docs: DESIGN §4.5, §9 · spec · widgets.md · elements.md · CHANGELOG · CHECKLIST · GOTCHAS
 - **Notes:** Exit criterion 3. Resize is free width and height with reflow (owner, 2026-12-20).
+  - Background and Opacity join the row with FEAT-0032 (spec §4.2), so the row box waits for it as well as for a click.
+  - Gate (2026-12-20): fmt, clippy, 330 tests passed, deny, self-test passed. Tests added: the protocol's new messages and snapshot frames round trip, and a snapshot whose pixels don't match its size is refused; the pacer (one per 100 ms per widget, newest kept, cleared); a widget dropped on another monitor keeps that monitor and percentage after the monitors change; every built-in at its minimum, default and twice default at 100 % and 200 % with no layout problem, and each with problems at half its minimum (the check can fail); the page's drag clamps (a move across scales keeps DIPs, the minimum, the work area); Identify's three flashes.
+  - Seen in the running app (release, `tmp-data`, one monitor at 100 %): the monitor labelled "1 · 100%" with all seven widgets drawn from their snapshots, the clock ticking in the preview; minimised, the window used 0 ms of CPU in 30 s and the clock was current again on restore; memory steady at 172 MB over a minute. Host CPU per 30 s: 219 ms with Settings closed, 312 ms minimised, 391 ms with the page open.
+  - Not checked yet, so Drag, Resize, the row and the App box stay open: every one needs a real drag or click, which I don't make; nor 150 %/200 % (changing the scale needs the owner's go-ahead), nor a second monitor (there is none). `layout.toml` written within 1 s of a drop: not seen.
+  - A size in `layout.toml` now wins over the definition's default; Disk Space's height follows its drives only while no size is saved larger than it needs.
 
 ### FEAT-0032 · Widget backgrounds: solid, transparent, image, acrylic and Mica
 - **State:** Pending · **Spec:** docs/specs/settings-app.md §4.3; docs/DESIGN.md §5.1; ADR-021 · **Milestone:** M2

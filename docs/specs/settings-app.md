@@ -101,19 +101,25 @@ the colour picker (wheel, hex, the presets, "follow Windows"), the font picker
   parse closes the connection with one `error` log line naming what was wrong;
   the host carries on.
 - **Messages from settings:** `Hello` (its version), `Subscribe` /
-  `Unsubscribe` (snapshots, state), `Move`, `Resize`, `SetAppearance`,
-  `SetInstance` (name, lock, click-through, z-order, visible, accent,
-  background, opacity, fonts, the type's own settings), `Add`, `Duplicate`,
-  `Remove`, `Identify`, `SetStartup`, `SetRecovery`, `SetLogLevels`.
-  **From the host:** `Welcome` (its version, the monitors with their work
-  areas and scales, the widget types), `State` (config and every instance,
-  sent on connect and after every change from either side), `Snapshot`,
+  `Unsubscribe` (snapshots), `Place` (an instance's rectangle in physical
+  pixels while it is dragged or resized, and once more with `done` when the
+  drag ends), `Change` (one edit to one instance: lock, click-through,
+  z-order, accent, identify, duplicate, remove; later items add name,
+  visible, background, opacity, fonts and the type's own settings),
+  `SetAppearance`, `Add`, `SetStartup`, `SetRecovery`, `SetLogLevels`.
+  **From the host:** `Welcome` (its version), `State` (config, the monitors
+  with their work areas and DPI — they change while Zenith runs — and every
+  instance with its rectangle, minimum size, lock, click-through, z-order
+  and accent; sent on connect and after every change from either side),
+  `Snapshot`,
   `Refused` (an edit the host could not apply, with the reason the page
   shows), `Focus`, and `Exit` (Zenith was exited on purpose — tray Exit,
   `WM_CLOSE`, a logoff — so the window closes too; after a crash there is no
   `Exit` and the window waits for the restarted host). Each item adds the
   messages its page needs; FEAT-0030 has `Hello`, `Welcome`, `State` (theme
-  and instances), `Refused`, `Focus` and `Exit`.
+  and instances), `Refused`, `Focus` and `Exit`; FEAT-0031 adds the monitors
+  and the instances' places to `State`, `Subscribe`, `Unsubscribe`, `Place`,
+  `Change` and snapshots.
 - A version mismatch in `Hello` / `Welcome` (an update replaced one side)
   shows "Zenith was updated — reopen Settings" and disables the controls.
 - Every edit is applied by the host on its UI thread exactly as the same
@@ -136,7 +142,12 @@ the colour picker (wheel, hex, the presets, "follow Windows"), the font picker
   for every widget on subscribe and then when a widget presents again —
   at most 10 a second per widget, only the newest kept (a widget that redraws
   faster is coalesced, never queued). Nothing is sent once the page closes or
-  the window is minimised.
+  the window is minimised: the host checks the window before it copies a
+  snapshot, and the page subscribes again when the window gets focus back,
+  which sends every widget afresh.
+- A snapshot frame's body is the instance id (`u16` length, UTF-8), the
+  width and height (`u32` each) and the pixels; a body whose pixel count
+  doesn't match is refused like any bad frame.
 - Drag a widget to move it, across monitors too; drag its edges or corner to
   resize it. The real widget moves and resizes while dragging, and the end of
   the drag is saved. Positions are stored as monitor + percentage (DESIGN
@@ -149,7 +160,13 @@ the colour picker (wheel, hex, the presets, "follow Windows"), the font picker
 - Select a widget to get the row from DESIGN §9: size, Lock, Click-Through,
   Z-Order, Background, Opacity, Accent, **Identify on desktop** (the real
   widget flashes its accent frame three times), **Edit widget…** (Widgets
-  page), Duplicate and Remove (Remove asks, No is the default).
+  page), Duplicate and Remove (Remove asks, No is the default). Background
+  and Opacity join the row with the modes they choose (FEAT-0032).
+- A locked widget can't be dragged in the preview either; unlock it in the
+  row. Click-Through is offered only while it is locked, as in its menu.
+- The minimum size is the definition's, in DIPs; the host clamps a `Place` to
+  it and to the work area of the monitor the rectangle is on, and the
+  preview clamps the same way so the drawing doesn't jump.
 
 ### 4.3 Widget backgrounds
 
@@ -353,4 +370,10 @@ are built in M2; the M2 exit criteria in ROADMAP.md.
 
 ## What is implemented (2026-12-20)
 
-Nothing yet: this spec is written before the code.
+- FEAT-0030: §4.1 — the process, the pipe, `Hello`, `Welcome`, `State`
+  (theme and instances), `Refused`, `Focus` and `Exit`, and the pages listed.
+- FEAT-0031: §4.2 without Background and Opacity (FEAT-0032) — `Subscribe`,
+  `Unsubscribe`, `Place`, `Change`, snapshots through the host's pacer, the
+  monitors and places in `State`, a minimum size per built-in widget, and
+  the Desktop page. The page clamps a drag as the host does
+  (`zenith-settings::place`); a move keeps the widget's size in DIPs.

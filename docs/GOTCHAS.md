@@ -108,6 +108,7 @@ OmniToaster file or id, that is where it was learned.
 - **egui fixes a horizontal row's height when the row opens.** Set the field height before the row, or the label sits high.
 - **A `Label`'s text is its accesskit value, not its label.** Read `value()` for labels and `label()` for buttons in tests.
 - **egui can be driven through AccessKit / UI Automation** (Invoke, Toggle, RangeValue) for checks, but it can't scroll that way; use the real mouse wheel, arriving from a few pixels away each time.
+- **A rectangle in pixels means a different size in DIPs on each monitor.** The host turns a `Place` into DIPs at the scale of the monitor it lands on, so a widget dragged from a 150 % monitor to a 100 % one at the same pixel size would shrink by a third. The Desktop page scales a moved rectangle by the ratio of the two monitors' DPIs before it sends it; only a resize changes the size in DIPs (FEAT-0031).
 - **eframe doesn't run `ui()` while the window is minimised**, so a `ViewportCommand` sent from `ui()` in answer to an outside request (come to the front, close) never goes out, and a minimised Settings window stayed minimised. Act on the window from the thread that heard the request, through `zenith-platform-win` (`bring_to_front`, `close_window`), not through `ui()` (FEAT-0030).
 
 ## Providers and Data Sources

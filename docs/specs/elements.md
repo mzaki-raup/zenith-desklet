@@ -112,6 +112,13 @@ Holds children and lays them out inside its own rect, less `padding` (DIPs).
 
 Children are drawn in order, later over earlier, clipped to the widget.
 
+`Scene::layout_problems` (FEAT-0031) reports what the last render laid out
+badly — a child outside its group or over the one before it in a row,
+column or grid, a text cut off at the top or bottom, a label cut short, a
+value's text shortened — for the test that fixes each widget's minimum size.
+`outline` draws the accent frame a widget flashes when Settings identifies
+it, on a copy of the presented picture, never into the cached layers.
+
 ### 4.9 Format strings
 
 One formatter in `zenith-core`, used by every text element and, later, the

@@ -4,9 +4,11 @@
 //! and the font files come in through [`Options`], so this crate builds and
 //! is linted anywhere.
 
+mod desktop;
 mod link;
 mod look;
 mod pages;
+mod place;
 
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
@@ -14,7 +16,9 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 use zenith_core::config::AppTheme;
+use zenith_core::ipc::Message;
 
+use desktop::{Ask, DesktopPage};
 use link::{Shared, Status};
 use pages::Page;
 
@@ -91,6 +95,10 @@ pub fn run(options: Options) -> Result<(), String> {
                 shared,
                 theme: None,
                 start_theme: theme,
+                desktop: DesktopPage::new(),
+                subscribed: None,
+                connection: 0,
+                focused: true,
             }))
         }),
     )
@@ -103,19 +111,63 @@ struct SettingsApp {
     /// The theme last applied; `None` before the first frame.
     theme: Option<AppTheme>,
     start_theme: AppTheme,
+    desktop: DesktopPage,
+    /// The connection the Desktop page subscribed on, while it is.
+    subscribed: Option<u64>,
+    /// The connection the page last saw.
+    connection: u64,
+    /// The window had the focus last frame.
+    focused: bool,
+}
+
+impl SettingsApp {
+    fn send(&self, message: Message) {
+        self.shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .send(message);
+    }
+
+    /// Subscribes while the Desktop page shows and Zenith is there; again
+    /// on a new connection and when the window gets the focus back (the
+    /// host sends nothing while it is minimised); unsubscribes otherwise.
+    fn subscribe(&mut self, ctx: &egui::Context, connected: bool) {
+        let focused = ctx.input(|i| i.focused);
+        let regained = focused && !self.focused;
+        self.focused = focused;
+        let want = connected && self.page == Page::Desktop;
+        if want && (self.subscribed != Some(self.connection) || regained) {
+            self.send(Message::Subscribe);
+            self.subscribed = Some(self.connection);
+        } else if !want && self.subscribed.take().is_some() && connected {
+            self.send(Message::Unsubscribe);
+        }
+    }
 }
 
 impl eframe::App for SettingsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let (status, theme, widgets) = {
-            let shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+        let (status, state, states, connection, snapshots) = {
+            let mut shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            let snapshots = std::mem::take(&mut shared.snapshots);
             (
                 shared.status.clone(),
-                shared.state.as_ref().map(|s| s.theme),
-                shared.state.as_ref().map(|s| s.instances.len()),
+                shared.state.clone(),
+                shared.states,
+                shared.connection,
+                snapshots,
             )
         };
+        let theme = state.as_ref().map(|s| s.theme);
+        let widgets = state.as_ref().map(|s| s.instances.len());
         let ctx = ui.ctx().clone();
+        if connection != self.connection {
+            self.connection = connection;
+            self.desktop.forget();
+        }
+        self.desktop.take(&ctx, snapshots);
+        let connected = status == Status::Connected;
+        self.subscribe(&ctx, connected);
         let theme = theme.unwrap_or(self.start_theme);
         if self.theme != Some(theme) {
             look::apply_theme(&ctx, theme);
@@ -158,10 +210,26 @@ impl eframe::App for SettingsApp {
                     }
                 }
             });
+        let mut asks = Vec::new();
         egui::CentralPanel::default_margins().show(ui, |ui| {
             ui.heading(self.page.title());
             ui.add_space(8.0);
-            ui.label(self.page.note());
+            if self.page == Page::Desktop {
+                // Nothing to change while Zenith isn't there or is another
+                // version (§4.1).
+                let live = state.as_ref().filter(|_| connected);
+                ui.add_enabled_ui(connected, |ui| {
+                    self.desktop.ui(ui, live, states, &mut asks);
+                });
+            } else {
+                ui.label(self.page.note());
+            }
         });
+        for ask in asks {
+            match ask {
+                Ask::Send(message) => self.send(message),
+                Ask::Edit => self.page = Page::Widgets,
+            }
+        }
     }
 }

@@ -10,7 +10,7 @@ pub mod widgets;
 
 pub use element::{
     Align, Animate, ArcMeter, Area, Bar, Direction, Drawn, Ease, Element, Fit, Frame, Glow, Graph,
-    GraphStyle, Group, Histogram, Image, Kind, Layout, Length, Scene, Text,
+    GraphStyle, Group, Histogram, Image, Kind, Layout, Length, Scene, Text, outline,
 };
 pub use frame_clock::{ClockEvent, FrameClock};
 pub use text::{Face, FontNotice, Fonts, Line, LocateSystemFont};

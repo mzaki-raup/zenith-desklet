@@ -48,8 +48,11 @@ pub struct Shape {
 #[derive(Clone, Debug)]
 pub struct Definition {
     pub widget: WidgetType,
-    /// Width and height in DIPs.
+    /// Width and height in DIPs: what a new instance is made at.
     pub size: (f32, f32),
+    /// The smallest an instance may be resized to, in DIPs: where nothing
+    /// overlaps and no label is cut short (docs/specs/settings-app.md §4.2).
+    pub min_size: (f32, f32),
     /// The panel's corner radius in DIPs.
     pub radius: f32,
     pub sources: Vec<Source>,
@@ -113,6 +116,7 @@ fn definition(name: &str, title: &str, size: (f32, f32), root: Element) -> Defin
             defaults: Settings::new(),
         },
         size,
+        min_size: size,
         radius: RADIUS,
         sources: Vec::new(),
         root,
@@ -222,6 +226,7 @@ pub fn clock() -> Definition {
     let date = bound(centred(text("{:date}", 13.0, Token::TextDim)), "time.now");
     let root = column(PAD, 4.0, vec![high(el(time), 36.0), el(date)]);
     let mut definition = definition("clock", "Clock", (272.0, 88.0), root);
+    definition.min_size = (170.0, 84.0);
     definition.sources = vec![source("time", SECOND)];
     definition
 }
@@ -268,6 +273,7 @@ pub fn calendar() -> Definition {
         ],
     );
     let mut definition = definition("calendar", "Calendar", (272.0, 236.0), root);
+    definition.min_size = (190.0, 180.0);
     definition.sources = vec![source("calendar", Duration::from_secs(3600))];
     definition
 }
@@ -337,6 +343,7 @@ pub fn system_monitor() -> Definition {
         ],
     );
     let mut definition = definition("system-monitor", "System Monitor", (320.0, 200.0), root);
+    definition.min_size = (310.0, 155.0);
     definition.sources = vec![
         source("cpu", SECOND),
         source("memory", SECOND),
@@ -444,6 +451,8 @@ pub fn disk_space(letters: &str) -> Definition {
         (300.0, height),
         column(PAD, GAP, children),
     );
+    // Every part but the graph has a fixed height: the volumes set it.
+    definition.min_size = (280.0, height);
     definition.sources = vec![
         source("disks", Duration::from_secs(30)),
         source("diskio", SECOND),
@@ -513,6 +522,7 @@ pub fn network() -> Definition {
         ],
     );
     let mut definition = definition("network", "Network", (300.0, 160.0), root);
+    definition.min_size = (250.0, 96.0);
     definition.sources = vec![source("network", SECOND)];
     definition
 }
@@ -551,6 +561,7 @@ pub fn battery() -> Definition {
     ];
     let root = group(Layout::Absolute, PAD, 0.0, parts);
     let mut definition = definition("battery", "Battery", (160.0, 160.0), root);
+    definition.min_size = (100.0, 124.0);
     // Sampled when Windows reports a change; the interval is not used.
     definition.sources = vec![source("battery", Duration::from_secs(60))];
     definition
@@ -614,6 +625,7 @@ pub fn volume() -> Definition {
         ],
     );
     let mut definition = definition("volume", "Volume", (240.0, 84.0), root);
+    definition.min_size = (165.0, 80.0);
     definition.sources = vec![source("audio", Duration::from_millis(66))];
     definition.on_click = Some(Action::ToggleMute);
     definition.on_scroll = Some(Action::ChangeVolume);
@@ -646,6 +658,13 @@ mod tests {
         for definition in &all {
             assert!(!definition.widget.title.is_empty());
             assert!(definition.size.0 > 0.0 && definition.size.1 > 0.0);
+            let (min, size) = (definition.min_size, definition.size);
+            assert!(min.0 > 0.0 && min.1 > 0.0, "{}", definition.widget.id);
+            assert!(
+                min.0 <= size.0 && min.1 <= size.1,
+                "{}",
+                definition.widget.id
+            );
         }
     }
 

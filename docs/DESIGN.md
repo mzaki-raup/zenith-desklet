@@ -101,7 +101,7 @@
 | **UI thread** (main) | Win32 message loop, all widget windows, tray, input (drag, resize, lock), layout and render, present. |
 | **Scheduler thread** | Keeps each provider instance's next due time and wakes for the earliest (a scan: there are dozens at most, so no heap). Runs cheap providers (CPU, RAM, clock) inline and sends blocking or network work to the pool. Waits at most 60 s before reading the clock again. |
 | **Worker pool** (2 threads, started with the first blocking provider) | Network fetches (weather, feeds, public IP, JAKIM prayer times), disk scans, Event Log reads. |
-| **IPC threads** (`settings-ipc`, `settings-ipc-out`) | The named-pipe server for the settings process (ADR-031): one waits for the window and reads, one writes what the UI thread queues, so a window that stops reading never stalls the widgets. Config edits, live preview and "identify widget" flashes. |
+| **IPC threads** (`settings-ipc`, `settings-ipc-out`) | The named-pipe server for the settings process (ADR-031): one waits for the window and reads, one writes what the UI thread queues and the widget snapshots a pacer lets out (at most 10 a second per widget, only the newest kept), so a window that stops reading never stalls the widgets. Config edits, live preview and "identify widget" flashes. The settings process has the same pair: `settings-pipe` reads, and `settings-pipe-out`, one per connection, writes what the window sends. |
 
 **Data flow.** A provider emits a `Value`. The bus compares it with the last value. Only if it changed (taking a per-element epsilon into account), the bus marks the subscribed widgets dirty. Then it sends **one** `PostMessage(WM_APP_DIRTY)` to the UI thread. Several dirty marks are merged into that one message. The UI thread renders every dirty widget in one pass.
 
@@ -234,6 +234,7 @@ Built so far (`zenith-core::widget`, FEAT-0022):
 - An instance holds its name, its overrides (the accent, so far) and only the settings it changes. **Resolving** it is one function: each setting the instance names replaces the type's default of that name whole (a list or a table is not merged into), every other default stands, and the label is the instance's name or, without one, the type's title.
 - On the bus and in the scheduler an instance is a number handed out at start (`WidgetId`); the stable id is what the logs show (`[widget=clock#2]`).
 - Not yet: a fault state and a crash-loop entry per instance (they come with the widgets that have data of their own, FEAT-0024, and the supervisor, FEAT-0028), and `layout.toml` itself (FEAT-0025). Until then the desktop is one instance of each built-in widget ([specs/widgets.md](specs/widgets.md)), placed in columns.
+- Sizes (FEAT-0031): an instance's `size` is in DIPs and the host draws it at that size; a built-in definition declares a minimum size (where nothing overlaps and no label is cut short) and its layout reflows into any size above it, width and height apart. The Desktop page resizes and moves an instance; a move keeps its size in DIPs, so it is larger in pixels on a monitor of higher scale.
 - `layout.toml` is read and written (`zenith-core::layout`, FEAT-0025). An instance keeps its id from run to run, and new ids count on from the highest in the file. A desktop without the file starts with one of each built-in widget in columns and writes the file at once. A second clock, or one with an accent of its own, is a Duplicate from the widget's menu or an `[[instance]]` added by hand; the debug switches `ZENITH_DEBUG_CLOCKS` and `ZENITH_DEBUG_CLOCK_ACCENT` are gone.
 
 **In `layout.toml`**
@@ -899,6 +900,8 @@ It's started from the tray or with a double-click on the exe while the host is a
 | **Logs** | Live log viewer: filter by category, level, widget and text; pause/tail; "Open folder"; "Export logs" as a zip for bug reports (redacted). Per-category level dropdowns. |
 | **Updates** | Current version, channel, "Check now", release notes, "Install and restart". |
 | **About** | Versions, licences (third-party notices), log folder, perf stats (RAM/CPU of the host, per-provider timings). |
+
+Built so far (FEAT-0031): the Desktop page draws every monitor's work area to scale with its number and scale, each shown widget from its snapshot; drag moves the real widget, its edges and corners resize it, and the drop is saved as monitor + percentage. The selected widget's row has its size, Lock, Click-Through (while locked), Z-Order, its own accent, Identify (three flashes of the accent frame), Edit Widget…, Duplicate and Remove (asks, No by default). Background and Opacity join the row with FEAT-0032.
 
 **M2's spec** is [specs/settings-app.md](specs/settings-app.md): the pipe and its messages, the pages M2 builds (Desktop, Widgets, Appearance with the font pickers, Startup & Recovery, Logs), the widget background modes, and what the other pages show until their milestone.
 

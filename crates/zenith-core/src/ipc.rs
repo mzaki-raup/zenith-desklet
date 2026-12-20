@@ -6,12 +6,16 @@
 //! A frame is a `u32` little-endian length, a kind byte and the body. A
 //! message's body is a small TOML document whose `kind` names it.
 
+use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
-use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
-use crate::config::AppTheme;
+use crate::config::{AppTheme, Rgb};
+use crate::layout::ZOrder;
+use crate::snap::Rect;
 
 /// The most a frame's body may hold: a snapshot of a large widget.
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
@@ -25,9 +29,20 @@ const KIND_SNAPSHOT: u8 = 1;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Frame {
     Message(Message),
-    /// A widget's pixels (FEAT-0031); kept as bytes until the Desktop page
-    /// reads them.
-    Snapshot(Vec<u8>),
+    /// A widget's pixels, for the Desktop page.
+    Snapshot(Snapshot),
+}
+
+/// What one widget last presented (docs/specs/settings-app.md §4.2).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Snapshot {
+    /// The instance's id (`clock#1`).
+    pub id: String,
+    pub width: u32,
+    pub height: u32,
+    /// Premultiplied BGRA, row by row, top row first: as the window holds
+    /// them.
+    pub bgra: Vec<u8>,
 }
 
 /// A message, from the settings window (`Hello`) or from the host (the
@@ -36,6 +51,16 @@ pub enum Frame {
 pub enum Message {
     /// The settings window's first message: its version.
     Hello { version: String },
+    /// The window shows the Desktop page: send every widget's snapshot,
+    /// then each again when it changes.
+    Subscribe,
+    /// No more snapshots.
+    Unsubscribe,
+    /// Put the instance `id` at `rect` (physical pixels): the window is
+    /// dragging or resizing it; `done` when the drag has ended, which saves.
+    Place { id: String, rect: Rect, done: bool },
+    /// One edit to the instance `id`.
+    Change { id: String, change: Change },
     /// The host's answer to `Hello`: its version. A different version from
     /// the window's means one side was updated.
     Welcome { version: String },
@@ -49,11 +74,36 @@ pub enum Message {
     Exit,
 }
 
+/// An edit to one instance, as its menu or the Desktop page's row makes it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Change {
+    Lock(bool),
+    ClickThrough(bool),
+    ZOrder(ZOrder),
+    /// Its own accent, or `None` to follow the global one.
+    Accent(Option<Rgb>),
+    /// Flash its accent frame on the desktop.
+    Identify,
+    Duplicate,
+    /// Already confirmed by the user.
+    Remove,
+}
+
 /// The host's settings as the window shows them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
     pub theme: AppTheme,
+    /// Every monitor, the primary first, as the layout counts them.
+    pub monitors: Vec<Monitor>,
     pub instances: Vec<InstanceInfo>,
+}
+
+/// One monitor as the Desktop page draws it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Monitor {
+    /// The work area, in physical pixels.
+    pub work: Rect,
+    pub dpi: u32,
 }
 
 /// One widget instance as the window lists it.
@@ -65,6 +115,15 @@ pub struct InstanceInfo {
     pub name: Option<String>,
     /// Not closed from its menu.
     pub visible: bool,
+    /// Where it is on the desktop, in physical pixels, while it is shown.
+    pub rect: Option<Rect>,
+    /// The smallest it may be made, in DIPs.
+    pub min_size: (f32, f32),
+    pub locked: bool,
+    pub click_through: bool,
+    pub z_order: ZOrder,
+    /// Its own accent, if it has one.
+    pub accent: Option<Rgb>,
 }
 
 /// Why a frame could not be read or written.
@@ -114,6 +173,56 @@ pub fn write_message(to: &mut impl Write, message: &Message) -> Result<(), IpcEr
     write_frame(to, KIND_MESSAGE, body.as_bytes())
 }
 
+/// Writes `snapshot` as one frame.
+pub fn write_snapshot(to: &mut impl Write, snapshot: &Snapshot) -> Result<(), IpcError> {
+    let id = snapshot.id.as_bytes();
+    let id_len = u16::try_from(id.len()).map_err(|_| IpcError::Bad("an id too long".into()))?;
+    let mut body = Vec::with_capacity(2 + id.len() + 8 + snapshot.bgra.len());
+    body.extend_from_slice(&id_len.to_le_bytes());
+    body.extend_from_slice(id);
+    body.extend_from_slice(&snapshot.width.to_le_bytes());
+    body.extend_from_slice(&snapshot.height.to_le_bytes());
+    body.extend_from_slice(&snapshot.bgra);
+    if body.len() > MAX_FRAME {
+        return Err(IpcError::TooLarge(body.len()));
+    }
+    write_frame(to, KIND_SNAPSHOT, &body)
+}
+
+/// Reads a snapshot frame's body: the pixel count must match its size.
+fn decode_snapshot(body: Vec<u8>) -> Result<Snapshot, IpcError> {
+    let bad = |what: &str| IpcError::Bad(format!("a snapshot {what}"));
+    let id_len = usize::from(u16::from_le_bytes(
+        body.get(..2)
+            .ok_or_else(|| bad("cut short"))?
+            .try_into()
+            .map_err(|_| bad("cut short"))?,
+    ));
+    let rest = body.get(2..).ok_or_else(|| bad("cut short"))?;
+    let (id, rest) = rest
+        .split_at_checked(id_len)
+        .ok_or_else(|| bad("cut short"))?;
+    let id = std::str::from_utf8(id)
+        .map_err(|_| bad("id that isn't UTF-8"))?
+        .to_string();
+    let (size, pixels) = rest.split_at_checked(8).ok_or_else(|| bad("cut short"))?;
+    let width = u32::from_le_bytes([size[0], size[1], size[2], size[3]]);
+    let height = u32::from_le_bytes([size[4], size[5], size[6], size[7]]);
+    let expected = u64::from(width) * u64::from(height) * 4;
+    if expected != pixels.len() as u64 {
+        return Err(bad("whose pixels don't match its size"));
+    }
+    let start = body.len() - pixels.len();
+    let mut bgra = body;
+    bgra.drain(..start);
+    Ok(Snapshot {
+        id,
+        width,
+        height,
+        bgra,
+    })
+}
+
 fn write_frame(to: &mut impl Write, kind: u8, body: &[u8]) -> Result<(), IpcError> {
     let len = u32::try_from(body.len()).map_err(|_| IpcError::TooLarge(body.len()))?;
     let mut frame = Vec::with_capacity(5 + body.len());
@@ -150,7 +259,7 @@ pub fn read_frame(from: &mut impl Read) -> Result<Frame, IpcError> {
     let mut body = vec![0u8; len];
     from.read_exact(&mut body)?;
     if head[4] == KIND_SNAPSHOT {
-        return Ok(Frame::Snapshot(body));
+        return decode_snapshot(body).map(Frame::Snapshot);
     }
     let text = String::from_utf8(body).map_err(|_| IpcError::Bad("not UTF-8".into()))?;
     decode(&text).map(Frame::Message)
@@ -167,8 +276,41 @@ fn encode(message: &Message) -> String {
             doc["version"] = value(version.as_str());
             "welcome"
         }
+        Message::Subscribe => "subscribe",
+        Message::Unsubscribe => "unsubscribe",
+        Message::Place { id, rect, done } => {
+            doc["id"] = value(id.as_str());
+            doc["rect"] = value(rect_array(*rect));
+            doc["done"] = value(*done);
+            "place"
+        }
+        Message::Change { id, change } => {
+            doc["id"] = value(id.as_str());
+            let (name, to) = match change {
+                Change::Lock(on) => ("lock", Some(Value::from(*on))),
+                Change::ClickThrough(on) => ("click-through", Some(Value::from(*on))),
+                Change::ZOrder(z) => ("z-order", Some(Value::from(z.as_str()))),
+                Change::Accent(accent) => ("accent", accent.map(|c| Value::from(hex(c)))),
+                Change::Identify => ("identify", None),
+                Change::Duplicate => ("duplicate", None),
+                Change::Remove => ("remove", None),
+            };
+            doc["change"] = value(name);
+            if let Some(to) = to {
+                doc["to"] = value(to);
+            }
+            "change"
+        }
         Message::State(state) => {
             doc["theme"] = value(state.theme.as_str());
+            let mut monitors = ArrayOfTables::new();
+            for monitor in &state.monitors {
+                let mut table = Table::new();
+                table["work"] = value(rect_array(monitor.work));
+                table["dpi"] = value(i64::from(monitor.dpi));
+                monitors.push(table);
+            }
+            doc["monitor"] = Item::ArrayOfTables(monitors);
             let mut list = ArrayOfTables::new();
             for instance in &state.instances {
                 let mut table = Table::new();
@@ -178,6 +320,17 @@ fn encode(message: &Message) -> String {
                     table["name"] = value(name.as_str());
                 }
                 table["visible"] = value(instance.visible);
+                if let Some(rect) = instance.rect {
+                    table["rect"] = value(rect_array(rect));
+                }
+                let (w, h) = instance.min_size;
+                table["min_size"] = value(Array::from_iter([f64::from(w), f64::from(h)]));
+                table["locked"] = value(instance.locked);
+                table["click_through"] = value(instance.click_through);
+                table["z_order"] = value(instance.z_order.as_str());
+                if let Some(accent) = instance.accent {
+                    table["accent"] = value(hex(accent));
+                }
                 list.push(table);
             }
             doc["instance"] = Item::ArrayOfTables(list);
@@ -194,6 +347,126 @@ fn encode(message: &Message) -> String {
     let mut out = format!("kind = \"{kind}\"\n");
     out.push_str(&doc.to_string());
     out
+}
+
+fn missing(key: &str) -> IpcError {
+    IpcError::Bad(format!("`{key}` is missing or not what it should be"))
+}
+
+fn boolean(table: &Table, key: &str) -> Result<bool, IpcError> {
+    table
+        .get(key)
+        .and_then(Item::as_bool)
+        .ok_or_else(|| missing(key))
+}
+
+/// The tables of the list `key`, none if it isn't there.
+fn tables<'a>(table: &'a Table, key: &str) -> Result<Vec<&'a Table>, IpcError> {
+    match table.get(key) {
+        None => Ok(Vec::new()),
+        Some(item) => Ok(item
+            .as_array_of_tables()
+            .ok_or_else(|| missing(key))?
+            .iter()
+            .collect()),
+    }
+}
+
+fn rect_array(r: Rect) -> Array {
+    Array::from_iter([r.left, r.top, r.right, r.bottom].map(i64::from))
+}
+
+/// `[left, top, right, bottom]`, if `key` is there.
+fn rect_of(table: &Table, key: &str) -> Result<Option<Rect>, IpcError> {
+    let Some(item) = table.get(key) else {
+        return Ok(None);
+    };
+    let n: Vec<i32> = item
+        .as_array()
+        .ok_or_else(|| missing(key))?
+        .iter()
+        .map(|v| v.as_integer().and_then(|n| i32::try_from(n).ok()))
+        .collect::<Option<_>>()
+        .ok_or_else(|| missing(key))?;
+    match n[..] {
+        [left, top, right, bottom] if right >= left && bottom >= top => Ok(Some(Rect {
+            left,
+            top,
+            right,
+            bottom,
+        })),
+        _ => Err(missing(key)),
+    }
+}
+
+fn hex(Rgb(r, g, b): Rgb) -> String {
+    format!("#{r:02X}{g:02X}{b:02X}")
+}
+
+/// The newest snapshot of each widget, let out at most once per `gap`: a
+/// widget that presents faster is coalesced, never queued, and a slow
+/// reader gets the latest picture rather than a backlog.
+#[derive(Debug)]
+pub struct Pacer {
+    gap: Duration,
+    slots: BTreeMap<String, Slot>,
+}
+
+#[derive(Debug, Default)]
+struct Slot {
+    pending: Option<Snapshot>,
+    sent: Option<Instant>,
+}
+
+impl Pacer {
+    /// 10 a second per widget (docs/specs/settings-app.md §4.2).
+    pub const GAP: Duration = Duration::from_millis(100);
+
+    pub fn new(gap: Duration) -> Self {
+        Self {
+            gap,
+            slots: BTreeMap::new(),
+        }
+    }
+
+    /// Keeps `snapshot`, in place of any of the same widget not yet sent.
+    pub fn put(&mut self, snapshot: Snapshot) {
+        let slot = self.slots.entry(snapshot.id.clone()).or_default();
+        slot.pending = Some(snapshot);
+    }
+
+    /// The snapshots whose widget may send one again at `now`, taken out.
+    pub fn take_due(&mut self, now: Instant) -> Vec<Snapshot> {
+        let gap = self.gap;
+        self.slots
+            .values_mut()
+            .filter(|slot| slot.sent.is_none_or(|t| now.duration_since(t) >= gap))
+            .filter_map(|slot| {
+                let taken = slot.pending.take()?;
+                slot.sent = Some(now);
+                Some(taken)
+            })
+            .collect()
+    }
+
+    /// How long until the next held snapshot may go; `None` if none is
+    /// held.
+    pub fn next_due(&self, now: Instant) -> Option<Duration> {
+        self.slots
+            .values()
+            .filter(|slot| slot.pending.is_some())
+            .map(|slot| {
+                slot.sent.map_or(Duration::ZERO, |t| {
+                    (t + self.gap).saturating_duration_since(now)
+                })
+            })
+            .min()
+    }
+
+    /// Forgets everything: the page closed or the window went.
+    pub fn clear(&mut self) {
+        self.slots.clear();
+    }
 }
 
 fn decode(text: &str) -> Result<Message, IpcError> {
@@ -215,27 +488,91 @@ fn decode(text: &str) -> Result<Message, IpcError> {
         "welcome" => Message::Welcome {
             version: string(root, "version")?,
         },
+        "subscribe" => Message::Subscribe,
+        "unsubscribe" => Message::Unsubscribe,
+        "place" => Message::Place {
+            id: string(root, "id")?,
+            rect: rect_of(root, "rect")?.ok_or_else(|| missing("rect"))?,
+            done: boolean(root, "done")?,
+        },
+        "change" => {
+            let to = root.get("to");
+            let flag = || to.and_then(Item::as_bool).ok_or_else(|| missing("to"));
+            let change = match string(root, "change")?.as_str() {
+                "lock" => Change::Lock(flag()?),
+                "click-through" => Change::ClickThrough(flag()?),
+                "z-order" => Change::ZOrder(
+                    to.and_then(Item::as_str)
+                        .and_then(ZOrder::parse)
+                        .ok_or_else(|| missing("to"))?,
+                ),
+                "accent" => Change::Accent(match to {
+                    None => None,
+                    Some(item) => Some(
+                        item.as_str()
+                            .and_then(Rgb::parse)
+                            .ok_or_else(|| IpcError::Bad("an accent that isn't #RRGGBB".into()))?,
+                    ),
+                }),
+                "identify" => Change::Identify,
+                "duplicate" => Change::Duplicate,
+                "remove" => Change::Remove,
+                other => return Err(IpcError::Bad(format!("unknown change `{other}`"))),
+            };
+            Message::Change {
+                id: string(root, "id")?,
+                change,
+            }
+        }
         "state" => {
             let theme = AppTheme::parse(&string(root, "theme")?)
                 .ok_or_else(|| IpcError::Bad("an unknown theme".into()))?;
-            let mut instances = Vec::new();
-            if let Some(item) = root.get("instance") {
-                let list = item
-                    .as_array_of_tables()
-                    .ok_or_else(|| IpcError::Bad("`instance` is not a list of tables".into()))?;
-                for table in list {
-                    instances.push(InstanceInfo {
-                        id: string(table, "id")?,
-                        type_id: string(table, "type")?,
-                        name: table.get("name").and_then(Item::as_str).map(str::to_string),
-                        visible: table
-                            .get("visible")
-                            .and_then(Item::as_bool)
-                            .ok_or_else(|| IpcError::Bad("`visible` is missing".into()))?,
-                    });
-                }
+            let mut monitors = Vec::new();
+            for table in tables(root, "monitor")? {
+                let dpi = table
+                    .get("dpi")
+                    .and_then(Item::as_integer)
+                    .and_then(|n| u32::try_from(n).ok())
+                    .ok_or_else(|| missing("dpi"))?;
+                monitors.push(Monitor {
+                    work: rect_of(table, "work")?.ok_or_else(|| missing("work"))?,
+                    dpi,
+                });
             }
-            Message::State(State { theme, instances })
+            let mut instances = Vec::new();
+            for table in tables(root, "instance")? {
+                let min = table
+                    .get("min_size")
+                    .and_then(Item::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_float).collect::<Vec<_>>())
+                    .filter(|v| v.len() == 2)
+                    .ok_or_else(|| missing("min_size"))?;
+                instances.push(InstanceInfo {
+                    id: string(table, "id")?,
+                    type_id: string(table, "type")?,
+                    name: table.get("name").and_then(Item::as_str).map(str::to_string),
+                    visible: boolean(table, "visible")?,
+                    rect: rect_of(table, "rect")?,
+                    min_size: (min[0] as f32, min[1] as f32),
+                    locked: boolean(table, "locked")?,
+                    click_through: boolean(table, "click_through")?,
+                    z_order: ZOrder::parse(&string(table, "z_order")?)
+                        .ok_or_else(|| missing("z_order"))?,
+                    accent: match table.get("accent") {
+                        None => None,
+                        Some(item) => Some(
+                            item.as_str()
+                                .and_then(Rgb::parse)
+                                .ok_or_else(|| missing("accent"))?,
+                        ),
+                    },
+                });
+            }
+            Message::State(State {
+                theme,
+                monitors,
+                instances,
+            })
         }
         "refused" => Message::Refused {
             reason: string(root, "reason")?,
@@ -244,6 +581,16 @@ fn decode(text: &str) -> Result<Message, IpcError> {
         "exit" => Message::Exit,
         other => return Err(IpcError::Bad(format!("unknown message `{other}`"))),
     })
+}
+
+/// A small snapshot, for the round-trip tests and the self-test.
+pub fn sample_snapshot() -> Snapshot {
+    Snapshot {
+        id: "clock#1".into(),
+        width: 3,
+        height: 2,
+        bgra: (0..24).collect(),
+    }
 }
 
 /// One of every message, for the round-trip tests and the self-test.
@@ -255,25 +602,107 @@ pub fn samples() -> Vec<Message> {
         Message::Welcome {
             version: "1.2.3".into(),
         },
+        Message::Subscribe,
+        Message::Unsubscribe,
+        Message::Place {
+            id: "clock#1".into(),
+            rect: Rect {
+                left: -1920,
+                top: 40,
+                right: -1500,
+                bottom: 180,
+            },
+            done: true,
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Lock(true),
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::ClickThrough(false),
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::ZOrder(ZOrder::Topmost),
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Accent(Some(Rgb(0x12, 0xAB, 0xEF))),
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Accent(None),
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Identify,
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Duplicate,
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Remove,
+        },
         Message::State(State {
             theme: AppTheme::Light,
+            monitors: vec![
+                Monitor {
+                    work: Rect {
+                        left: 0,
+                        top: 0,
+                        right: 2560,
+                        bottom: 1400,
+                    },
+                    dpi: 144,
+                },
+                Monitor {
+                    work: Rect {
+                        left: -1920,
+                        top: 0,
+                        right: 0,
+                        bottom: 1040,
+                    },
+                    dpi: 96,
+                },
+            ],
             instances: vec![
                 InstanceInfo {
                     id: "clock#1".into(),
                     type_id: "zenith-nova/clock".into(),
                     name: Some("Tokyo \"東京\"".into()),
                     visible: true,
+                    rect: Some(Rect {
+                        left: 100,
+                        top: 50,
+                        right: 508,
+                        bottom: 182,
+                    }),
+                    min_size: (180.0, 88.5),
+                    locked: true,
+                    click_through: true,
+                    z_order: ZOrder::Normal,
+                    accent: Some(Rgb(0xFF, 0x00, 0x80)),
                 },
                 InstanceInfo {
                     id: "volume#1".into(),
                     type_id: "zenith-nova/volume".into(),
                     name: None,
                     visible: false,
+                    rect: None,
+                    min_size: (160.0, 84.0),
+                    locked: false,
+                    click_through: false,
+                    z_order: ZOrder::OnDesktop,
+                    accent: None,
                 },
             ],
         }),
         Message::State(State {
             theme: AppTheme::System,
+            monitors: Vec::new(),
             instances: Vec::new(),
         }),
         Message::Refused {
@@ -347,12 +776,77 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_is_kept_as_bytes() {
-        let bytes = frame(KIND_SNAPSHOT, &[1, 2, 3]);
+    fn a_snapshot_comes_back_as_it_was_sent() {
+        let mut wire = Vec::new();
+        write_snapshot(&mut wire, &sample_snapshot()).unwrap();
         assert_eq!(
-            read_frame(&mut Cursor::new(bytes)).unwrap(),
-            Frame::Snapshot(vec![1, 2, 3])
+            read_frame(&mut Cursor::new(wire)).unwrap(),
+            Frame::Snapshot(sample_snapshot())
         );
+    }
+
+    #[test]
+    fn a_snapshot_whose_pixels_dont_match_its_size_is_refused() {
+        let mut wire = Vec::new();
+        write_snapshot(&mut wire, &sample_snapshot()).unwrap();
+        // One pixel short: the length in the head says so too.
+        let mut body = wire[5..wire.len() - 4].to_vec();
+        assert!(read_frame(&mut Cursor::new(frame(KIND_SNAPSHOT, &body))).is_err());
+        // An id longer than the body.
+        body.truncate(4);
+        assert!(read_frame(&mut Cursor::new(frame(KIND_SNAPSHOT, &body))).is_err());
+        assert!(read_frame(&mut Cursor::new(frame(KIND_SNAPSHOT, &[]))).is_err());
+    }
+
+    #[test]
+    fn a_rect_or_accent_that_doesnt_read_is_an_error() {
+        for body in [
+            "kind = \"place\"\nid = \"a\"\nrect = [1, 2, 0, 4]\ndone = true",
+            "kind = \"place\"\nid = \"a\"\nrect = [1, 2, 3]\ndone = true",
+            "kind = \"change\"\nid = \"a\"\nchange = \"accent\"\nto = \"red\"",
+            "kind = \"change\"\nid = \"a\"\nchange = \"lock\"",
+            "kind = \"change\"\nid = \"a\"\nchange = \"launch\"",
+        ] {
+            assert!(
+                read_frame(&mut Cursor::new(frame(KIND_MESSAGE, body.as_bytes()))).is_err(),
+                "{body}"
+            );
+        }
+    }
+
+    fn snapshot(id: &str, n: u8) -> Snapshot {
+        Snapshot {
+            id: id.into(),
+            width: 1,
+            height: 1,
+            bgra: vec![n; 4],
+        }
+    }
+
+    #[test]
+    fn the_pacer_lets_one_snapshot_a_tenth_of_a_second_through_and_keeps_the_newest() {
+        let mut pacer = Pacer::new(Pacer::GAP);
+        let t = Instant::now();
+        assert_eq!(pacer.next_due(t), None);
+        pacer.put(snapshot("clock#1", 1));
+        assert_eq!(pacer.next_due(t), Some(Duration::ZERO));
+        assert_eq!(pacer.take_due(t), [snapshot("clock#1", 1)]);
+        // Faster than ten a second: held, and each newer one replaces it.
+        for n in 2..=5 {
+            pacer.put(snapshot("clock#1", n));
+        }
+        pacer.put(snapshot("volume#1", 9));
+        let soon = t + Duration::from_millis(40);
+        assert_eq!(pacer.take_due(soon), [snapshot("volume#1", 9)]);
+        assert_eq!(pacer.next_due(soon), Some(Duration::from_millis(60)));
+        assert!(pacer.take_due(t + Duration::from_millis(99)).is_empty());
+        let later = t + Duration::from_millis(100);
+        assert_eq!(pacer.take_due(later), [snapshot("clock#1", 5)]);
+        assert_eq!(pacer.next_due(later), None);
+        pacer.put(snapshot("clock#1", 6));
+        pacer.clear();
+        assert_eq!(pacer.next_due(later), None);
+        assert!(pacer.take_due(later + Duration::from_secs(1)).is_empty());
     }
 
     #[test]

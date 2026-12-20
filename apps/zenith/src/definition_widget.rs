@@ -24,6 +24,10 @@ use zenith_render::{ClockEvent, Definition, Fonts, FrameClock, Scene, Theme, Tok
 
 /// DESIGN §13.4.
 const FRAMES_PER_SECOND: u32 = 60;
+/// Identify: the accent frame on and off three times
+/// (docs/specs/settings-app.md §4.2).
+const FLASH: Duration = Duration::from_millis(250);
+const FLASHES: u32 = 3;
 
 pub struct DefinitionWidget {
     /// The instance's id (`clock#1`), for the animation log.
@@ -53,8 +57,12 @@ pub struct DefinitionWidget {
     /// Drawn dimmed: something it shows is the last run's value, until a
     /// fresh one arrives (DESIGN §11.2).
     dimmed: bool,
-    /// The dimmed picture, kept so dimming doesn't allocate each time.
+    /// The dimmed or framed picture, kept so it doesn't allocate each time.
     dim: Vec<u8>,
+    /// The size the user gave it, in DIPs; `None` follows the definition.
+    size: Option<(f32, f32)>,
+    /// When Identify began, on the scene's clock.
+    identify: Option<Duration>,
 }
 
 /// How much of itself a widget showing the last run's values keeps, of
@@ -95,6 +103,8 @@ impl DefinitionWidget {
             keys: definition.root.keys(),
             dimmed: false,
             dim: Vec::new(),
+            size: None,
+            identify: None,
             bus,
             fonts,
             user_fonts: user_fonts.clone(),
@@ -141,6 +151,29 @@ impl DefinitionWidget {
         tracing::info!(target: "activity", "{} is now \"{text}\"", shape.key);
         self.shaped = Some(text);
     }
+}
+
+impl DefinitionWidget {
+    /// What it is drawn at, in DIPs: the user's size, never under the
+    /// definition's minimum, or the definition's own.
+    fn size(&self) -> (f32, f32) {
+        let min = self.definition.min_size;
+        self.size
+            .map_or(self.definition.size, |(w, h)| (w.max(min.0), h.max(min.1)))
+    }
+}
+
+/// Whether the identify frame begun at `identify` shows at `now`, and how
+/// long until that changes; `None`, and `identify` cleared, once the
+/// flashes are over.
+fn flash(identify: &mut Option<Duration>, now: Duration) -> Option<(bool, Duration)> {
+    let into = now.saturating_sub((*identify)?);
+    let step = (into.as_millis() / FLASH.as_millis()) as u32;
+    if step >= 2 * FLASHES {
+        *identify = None;
+        return None;
+    }
+    Some((step.is_multiple_of(2), FLASH * (step + 1) - into))
 }
 
 /// The global theme (DESIGN §4.4): Zenith Nova with the user's accent, the
@@ -235,7 +268,7 @@ impl WidgetContent for DefinitionWidget {
         let scale = dpi as f32 / 96.0;
         let bus = &self.bus;
         let values = |key: &str| bus.get(key);
-        let (width, height) = self.definition.size;
+        let (width, height) = self.size();
         let drawn = self.scene.render(
             &mut self.fonts.borrow_mut(),
             &zenith_render::Frame {
@@ -258,18 +291,41 @@ impl WidgetContent for DefinitionWidget {
             };
         };
         let ended = self.started.elapsed();
-        let (next, event) = self.clock.drawn(began, ended, drawn.animating);
+        let (mut next, event) = self.clock.drawn(began, ended, drawn.animating);
         log_animation(&self.id, self.clock.is_running(), event, ended - began);
-        let rgba = if dimmed {
+        let (w, h) = (drawn.pixmap.width(), drawn.pixmap.height());
+        let changed = drawn.changed.is_some();
+        // Identify draws every step: the frame turns on and off.
+        let flash = flash(&mut self.identify, began);
+        let framed = flash.is_some_and(|(on, _)| on);
+        if dimmed {
             dim(drawn.pixmap.data(), &mut self.dim);
+        } else if framed {
+            self.dim.clear();
+            self.dim.extend_from_slice(drawn.pixmap.data());
+        }
+        if framed {
+            zenith_render::outline(
+                &mut self.dim,
+                w,
+                h,
+                self.theme.color(Token::Accent),
+                scale,
+                self.definition.radius,
+            );
+        }
+        if let Some((_, left)) = flash {
+            next = Some(next.map_or(left, |n| n.min(left)));
+        }
+        let rgba = if dimmed || framed {
             &self.dim
         } else {
             drawn.pixmap.data()
         };
         Tick {
-            frame: (redraw || turned || drawn.changed.is_some()).then_some(Frame {
-                width: drawn.pixmap.width(),
-                height: drawn.pixmap.height(),
+            frame: (redraw || turned || changed || flash.is_some()).then_some(Frame {
+                width: w,
+                height: h,
                 rgba,
             }),
             next,
@@ -313,6 +369,19 @@ impl WidgetContent for DefinitionWidget {
         }
     }
 
+    fn resize(&mut self, size: (f32, f32)) {
+        self.size = Some(size);
+    }
+
+    fn identify(&mut self) {
+        self.identify = Some(self.started.elapsed());
+    }
+
+    fn set_accent(&mut self, accent: Option<(u8, u8, u8)>) {
+        self.accent = accent.map(|(r, g, b)| Rgb(r, g, b));
+        self.theme = instance_theme(&self.appearance, self.accent);
+    }
+
     fn animations_changed(&mut self) {
         let animations = self.appearance.animations && system::animations_enabled();
         if animations != self.animations {
@@ -335,6 +404,30 @@ mod tests {
         let mut out = vec![9; 3];
         super::dim(&[255, 100, 0, 255, 1, 2, 3, 4], &mut out);
         assert_eq!(out, [153, 60, 0, 153, 1, 1, 2, 2]);
+    }
+
+    #[test]
+    fn identify_flashes_the_frame_three_times_and_stops() {
+        use std::time::Duration;
+        let ms = Duration::from_millis;
+        let mut identify = Some(ms(1000));
+        assert_eq!(super::flash(&mut identify, ms(1000)), Some((true, ms(250))));
+        assert_eq!(super::flash(&mut identify, ms(1100)), Some((true, ms(150))));
+        assert_eq!(
+            super::flash(&mut identify, ms(1250)),
+            Some((false, ms(250)))
+        );
+        assert_eq!(
+            super::flash(&mut identify, ms(2400)),
+            Some((false, ms(100)))
+        );
+        let shown = (0..6)
+            .filter(|n| super::flash(&mut identify, ms(1000 + 250 * n)).is_some_and(|f| f.0))
+            .count();
+        assert_eq!(shown, 3);
+        assert_eq!(super::flash(&mut identify, ms(2500)), None);
+        assert_eq!(identify, None);
+        assert_eq!(super::flash(&mut identify, ms(1000)), None);
     }
 
     /// With the fonts Windows has, as the host loads them.

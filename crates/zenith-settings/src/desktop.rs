@@ -1,0 +1,504 @@
+//! The Desktop page (docs/specs/settings-app.md §4.2): the monitors in
+//! miniature with every widget drawn from its snapshot, dragged to move,
+//! its edges to resize, and the selected widget's row underneath.
+
+use std::collections::BTreeMap;
+
+use eframe::egui::{
+    self, Align2, Color32, CursorIcon, FontId, Pos2, Sense, StrokeKind, TextureHandle,
+    TextureOptions, Vec2,
+};
+use zenith_core::config::Rgb;
+use zenith_core::ipc::{Change, InstanceInfo, Message, Snapshot, State};
+use zenith_core::layout::ZOrder;
+use zenith_core::snap::Rect;
+
+use crate::place::{self, Edges};
+
+/// How near an edge, in screen points, a press takes that edge.
+const EDGE: f32 = 6.0;
+/// The space kept under the drawing for the selected widget's row.
+const ROW: f32 = 96.0;
+
+pub struct DesktopPage {
+    /// Each built-in type's title, by type id.
+    titles: BTreeMap<String, String>,
+    textures: BTreeMap<String, TextureHandle>,
+    selected: Option<String>,
+    drag: Option<Drag>,
+    /// A drag that ended, shown where it was dropped until the host's next
+    /// `State` says where the widget is.
+    settling: Option<(String, Rect, u64)>,
+    /// The widget Remove is asking about.
+    removing: Option<String>,
+}
+
+struct Drag {
+    id: String,
+    start: Rect,
+    edges: Edges,
+    /// Where the press was, on screen.
+    from: Pos2,
+    now: Rect,
+    /// The last rectangle sent, so an unmoved frame sends nothing.
+    sent: Rect,
+}
+
+/// What the page asks of the window.
+pub enum Ask {
+    Send(Message),
+    /// Edit Widget…: the Widgets page, which selects it once it is built
+    /// (FEAT-0035).
+    Edit,
+}
+
+impl DesktopPage {
+    pub fn new() -> Self {
+        let titles = zenith_render::widgets::built_in()
+            .into_iter()
+            .map(|d| (d.widget.id.as_str().to_string(), d.widget.title))
+            .collect();
+        Self {
+            titles,
+            textures: BTreeMap::new(),
+            selected: None,
+            drag: None,
+            settling: None,
+            removing: None,
+        }
+    }
+
+    /// Takes in snapshots the pipe thread received.
+    pub fn take(&mut self, ctx: &egui::Context, snapshots: BTreeMap<String, Snapshot>) {
+        for (id, snapshot) in snapshots {
+            let image = color_image(&snapshot);
+            match self.textures.get_mut(&id) {
+                Some(texture) => texture.set(image, TextureOptions::LINEAR),
+                None => {
+                    let texture =
+                        ctx.load_texture(format!("widget {id}"), image, TextureOptions::LINEAR);
+                    self.textures.insert(id, texture);
+                }
+            }
+        }
+    }
+
+    /// Forgets the pictures: the host went, and its widgets may differ.
+    pub fn forget(&mut self) {
+        self.textures.clear();
+        self.drag = None;
+        self.settling = None;
+        self.removing = None;
+    }
+
+    /// Draws the page. `state` is `None` while not connected; `seq` counts
+    /// the host's `State` messages.
+    pub fn ui(&mut self, ui: &mut egui::Ui, state: Option<&State>, seq: u64, asks: &mut Vec<Ask>) {
+        let Some(state) = state else {
+            ui.label("Not connected to Zenith — your desktop shows here once it is.");
+            return;
+        };
+        if state.monitors.is_empty() {
+            ui.label("Zenith hasn't said where your monitors are yet.");
+            return;
+        }
+        // Instances the host no longer has lose their picture.
+        self.textures
+            .retain(|id, _| state.instances.iter().any(|i| &i.id == id));
+        if self.settling.as_ref().is_some_and(|(_, _, at)| *at != seq) {
+            self.settling = None;
+        }
+        if self
+            .selected
+            .as_ref()
+            .is_some_and(|id| !state.instances.iter().any(|i| &i.id == id))
+        {
+            self.selected = None;
+        }
+
+        let size = ui.available_size() - Vec2::new(0.0, ROW);
+        let (response, painter) = ui.allocate_painter(size.max(Vec2::splat(1.0)), Sense::click());
+        let view = View::fit(&state.monitors, response.rect);
+        let visuals = ui.visuals().clone();
+
+        for (n, monitor) in state.monitors.iter().enumerate() {
+            let r = view.screen(monitor.work);
+            painter.rect_filled(r, 4.0, visuals.extreme_bg_color);
+            painter.rect_stroke(
+                r,
+                4.0,
+                visuals.widgets.noninteractive.bg_stroke,
+                StrokeKind::Inside,
+            );
+            painter.text(
+                r.left_top() + Vec2::new(8.0, 6.0),
+                Align2::LEFT_TOP,
+                format!("{} · {}%", n + 1, monitor.dpi * 100 / 96),
+                FontId::proportional(12.0),
+                visuals.weak_text_color(),
+            );
+        }
+
+        let shown: Vec<&InstanceInfo> = state
+            .instances
+            .iter()
+            .filter(|i| i.visible && i.rect.is_some())
+            .collect();
+        if shown.is_empty() {
+            painter.text(
+                response.rect.center(),
+                Align2::CENTER_CENTER,
+                "No widgets on the desktop. Add one from the tray.",
+                FontId::proportional(14.0),
+                visuals.weak_text_color(),
+            );
+        }
+        for instance in &shown {
+            let rect = self.rect_of(instance);
+            let r = view.screen(rect);
+            match self.textures.get(&instance.id) {
+                Some(texture) => {
+                    painter.image(
+                        texture.id(),
+                        r,
+                        egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                }
+                // Loading: its place and name until its picture comes.
+                None => {
+                    painter.rect_filled(r, 4.0, visuals.faint_bg_color);
+                    painter.text(
+                        r.center(),
+                        Align2::CENTER_CENTER,
+                        self.name(instance),
+                        FontId::proportional(11.0),
+                        visuals.weak_text_color(),
+                    );
+                }
+            }
+            if self.selected.as_deref() == Some(instance.id.as_str()) {
+                painter.rect_stroke(r, 2.0, visuals.selection.stroke, StrokeKind::Outside);
+            }
+        }
+
+        // Topmost drawn last takes the pointer first.
+        for instance in shown.iter().rev() {
+            self.interact(ui, &view, instance, &state.monitors, asks, seq);
+        }
+        if response.clicked() {
+            self.selected = None;
+        }
+
+        ui.add_space(8.0);
+        let selected = self
+            .selected
+            .as_ref()
+            .and_then(|id| state.instances.iter().find(|i| &i.id == id));
+        match selected {
+            Some(instance) => self.row(ui, instance, asks),
+            None => {
+                ui.weak(
+                    "Select a widget to change it. Drag it to move it, or its edges to resize it.",
+                );
+            }
+        }
+        self.confirm_remove(ui.ctx(), state, asks);
+    }
+
+    /// Where `instance` is drawn: where it is being dragged or was dropped,
+    /// else where the host says it is.
+    fn rect_of(&self, instance: &InstanceInfo) -> Rect {
+        if let Some(drag) = self.drag.as_ref().filter(|d| d.id == instance.id) {
+            return drag.now;
+        }
+        if let Some((_, rect, _)) = self.settling.as_ref().filter(|s| s.0 == instance.id) {
+            return *rect;
+        }
+        instance.rect.unwrap_or(Rect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        })
+    }
+
+    fn name(&self, instance: &InstanceInfo) -> String {
+        instance.name.clone().unwrap_or_else(|| {
+            self.titles
+                .get(&instance.type_id)
+                .cloned()
+                .unwrap_or_else(|| instance.type_id.clone())
+        })
+    }
+
+    fn interact(
+        &mut self,
+        ui: &egui::Ui,
+        view: &View,
+        instance: &InstanceInfo,
+        monitors: &[zenith_core::ipc::Monitor],
+        asks: &mut Vec<Ask>,
+        seq: u64,
+    ) {
+        let r = view.screen(self.rect_of(instance)).expand(EDGE / 2.0);
+        let id = ui.scope_id().with(("widget", &instance.id));
+        let response = ui.interact(r, id, Sense::click_and_drag());
+        if response.clicked() || response.drag_started() {
+            self.selected = Some(instance.id.clone());
+        }
+        if instance.locked {
+            return;
+        }
+        if let Some(at) = response.hover_pos()
+            && self.drag.is_none()
+        {
+            ui.ctx().set_cursor_icon(cursor(edges_at(r, at)));
+        }
+        if response.drag_started()
+            && let (Some(from), Some(start)) =
+                (ui.input(|i| i.pointer.press_origin()), instance.rect)
+        {
+            self.drag = Some(Drag {
+                id: instance.id.clone(),
+                start,
+                edges: edges_at(r, from),
+                from,
+                now: start,
+                sent: start,
+            });
+        }
+        let Some(drag) = self.drag.as_mut().filter(|d| d.id == instance.id) else {
+            return;
+        };
+        ui.ctx().set_cursor_icon(match cursor(drag.edges) {
+            CursorIcon::Grab => CursorIcon::Grabbing,
+            other => other,
+        });
+        if let Some(at) = ui.input(|i| i.pointer.interact_pos()) {
+            let delta = (at - drag.from) / view.scale;
+            let delta = (delta.x.round() as i32, delta.y.round() as i32);
+            drag.now = place::dragged(drag.start, drag.edges, delta, instance.min_size, monitors);
+        }
+        let done = response.drag_stopped();
+        if drag.now != drag.sent || done {
+            drag.sent = drag.now;
+            asks.push(Ask::Send(Message::Place {
+                id: drag.id.clone(),
+                rect: drag.now,
+                done,
+            }));
+        }
+        if done {
+            self.settling = Some((drag.id.clone(), drag.now, seq));
+            self.drag = None;
+        }
+    }
+
+    /// The selected widget's row (DESIGN §9).
+    fn row(&mut self, ui: &mut egui::Ui, instance: &InstanceInfo, asks: &mut Vec<Ask>) {
+        let change = |asks: &mut Vec<Ask>, change| {
+            asks.push(Ask::Send(Message::Change {
+                id: instance.id.clone(),
+                change,
+            }));
+        };
+        let mut row = |ui: &mut egui::Ui| {
+            ui.strong(self.name(instance));
+            if let Some(r) = instance.rect {
+                ui.weak(format!("{} × {} px", r.width(), r.height()));
+            }
+            ui.separator();
+            let mut locked = instance.locked;
+            if ui.checkbox(&mut locked, "Lock").changed() {
+                change(asks, Change::Lock(locked));
+            }
+            if instance.locked {
+                let mut through = instance.click_through;
+                if ui
+                    .checkbox(&mut through, "Click-Through")
+                    .on_hover_text("Clicks go to the desktop behind it")
+                    .changed()
+                {
+                    change(asks, Change::ClickThrough(through));
+                }
+            }
+            let mut z = instance.z_order;
+            egui::ComboBox::from_id_salt(("z-order", &instance.id))
+                .selected_text(z_order_title(z))
+                .show_ui(ui, |ui| {
+                    for option in [ZOrder::OnDesktop, ZOrder::Normal, ZOrder::Topmost] {
+                        ui.selectable_value(&mut z, option, z_order_title(option));
+                    }
+                });
+            if z != instance.z_order {
+                change(asks, Change::ZOrder(z));
+            }
+            let mut own = instance.accent.is_some();
+            if ui
+                .checkbox(&mut own, "Own Accent")
+                .on_hover_text("Off follows the accent in Appearance")
+                .changed()
+            {
+                // Starts from the window's own accent; the picker beside it
+                // changes it.
+                let [r, g, b, _] = ui.visuals().selection.bg_fill.to_array();
+                change(asks, Change::Accent(own.then_some(Rgb(r, g, b))));
+            }
+            if let Some(Rgb(r, g, b)) = instance.accent {
+                let mut color = [r, g, b];
+                if egui::color_picker::color_edit_button_srgb(ui, &mut color).changed() {
+                    let [r, g, b] = color;
+                    change(asks, Change::Accent(Some(Rgb(r, g, b))));
+                }
+            }
+        };
+        ui.horizontal(|ui| {
+            ui.set_min_height(ui.spacing().interact_size.y);
+            row(ui);
+        });
+        ui.horizontal(|ui| {
+            ui.set_min_height(ui.spacing().interact_size.y);
+            if ui
+                .button("Identify")
+                .on_hover_text("Flash it on the desktop")
+                .clicked()
+            {
+                change(asks, Change::Identify);
+            }
+            if ui.button("Edit Widget…").clicked() {
+                asks.push(Ask::Edit);
+            }
+            if ui.button("Duplicate").clicked() {
+                change(asks, Change::Duplicate);
+            }
+            if ui.button("Remove").clicked() {
+                self.removing = Some(instance.id.clone());
+            }
+        });
+    }
+
+    /// Asks before Remove; No is the default, as in the widget's menu.
+    fn confirm_remove(&mut self, ctx: &egui::Context, state: &State, asks: &mut Vec<Ask>) {
+        let Some(id) = self.removing.clone() else {
+            return;
+        };
+        let Some(instance) = state.instances.iter().find(|i| i.id == id) else {
+            self.removing = None;
+            return;
+        };
+        let name = self.name(instance);
+        let modal = egui::Modal::new(egui::Id::unique("remove widget")).show(ctx, |ui| {
+            ui.set_width(320.0);
+            ui.heading("Remove Widget");
+            ui.add_space(4.0);
+            ui.label(format!(
+                "Remove {name} from the desktop? Its settings go with it."
+            ));
+            ui.add_space(8.0);
+            let mut answer = None;
+            ui.horizontal(|ui| {
+                let no = ui.button("No");
+                if !ui.memory(|m| m.focused().is_some()) {
+                    no.request_focus();
+                }
+                if no.clicked() {
+                    answer = Some(false);
+                }
+                if ui.button("Yes").clicked() {
+                    answer = Some(true);
+                }
+            });
+            answer
+        });
+        match modal.inner {
+            Some(true) => {
+                asks.push(Ask::Send(Message::Change {
+                    id,
+                    change: Change::Remove,
+                }));
+                self.removing = None;
+                self.selected = None;
+            }
+            Some(false) => self.removing = None,
+            None if modal.should_close() => self.removing = None,
+            None => {}
+        }
+    }
+}
+
+fn z_order_title(z: ZOrder) -> &'static str {
+    match z {
+        ZOrder::OnDesktop => "On Desktop",
+        ZOrder::Normal => "Normal",
+        ZOrder::Topmost => "Always on Top",
+    }
+}
+
+/// The edges a press at `at` takes on the widget drawn at `r` (its grab
+/// area, a little larger than the widget).
+fn edges_at(r: egui::Rect, at: Pos2) -> Edges {
+    Edges {
+        left: at.x - r.left() < EDGE,
+        right: r.right() - at.x < EDGE,
+        top: at.y - r.top() < EDGE,
+        bottom: r.bottom() - at.y < EDGE,
+    }
+}
+
+fn cursor(edges: Edges) -> CursorIcon {
+    match (edges.left || edges.right, edges.top || edges.bottom) {
+        (false, false) => CursorIcon::Grab,
+        (true, false) => CursorIcon::ResizeHorizontal,
+        (false, true) => CursorIcon::ResizeVertical,
+        (true, true) if edges.left == edges.top => CursorIcon::ResizeNwSe,
+        (true, true) => CursorIcon::ResizeNeSw,
+    }
+}
+
+/// A snapshot as egui takes it: premultiplied RGBA from premultiplied BGRA.
+fn color_image(snapshot: &Snapshot) -> egui::ColorImage {
+    let mut rgba = snapshot.bgra.clone();
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    egui::ColorImage::from_rgba_premultiplied(
+        [snapshot.width as usize, snapshot.height as usize],
+        &rgba,
+    )
+}
+
+/// The monitors scaled to fit the page and centred in it.
+struct View {
+    /// The top-left of all the monitors, in physical pixels.
+    origin: (i32, i32),
+    /// Screen points per physical pixel.
+    scale: f32,
+    /// Where `origin` is drawn.
+    at: Pos2,
+}
+
+impl View {
+    fn fit(monitors: &[zenith_core::ipc::Monitor], into: egui::Rect) -> Self {
+        let left = monitors.iter().map(|m| m.work.left).min().unwrap_or(0);
+        let top = monitors.iter().map(|m| m.work.top).min().unwrap_or(0);
+        let right = monitors.iter().map(|m| m.work.right).max().unwrap_or(1);
+        let bottom = monitors.iter().map(|m| m.work.bottom).max().unwrap_or(1);
+        let (w, h) = ((right - left).max(1) as f32, (bottom - top).max(1) as f32);
+        let room = into.shrink(12.0);
+        let scale = (room.width() / w).min(room.height() / h).max(0.01);
+        let at = room.center() - Vec2::new(w, h) * scale / 2.0;
+        Self {
+            origin: (left, top),
+            scale,
+            at,
+        }
+    }
+
+    fn screen(&self, r: Rect) -> egui::Rect {
+        let point = |x: i32, y: i32| {
+            self.at + Vec2::new((x - self.origin.0) as f32, (y - self.origin.1) as f32) * self.scale
+        };
+        egui::Rect::from_min_max(point(r.left, r.top), point(r.right, r.bottom))
+    }
+}

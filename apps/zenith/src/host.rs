@@ -14,9 +14,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use zenith_core::bus::{Bus, WidgetId};
-use zenith_core::config::{self, AppTheme, Appearance};
+use zenith_core::config::{self, AppTheme, Appearance, Rgb};
 use zenith_core::fonts::UserFonts;
-use zenith_core::ipc::{InstanceInfo, Message, State};
+use zenith_core::ipc::{self, InstanceInfo, Message, Snapshot, State};
 use zenith_core::layout::{self, Placed};
 use zenith_core::scheduler::Scheduler;
 use zenith_core::session::{self, Debounce};
@@ -28,10 +28,12 @@ use zenith_render::{Action, Definition, Fonts, widgets};
 use zenith_platform_win::appearance::{self, MenuTheme};
 use zenith_platform_win::autostart::{self, RunKey};
 use zenith_platform_win::heartbeat;
+use zenith_platform_win::instance;
 use zenith_platform_win::system;
 use zenith_platform_win::tray::{self, Leftover, Tray};
 use zenith_platform_win::widget::{
-    self, App, AppEvent, PxRect, WidgetContent, WidgetEvent, WidgetKey, WidgetOptions, ZOrder,
+    self, App, AppEvent, Change, PxRect, WidgetContent, WidgetEvent, WidgetKey, WidgetOptions,
+    ZOrder,
 };
 
 use crate::definition_widget::DefinitionWidget;
@@ -230,6 +232,8 @@ struct HostApp {
     volume: audio::Control,
     /// The settings window's pipe, and the window when it is open.
     settings: SettingsPipe,
+    /// The window's Desktop page wants the widgets' snapshots.
+    subscribed: bool,
     instances: Instances,
     widgets: BTreeMap<WidgetKey, Shown>,
     /// What to put on the desktop once the windows can be made.
@@ -340,6 +344,10 @@ impl App for HostApp {
                 self.open_settings();
                 return;
             }
+            WidgetEvent::Presented => {
+                self.send_snapshot(key);
+                return;
+            }
             _ => {}
         }
         tracing::info!(target: "activity", "{event:?}");
@@ -367,6 +375,13 @@ impl App for HostApp {
                 self.scheduler.unsubscribe(WidgetId(key));
                 self.instances.remove(WidgetId(key));
                 self.widgets.remove(&key);
+            }
+            // Where the Desktop page draws it, or the monitors, changed.
+            WidgetEvent::DpiChanged(_)
+            | WidgetEvent::BroughtBack { .. }
+            | WidgetEvent::TaskbarCreated => {
+                self.send_settings_state();
+                return;
             }
             _ => return,
         }
@@ -471,6 +486,7 @@ impl HostApp {
             locked: placed.locked,
             click_through: placed.click_through,
             visible: placed.visible,
+            size: placed.size,
         };
         if let Err(e) = widget::add(key, content, options) {
             tracing::error!(target: "error", "the widget could not be shown: {e}");
@@ -610,29 +626,149 @@ impl HostApp {
                     });
                     self.send_settings_state();
                 }
+                Inbound::Message(Message::Subscribe) => {
+                    self.subscribed = true;
+                    widget::report_presents(true);
+                    let keys: Vec<WidgetKey> = self.widgets.keys().copied().collect();
+                    for key in keys {
+                        self.send_snapshot(key);
+                    }
+                }
+                Inbound::Message(Message::Unsubscribe) => self.unsubscribe(),
+                Inbound::Message(Message::Place { id, rect, done }) => {
+                    if let Some(key) = self.key_of(&id) {
+                        widget::place(
+                            key,
+                            PxRect {
+                                left: rect.left,
+                                top: rect.top,
+                                right: rect.right,
+                                bottom: rect.bottom,
+                            },
+                            done,
+                        );
+                    }
+                }
+                Inbound::Message(Message::Change { id, change }) => {
+                    if let Some(key) = self.key_of(&id) {
+                        self.change(key, change);
+                    }
+                }
                 Inbound::Message(other) => tracing::warn!(
                     target: "error",
                     "settings: {other:?} is not a message for Zenith; ignored"
                 ),
-                Inbound::Gone => tracing::info!(target: "activity", "settings: disconnected"),
+                Inbound::Gone => {
+                    tracing::info!(target: "activity", "settings: disconnected");
+                    self.unsubscribe();
+                }
             }
         }
+    }
+
+    /// The widget whose instance id is `id`, if it is on the desktop; the
+    /// window may name one removed a moment ago.
+    fn key_of(&self, id: &str) -> Option<WidgetKey> {
+        let key = self
+            .widgets
+            .iter()
+            .find(|(_, shown)| shown.placed.id.to_string() == id)
+            .map(|(key, _)| *key);
+        if key.is_none() {
+            tracing::warn!(target: "activity", "settings: there is no widget {id}");
+        }
+        key
+    }
+
+    /// An edit from the Desktop page's row, done as the widget's menu does
+    /// it: the widget reports back, and that is what saves.
+    fn change(&mut self, key: WidgetKey, change: ipc::Change) {
+        tracing::info!(target: "activity", "settings: {change:?}");
+        match change {
+            ipc::Change::Lock(on) => widget::change(key, Change::Lock(on)),
+            ipc::Change::ClickThrough(on) => widget::change(key, Change::ClickThrough(on)),
+            ipc::Change::ZOrder(z) => widget::change(key, Change::ZOrder(shown_z_order(z))),
+            ipc::Change::Identify => widget::change(key, Change::Identify),
+            ipc::Change::Remove => widget::change(key, Change::Remove),
+            ipc::Change::Duplicate => {
+                self.duplicate(key);
+                self.update_tray();
+                self.save_layout();
+            }
+            ipc::Change::Accent(accent) => {
+                widget::change(key, Change::Accent(accent.map(|Rgb(r, g, b)| (r, g, b))));
+                if let Some(shown) = self.widgets.get_mut(&key) {
+                    shown.placed.accent = accent;
+                }
+                if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
+                    instance.overrides.accent = accent;
+                }
+                self.save_layout();
+            }
+        }
+    }
+
+    /// No more snapshots: the Desktop page closed or the window went.
+    fn unsubscribe(&mut self) {
+        self.subscribed = false;
+        widget::report_presents(false);
+        self.settings.clear_snapshots();
+    }
+
+    /// Hands what the widget `key` shows now to the pipe, while the
+    /// Desktop page is open and the window is not minimised.
+    fn send_snapshot(&self, key: WidgetKey) {
+        if !self.subscribed || instance::is_minimized(zenith_settings::WINDOW_TITLE) {
+            return;
+        }
+        let (Some(shown), Some((width, height, bgra))) =
+            (self.widgets.get(&key), widget::pixels(key))
+        else {
+            return;
+        };
+        if !shown.visible {
+            return;
+        }
+        self.settings.send_snapshot(Snapshot {
+            id: shown.placed.id.to_string(),
+            width,
+            height,
+            bgra,
+        });
     }
 
     /// Tells an open settings window how things stand now.
     fn send_settings_state(&self) {
         let instances = self
             .widgets
-            .values()
-            .map(|shown| InstanceInfo {
+            .iter()
+            .map(|(key, shown)| InstanceInfo {
                 id: shown.placed.id.to_string(),
                 type_id: shown.placed.type_id.as_str().to_string(),
                 name: shown.placed.name.clone(),
                 visible: shown.placed.visible,
+                rect: shown
+                    .visible
+                    .then(|| widget::rect(*key))
+                    .flatten()
+                    .map(rect),
+                min_size: shown.definition.min_size,
+                locked: shown.placed.locked,
+                click_through: shown.placed.click_through,
+                z_order: shown.placed.z_order,
+                accent: shown.placed.accent,
+            })
+            .collect();
+        let monitors = widget::monitor_info()
+            .into_iter()
+            .map(|m| ipc::Monitor {
+                work: rect(m.work),
+                dpi: m.dpi,
             })
             .collect();
         self.settings.send(Message::State(State {
             theme: self.appearance.theme,
+            monitors,
             instances,
         }));
     }
@@ -917,6 +1053,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         state_file: state_file.clone(),
         volume: audio::Control::default(),
         settings,
+        subscribed: false,
         instances: Instances::default(),
         widgets: BTreeMap::new(),
         start,

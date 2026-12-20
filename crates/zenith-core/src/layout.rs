@@ -38,7 +38,8 @@ impl ZOrder {
         }
     }
 
-    fn parse(text: &str) -> Option<Self> {
+    /// Reads what [`ZOrder::as_str`] writes.
+    pub fn parse(text: &str) -> Option<Self> {
         Some(match text {
             "desktop" => Self::OnDesktop,
             "normal" => Self::Normal,
@@ -818,6 +819,32 @@ accent   = "#2EF2A0"          # per-instance accent override
             let (x, y) = place(0, pos, &wide);
             let (_, found) = locate(rect(x, y, x + 300, y + 100), &wide);
             assert_eq!(place(0, found, &wide), (x, y), "{pos:?}");
+        }
+    }
+
+    #[test]
+    fn a_widget_dropped_on_another_monitor_keeps_that_monitor_and_its_percentage() {
+        let rect = |left, top, right, bottom| Rect {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        // Dragged in Settings from the primary monitor onto the one at its
+        // left, which starts lower and is smaller.
+        let here = [rect(0, 0, 2560, 1400), rect(-1280, 200, 0, 1224)];
+        for at in [(-1280, 200), (-700, 640), (-300, 1100)] {
+            let dropped = rect(at.0, at.1, at.0 + 272, at.1 + 88);
+            let (monitor, pos) = locate(dropped, &here);
+            assert_eq!(monitor, 1, "{at:?}");
+            assert_eq!(place(monitor, pos, &here), at, "{at:?}");
+            // Next start, the same monitors arranged otherwise and the
+            // second one larger: still the second, as far across and down.
+            let there = [rect(0, 0, 1920, 1040), rect(1920, 0, 4480, 1400)];
+            let (x, y) = place(monitor, pos, &there);
+            let again = locate(rect(x, y, x + 272, y + 88), &there);
+            assert_eq!(again.0, 1, "{at:?}");
+            assert!((again.1.0 - pos.0).abs() < 0.05 && (again.1.1 - pos.1).abs() < 0.05);
         }
     }
 
