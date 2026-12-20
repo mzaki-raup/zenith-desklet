@@ -539,7 +539,7 @@ the tool's own hiding isn't taken for a z-order failure.
 
 ## ADR-021 · Acrylic and Mica on widgets are drawn by us from the wallpaper
 
-**Status:** Proposed · **Milestone:** M0 · **Date:** 2026-12-15
+**Status:** Accepted (FEAT-0032, 2026-12-20) · **Milestone:** M0 · **Date:** 2026-12-15
 
 **Context.** DESIGN §5.1 planned acrylic and Mica through DWM system backdrops
 (`DWMWA_SYSTEMBACKDROP_TYPE`). A widget window is a small captionless popup
@@ -595,6 +595,22 @@ is an ordinary activated window and may still use the system Mica.
 - Other windows behind a widget are not blurred; on the desktop layer only the
   wallpaper is behind it, which is where widgets live.
 - Not checked: Windows 10 (no machine, ADR-018).
+
+**Built** (FEAT-0032, M2 rather than M1). A new host thread, `backdrop`,
+takes a job per widget (newest only), reads the monitor's wallpaper, style and
+background colour through `IDesktopWallpaper`, and decodes with WIC only the
+part behind the widget (`zenith_core::wallpaper::pieces` does the placing for
+each style; a tiled picture is decoded once). `zenith-render::backdrop` blurs
+(three box passes each way), tints with the `bg` token and adds a fixed noise
+to acrylic; the result is published on the bus under
+`zenith.backdrop.<instance id>` and drawn as the panel in the static layer,
+which keeps the picture's `Arc` to know a new one. `zenith-platform-win` now
+depends on `zenith-core` (no Windows code in it) for that arithmetic. Mica is
+blurred twice as far and tinted 42 % against acrylic's 62 % (owner,
+2026-12-20). Over a light wallpaper those tints left a mid-grey panel with
+white text on it, so the tint also grows until the panel's average luma is at
+most 48 (acrylic) or 60 (Mica) of 255 — the job of the luminosity layer in
+Windows' own acrylic. Over a dark wallpaper the base tints hold.
 
 ## ADR-022 · "On desktop" is a top-level window owned by `Progman`, kept at the bottom
 

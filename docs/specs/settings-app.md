@@ -178,13 +178,28 @@ default on the Appearance page and per instance:
 | `solid` | Today's panel, the `panel` token (default) |
 | `transparent` | No panel; the elements on clear pixels |
 | `image` | A picture the user chooses, `cover` fit, under the elements; checked by magic bytes, size- and pixel-limited and decoded on a worker thread (security.md) |
-| `acrylic` | A crop of the wallpaper behind the widget, blurred, tinted with the `panel` token and given a fine noise (ADR-021) |
-| `mica` | The same crop, blurred more and tinted more strongly, no noise |
+| `acrylic` | A crop of the wallpaper behind the widget, blurred, tinted with the `bg` token (the panel colour) and given a fine noise (ADR-021) |
+| `mica` | The same crop, blurred more and tinted more lightly than acrylic, no noise (ADR-021; owner, 2026-12-20) |
 
 - The crop is taken from the wallpaper as Windows shows it on that monitor
-  (fill, fit, stretch, tile, centre and span), rebuilt when a widget is moved
-  or resized, when the wallpaper or its style changes (`WM_SETTINGCHANGE`) and
-  at a DPI change — never per frame. It is part of the cached static layer.
+  (fill, fit, stretch, tile, centre and span), rebuilt when a move or resize
+  ends — the old crop rides along during a drag (owner, 2026-12-20) — when
+  the wallpaper or its style changes (`WM_SETTINGCHANGE`) and at a DPI
+  change — never per frame. It is part of the cached static layer.
+- A thread of the host's own, `backdrop`, does the work: it takes crop and
+  picture jobs, keeps only the newest for each widget, reads the wallpaper
+  (`IDesktopWallpaper`, WIC, only the part behind the widget) or decodes the
+  picture, blurs and tints it in `zenith-render`, and publishes the finished
+  backdrop on the bus as an image under `zenith.backdrop.<instance id>`. The
+  widget redraws its static layer when that value changes, and draws the
+  `solid` panel until the first one comes.
+- In `layout.toml` an instance has `background`, `background_image` (an
+  absolute path, dropped from exports unless included, security.md) and
+  `opacity`; without them it follows `[appearance] background` and
+  `opacity`, which FEAT-0032 reads and the Appearance page (FEAT-0033)
+  writes. The Desktop row offers Background, **Choose Picture…** (Windows'
+  Open dialog, filtered to PNG, JPEG, BMP and GIF; owner, 2026-12-20) and
+  Opacity.
 - When there is no picture wallpaper (a solid colour, a slideshow that can't be
   read) the crop is that colour; when reading it fails the widget falls back
   to a translucent `solid`, logged once in `render` and shown in Settings next
@@ -372,6 +387,17 @@ are built in M2; the M2 exit criteria in ROADMAP.md.
 
 - FEAT-0030: §4.1 — the process, the pipe, `Hello`, `Welcome`, `State`
   (theme and instances), `Refused`, `Focus` and `Exit`, and the pages listed.
+- FEAT-0032 (in progress): §4.3 — the five modes, `background`,
+  `background_image` and `opacity` per instance and in `[appearance]`, the
+  `backdrop` thread, the wallpaper crop for every style, the picture's
+  `cover` fit, opacity at present, a new crop when a move or resize ends, at
+  a DPI change and when the wallpaper changes, and the row's Background,
+  Choose Picture… and Opacity with the note under them. The tint with `bg`
+  is at least 62 % for acrylic, 42 % for Mica and 50 % for a picture, and
+  grows until the panel's average brightness (luma) is at most 48, 60 and
+  48 of 255, so light text stays readable over a light wallpaper (seen,
+  2026-12-20); over a dark one the base tint holds and Mica stays the
+  lighter.
 - FEAT-0031: §4.2 without Background and Opacity (FEAT-0032) — `Subscribe`,
   `Unsubscribe`, `Place`, `Change`, snapshots through the host's pacer, the
   monitors and places in `State`, a minimum size per built-in widget, and

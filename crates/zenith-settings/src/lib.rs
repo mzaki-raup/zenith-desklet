@@ -12,11 +12,12 @@ mod place;
 
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 use zenith_core::config::AppTheme;
-use zenith_core::ipc::Message;
+use zenith_core::ipc::{Change, Message};
 
 use desktop::{Ask, DesktopPage};
 use link::{Shared, Status};
@@ -40,6 +41,10 @@ pub type Connect = Box<dyn Fn() -> io::Result<Link> + Send>;
 /// while the window is minimised and so would never act on a request.
 pub type WindowCall = Box<dyn Fn() + Send>;
 
+/// Opens Windows' Open dialog for a picture without waiting for it, and
+/// calls the answer with the file chosen, or `None`, from another thread.
+pub type PickPicture = Box<dyn Fn(Box<dyn FnOnce(Option<PathBuf>) + Send>)>;
+
 /// What the binary gives the window.
 pub struct Options {
     /// This build's version, said to the host in `Hello`.
@@ -53,6 +58,8 @@ pub struct Options {
     pub raise: WindowCall,
     /// Closes the window (`Exit`).
     pub close: WindowCall,
+    /// Choose Picture… on the Desktop page's row.
+    pub pick_picture: PickPicture,
 }
 
 /// The files of an installed font family, from the platform layer.
@@ -67,6 +74,7 @@ pub fn run(options: Options) -> Result<(), String> {
         connect,
         raise,
         close,
+        pick_picture,
     } = options;
     let native = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -90,7 +98,12 @@ pub fn run(options: Options) -> Result<(), String> {
                 cc.egui_ctx.clone(),
             )
             .map_err(|e| format!("the settings pipe thread could not start: {e}"))?;
+            let (picked_send, picked) = channel();
             Ok(Box::new(SettingsApp {
+                pick_picture,
+                picking: None,
+                picked_send,
+                picked,
                 page: Page::Desktop,
                 shared,
                 theme: None,
@@ -118,6 +131,12 @@ struct SettingsApp {
     connection: u64,
     /// The window had the focus last frame.
     focused: bool,
+    pick_picture: PickPicture,
+    /// The widget a picture is being chosen for, while the dialog is open.
+    picking: Option<String>,
+    /// The dialog's answers: the widget and the file chosen.
+    picked_send: Sender<(String, Option<PathBuf>)>,
+    picked: Receiver<(String, Option<PathBuf>)>,
 }
 
 impl SettingsApp {
@@ -210,6 +229,15 @@ impl eframe::App for SettingsApp {
                     }
                 }
             });
+        while let Ok((id, path)) = self.picked.try_recv() {
+            self.picking = None;
+            if let Some(path) = path {
+                self.send(Message::Change {
+                    id,
+                    change: Change::BackgroundImage(path.to_string_lossy().into_owned()),
+                });
+            }
+        }
         let mut asks = Vec::new();
         egui::CentralPanel::default_margins().show(ui, |ui| {
             ui.heading(self.page.title());
@@ -219,7 +247,8 @@ impl eframe::App for SettingsApp {
                 // version (§4.1).
                 let live = state.as_ref().filter(|_| connected);
                 ui.add_enabled_ui(connected, |ui| {
-                    self.desktop.ui(ui, live, states, &mut asks);
+                    self.desktop
+                        .ui(ui, live, states, self.picking.is_some(), &mut asks);
                 });
             } else {
                 ui.label(self.page.note());
@@ -229,6 +258,16 @@ impl eframe::App for SettingsApp {
             match ask {
                 Ask::Send(message) => self.send(message),
                 Ask::Edit => self.page = Page::Widgets,
+                Ask::PickPicture(id) => {
+                    let send = self.picked_send.clone();
+                    let wake = ctx.clone();
+                    self.picking = Some(id.clone());
+                    (self.pick_picture)(Box::new(move |path| {
+                        // The window is gone if this fails: nothing to tell.
+                        let _ = send.send((id, path));
+                        wake.request_repaint();
+                    }));
+                }
             }
         }
     }

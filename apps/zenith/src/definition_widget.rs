@@ -5,14 +5,14 @@
 //! the frame clock only while one of its meters is moving (DESIGN §13.4).
 //! It has no timer of its own.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use zenith_core::bus::Bus;
 use zenith_core::clock::TimeFormat;
-use zenith_core::config::{AccentMode, Appearance, Rgb};
+use zenith_core::config::{AccentMode, Appearance, Background, Rgb};
 use zenith_core::fonts::UserFonts;
 use zenith_core::format::Locale;
 use zenith_core::snap::{Rect, SnapSettings, snap};
@@ -63,7 +63,15 @@ pub struct DefinitionWidget {
     size: Option<(f32, f32)>,
     /// When Identify began, on the scene's clock.
     identify: Option<Duration>,
+    /// What its panel is made of; the host changes it.
+    background: Rc<Cell<Background>>,
+    /// Where the `backdrop` thread publishes its panel picture.
+    backdrop: Key,
 }
+
+/// How much of the panel colour a widget keeps when its acrylic, Mica or
+/// picture could not be made: a translucent solid (§4.3).
+const FALLBACK_ALPHA: f32 = 0.72;
 
 /// How much of itself a widget showing the last run's values keeps, of
 /// 255: dimmed slightly, and plainly not live.
@@ -105,6 +113,8 @@ impl DefinitionWidget {
             dim: Vec::new(),
             size: None,
             identify: None,
+            background: Rc::new(Cell::new(appearance.background)),
+            backdrop: Key::from(""),
             bus,
             fonts,
             user_fonts: user_fonts.clone(),
@@ -126,6 +136,14 @@ impl DefinitionWidget {
     /// rather than its type's.
     pub fn named(mut self, id: String) -> Self {
         self.id = id;
+        self
+    }
+
+    /// Draws its panel as `background` says, from the picture published
+    /// under `backdrop`.
+    pub fn with_background(mut self, background: Rc<Cell<Background>>, backdrop: Key) -> Self {
+        self.background = background;
+        self.backdrop = backdrop;
         self
     }
 
@@ -269,6 +287,27 @@ impl WidgetContent for DefinitionWidget {
         let bus = &self.bus;
         let values = |key: &str| bus.get(key);
         let (width, height) = self.size();
+        let mode = self.background.get();
+        let made = match mode {
+            Background::Solid | Background::Transparent => None,
+            _ => bus.get(&self.backdrop),
+        };
+        let picture = match &made {
+            Some(Value::Image(picture)) => Some(picture),
+            _ => None,
+        };
+        let mut panel = self.theme.color(Token::Bg);
+        let mut radius = self.definition.radius;
+        match (mode, &made) {
+            (Background::Transparent, _) => {
+                panel = tiny_skia::Color::TRANSPARENT;
+                radius = 0.0;
+            }
+            (_, Some(Value::Unavailable(note))) if !note.is_empty() => {
+                panel.apply_opacity(FALLBACK_ALPHA);
+            }
+            _ => {}
+        }
         let drawn = self.scene.render(
             &mut self.fonts.borrow_mut(),
             &zenith_render::Frame {
@@ -276,10 +315,11 @@ impl WidgetContent for DefinitionWidget {
                 locale: &self.locale,
                 values: &values,
                 scale,
-                background: self.theme.color(Token::Bg),
-                radius: self.definition.radius,
+                background: panel,
+                radius,
                 now: began,
                 animations: self.animations,
+                picture,
             },
             (width * scale).round() as u32,
             (height * scale).round() as u32,

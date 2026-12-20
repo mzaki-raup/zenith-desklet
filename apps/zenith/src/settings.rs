@@ -66,6 +66,9 @@ pub fn run(data: &Path) -> ExitCode {
         close: Box::new(|| {
             instance::close_window(WINDOW_TITLE);
         }),
+        pick_picture: Box::new(|answer| {
+            zenith_platform_win::dialog::pick_picture(WINDOW_TITLE.to_string(), answer);
+        }),
     };
     tracing::info!(target: "activity", "settings: opened");
     match zenith_settings::run(options) {

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
-use crate::config::{AppTheme, Rgb};
+use crate::config::{AppTheme, Background, OPACITY, Rgb};
 use crate::layout::ZOrder;
 use crate::snap::Rect;
 
@@ -75,7 +75,7 @@ pub enum Message {
 }
 
 /// An edit to one instance, as its menu or the Desktop page's row makes it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Change {
     Lock(bool),
     ClickThrough(bool),
@@ -84,6 +84,11 @@ pub enum Change {
     Accent(Option<Rgb>),
     /// Flash its accent frame on the desktop.
     Identify,
+    Background(Background),
+    /// The picture of its `image` background: a path the user chose.
+    BackgroundImage(String),
+    /// Percent, within [`OPACITY`].
+    Opacity(u8),
     Duplicate,
     /// Already confirmed by the user.
     Remove,
@@ -124,6 +129,14 @@ pub struct InstanceInfo {
     pub z_order: ZOrder,
     /// Its own accent, if it has one.
     pub accent: Option<Rgb>,
+    /// Its background, its own or the default.
+    pub background: Background,
+    pub background_image: Option<String>,
+    /// Why its background is not what was chosen (a wallpaper or picture
+    /// that could not be read), for Settings to show beside it.
+    pub background_note: Option<String>,
+    /// Its opacity in percent, its own or the default.
+    pub opacity: u8,
 }
 
 /// Why a frame could not be read or written.
@@ -292,6 +305,11 @@ fn encode(message: &Message) -> String {
                 Change::ZOrder(z) => ("z-order", Some(Value::from(z.as_str()))),
                 Change::Accent(accent) => ("accent", accent.map(|c| Value::from(hex(c)))),
                 Change::Identify => ("identify", None),
+                Change::Background(b) => ("background", Some(Value::from(b.as_str()))),
+                Change::BackgroundImage(path) => {
+                    ("background-image", Some(Value::from(path.as_str())))
+                }
+                Change::Opacity(n) => ("opacity", Some(Value::from(i64::from(*n)))),
                 Change::Duplicate => ("duplicate", None),
                 Change::Remove => ("remove", None),
             };
@@ -331,6 +349,14 @@ fn encode(message: &Message) -> String {
                 if let Some(accent) = instance.accent {
                     table["accent"] = value(hex(accent));
                 }
+                table["background"] = value(instance.background.as_str());
+                if let Some(path) = &instance.background_image {
+                    table["background_image"] = value(path.as_str());
+                }
+                if let Some(note) = &instance.background_note {
+                    table["background_note"] = value(note.as_str());
+                }
+                table["opacity"] = value(i64::from(instance.opacity));
                 list.push(table);
             }
             doc["instance"] = Item::ArrayOfTables(list);
@@ -370,6 +396,19 @@ fn tables<'a>(table: &'a Table, key: &str) -> Result<Vec<&'a Table>, IpcError> {
             .iter()
             .collect()),
     }
+}
+
+/// An opacity in percent, if `item` is one.
+fn opacity(item: Option<&Item>) -> Option<u8> {
+    item?
+        .as_integer()
+        .and_then(|n| u8::try_from(n).ok())
+        .filter(|n| OPACITY.contains(n))
+}
+
+/// The text of `key`, if it is there.
+fn text_of(table: &Table, key: &str) -> Option<String> {
+    table.get(key).and_then(Item::as_str).map(str::to_string)
 }
 
 fn rect_array(r: Rect) -> Array {
@@ -515,6 +554,18 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     ),
                 }),
                 "identify" => Change::Identify,
+                "background" => Change::Background(
+                    to.and_then(Item::as_str)
+                        .and_then(Background::parse)
+                        .ok_or_else(|| missing("to"))?,
+                ),
+                "background-image" => Change::BackgroundImage(
+                    to.and_then(Item::as_str)
+                        .filter(|p| !p.is_empty())
+                        .ok_or_else(|| missing("to"))?
+                        .to_string(),
+                ),
+                "opacity" => Change::Opacity(opacity(to).ok_or_else(|| missing("to"))?),
                 "duplicate" => Change::Duplicate,
                 "remove" => Change::Remove,
                 other => return Err(IpcError::Bad(format!("unknown change `{other}`"))),
@@ -566,6 +617,11 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                                 .ok_or_else(|| missing("accent"))?,
                         ),
                     },
+                    background: Background::parse(&string(table, "background")?)
+                        .ok_or_else(|| missing("background"))?,
+                    background_image: text_of(table, "background_image"),
+                    background_note: text_of(table, "background_note"),
+                    opacity: opacity(table.get("opacity")).ok_or_else(|| missing("opacity"))?,
                 });
             }
             Message::State(State {
@@ -646,6 +702,18 @@ pub fn samples() -> Vec<Message> {
             id: "clock#1".into(),
             change: Change::Remove,
         },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Background(Background::Mica),
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::BackgroundImage(r"D:\Pictures\nebula 東京.png".into()),
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Opacity(55),
+        },
         Message::State(State {
             theme: AppTheme::Light,
             monitors: vec![
@@ -685,6 +753,10 @@ pub fn samples() -> Vec<Message> {
                     click_through: true,
                     z_order: ZOrder::Normal,
                     accent: Some(Rgb(0xFF, 0x00, 0x80)),
+                    background: Background::Image,
+                    background_image: Some(r"C:\Users\me\Pictures\a.png".into()),
+                    background_note: Some("The picture could not be read".into()),
+                    opacity: 40,
                 },
                 InstanceInfo {
                     id: "volume#1".into(),
@@ -697,6 +769,10 @@ pub fn samples() -> Vec<Message> {
                     click_through: false,
                     z_order: ZOrder::OnDesktop,
                     accent: None,
+                    background: Background::Solid,
+                    background_image: None,
+                    background_note: None,
+                    opacity: 100,
                 },
             ],
         }),
@@ -806,6 +882,9 @@ mod tests {
             "kind = \"change\"\nid = \"a\"\nchange = \"accent\"\nto = \"red\"",
             "kind = \"change\"\nid = \"a\"\nchange = \"lock\"",
             "kind = \"change\"\nid = \"a\"\nchange = \"launch\"",
+            "kind = \"change\"\nid = \"a\"\nchange = \"opacity\"\nto = 5",
+            "kind = \"change\"\nid = \"a\"\nchange = \"background\"\nto = \"glass\"",
+            "kind = \"change\"\nid = \"a\"\nchange = \"background-image\"\nto = \"\"",
         ] {
             assert!(
                 read_frame(&mut Cursor::new(frame(KIND_MESSAGE, body.as_bytes()))).is_err(),

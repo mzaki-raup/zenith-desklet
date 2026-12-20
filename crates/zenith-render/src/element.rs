@@ -388,6 +388,11 @@ pub struct Frame<'a> {
     /// Off, and a meter jumps to its value (the user's setting, or
     /// Windows' "Show animations").
     pub animations: bool,
+    /// What the panel is made of in place of `background`: a picture at the
+    /// widget's size ([`crate::backdrop`]), drawn in the panel's shape with
+    /// its frame line, and stretched while a new one for a new size is
+    /// being made. A different picture draws the static layer again.
+    pub picture: Option<&'a Arc<ImageRef>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -524,6 +529,9 @@ struct Layers {
     theme: Theme,
     background: tiny_skia::ColorU8,
     radius: f32,
+    /// The picture the panel was drawn from, held so a new one is never
+    /// taken for it.
+    picture: Option<Arc<ImageRef>>,
 }
 
 /// What [`Scene::render`] made.
@@ -602,6 +610,10 @@ impl Scene {
                 && l.theme == *frame.theme
                 && l.background == background
                 && l.radius == frame.radius
+                && match (&l.picture, frame.picture) {
+                    (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                    (a, b) => a.is_none() && b.is_none(),
+                }
         }) && !static_moved(&self.root, &self.node);
         if !fresh {
             let (mut statics, shown) = match self.layers.take().filter(fits) {
@@ -622,6 +634,7 @@ impl Scene {
                 theme: *frame.theme,
                 background,
                 radius: frame.radius,
+                picture: frame.picture.cloned(),
             });
         }
         self.leaves.clear();
@@ -714,14 +727,37 @@ fn build(element: &Element, fonts: &mut Fonts, user_fonts: &UserFonts) -> Node {
 /// The background: the whole picture filled, or a rounded panel with its
 /// frame line.
 fn paint_background(statics: &mut Pixmap, frame: &Frame<'_>) {
+    let (w, h) = (statics.width() as f32, statics.height() as f32);
+    // The picture, stretched to the panel, as a paint.
+    let shader = frame.picture.and_then(|p| {
+        let source = tiny_skia::PixmapRef::from_bytes(p.rgba(), p.width(), p.height())?;
+        Some(tiny_skia::Pattern::new(
+            source,
+            tiny_skia::SpreadMode::Pad,
+            tiny_skia::FilterQuality::Bilinear,
+            1.0,
+            Transform::from_scale(w / p.width() as f32, h / p.height() as f32),
+        ))
+    });
     if frame.radius <= 0.0 {
-        statics.fill(frame.background);
+        match shader {
+            Some(shader) => {
+                statics.fill(tiny_skia::Color::TRANSPARENT);
+                let paint = Paint {
+                    shader,
+                    ..Paint::default()
+                };
+                if let Some(all) = tiny_skia::Rect::from_xywh(0.0, 0.0, w, h) {
+                    statics.fill_rect(all, &paint, Transform::identity(), None);
+                }
+            }
+            None => statics.fill(frame.background),
+        }
         return;
     }
     statics.fill(tiny_skia::Color::TRANSPARENT);
     let line = frame.scale.max(1.0);
     let inset = line / 2.0;
-    let (w, h) = (statics.width() as f32, statics.height() as f32);
     let Some(path) = rounded_rect(
         inset,
         inset,
@@ -735,7 +771,10 @@ fn paint_background(statics: &mut Pixmap, frame: &Frame<'_>) {
         anti_alias: true,
         ..Paint::default()
     };
-    paint.set_color(frame.background);
+    match shader {
+        Some(shader) => paint.shader = shader,
+        None => paint.set_color(frame.background),
+    }
     statics.fill_path(
         &path,
         &paint,
@@ -2052,6 +2091,7 @@ mod tests {
                     radius: 0.0,
                     now: Duration::from_millis(ms),
                     animations,
+                    picture: None,
                 },
                 W,
                 H,
@@ -2629,6 +2669,7 @@ mod tests {
                     radius: 0.0,
                     now: Duration::ZERO,
                     animations: true,
+                    picture: None,
                 },
                 W,
                 H,
@@ -2697,6 +2738,7 @@ mod tests {
                         radius: 0.0,
                         now: Duration::ZERO,
                         animations: true,
+                        picture: None,
                     },
                     width,
                     H,
@@ -2705,6 +2747,52 @@ mod tests {
             builds += 1;
             assert_eq!(scene.static_builds(), builds);
         }
+    }
+
+    /// An acrylic, Mica or picture panel is part of the static layer: a
+    /// value change draws only the value, the same picture draws nothing
+    /// again, and a new picture (a widget moved) draws the layer once.
+    #[test]
+    fn a_picture_panel_is_drawn_once_and_again_only_for_a_new_picture() {
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(two_bars(), &mut fonts, &UserFonts::default());
+        let locale = Locale::fallback();
+        let theme = Theme::nova();
+        let picture = |r: u8| {
+            let px: Vec<u8> = (0..4).flat_map(|_| [r, 0, 0, 255]).collect();
+            Arc::new(ImageRef::new(2, 2, Arc::from(px)).unwrap())
+        };
+        let (first, second) = (picture(200), picture(90));
+        let mut draw = |scene: &mut Scene, picture: &Arc<ImageRef>, value: f32| {
+            let drawn = scene
+                .render(
+                    &mut fonts,
+                    &Frame {
+                        theme: &theme,
+                        locale: &locale,
+                        values: &|_| Some(Value::Percent(value)),
+                        scale: 1.0,
+                        background: Color::WHITE,
+                        radius: 0.0,
+                        now: Duration::ZERO,
+                        animations: false,
+                        picture: Some(picture),
+                    },
+                    W,
+                    H,
+                )
+                .unwrap();
+            // The panel's corner shows the picture, not the background.
+            let corner = drawn.pixmap.pixel(W - 1, H - 1).unwrap();
+            (corner.red(), corner.blue())
+        };
+        assert_eq!(draw(&mut scene, &first, 0.2), (200, 0));
+        draw(&mut scene, &first, 0.7);
+        draw(&mut scene, &first, 0.9);
+        assert_eq!(scene.static_builds(), 1);
+        assert_eq!(draw(&mut scene, &second, 0.9), (90, 0));
+        draw(&mut scene, &second, 0.3);
+        assert_eq!(scene.static_builds(), 2);
     }
 
     #[test]

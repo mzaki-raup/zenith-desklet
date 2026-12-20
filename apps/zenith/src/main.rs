@@ -5,6 +5,7 @@
 // window behind the widgets; a debug build keeps its console for `cargo run`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod backdrop;
 mod cli;
 #[cfg(debug_assertions)]
 mod debug_elements;

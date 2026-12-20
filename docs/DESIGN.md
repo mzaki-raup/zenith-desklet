@@ -101,6 +101,7 @@
 | **UI thread** (main) | Win32 message loop, all widget windows, tray, input (drag, resize, lock), layout and render, present. |
 | **Scheduler thread** | Keeps each provider instance's next due time and wakes for the earliest (a scan: there are dozens at most, so no heap). Runs cheap providers (CPU, RAM, clock) inline and sends blocking or network work to the pool. Waits at most 60 s before reading the clock again. |
 | **Worker pool** (2 threads, started with the first blocking provider) | Network fetches (weather, feeds, public IP, JAKIM prayer times), disk scans, Event Log reads. |
+| **Backdrop thread** (`backdrop`) | Makes each widget's acrylic, Mica or picture panel: reads the wallpaper behind it or decodes the picture, blurs or covers and tints it, publishes it on the bus. Only the newest job per widget is done; it waits for jobs and does nothing in between (§5.1, ADR-021). The settings process opens Windows' Open dialog on a short-lived `file-dialog` thread. |
 | **IPC threads** (`settings-ipc`, `settings-ipc-out`) | The named-pipe server for the settings process (ADR-031): one waits for the window and reads, one writes what the UI thread queues and the widget snapshots a pacer lets out (at most 10 a second per widget, only the newest kept), so a window that stops reading never stalls the widgets. Config edits, live preview and "identify widget" flashes. The settings process has the same pair: `settings-pipe` reads, and `settings-pipe-out`, one per connection, writes what the window sends. |
 
 **Data flow.** A provider emits a `Value`. The bus compares it with the last value. Only if it changed (taking a per-element epsilon into account), the bus marks the subscribed widgets dirty. Then it sends **one** `PostMessage(WM_APP_DIRTY)` to the UI thread. Several dirty marks are merged into that one message. The UI thread renders every dirty widget in one pass.
@@ -306,10 +307,12 @@ Each widget window keeps its own state (lock, click-through, z-order, shown or h
 | Mode | Implementation | OS |
 |---|---|---|
 | **Transparent** | Per-pixel alpha (see the present-path spike below) | 10, 11 |
-| **Solid** | The renderer draws a rounded rectangle at user opacity | 10, 11 |
-| **Image** | The renderer draws an image with fit/fill and tint | 10, 11 |
+| **Solid** | The renderer draws a rounded rectangle in the `bg` token | 10, 11 |
+| **Image** | The renderer draws a picture the user chose, `cover` fit and tinted with `bg` | 10, 11 |
 | **Acrylic** | The renderer draws a blurred, darkened crop of the wallpaper behind the widget, cached and rebuilt after a move or a wallpaper change (ADR-021). If the crop fails: a translucent solid, logged and shown in Settings. | 10, 11 |
-| **Mica** | As acrylic, with a stronger blur and a lighter tint (ADR-021). | 10, 11 |
+| **Mica** | As acrylic, with a stronger blur and a lighter tint (ADR-021). Both are darkened further over a light wallpaper, to a brightness ceiling, so text stays readable. | 10, 11 |
+
+Acrylic, Mica and Image panels are made on the host's `backdrop` thread and reach the widget through the bus as an image, which becomes part of its cached static layer ([specs/settings-app.md](specs/settings-app.md) §4.3). Opacity (10–100 %) applies to every mode when the window is shown (`UpdateLayeredWindow`'s constant alpha), so changing it draws nothing again.
 
 DWM system backdrops are not used on widgets: they don't apply to layered windows, and a never-activated popup showed them as a flat fill (FEAT-0006). The renderer draws the corners, since `DWMWA_WINDOW_CORNER_PREFERENCE` doesn't apply to layered windows either.
 

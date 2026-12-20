@@ -125,6 +125,7 @@ impl WidgetContent for DebugProviders {
                 radius: 0.0,
                 now: self.started.elapsed(),
                 animations: false,
+                picture: None,
             },
             (SIZE.0 * scale).round() as u32,
             (SIZE.1 * scale).round() as u32,

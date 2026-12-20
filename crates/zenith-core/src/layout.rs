@@ -12,7 +12,7 @@ use toml_edit::{
     Array, ArrayOfTables, Document, DocumentMut, InlineTable, Item, Table, TableLike, Value,
 };
 
-use crate::config::{ConfigError, Rgb, file_name, line_of, malformed, read};
+use crate::config::{Background, ConfigError, OPACITY, Rgb, file_name, line_of, malformed, read};
 use crate::snap::Rect;
 use crate::widget::{InstanceId, Setting, Settings, TypeId};
 
@@ -70,6 +70,13 @@ pub struct Placed {
     pub z_order: ZOrder,
     /// This instance's own accent (DESIGN §4.4).
     pub accent: Option<Rgb>,
+    /// Its own background, else `[appearance] background`.
+    pub background: Option<Background>,
+    /// The picture of an `image` background: an absolute path the user
+    /// chose, outside the data folder by nature (security.md).
+    pub background_image: Option<String>,
+    /// Its own opacity in percent, else `[appearance] opacity`.
+    pub opacity: Option<u8>,
     /// Only what this instance sets; the rest follows its type.
     pub settings: Settings,
 }
@@ -90,6 +97,9 @@ impl Placed {
             visible: true,
             z_order: ZOrder::default(),
             accent: None,
+            background: None,
+            background_image: None,
+            opacity: None,
             settings: Settings::new(),
         }
     }
@@ -103,7 +113,7 @@ pub struct Loaded {
     pub warnings: Vec<String>,
 }
 
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 15] = [
     "id",
     "type",
     "name",
@@ -116,7 +126,8 @@ const KEYS: [&str; 13] = [
     "z_order",
     "accent",
     "settings",
-    // Reserved by DESIGN §5.3; read with the menu entry that sets it.
+    "background",
+    "background_image",
     "opacity",
 ];
 
@@ -262,6 +273,38 @@ fn read_instance(
             None => warn(
                 item,
                 "accent is not a colour like \"#2EF2A0\"; using the theme's".into(),
+            ),
+        }
+    }
+    if let Some(item) = table.get("background") {
+        match item.as_str().and_then(Background::parse) {
+            Some(background) => placed.background = Some(background),
+            None => warn(
+                item,
+                "background is not solid, transparent, image, acrylic or mica; using the default"
+                    .into(),
+            ),
+        }
+    }
+    if let Some(item) = table.get("background_image") {
+        match item.as_str().filter(|p| !p.is_empty()) {
+            Some(path) => placed.background_image = Some(path.to_owned()),
+            None => warn(
+                item,
+                "background_image is not a file's path; ignored".into(),
+            ),
+        }
+    }
+    if let Some(item) = table.get("opacity") {
+        match item
+            .as_integer()
+            .and_then(|n| u8::try_from(n).ok())
+            .filter(|n| OPACITY.contains(n))
+        {
+            Some(n) => placed.opacity = Some(n),
+            None => warn(
+                item,
+                "opacity is not a percentage from 10 to 100; using the default".into(),
             ),
         }
     }
@@ -469,6 +512,21 @@ fn write_instance(table: &mut Table, placed: &Placed) {
         .accent
         .map(|Rgb(r, g, b)| Value::from(format!("#{r:02X}{g:02X}{b:02X}")));
     put(table, "accent", accent);
+    put(
+        table,
+        "background",
+        placed.background.map(|b| Value::from(b.as_str())),
+    );
+    put(
+        table,
+        "background_image",
+        placed.background_image.as_deref().map(Value::from),
+    );
+    put(
+        table,
+        "opacity",
+        placed.opacity.map(|n| Value::from(i64::from(n))),
+    );
     if placed.settings.is_empty() {
         table.remove("settings");
     } else {
@@ -610,6 +668,9 @@ click_through = true
 visible  = false
 z_order  = "topmost"
 accent   = "#2EF2A0"          # per-instance accent override
+background = "image"
+background_image = 'D:\Pictures\nebula.png'
+opacity  = 70
 "##;
 
     #[test]
@@ -656,6 +717,9 @@ accent   = "#2EF2A0"          # per-instance accent override
                     visible: false,
                     z_order: ZOrder::Topmost,
                     accent: Some(Rgb(0x2E, 0xF2, 0xA0)),
+                    background: Some(Background::Image),
+                    background_image: Some(r"D:\Pictures\nebula.png".into()),
+                    opacity: Some(70),
                     ..placed("clock#2", "zenith-nova/clock")
                 },
             ]

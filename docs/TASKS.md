@@ -722,19 +722,24 @@ Branch for every item: `feat/m2-settings-app`.
   - A size in `layout.toml` now wins over the definition's default; Disk Space's height follows its drives only while no size is saved larger than it needs.
 
 ### FEAT-0032 · Widget backgrounds: solid, transparent, image, acrylic and Mica
-- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.3; docs/DESIGN.md §5.1; ADR-021 · **Milestone:** M2
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.3; docs/DESIGN.md §5.1; ADR-021 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Source:** owner, 2026-12-20
-- [ ] `background`, `background_image` and `opacity` per instance in `layout.toml`, with defaults in `[appearance]`
-- [ ] Image: magic-byte check, size and pixel limits, decoded on a worker thread, `cover` fit
+- [x] `background`, `background_image` and `opacity` per instance in `layout.toml`, with defaults in `[appearance]`
+- [x] Image: magic-byte check, size and pixel limits, decoded on a worker thread, `cover` fit
 - [ ] Acrylic and Mica: the wallpaper crop behind the widget as Windows shows it (fill, fit, stretch, tile, centre, span; a solid colour), blurred and tinted from the `panel` token (acrylic with noise), in the cached static layer; rebuilt on move, resize, wallpaper change and DPI change, never per frame
 - [ ] A crop that fails: translucent solid, one `render` log line, the note in Settings
 - [ ] Opacity applied at present, no redraw
-- [ ] Test: crop geometry for each wallpaper style and two monitors; a value change doesn't rebuild the static layer; an oversized or mislabelled image is refused with a message
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Test: crop geometry for each wallpaper style and two monitors; a value change doesn't rebuild the static layer; an oversized or mislabelled image is refused with a message
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — every built-in widget in every mode over a light and a dark picture wallpaper (the owner's go-ahead is needed before the wallpaper is changed), then over the solid one; drag an acrylic widget and see the crop follow; perf-smoke with every widget on acrylic
-- [ ] Docs: DESIGN §5.1 · spec · ADR-021 accepted · CHANGELOG · CHECKLIST · GOTCHAS
+- [x] Docs: DESIGN §5.1 · spec · ADR-021 accepted · CHANGELOG · CHECKLIST · GOTCHAS
 - **Notes:** Part of exit criterion 4. Windows 10 can't be checked on this machine (ADR-018); recorded as not made.
+  - Built 2026-12-20: the `backdrop` thread (`apps/zenith/src/backdrop.rs`), `zenith-platform-win::wallpaper` (`IDesktopWallpaper` + WIC, only the part behind the widget), `zenith-core::wallpaper` (placement for each style), `zenith-render::backdrop` (blur, tint, noise, cover), the picture panel in the static layer, opacity at present (`Change::Opacity`), `AppEvent::WallpaperChanged`, and the row's Background, Choose Picture… and Opacity with the note.
+  - Tests: 7 placement tests in `zenith-core::wallpaper` (every style, two monitors, span); a real crop of this desk's wallpaper; blur, Mica lighter than acrylic, fixed noise; cover fit; `a_picture_panel_is_drawn_once_and_again_only_for_a_new_picture`; the refusal of a mislabelled, damaged, oversized or too-many-pixel image was already tested in `zenith-platform-win::image` and is the same `decode` the backdrop thread calls. Gate 2026-12-20: fmt, clippy, 342 tests, deny, self-test.
+  - App, 2026-12-20, release build, this desk's wallpaper as it is (none: a black background colour): the Settings preview showed Volume transparent, Disk Space on a picture, the clock on acrylic and the calendar on Mica; `layout.toml` kept every field through the host's rewrite; no backdrop warnings in `render.log`. Over a very colourful picture Disk Space's small text is hard to read at the 45 % tint.
+  - App, 2026-12-20, with the owner's go-ahead to change the wallpaper (put back to none afterwards, settings compared): over a light picture the crops showed its colours but the panels were mid-grey under white text — fixed with a brightness ceiling on the tint (`over_a_light_wallpaper_the_panel_is_darkened_to_its_ceiling`), then every widget read well over it; switched to a dark picture while running, `WallpaperChanged` arrived and every crop was made again; a text file named `.png` as a widget's picture gave one `render` line naming the widget and the file type, and the widget a translucent panel. Gate again after the fix: 343 tests.
+  - Still to check: the row's controls clicked (and the note seen under Background), a drag with acrylic, opacity on the desktop (the widgets were under a maximised window, and the preview doesn't carry opacity), perf-smoke with every widget on acrylic. The Acrylic, fallback and opacity boxes stay open until those are seen.
 
 ### FEAT-0033 · Appearance page
 - **State:** Pending · **Spec:** docs/specs/settings-app.md §4.4 · **Milestone:** M2

@@ -44,15 +44,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MONITORINFOF_PRIMARY, MSG,
     MSLLHOOKSTRUCT, MessageBoxW, PBT_APMPOWERSTATUSCHANGE, PBT_APMRESUMEAUTOMATIC,
     PBT_POWERSETTINGCHANGE, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
-    SC_MINIMIZE, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA,
-    UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS, WM_APP, WM_CLOSE, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_MOVING, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST,
-    WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER,
-    WM_WINDOWPOSCHANGING, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    SC_MINIMIZE, SPI_SETDESKWALLPAPER, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
+    SetWindowsHookExW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+    TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS,
+    WM_APP, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVING, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCRBUTTONUP,
+    WM_NULL, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND,
+    WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, Result, w};
 
@@ -132,6 +132,9 @@ pub struct WidgetOptions {
     pub visible: bool,
     /// Its size in DIPs, if not its content's own ([`WidgetContent::resize`]).
     pub size: Option<(f32, f32)>,
+    /// How opaque the whole widget is, in percent: applied when it is
+    /// shown, so changing it draws nothing again.
+    pub opacity: u8,
 }
 
 /// One monitor: its work area (the monitor minus the taskbar and app
@@ -153,6 +156,11 @@ pub enum Change {
     Remove,
     Identify,
     Accent(Option<(u8, u8, u8)>),
+    /// Percent; the picture is shown again as it is, not drawn again.
+    Opacity(u8),
+    /// Something the content draws from changed outside it (its
+    /// background): it draws again.
+    Redraw,
 }
 
 /// The caller's name for a widget, given to [`add`] and handed back with
@@ -222,6 +230,8 @@ pub enum AppEvent {
     StartWithWindows,
     /// Windows is logging off or shutting down; the windows close next.
     EndSession,
+    /// The wallpaper, or how it is placed, changed.
+    WallpaperChanged,
 }
 
 /// Who the windows answer to; supplied by the caller. Called on the UI
@@ -403,6 +413,8 @@ struct Widget {
     visible: Cell<bool>,
     /// The press now held has moved the widget.
     dragged: Cell<bool>,
+    /// The constant alpha it is shown with, 0–255.
+    alpha: Cell<u8>,
     inner: RefCell<Inner>,
 }
 
@@ -584,6 +596,7 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
         click_through: Cell::new(options.click_through),
         visible: Cell::new(options.visible),
         dragged: Cell::new(false),
+        alpha: Cell::new(alpha_of(options.opacity)),
         inner: RefCell::new(Inner {
             content,
             surface: None,
@@ -795,6 +808,17 @@ pub fn change(key: WidgetKey, change: Change) {
             widget.inner.borrow_mut().content.set_accent(accent);
             redraw(&widget, true);
         }
+        Change::Redraw => redraw(&widget, true),
+        Change::Opacity(opacity) => {
+            widget.alpha.set(alpha_of(opacity));
+            let inner = widget.inner.borrow();
+            if let Some(surface) = &inner.surface
+                && widget.visible.get()
+                && let Err(e) = show_surface(widget.hwnd, surface, widget.alpha.get())
+            {
+                tracing::warn!(target: "render", "a widget's opacity was not applied: {e}");
+            }
+        }
     }
 }
 
@@ -882,7 +906,7 @@ fn redraw(widget: &Widget, redraw: bool) {
                 state.surface = Surface::new(frame.width, frame.height);
             }
             let shown = match &state.surface {
-                Some(surface) => present(hwnd, surface, &frame),
+                Some(surface) => present(hwnd, surface, &frame, widget.alpha.get()),
                 None => Err(windows::core::Error::new(
                     windows::Win32::Foundation::E_FAIL,
                     "the drawing surface could not be made",
@@ -918,7 +942,12 @@ fn redraw(widget: &Widget, redraw: bool) {
     }
 }
 
-fn present(hwnd: HWND, surface: &Surface, frame: &Frame<'_>) -> Result<()> {
+/// An opacity in percent as a constant alpha.
+fn alpha_of(opacity: u8) -> u8 {
+    (u32::from(opacity.clamp(10, 100)) * 255 / 100) as u8
+}
+
+fn present(hwnd: HWND, surface: &Surface, frame: &Frame<'_>, alpha: u8) -> Result<()> {
     let len = (surface.width * surface.height * 4) as usize;
     // SAFETY: the DIB section holds exactly width × height 32-bit pixels.
     let dst = unsafe { std::slice::from_raw_parts_mut(surface.bits, len) };
@@ -930,6 +959,11 @@ fn present(hwnd: HWND, surface: &Surface, frame: &Frame<'_>) -> Result<()> {
     {
         *d = [s[2], s[1], s[0], s[3]];
     }
+    show_surface(hwnd, surface, alpha)
+}
+
+/// Shows what `surface` holds, at `alpha` over all of it.
+fn show_surface(hwnd: HWND, surface: &Surface, alpha: u8) -> Result<()> {
     // SAFETY: Win32 calls on our window and DCs; no destination point, so
     // the window keeps its position and only its size follows the frame.
     unsafe {
@@ -941,7 +975,7 @@ fn present(hwnd: HWND, surface: &Surface, frame: &Frame<'_>) -> Result<()> {
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,
-            SourceConstantAlpha: 255,
+            SourceConstantAlpha: alpha,
             AlphaFormat: AC_SRC_ALPHA as u8,
         };
         let shown = UpdateLayeredWindow(
@@ -1376,6 +1410,9 @@ extern "system" fn control_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                 .then(|| unsafe { PCWSTR(lparam.0 as *const u16).to_string() }.unwrap_or_default());
             if area.as_deref() == Some("ImmersiveColorSet") {
                 appearance::flush_menu_themes();
+            }
+            if wparam.0 == SPI_SETDESKWALLPAPER.0 as usize {
+                emit_app(AppEvent::WallpaperChanged);
             }
             LRESULT(0)
         }

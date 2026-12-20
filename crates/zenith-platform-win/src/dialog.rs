@@ -1,0 +1,72 @@
+//! Windows' Open dialog, for the settings window's Choose Picture…
+//! (docs/specs/settings-app.md §4.3). It runs on a thread of its own, so
+//! the window keeps drawing while it is open, and answers through a
+//! callback.
+
+use std::path::PathBuf;
+
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    CoTaskMemFree, CoUninitialize,
+};
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+use windows::Win32::UI::Shell::{
+    FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
+};
+use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+use windows::core::{HSTRING, w};
+
+/// Opens the dialog over the window titled `owner`, filtered to the
+/// pictures Zenith decodes, and calls `answer` with the file chosen, or
+/// `None` if the user cancelled or the dialog could not open (logged).
+pub fn pick_picture(owner: String, answer: impl FnOnce(Option<PathBuf>) + Send + 'static) {
+    let spawned = std::thread::Builder::new()
+        .name("file-dialog".into())
+        .spawn(move || answer(show(&owner)));
+    if let Err(e) = spawned {
+        tracing::error!(target: "error", "the file dialog's thread could not start: {e}");
+    }
+}
+
+fn show(owner: &str) -> Option<PathBuf> {
+    // SAFETY: COM in a single-threaded apartment on this thread, which the
+    // dialog needs, left when done; the filter strings are 'static; the
+    // path Windows returns is freed once, after it is copied.
+    unsafe {
+        if let Err(e) = CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() {
+            tracing::error!(target: "error", "the file dialog could not start COM: {e}");
+            return None;
+        }
+        let chosen = (|| -> windows::core::Result<Option<PathBuf>> {
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            dialog.SetTitle(w!("Choose a Picture"))?;
+            dialog.SetFileTypes(&[
+                COMDLG_FILTERSPEC {
+                    pszName: w!("Pictures (PNG, JPEG, BMP, GIF)"),
+                    pszSpec: w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif"),
+                },
+                COMDLG_FILTERSPEC {
+                    pszName: w!("All Files"),
+                    pszSpec: w!("*.*"),
+                },
+            ])?;
+            dialog.SetOptions(dialog.GetOptions()? | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM)?;
+            let parent = FindWindowW(None, &HSTRING::from(owner)).ok();
+            // Cancel is an error here; it is no choice, not a failure.
+            if dialog.Show(parent).is_err() {
+                return Ok(None);
+            }
+            let item = dialog.GetResult()?;
+            let name = item.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let path = name.to_string().ok().map(PathBuf::from);
+            CoTaskMemFree(Some(name.0 as *const _));
+            Ok(path)
+        })();
+        CoUninitialize();
+        chosen.unwrap_or_else(|e| {
+            tracing::error!(target: "error", "the file dialog failed: {e}");
+            None
+        })
+    }
+}

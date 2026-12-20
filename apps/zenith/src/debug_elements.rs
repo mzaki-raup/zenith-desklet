@@ -353,6 +353,7 @@ impl WidgetContent for DebugElements {
                 radius: 0.0,
                 now: began,
                 animations: self.animations,
+                picture: None,
             },
             (SIZE.0 * scale).round() as u32,
             (SIZE.1 * scale).round() as u32,

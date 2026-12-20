@@ -15,6 +15,7 @@ pub mod scheduler;
 pub mod session;
 pub mod snap;
 pub mod value;
+pub mod wallpaper;
 pub mod widget;
 
 pub use data_dir::{DATA_FOLDER_NAME, DataDir, DataDirError};

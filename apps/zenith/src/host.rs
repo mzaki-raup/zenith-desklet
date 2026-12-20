@@ -3,7 +3,7 @@
 //! fed by the bus and the scheduler. What happens to a widget (a drag, its
 //! menu) is written back to `layout.toml`.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -14,16 +14,17 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use zenith_core::bus::{Bus, WidgetId};
-use zenith_core::config::{self, AppTheme, Appearance, Rgb};
+use zenith_core::config::{self, AppTheme, Appearance, Background, OPACITY, Rgb};
 use zenith_core::fonts::UserFonts;
 use zenith_core::ipc::{self, InstanceInfo, Message, Snapshot, State};
 use zenith_core::layout::{self, Placed};
 use zenith_core::scheduler::Scheduler;
 use zenith_core::session::{self, Debounce};
 use zenith_core::snap::{Rect, SnapSettings};
+use zenith_core::value::Value;
 use zenith_core::widget::{Instances, TypeId, resolve};
 use zenith_providers::audio;
-use zenith_render::{Action, Definition, Fonts, widgets};
+use zenith_render::{Action, Definition, Fonts, Theme, Token, widgets};
 
 use zenith_platform_win::appearance::{self, MenuTheme};
 use zenith_platform_win::autostart::{self, RunKey};
@@ -36,6 +37,7 @@ use zenith_platform_win::widget::{
     ZOrder,
 };
 
+use crate::backdrop::{self, Backdrops, Job, Source};
 use crate::definition_widget::DefinitionWidget;
 use crate::settings_pipe::{Inbound, SettingsPipe};
 
@@ -82,6 +84,8 @@ struct Shown {
     /// Shown now. Hide All hides without closing: `placed.visible` is
     /// what the next start does.
     visible: bool,
+    /// What its panel is made of now; its content reads it.
+    background: Rc<Cell<Background>>,
 }
 
 /// What the saver thread is asked to write.
@@ -232,6 +236,8 @@ struct HostApp {
     volume: audio::Control,
     /// The settings window's pipe, and the window when it is open.
     settings: SettingsPipe,
+    /// Makes the acrylic, Mica and picture panels.
+    backdrops: Backdrops,
     /// The window's Desktop page wants the widgets' snapshots.
     subscribed: bool,
     instances: Instances,
@@ -369,17 +375,29 @@ impl App for HostApp {
             WidgetEvent::Locked(locked) => shown.placed.locked = locked,
             WidgetEvent::ClickThrough(on) => shown.placed.click_through = on,
             WidgetEvent::ZOrder(z) => shown.placed.z_order = saved_z_order(z),
-            WidgetEvent::Moved => locate(key, &mut shown.placed, &work_areas()),
+            WidgetEvent::Moved => {
+                locate(key, &mut shown.placed, &work_areas());
+                // The crop follows once the drag or resize has ended.
+                self.request_backdrop(key);
+            }
             WidgetEvent::Duplicate => self.duplicate(key),
             WidgetEvent::Removed => {
+                // Its picture is let go.
+                self.bus.publish(vec![(
+                    backdrop::key(&shown.placed.id.to_string()),
+                    Value::Unavailable("".into()),
+                )]);
                 self.scheduler.unsubscribe(WidgetId(key));
                 self.instances.remove(WidgetId(key));
                 self.widgets.remove(&key);
             }
             // Where the Desktop page draws it, or the monitors, changed.
-            WidgetEvent::DpiChanged(_)
-            | WidgetEvent::BroughtBack { .. }
-            | WidgetEvent::TaskbarCreated => {
+            WidgetEvent::DpiChanged(_) => {
+                self.request_backdrop(key);
+                self.send_settings_state();
+                return;
+            }
+            WidgetEvent::BroughtBack { .. } | WidgetEvent::TaskbarCreated => {
                 self.send_settings_state();
                 return;
             }
@@ -418,7 +436,23 @@ impl App for HostApp {
             AppEvent::EndSession => mark_clean_exit(&self.state_file),
             // A second launch opens Settings (docs/specs/settings-app.md §3).
             AppEvent::HandedOver | AppEvent::OpenSettings => self.open_settings(),
-            AppEvent::Settings => self.heard_from_settings(),
+            AppEvent::Settings => {
+                self.heard_from_settings();
+                if self.backdrops.notes_changed.swap(false, Ordering::AcqRel) {
+                    self.send_settings_state();
+                }
+            }
+            AppEvent::WallpaperChanged => {
+                let keys: Vec<WidgetKey> = self.widgets.keys().copied().collect();
+                for key in keys {
+                    if self
+                        .background_of(key)
+                        .is_some_and(Background::is_wallpaper)
+                    {
+                        self.request_backdrop(key);
+                    }
+                }
+            }
         }
     }
 }
@@ -458,6 +492,10 @@ impl HostApp {
             at.1
         );
         let key = widget.0;
+        let background = Rc::new(Cell::new(
+            placed.background.unwrap_or(self.appearance.background),
+        ));
+        let backdrop_key = backdrop::key(&placed.id.to_string());
         #[allow(unused_mut, reason = "a debug build may show something else instead")]
         let mut content: Box<dyn WidgetContent> = Box::new(
             DefinitionWidget::new(
@@ -469,7 +507,8 @@ impl HostApp {
                 resolved.accent,
                 self.snap,
             )
-            .named(placed.id.to_string()),
+            .named(placed.id.to_string())
+            .with_background(Rc::clone(&background), backdrop_key.clone()),
         );
         #[allow(unused_mut, reason = "a debug build may ask for every provider")]
         let mut every_provider = false;
@@ -487,6 +526,7 @@ impl HostApp {
             click_through: placed.click_through,
             visible: placed.visible,
             size: placed.size,
+            opacity: placed.opacity.unwrap_or(self.appearance.opacity),
         };
         if let Err(e) = widget::add(key, content, options) {
             tracing::error!(target: "error", "the widget could not be shown: {e}");
@@ -535,14 +575,65 @@ impl HostApp {
         if !placed.visible {
             self.scheduler.set_active(widget, false);
         }
+        // Its panel picture redraws it when the backdrop thread has made one.
+        self.bus.subscribe(widget, backdrop_key, 0.0);
         self.widgets.insert(
             key,
             Shown {
                 definition,
                 visible: placed.visible,
                 placed,
+                background,
             },
         );
+        self.request_backdrop(key);
+    }
+
+    /// What the widget `key`'s panel is made of: its own choice or
+    /// `[appearance]`'s.
+    fn background_of(&self, key: WidgetKey) -> Option<Background> {
+        self.widgets.get(&key).map(|shown| shown.background.get())
+    }
+
+    /// Asks the backdrop thread for the widget `key`'s panel picture, for
+    /// where it is now; a solid or transparent panel lets the last one go.
+    fn request_backdrop(&self, key: WidgetKey) {
+        let Some(shown) = self.widgets.get(&key) else {
+            return;
+        };
+        let id = shown.placed.id.to_string();
+        let source = match shown.background.get() {
+            Background::Acrylic => Source::Wallpaper(zenith_render::backdrop::Material::Acrylic),
+            Background::Mica => Source::Wallpaper(zenith_render::backdrop::Material::Mica),
+            Background::Image => match &shown.placed.background_image {
+                Some(path) => Source::Picture(path.into()),
+                None => {
+                    self.bus.publish(vec![(
+                        backdrop::key(&id),
+                        Value::Unavailable(backdrop::NO_PICTURE.into()),
+                    )]);
+                    return;
+                }
+            },
+            Background::Solid | Background::Transparent => {
+                if self.bus.get(&backdrop::key(&id)).is_some() {
+                    self.bus
+                        .publish(vec![(backdrop::key(&id), Value::Unavailable("".into()))]);
+                }
+                return;
+            }
+        };
+        let Some(rect) = widget::rect(key) else {
+            return;
+        };
+        let panel = Theme::nova().color(Token::Bg);
+        self.backdrops.request(Job {
+            id,
+            source,
+            rect,
+            scale: widget::dpi(key).unwrap_or(96) as f32 / 96.0,
+            panel,
+        });
     }
 
     /// A copy of the widget `key` a little down and across from it, with
@@ -705,6 +796,30 @@ impl HostApp {
                 }
                 self.save_layout();
             }
+            ipc::Change::Background(background) => {
+                if let Some(shown) = self.widgets.get_mut(&key) {
+                    shown.placed.background = Some(background);
+                    shown.background.set(background);
+                }
+                self.request_backdrop(key);
+                widget::change(key, Change::Redraw);
+                self.save_layout();
+            }
+            ipc::Change::BackgroundImage(path) => {
+                if let Some(shown) = self.widgets.get_mut(&key) {
+                    shown.placed.background_image = (!path.is_empty()).then_some(path);
+                }
+                self.request_backdrop(key);
+                self.save_layout();
+            }
+            ipc::Change::Opacity(opacity) => {
+                let opacity = opacity.clamp(*OPACITY.start(), *OPACITY.end());
+                if let Some(shown) = self.widgets.get_mut(&key) {
+                    shown.placed.opacity = Some(opacity);
+                }
+                widget::change(key, Change::Opacity(opacity));
+                self.save_layout();
+            }
         }
     }
 
@@ -757,6 +872,13 @@ impl HostApp {
                 click_through: shown.placed.click_through,
                 z_order: shown.placed.z_order,
                 accent: shown.placed.accent,
+                background: shown.background.get(),
+                background_image: shown.placed.background_image.clone(),
+                background_note: match self.bus.get(&backdrop::key(&shown.placed.id.to_string())) {
+                    Some(Value::Unavailable(note)) if !note.is_empty() => Some(note.to_string()),
+                    _ => None,
+                },
+                opacity: shown.placed.opacity.unwrap_or(self.appearance.opacity),
             })
             .collect();
         let monitors = widget::monitor_info()
@@ -1040,6 +1162,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
                 .map(|elements| (Box::new(elements) as Box<dyn WidgetContent>, false)),
         };
     let (settings, goodbye) = SettingsPipe::start(data);
+    let backdrops = Backdrops::start(Arc::clone(&bus));
     let app = HostApp {
         bus,
         scheduler,
@@ -1053,6 +1176,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         state_file: state_file.clone(),
         volume: audio::Control::default(),
         settings,
+        backdrops,
         subscribed: false,
         instances: Instances::default(),
         widgets: BTreeMap::new(),

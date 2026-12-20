@@ -8,7 +8,7 @@ use eframe::egui::{
     self, Align2, Color32, CursorIcon, FontId, Pos2, Sense, StrokeKind, TextureHandle,
     TextureOptions, Vec2,
 };
-use zenith_core::config::Rgb;
+use zenith_core::config::{Background, OPACITY, Rgb};
 use zenith_core::ipc::{Change, InstanceInfo, Message, Snapshot, State};
 use zenith_core::layout::ZOrder;
 use zenith_core::snap::Rect;
@@ -18,7 +18,7 @@ use crate::place::{self, Edges};
 /// How near an edge, in screen points, a press takes that edge.
 const EDGE: f32 = 6.0;
 /// The space kept under the drawing for the selected widget's row.
-const ROW: f32 = 96.0;
+const ROW: f32 = 132.0;
 
 pub struct DesktopPage {
     /// Each built-in type's title, by type id.
@@ -50,6 +50,8 @@ pub enum Ask {
     /// Edit Widget…: the Widgets page, which selects it once it is built
     /// (FEAT-0035).
     Edit,
+    /// Choose Picture… for the widget with this id.
+    PickPicture(String),
 }
 
 impl DesktopPage {
@@ -93,7 +95,15 @@ impl DesktopPage {
 
     /// Draws the page. `state` is `None` while not connected; `seq` counts
     /// the host's `State` messages.
-    pub fn ui(&mut self, ui: &mut egui::Ui, state: Option<&State>, seq: u64, asks: &mut Vec<Ask>) {
+    /// `picking`: the Open dialog is up, so Choose Picture… waits.
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        state: Option<&State>,
+        seq: u64,
+        picking: bool,
+        asks: &mut Vec<Ask>,
+    ) {
         let Some(state) = state else {
             ui.label("Not connected to Zenith — your desktop shows here once it is.");
             return;
@@ -196,7 +206,7 @@ impl DesktopPage {
             .as_ref()
             .and_then(|id| state.instances.iter().find(|i| &i.id == id));
         match selected {
-            Some(instance) => self.row(ui, instance, asks),
+            Some(instance) => self.row(ui, instance, picking, asks),
             None => {
                 ui.weak(
                     "Select a widget to change it. Drag it to move it, or its edges to resize it.",
@@ -296,7 +306,13 @@ impl DesktopPage {
     }
 
     /// The selected widget's row (DESIGN §9).
-    fn row(&mut self, ui: &mut egui::Ui, instance: &InstanceInfo, asks: &mut Vec<Ask>) {
+    fn row(
+        &mut self,
+        ui: &mut egui::Ui,
+        instance: &InstanceInfo,
+        picking: bool,
+        asks: &mut Vec<Ask>,
+    ) {
         let change = |asks: &mut Vec<Ask>, change| {
             asks.push(Ask::Send(Message::Change {
                 id: instance.id.clone(),
@@ -376,6 +392,51 @@ impl DesktopPage {
                 self.removing = Some(instance.id.clone());
             }
         });
+        ui.horizontal(|ui| {
+            ui.set_min_height(ui.spacing().interact_size.y);
+            ui.label("Background");
+            let mut background = instance.background;
+            egui::ComboBox::from_id_salt(("background", &instance.id))
+                .selected_text(background_title(background))
+                .show_ui(ui, |ui| {
+                    for option in Background::ALL {
+                        ui.selectable_value(&mut background, option, background_title(option));
+                    }
+                });
+            if background != instance.background {
+                change(asks, Change::Background(background));
+            }
+            if instance.background == Background::Image {
+                let chosen = instance
+                    .background_image
+                    .as_deref()
+                    .map(|p| p.rsplit(['\\', '/']).next().unwrap_or(p).to_string());
+                let button = ui
+                    .add_enabled(!picking, egui::Button::new("Choose Picture…"))
+                    .on_hover_text(
+                        instance
+                            .background_image
+                            .as_deref()
+                            .unwrap_or("No picture chosen yet"),
+                    );
+                if button.clicked() {
+                    asks.push(Ask::PickPicture(instance.id.clone()));
+                }
+                if let Some(name) = chosen {
+                    ui.add(egui::Label::new(name).truncate());
+                }
+            }
+            ui.separator();
+            ui.label("Opacity");
+            let mut opacity = instance.opacity;
+            let slider = ui.add(egui::Slider::new(&mut opacity, OPACITY).suffix(" %"));
+            if slider.changed() && opacity != instance.opacity {
+                change(asks, Change::Opacity(opacity));
+            }
+        });
+        if let Some(note) = &instance.background_note {
+            ui.colored_label(ui.visuals().warn_fg_color, note);
+        }
     }
 
     /// Asks before Remove; No is the default, as in the widget's menu.
@@ -424,6 +485,16 @@ impl DesktopPage {
             None if modal.should_close() => self.removing = None,
             None => {}
         }
+    }
+}
+
+fn background_title(background: Background) -> &'static str {
+    match background {
+        Background::Solid => "Solid",
+        Background::Transparent => "Transparent",
+        Background::Image => "Picture",
+        Background::Acrylic => "Acrylic",
+        Background::Mica => "Mica",
     }
 }
 

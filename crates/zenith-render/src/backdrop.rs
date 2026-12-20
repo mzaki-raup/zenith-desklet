@@ -1,0 +1,324 @@
+//! The pictures a widget's panel can be made of (docs/specs/settings-app.md
+//! §4.3, ADR-021): the wallpaper behind it as acrylic or Mica, and a
+//! picture the user chose. Each is made once, off the UI thread, at the
+//! widget's size in pixels, and drawn as the panel by
+//! [`crate::Frame::picture`] into the cached static layer — never per frame.
+
+use tiny_skia::{
+    Color, FilterQuality, Paint, Pattern, Pixmap, PixmapRef, Rect, SpreadMode, Transform,
+};
+use zenith_core::value::ImageRef;
+
+/// A material made from the wallpaper.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Material {
+    /// Blurred, tinted with the panel colour, with a fine noise.
+    Acrylic,
+    /// Blurred more and tinted more lightly, without noise (ADR-021).
+    Mica,
+}
+
+impl Material {
+    /// The blur radius in DIPs.
+    fn blur(self) -> f32 {
+        match self {
+            Self::Acrylic => 14.0,
+            Self::Mica => 28.0,
+        }
+    }
+
+    /// How much of the panel colour is laid over the blur, at least.
+    fn tint(self) -> f32 {
+        match self {
+            Self::Acrylic => 0.62,
+            Self::Mica => 0.42,
+        }
+    }
+
+    /// The brightest the panel may be on average (luma, 0–255): over a
+    /// light wallpaper the tint grows until it is this dark, so light text
+    /// stays readable. Mica may be a little lighter.
+    fn ceiling(self) -> f32 {
+        match self {
+            Self::Acrylic => 48.0,
+            Self::Mica => 60.0,
+        }
+    }
+}
+
+/// How much of the panel colour is laid over a user's picture, at least,
+/// and the brightest it may be on average, as for the materials.
+const PICTURE_TINT: f32 = 0.5;
+const PICTURE_CEILING: f32 = 48.0;
+
+/// Turns `rgba`, the wallpaper behind a `width` × `height` widget
+/// (premultiplied, four bytes a pixel), into `material` at `scale`, tinted
+/// with `panel`. The result is opaque.
+pub fn material(
+    rgba: &mut [u8],
+    width: u32,
+    height: u32,
+    scale: f32,
+    panel: Color,
+    material: Material,
+) {
+    let (w, h) = (width as usize, height as usize);
+    if rgba.len() != w * h * 4 || w == 0 || h == 0 {
+        return;
+    }
+    let radius = ((material.blur() * scale).round() as usize)
+        .min(w.min(h) / 2)
+        .max(1);
+    blur(rgba, w, h, radius);
+    let amount = darkening(rgba, panel, material.tint(), material.ceiling());
+    tint(rgba, panel, amount);
+    if material == Material::Acrylic {
+        noise(rgba, w);
+    }
+}
+
+/// `picture` cut to cover a `width` × `height` widget, centred, and tinted
+/// with `panel`. `None` if either size is zero.
+pub fn cover(picture: &ImageRef, width: u32, height: u32, panel: Color) -> Option<Vec<u8>> {
+    let mut out = Pixmap::new(width, height)?;
+    let source = PixmapRef::from_bytes(picture.rgba(), picture.width(), picture.height())?;
+    let (iw, ih) = (picture.width() as f32, picture.height() as f32);
+    let s = (width as f32 / iw).max(height as f32 / ih);
+    let dx = (width as f32 - iw * s) / 2.0;
+    let dy = (height as f32 - ih * s) / 2.0;
+    let paint = Paint {
+        shader: Pattern::new(
+            source,
+            SpreadMode::Pad,
+            FilterQuality::Bicubic,
+            1.0,
+            Transform::from_row(s, 0.0, 0.0, s, dx, dy),
+        ),
+        anti_alias: false,
+        ..Paint::default()
+    };
+    out.fill_rect(
+        Rect::from_xywh(0.0, 0.0, width as f32, height as f32)?,
+        &paint,
+        Transform::identity(),
+        None,
+    );
+    let mut rgba = out.take();
+    // A picture with see-through parts gets the panel behind them.
+    let behind = [0, 1, 2].map(|c| (panel_channel(panel, c) * 255.0) as u32);
+    for p in rgba.as_chunks_mut::<4>().0 {
+        let under = 255 - u32::from(p[3]);
+        for (channel, behind) in p[..3].iter_mut().zip(behind) {
+            *channel = (u32::from(*channel) + behind * under / 255).min(255) as u8;
+        }
+        p[3] = 255;
+    }
+    let amount = darkening(&rgba, panel, PICTURE_TINT, PICTURE_CEILING);
+    tint(&mut rgba, panel, amount);
+    Some(rgba)
+}
+
+fn panel_channel(panel: Color, c: usize) -> f32 {
+    match c {
+        0 => panel.red(),
+        1 => panel.green(),
+        _ => panel.blue(),
+    }
+}
+
+/// How much of `panel` to lay over `rgba`: `least`, or more if that leaves
+/// its average brightness above `ceiling` (Windows' acrylic has a
+/// luminosity layer for the same reason).
+fn darkening(rgba: &[u8], panel: Color, least: f32, ceiling: f32) -> f32 {
+    let luma = |r: f32, g: f32, b: f32| 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let pixels = rgba.as_chunks::<4>().0;
+    if pixels.is_empty() {
+        return least;
+    }
+    let mean = pixels
+        .iter()
+        .map(|p| luma(f32::from(p[0]), f32::from(p[1]), f32::from(p[2])))
+        .sum::<f32>()
+        / pixels.len() as f32;
+    let under = luma(panel.red(), panel.green(), panel.blue()) * 255.0;
+    if mean <= ceiling || mean <= under {
+        return least;
+    }
+    // mean × (1 − t) + under × t = ceiling
+    let needed = (mean - ceiling) / (mean - under);
+    needed.clamp(least, 0.95)
+}
+
+/// Lays `amount` of `panel`'s colour over every pixel, and makes it opaque.
+fn tint(rgba: &mut [u8], panel: Color, amount: f32) {
+    let keep = 1.0 - amount;
+    let over = [0, 1, 2].map(|c| panel_channel(panel, c) * 255.0 * amount);
+    for p in rgba.as_chunks_mut::<4>().0 {
+        for c in 0..3 {
+            p[c] = (f32::from(p[c]) * keep + over[c]).round().clamp(0.0, 255.0) as u8;
+        }
+        p[3] = 255;
+    }
+}
+
+/// A fine, fixed grain of ±2 levels, the same for the same pixel every
+/// time, so a rebuilt acrylic doesn't shimmer.
+fn noise(rgba: &mut [u8], width: usize) {
+    for (i, p) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = ((i % width) as u32, (i / width) as u32);
+        let mut n = x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(2_246_822_519);
+        n ^= n >> 15;
+        n = n.wrapping_mul(739_982_445);
+        n ^= n >> 12;
+        let d = (n % 5) as i16 - 2;
+        for c in &mut p[..3] {
+            *c = (i16::from(*c) + d).clamp(0, 255) as u8;
+        }
+    }
+}
+
+/// Three box passes each way, which is close to a Gaussian blur.
+fn blur(rgba: &mut [u8], w: usize, h: usize, radius: usize) {
+    let mut tmp = vec![0u8; rgba.len()];
+    for _ in 0..3 {
+        box_pass(rgba, &mut tmp, w, h, radius, true);
+        box_pass(&tmp, rgba, w, h, radius, false);
+    }
+}
+
+/// One box pass along rows (`horizontal`) or columns, the edge pixels
+/// repeated past the ends.
+fn box_pass(src: &[u8], dst: &mut [u8], w: usize, h: usize, r: usize, horizontal: bool) {
+    let (lines, len) = if horizontal { (h, w) } else { (w, h) };
+    let at = |line: usize, i: usize| {
+        if horizontal {
+            (line * w + i) * 4
+        } else {
+            (i * w + line) * 4
+        }
+    };
+    let span = (2 * r + 1) as u32;
+    for line in 0..lines {
+        for c in 0..4 {
+            let mut sum: u32 = (0..=2 * r)
+                .map(|k| u32::from(src[at(line, k.saturating_sub(r).min(len - 1)) + c]))
+                .sum();
+            for i in 0..len {
+                dst[at(line, i) + c] = (sum / span) as u8;
+                let out = i.saturating_sub(r);
+                let inn = (i + r + 1).min(len - 1);
+                sum = sum + u32::from(src[at(line, inn) + c]) - u32::from(src[at(line, out) + c]);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    fn panel() -> Color {
+        Color::from_rgba8(10, 14, 24, 255)
+    }
+
+    /// Black and white stripes 8 pixels wide.
+    fn stripes(w: u32, h: u32) -> Vec<u8> {
+        let mut px = Vec::with_capacity((w * h * 4) as usize);
+        for _ in 0..h {
+            for x in 0..w {
+                let v = if (x / 8) % 2 == 0 { 255 } else { 0 };
+                px.extend_from_slice(&[v, v, v, 255]);
+            }
+        }
+        px
+    }
+
+    /// The range of red in the middle third of the first row, away from
+    /// the edges, where the blur repeats the edge pixel.
+    fn spread(px: &[u8], width: usize) -> u8 {
+        let row = &px.as_chunks::<4>().0[width / 3..2 * width / 3];
+        let reds = row.iter().map(|p| p[0]);
+        reds.clone().max().unwrap_or(0) - reds.min().unwrap_or(0)
+    }
+
+    fn mean(px: &[u8]) -> f32 {
+        let (all, _) = px.as_chunks::<4>();
+        all.iter().map(|p| f32::from(p[0])).sum::<f32>() / all.len() as f32
+    }
+
+    #[test]
+    fn the_materials_blur_the_wallpaper_and_mica_is_softer_and_lighter() {
+        let (w, h) = (320, 48);
+        let mut acrylic = stripes(w, h);
+        material(&mut acrylic, w, h, 1.0, panel(), Material::Acrylic);
+        let mut mica = stripes(w, h);
+        material(&mut mica, w, h, 1.0, panel(), Material::Mica);
+        // Stripes 255 apart before; a few levels after.
+        let (a, m) = (spread(&acrylic, w as usize), spread(&mica, w as usize));
+        assert!(a < 12, "{a}");
+        assert!(m <= a, "{m} > {a}");
+        // The panel is dark: the lighter tint leaves Mica brighter.
+        assert!(mean(&mica) > mean(&acrylic) + 10.0);
+        assert!(acrylic.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+        // Made twice, the same: the noise is fixed, not random.
+        let mut again = stripes(w, h);
+        material(&mut again, w, h, 1.0, panel(), Material::Acrylic);
+        assert_eq!(again, acrylic);
+    }
+
+    #[test]
+    fn over_a_light_wallpaper_the_panel_is_darkened_to_its_ceiling() {
+        let luma = |px: &[u8]| {
+            let all = px.as_chunks::<4>().0;
+            all.iter()
+                .map(|p| {
+                    0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])
+                })
+                .sum::<f32>()
+                / all.len() as f32
+        };
+        let (w, h) = (64, 32);
+        let white = || vec![240u8; (w * h * 4) as usize];
+        for (kind, ceiling) in [(Material::Acrylic, 48.0), (Material::Mica, 60.0)] {
+            let mut px = white();
+            material(&mut px, w, h, 1.0, panel(), kind);
+            let l = luma(&px);
+            assert!(l <= ceiling + 3.0, "{kind:?}: {l}");
+        }
+        // A dark wallpaper keeps the lighter tint: Mica stays the lighter.
+        let dark = |kind| {
+            let mut px: Vec<u8> = (0..w * h).flat_map(|_| [40, 40, 60, 255]).collect();
+            material(&mut px, w, h, 1.0, panel(), kind);
+            luma(&px)
+        };
+        assert!(dark(Material::Mica) > dark(Material::Acrylic));
+    }
+
+    #[test]
+    fn a_picture_covers_the_widget_centred_and_tinted() {
+        // A 4 × 2 picture, left half red and right half blue, onto a
+        // square: the middle is kept, so both colours remain.
+        let mut px = Vec::new();
+        for _ in 0..2 {
+            for x in 0..4 {
+                px.extend_from_slice(if x < 2 {
+                    &[255, 0, 0, 255]
+                } else {
+                    &[0, 0, 255, 255]
+                });
+            }
+        }
+        let picture = ImageRef::new(4, 2, Arc::from(px)).unwrap();
+        let out = cover(&picture, 20, 20, panel()).unwrap();
+        assert_eq!(out.len(), 20 * 20 * 4);
+        let left = &out[(10 * 20 + 1) * 4..(10 * 20 + 2) * 4];
+        let right = &out[(10 * 20 + 18) * 4..(10 * 20 + 19) * 4];
+        assert!(left[0] > 100 && left[2] < 60, "{left:?}");
+        assert!(right[2] > 100 && right[0] < 60, "{right:?}");
+        // Tinted: not the picture's full red.
+        assert!(left[0] < 200);
+        assert!(cover(&picture, 0, 20, panel()).is_none());
+    }
+}

@@ -75,6 +75,57 @@ impl AppTheme {
     }
 }
 
+/// How a widget's panel is drawn (DESIGN §5.1, docs/specs/settings-app.md
+/// §4.3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Background {
+    /// The `bg` token's panel.
+    #[default]
+    Solid,
+    /// No panel.
+    Transparent,
+    /// A picture the user chose.
+    Image,
+    /// The wallpaper behind it, blurred and tinted, with a fine noise.
+    Acrylic,
+    /// The wallpaper behind it, blurred more and tinted more lightly.
+    Mica,
+}
+
+impl Background {
+    pub const ALL: [Self; 5] = [
+        Self::Solid,
+        Self::Transparent,
+        Self::Image,
+        Self::Acrylic,
+        Self::Mica,
+    ];
+
+    /// The value written to the files.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Solid => "solid",
+            Self::Transparent => "transparent",
+            Self::Image => "image",
+            Self::Acrylic => "acrylic",
+            Self::Mica => "mica",
+        }
+    }
+
+    /// Reads what [`Background::as_str`] writes.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.as_str() == text)
+    }
+
+    /// Drawn from the wallpaper behind the widget.
+    pub fn is_wallpaper(self) -> bool {
+        matches!(self, Self::Acrylic | Self::Mica)
+    }
+}
+
+/// The opacities a widget may have, in percent.
+pub const OPACITY: RangeInclusive<u8> = 10..=100;
+
 /// `[appearance]`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Appearance {
@@ -84,16 +135,23 @@ pub struct Appearance {
     pub theme: AppTheme,
     /// Off, and meters jump to their values instead of moving there.
     pub animations: bool,
+    /// Each widget's background unless it has its own.
+    pub background: Background,
+    /// Each widget's opacity in percent ([`OPACITY`]) unless it has its own.
+    pub opacity: u8,
 }
 
 impl Default for Appearance {
-    /// Zenith Nova's cyan, fixed, the dark app theme, and animations on.
+    /// Zenith Nova's cyan, fixed, the dark app theme, animations on, and a
+    /// solid, opaque panel.
     fn default() -> Self {
         Self {
             accent_mode: AccentMode::Fixed,
             accent: Rgb(0x00, 0xE5, 0xFF),
             theme: AppTheme::Dark,
             animations: true,
+            background: Background::Solid,
+            opacity: 100,
         }
     }
 }
@@ -613,10 +671,39 @@ fn read_appearance(
             None => warn(item, "animations is not true or false; using true".into()),
         }
     }
+    if let Some(item) = table.get("background") {
+        match item.as_str().and_then(Background::parse) {
+            Some(background) => appearance.background = background,
+            None => warn(
+                item,
+                "background is not solid, transparent, image, acrylic or mica; using solid".into(),
+            ),
+        }
+    }
+    if let Some(item) = table.get("opacity") {
+        match item
+            .as_integer()
+            .and_then(|n| u8::try_from(n).ok())
+            .filter(|n| OPACITY.contains(n))
+        {
+            Some(n) => appearance.opacity = n,
+            None => warn(
+                item,
+                "opacity is not a percentage from 10 to 100; using 100".into(),
+            ),
+        }
+    }
     warn_unknown(
         table,
         "appearance",
-        &["accent_mode", "accent", "theme", "animations"],
+        &[
+            "accent_mode",
+            "accent",
+            "theme",
+            "animations",
+            "background",
+            "opacity",
+        ],
         file,
         text,
         warnings,
@@ -825,6 +912,8 @@ mod tests {
                 accent: Rgb(0x00, 0xE5, 0xFF),
                 theme: AppTheme::Dark,
                 animations: true,
+                background: Background::Solid,
+                opacity: 100,
             }
         );
         assert!(loaded.warnings.is_empty());
@@ -1001,7 +1090,7 @@ pause_fullscreen = true
     fn appearance_is_read() {
         let loaded = load_text(
             "read",
-            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\ntheme = \"system\"\nanimations = false\n",
+            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\ntheme = \"system\"\nanimations = false\nbackground = \"mica\"\nopacity = 80\n",
         )
         .unwrap();
         assert_eq!(
@@ -1011,6 +1100,8 @@ pause_fullscreen = true
                 accent: Rgb(0xFF, 0xB0, 0x20),
                 theme: AppTheme::System,
                 animations: false,
+                background: Background::Mica,
+                opacity: 80,
             }
         );
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
@@ -1020,11 +1111,13 @@ pause_fullscreen = true
     fn a_value_that_cannot_be_used_is_its_default_and_a_warning_with_its_line() {
         let loaded = load_text(
             "bad-values",
-            "# mine\n[appearance]\naccent_mode = \"gradient\"\naccent = \"cyan\"\ntheme = 3\nanimations = \"no\"\n",
+            "# mine\n[appearance]\naccent_mode = \"gradient\"\naccent = \"cyan\"\ntheme = 3\nanimations = \"no\"\nbackground = \"glass\"\nopacity = 5\n",
         )
         .unwrap();
         assert_eq!(loaded.appearance, Appearance::default());
-        assert_eq!(loaded.warnings.len(), 4, "{:?}", loaded.warnings);
+        assert_eq!(loaded.warnings.len(), 6, "{:?}", loaded.warnings);
+        assert!(loaded.warnings[4].starts_with("config.toml, line 7: [appearance] background"));
+        assert!(loaded.warnings[5].starts_with("config.toml, line 8: [appearance] opacity"));
         assert!(loaded.warnings[0].starts_with("config.toml, line 3: [appearance] accent_mode"));
         assert!(loaded.warnings[1].starts_with("config.toml, line 4: [appearance] accent"));
         assert!(loaded.warnings[2].starts_with("config.toml, line 5: [appearance] theme"));

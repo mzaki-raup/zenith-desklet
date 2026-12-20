@@ -5,6 +5,7 @@
 pub mod appearance;
 pub mod autostart;
 pub mod console;
+pub mod dialog;
 pub mod fonts;
 pub mod heartbeat;
 pub mod image;
@@ -14,4 +15,5 @@ pub mod metrics;
 pub mod process;
 pub mod system;
 pub mod tray;
+pub mod wallpaper;
 pub mod widget;

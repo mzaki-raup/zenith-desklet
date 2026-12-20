@@ -74,7 +74,7 @@ Last updated: 2026-12-20
 |---|---|---|
 | Settings process and IPC | In-Progress | FEAT-0030 |
 | Desktop preview page | In-Progress | FEAT-0031 |
-| Widget backgrounds | Pending | FEAT-0032 (added by the owner, 2026-12-20) |
+| Widget backgrounds | In-Progress | FEAT-0032 (added by the owner, 2026-12-20) — the five modes, opacity and the Desktop row built; seen in the running app (2026-12-20) over a plain black background, a light picture and a dark picture (set with the owner's go-ahead and put back): Transparent, Picture, Acrylic and Mica in the Settings preview, the crops following a wallpaper change while running, a mislabelled picture refused with one `render` line, and `layout.toml` keeping the fields. The row's controls clicked, a drag with acrylic, opacity on the desktop, perf-smoke and Windows 10 not yet made |
 | Appearance page and font pickers | Pending | FEAT-0033, FEAT-0034 |
 | Widgets gallery and instances | Pending | FEAT-0035 |
 | Startup & Recovery page | Pending | FEAT-0036 |

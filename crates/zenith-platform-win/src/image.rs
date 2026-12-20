@@ -126,12 +126,12 @@ fn is_image(bytes: &[u8]) -> bool {
 }
 
 /// COM on this thread, for as long as it lives.
-struct Com {
+pub(crate) struct Com {
     leave: bool,
 }
 
 impl Com {
-    fn enter() -> Result<Self, ImageError> {
+    pub(crate) fn enter() -> Result<Self, ImageError> {
         // SAFETY: balanced by CoUninitialize in `drop` when it succeeded.
         let entered = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         if entered == RPC_E_CHANGED_MODE {

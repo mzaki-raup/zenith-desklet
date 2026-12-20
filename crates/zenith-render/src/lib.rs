@@ -2,6 +2,7 @@
 //! buffers (DESIGN §2, §13). No Windows dependencies: the platform layer
 //! presents what this crate draws.
 
+pub mod backdrop;
 mod element;
 mod frame_clock;
 pub mod text;

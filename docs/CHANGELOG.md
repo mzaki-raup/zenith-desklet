@@ -10,6 +10,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Widget backgrounds: Solid, Transparent, Picture, Acrylic and Mica, per widget from the Desktop page's row or in `layout.toml` (`background`, `background_image`, `opacity`), with defaults in `config.toml`'s `[appearance]`; Acrylic and Mica are the wallpaper behind the widget as Windows places it (fill, fit, stretch, tile, centre, span or a plain colour), blurred and tinted (darker over a light wallpaper, so text stays readable), made again when a move or resize ends, at a DPI change and when the wallpaper changes; a picture is chosen with Windows' Open dialog and fitted to cover the widget (FEAT-0032, ADR-021)
+- Widget opacity, 10–100 %, applied as the widget is shown so changing it draws nothing again (FEAT-0032)
+- When a widget's acrylic, Mica or picture can't be made it shows a translucent panel, logs why in `render.log`, and Settings says so under its Background (FEAT-0032)
 - The Settings window's Desktop page: your monitors in miniature with every widget as it looks now; drag a widget to move the real one, across monitors too, or its edges and corners to resize it, width and height apart; the selected widget's row with its size, Lock, Click-Through, Z-Order, its own accent, Identify (its accent frame flashes three times on the desktop), Edit Widget…, Duplicate and Remove (FEAT-0031)
 - Every built-in widget has a minimum size and lays itself out again at any size above it; the size in `layout.toml` is now used when Zenith starts (FEAT-0031)
 - Widget pictures reach the Desktop page only while it is open and the window isn't minimised, at most 10 a second per widget (FEAT-0031)

@@ -180,6 +180,7 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
                         radius: definition.radius,
                         now: Duration::ZERO,
                         animations: false,
+                        picture: None,
                     },
                     width as u32,
                     height as u32,
