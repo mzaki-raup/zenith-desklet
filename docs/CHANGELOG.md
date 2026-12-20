@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- M2 planned: the settings app spec (`docs/specs/settings-app.md`), M2's eight exit criteria in the roadmap, widget backgrounds added to M2, and items FEAT-0030 to FEAT-0037 under task version v0.0.3
 - The animation log (`animation.log`), off by default: each widget's frame clock starting and stopping, with frames, slow frames and draw times, and each frame at `debug` (FEAT-0029)
 - Fixed: the levels in `config.toml`'s `[logging]` were read but never used; they now apply when Zenith starts, with `level` for every category not named (the animation log only by name) (FEAT-0029)
 - Frame clock lines move from `perf.log` to `animation.log` (FEAT-0029)

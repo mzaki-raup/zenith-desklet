@@ -57,6 +57,20 @@
 - [ ] Widgets gallery: add (always a new instance), duplicate, rename, remove; per-instance settings panel.
 - [ ] Startup & Recovery page: autostart, restore session, auto-restart, crash history.
 - [ ] **Logs page**: live viewer with category, level, widget and text filters; per-category levels; Export logs (redacted).
+- [ ] Widget backgrounds: solid, transparent, image, acrylic and Mica (added by the owner, 2026-12-20).
+
+The spec is [specs/settings-app.md](specs/settings-app.md).
+
+**Exit criteria** (confirmed by the owner, 2026-12-20), each on a release build with `--data-dir ./tmp-data`:
+
+1. `--settings` opens from the tray and from a double-click on the exe while the host runs; a second request focuses the open window. Settings stays < 120 MB while open, and no settings process is left after closing it. The host still meets M1's idle budget with settings closed.
+2. IPC: the pipe is local and this user's only; a malformed message is rejected and logged, never crashing the host. If the host is killed while settings is open, settings shows "disconnected" and reconnects after the supervisor restarts the host.
+3. Desktop page: the preview shows every monitor and every visible widget from the host's snapshots; a drag or resize in the preview moves the real widget and is saved within 1 s; Identify flashes it; `.claude/rules/ui.md` item 7 (preview equals the real thing) passes for every built-in widget.
+4. Appearance and fonts: a change to the accent (fixed or follow Windows), background mode, opacity or a role's font applies live and survives a restart; the installed-font list is built on a worker thread, so the window never stalls; settings follows Dark, Light and System.
+5. Widgets: Add, Duplicate, Rename and Remove (with confirmation) each show live and are saved; each built-in widget has its own settings panel; the Volume beep can be switched off.
+6. Startup & Recovery: Start with Windows writes and removes the Run value as the tray does, and "Disabled by Windows" is shown; restore session and auto-restart are saved; crash history lists `crash/` and opens a report.
+7. Logs: the live view filters by category, level, widget and text; a level change applies to the running host without a restart; Export logs writes a redacted zip inside the data folder.
+8. `--self-test` covers the IPC messages without opening a window, and the gate is green on both forges.
 
 ### M3 — Skin format, scripting, import/export, dock (≈ 4–6 weeks)
 - [ ] TOML skin and widget schema with validation and helpful errors.
@@ -109,7 +123,7 @@ Get **one** value flowing end to end (CPU % shown as text) before adding any mor
 
 ## Open questions
 
-All are answered (1–11 on 2026-12-13, 12–16 on 2026-12-16). Each answer is recorded in the document
+All are answered (1–11 on 2026-12-13, 12–16 on 2026-12-16, 17 on 2026-12-20). Each answer is recorded in the document
 it changes; nothing here is waiting on the owner.
 
 1. ~~**SitDeck.**~~ Answered: every widget is a live, multi-source, interactive card ([PROPOSAL §8](PROPOSAL.md#8-inspiration-notes), [DESIGN §7](DESIGN.md#7-widget-catalogue)). No SitDeck widget, layout or style is copied.
@@ -128,3 +142,4 @@ it changes; nothing here is waiting on the owner.
 14. ~~**M1 widget extras.**~~ Answered 2026-12-16: Volume's scroll-to-change and click-to-mute are in M1; the analog clock face moves to M3, the Hijri date on Calendar to M4 and `.ics` events to M5.
 15. ~~**Perf-smoke in CI.**~~ Answered 2026-12-16: probe first whether CI can present a window on both forges, then run perf-smoke windowed in CI or headless there with the windowed run a local gate step (FEAT-0015).
 16. ~~**App theme.**~~ Answered 2026-12-16: Dark / Light / System, dark by default, chosen from a Theme submenu in the tray from M1 (Settings → Appearance in M2). It themes Zenith's own menus now and the settings window in M2; widgets keep the dark Zenith Nova palette. Built with FEAT-0018.
+17. ~~**M2 scope and exit criteria.**~~ Answered 2026-12-20: the eight criteria under M2; image, acrylic and Mica widget backgrounds are built in M2; resizing a widget sets its width and height separately and the widget reflows; the Logs page tails the log files; the settings pages of later milestones are listed with a note saying when they come ([specs/settings-app.md](specs/settings-app.md)).

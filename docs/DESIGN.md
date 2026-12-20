@@ -900,6 +900,8 @@ It's started from the tray or with a double-click on the exe while the host is a
 | **Updates** | Current version, channel, "Check now", release notes, "Install and restart". |
 | **About** | Versions, licences (third-party notices), log folder, perf stats (RAM/CPU of the host, per-provider timings). |
 
+**M2's spec** is [specs/settings-app.md](specs/settings-app.md): the pipe and its messages, the pages M2 builds (Desktop, Widgets, Appearance with the font pickers, Startup & Recovery, Logs), the widget background modes, and what the other pages show until their milestone.
+
 ---
 
 ## 10. Updater

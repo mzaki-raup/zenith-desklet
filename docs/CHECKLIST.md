@@ -68,16 +68,17 @@ Last updated: 2026-12-20
 | Perf-smoke tool in CI | In-Progress | FEAT-0015 Completed — `scripts/perf-smoke.ps1` runs windowed in CI on both forges (2026-12-16); the fixed six-widget layout joins with FEAT-0025; the supervisor measured on its own against 3 MB with FEAT-0028 (1.76 MB, 2026-12-19) |
 
 ## M2 — Settings app
-> **Exit criteria:** to be confirmed when M2 starts.
+> **Exit criteria:** the eight in [ROADMAP.md](ROADMAP.md#m2--settings-app--3-weeks), confirmed by the owner on 2026-12-20. Started 2026-12-20 on `feat/m2-settings-app`, branched from M1's branch while M1 waits on GitHub CI; items FEAT-0030 to FEAT-0037 under task version v0.0.3; spec [specs/settings-app.md](specs/settings-app.md).
 
 | Item | State | Notes |
 |---|---|---|
-| Settings process and IPC | Pending | |
-| Desktop preview page | Pending | |
-| Appearance page and font pickers | Pending | |
-| Widgets gallery and instances | Pending | |
-| Startup & Recovery page | Pending | |
-| Logs page | Pending | |
+| Settings process and IPC | Pending | FEAT-0030 |
+| Desktop preview page | Pending | FEAT-0031 |
+| Widget backgrounds | Pending | FEAT-0032 (added by the owner, 2026-12-20) |
+| Appearance page and font pickers | Pending | FEAT-0033, FEAT-0034 |
+| Widgets gallery and instances | Pending | FEAT-0035 |
+| Startup & Recovery page | Pending | FEAT-0036 |
+| Logs page | Pending | FEAT-0037 |
 
 ## M3 — Skin format, scripting, import/export, dock
 > **Exit criteria:** to be confirmed when M3 starts.

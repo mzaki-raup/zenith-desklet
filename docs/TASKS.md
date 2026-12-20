@@ -124,8 +124,8 @@ Refs: FEAT-0005
 ### Latest Vacant/Free Task
 
 ```
-Version : v0.0.1
-Features : FEAT-0030
+Version : v0.0.3
+Features : FEAT-0038
 Bugs : BUG-0001
 Change Request : CR-0002
 ```
@@ -669,6 +669,130 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - Owner, 2026-12-19: levels apply when `config.toml` is read at start; no file watching. A change needs a restart until Settings (M2).
   - `level` in `config.toml` became optional: unwritten, every category keeps its DESIGN default, rather than all becoming `info`.
   - 2026-12-20, `tmp-data`: with `ZENITH_DEBUG_FAULT=error:4:cpu` (debug build), `provider.log` showed cpu faulted 1, 2 and 3 in a row with its 5 s, 30 s and 2 min retries; with the defaults no `animation.log` appeared. With `animation = "debug"` (release build, 15 s) it had 33 starts, 31 stops and 724 frame lines, each naming its widget (system monitor, disk space...), slowest draw 0.40 ms, none slower than a frame. `fetch` gave one `config` line, and `config.toml` was restored after.
+
+## v0.0.3 — In-Progress
+
+Milestone M2 — the settings app
+([ROADMAP.md](ROADMAP.md#m2--settings-app--3-weeks)); spec
+[specs/settings-app.md](specs/settings-app.md). Filed 2026-12-20 with the
+owner's answers: the eight exit criteria, the branch taken from M1's while M1
+waits on GitHub CI, widget backgrounds in M2, free width-and-height resize,
+the Logs page tailing the files, and later pages listed with a note.
+Branch for every item: `feat/m2-settings-app`.
+
+### FEAT-0030 · The settings process, its window and the pipe
+- **State:** Pending · **Spec:** docs/specs/settings-app.md §3, §4.1, §6 · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- [ ] ADR-009 accepted with what was measured: `eframe`/`egui` with `default-features = false`, the backend, the binary-size and RAM cost, and `cargo deny` clean
+- [ ] New ADR for the pipe: the name per session and data folder, `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS`, the server-image check, the framing, TOML messages
+- [ ] `zenith-settings` crate: the window, the nine-page sidebar (five built here and later, four with their "coming later" note), the status line, Dark / Light / System, the Settings font role
+- [ ] `zenith-core::ipc`: the messages and frames, with limits; `zenith-platform-win::ipc`: server and client
+- [ ] Host: the `settings-ipc` thread, a bounded channel into the UI thread, `Hello`/`Welcome`/`State`/`Refused`/`Focus`; the Settings tray item, the tray icon's double-click, a second launch opening settings, the widget menu's Edit in Settings
+- [ ] Settings: connect, reconnect every second, controls disabled while not connected, a version mismatch named
+- [ ] `--self-test` round-trips every message through the encoder and a real local pipe, without a window
+- [ ] Test: framing limits (over-size, unknown kind, bad TOML close the connection); a second client refused; the client refuses a server that is not this exe; reconnect after the server goes away
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data`, release build — Settings from the tray, from a double-click on the tray icon and from a second launch; a second request focuses it; Dark, Light and System; kill the host while it is open and watch "Not connected" then reconnect; Task Manager: settings under 120 MB, none left after closing, host idle unchanged (perf-smoke)
+- [ ] Docs: DESIGN §3, §9 · spec · ADRs · README · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Exit criteria 1, 2 and 8. The settings window's light palette is proposed here and reviewed by the owner on screen (FEAT-0018's note).
+
+### FEAT-0031 · Desktop page: the live preview, drag, resize and identify
+- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.2 · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- **Depends on:** FEAT-0030
+- [ ] Monitors drawn to scale as Windows arranges them, each with its number and scale
+- [ ] Snapshots: sent only while subscribed, at most 10 a second per widget, newest only; none while the page is closed or the window minimised
+- [ ] Drag moves the real widget (across monitors too); the end is saved as monitor + percentage
+- [ ] Resize by edge and corner, width and height apart; each built-in definition has a minimum size and reflows (zenith-render); the host honours `size`
+- [ ] The selected widget's row: size, Lock, Click-Through, Z-Order, Background, Opacity, Accent, Identify (three accent flashes), Edit widget…, Duplicate, Remove (asks)
+- [ ] Test: snapshot coalescing; percent placement round trip across monitors; each built-in widget laid out at its minimum, its default and twice its default without overlap
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — drag and resize each built-in widget in the preview and watch the desktop; `layout.toml` written within 1 s; Identify; ui.md item 7 for every built-in widget; 150 % and 200 %, a second monitor if there is one; idle CPU with the page closed
+- [ ] Docs: DESIGN §4.5, §9 · spec · widgets.md · elements.md · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Exit criterion 3. Resize is free width and height with reflow (owner, 2026-12-20).
+
+### FEAT-0032 · Widget backgrounds: solid, transparent, image, acrylic and Mica
+- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.3; docs/DESIGN.md §5.1; ADR-021 · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- **Source:** owner, 2026-12-20
+- [ ] `background`, `background_image` and `opacity` per instance in `layout.toml`, with defaults in `[appearance]`
+- [ ] Image: magic-byte check, size and pixel limits, decoded on a worker thread, `cover` fit
+- [ ] Acrylic and Mica: the wallpaper crop behind the widget as Windows shows it (fill, fit, stretch, tile, centre, span; a solid colour), blurred and tinted from the `panel` token (acrylic with noise), in the cached static layer; rebuilt on move, resize, wallpaper change and DPI change, never per frame
+- [ ] A crop that fails: translucent solid, one `render` log line, the note in Settings
+- [ ] Opacity applied at present, no redraw
+- [ ] Test: crop geometry for each wallpaper style and two monitors; a value change doesn't rebuild the static layer; an oversized or mislabelled image is refused with a message
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — every built-in widget in every mode over a light and a dark picture wallpaper (the owner's go-ahead is needed before the wallpaper is changed), then over the solid one; drag an acrylic widget and see the crop follow; perf-smoke with every widget on acrylic
+- [ ] Docs: DESIGN §5.1 · spec · ADR-021 accepted · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Part of exit criterion 4. Windows 10 can't be checked on this machine (ADR-018); recorded as not made.
+
+### FEAT-0033 · Appearance page
+- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.4 · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- **Depends on:** FEAT-0030, FEAT-0032
+- [ ] The shared colour picker: wheel, hex, the eight Zenith Nova presets, Follow Windows
+- [ ] Accent Fixed / Follow Windows, default background, default opacity, App theme (kept in step with the tray's Theme submenu)
+- [ ] Each change live on the desktop and in the preview, and saved
+- [ ] Test: each `SetAppearance` field round-trips through `config.toml`; a bad hex is refused with a message
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — two accents and Follow Windows on every widget, each background default, opacity; restart and see them kept; the tray and the page agree on the theme
+- [ ] Docs: DESIGN §9 · spec · CHANGELOG · CHECKLIST
+- **Notes:** Part of exit criterion 4. Gradient and palette accents are M3.
+
+### FEAT-0034 · Font pickers per role and per widget
+- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.5; docs/DESIGN.md §13.2 · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- **Depends on:** FEAT-0033
+- [ ] The shared font picker: Default, the bundled fonts, the installed families from the `font-list` thread with Loading and error states, a search box
+- [ ] Previews drawn by zenith-render on the font-list thread, cached per family, only for rows on screen
+- [ ] One picker per role on the Appearance page; an override per role on each instance; emoji style; Use my fonts in every skin
+- [ ] A missing `system:` font shown as missing
+- [ ] Test: the role precedence with an instance override; the preview cache keyed per family; the list filter
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — change each role and one widget's font, watch the desktop; scroll the installed list with no stall; restart and see them kept
+- [ ] Docs: DESIGN §13.2 · spec · CHANGELOG · CHECKLIST
+- **Notes:** Part of exit criterion 4.
+
+### FEAT-0035 · Widgets page: gallery, instances and their settings
+- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.6 · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- **Depends on:** FEAT-0031
+- [ ] Gallery of the built-in types with thumbnails rendered by the host from sample values; Add places a new instance
+- [ ] Instances under their type, hidden ones too: Duplicate, Rename (1–40 characters), Remove (asks, No by default), Show
+- [ ] The instance panel: name, Lock, Click-Through, Z-Order, Background, Opacity, Accent, fonts, and the type's own settings; Volume's beep switch
+- [ ] Test: Add always makes a new id; Rename's limits; Remove of the last instance of a type; the beep setting read by the Volume widget
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — add, duplicate, rename and remove each built-in type and watch the desktop and `layout.toml`; turn the beep off and turn the wheel over Volume
+- [ ] Docs: DESIGN §4.5, §9 · spec · widgets.md · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 5.
+
+### FEAT-0036 · Startup & Recovery page
+- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.7; docs/DESIGN.md §11 · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- **Depends on:** FEAT-0030
+- [ ] Start with Windows through the tray's code path, with "Disabled by Windows Startup settings"
+- [ ] Start delay, Restore last session, Show cached values, Auto-restart, Restarts before giving up, Hang timeout
+- [ ] Crash history from `crash/`, newest first; Open report and Open folder through `zenith-platform-win`
+- [ ] Test: a refused Run write leaves the setting unsaved and shows the reason; the crash list's order and its empty state
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — Start with Windows on and off from the page with the registry checked and the tray agreeing; a report from a forced crash listed and opened
+- [ ] Docs: DESIGN §11 · spec · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 6. Safe mode's buttons come with safe mode (M3).
+
+### FEAT-0037 · Logs page and Export logs
+- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.8; docs/DESIGN.md §12 · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- **Depends on:** FEAT-0030
+- [ ] The `log-tail` thread: the last 500 lines, following new ones and rotations, read-only and shared, only while the page is open
+- [ ] Filters by category, lowest level, widget and text; Pause; at most 10,000 lines held
+- [ ] A level dropdown per category, applied to the running host at once and saved
+- [ ] Export logs: a zip of `logs/` and `crash/` in `exports/`, redacted on the way in, `<data>`, `<app>`, `<home>`, no half-written file on failure; Open folder
+- [ ] An ADR for the zip writer
+- [ ] Test: the line parser; each filter; a rotation followed; the export redacts an IP, coordinates, a query string and the three folders, and lands in `exports/`
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — watch lines arrive while the host restarts; filter; change a level and see the host's log change without a restart; export and open the zip
+- [ ] Docs: DESIGN §12 · spec · ADR · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Exit criterion 7. The view tails the files (owner, 2026-12-20).
 
 ## Backlog
 

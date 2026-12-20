@@ -1,0 +1,337 @@
+# Spec — Settings app
+
+**Status:** draft · **Last updated:** 2026-12-20 · **Source:** docs/DESIGN.md §9, §3, §5.1, §11, §12, §13.2 · **ADR:** ADR-009 (egui), ADR-021 (acrylic and Mica), a new ADR for the IPC (FEAT-0030)
+**Owner crates:** `zenith-settings` (new, DESIGN §15), `zenith-core`, `zenith-platform-win`, `zenith-log`, `apps/zenith` · **Milestone:** M2
+
+## 1. Purpose
+
+The window where a user changes what the desktop shows without editing TOML:
+where each widget sits and how big it is, how it looks, which widgets exist,
+how Zenith starts and recovers, and what it logs. It is a separate process
+(`ZenithDesklet.exe --settings`), started on demand, that exits when closed, so
+the always-on host stays small (DESIGN §1, ADR-002).
+
+It is not a skin editor, it never draws a widget itself (the preview is the
+host's own pictures, `.claude/rules/ui.md`), and it never writes `config.toml`
+or `layout.toml`: the host owns both files and is their only writer.
+
+## 2. User stories
+
+- I right-click the tray icon, choose **Settings**, and see my desktop in
+  miniature with every widget as it looks right now.
+- I drag a widget in the preview to another monitor, or pull its corner to make
+  it wider, and the real one follows; after a restart it is still there.
+- I pick a new accent colour, a background and an opacity, and every widget
+  changes while I watch.
+- I give the Disk Space widget the font I like, and only that one changes.
+- I add a second Clock, rename it "Tokyo", and remove the Battery widget I
+  don't need.
+- I turn Start with Windows on here and the tray agrees.
+- Something misbehaves; I open Logs, show only errors, and export a zip that
+  doesn't contain my IP address or my user name.
+- I double-click `ZenithDesklet.exe` while Zenith runs and the settings window
+  opens — or comes to the front if it is already open.
+
+## 3. Surfaces
+
+**The window.** One window, 1100 × 720 DIPs by default (its size and place are
+remembered in `config.toml` `[settings_window]`), minimum 860 × 560. A sidebar
+lists all nine pages of DESIGN §9 in its order. The five M2 builds are
+Desktop, Widgets, Appearance, Startup & Recovery and Logs; the other four —
+Skins, Import / Export (M3), Data & Privacy, Updates (M4) — and About (M5)
+are listed too and show one sentence saying which milestone brings them
+(owner, 2026-12-20). They hold no controls.
+
+A status line along the bottom: *Connected*, or *Not connected to Zenith —
+reconnecting…* while the host is down. While not connected every control
+that changes the host is disabled, and the Logs page still works.
+
+**The theme.** The window follows `[appearance] theme` — Dark, Light or System,
+System following Windows' app mode live — as the tray menus already do
+(FEAT-0018). Colours come from the same theme tokens as the widgets; the light
+palette is proposed here and reviewed by the owner on screen. Text uses the
+**Settings** font role (DESIGN §13.2).
+
+**The tray.** A **Settings** item at the top of the tray menu, and a
+double-click on the tray icon, open the window. A second launch of the exe
+while the host runs opens it too, instead of the current hand-over's Show All.
+The widget menu gains **Edit in Settings**, which opens the window on the
+Widgets page with that instance selected.
+
+**Shared controls**, built once in `zenith-settings` and used on every page:
+the colour picker (wheel, hex, the presets, "follow Windows"), the font picker
+(§4.5), a labelled row that lines its controls up on one middle line
+(ui.md), and the empty / loading / error state for any list.
+
+## 4. Pages and the pieces under them
+
+### 4.1 The process and the pipe
+
+- The host is the pipe server; `--settings` is the client. The host spawns
+  `--settings` through the `zenith-platform-win` process helper
+  (`CREATE_NO_WINDOW` does not apply: it is a GUI process with a window) and
+  passes `--data-dir` when it has one. It keeps the child's handle, so a second
+  request sends **Focus** to the running window instead of starting another.
+- The pipe name is per user session and per data folder:
+  `\\.\pipe\ZenithDesklet.Settings.<session id>.<hash of the data folder>` —
+  so two portable copies in different folders never talk to each other, and a
+  settings window can find a restarted host without being told its pid.
+- The server end is created with `FILE_FLAG_FIRST_PIPE_INSTANCE` and
+  `PIPE_REJECT_REMOTE_CLIENTS`, and its default security admits only this user,
+  SYSTEM and administrators. The client checks that the server process is this
+  same exe (`GetNamedPipeServerProcessId`, then its image path) before it sends
+  anything; a squatter is refused and logged.
+- One client at a time. A second connection is closed at once.
+- **Framing:** each frame is a `u32` little-endian length, a `u8` kind and the
+  body. Kind 0 is a message, its body TOML through the `toml` crate already in
+  the workspace (no new encoding dependency), at most 64 KiB. Kind 1 is a
+  snapshot (§4.2). A frame over 16 MiB, an unknown kind or a body that doesn't
+  parse closes the connection with one `error` log line naming what was wrong;
+  the host carries on.
+- **Messages from settings:** `Hello` (its version), `Subscribe` /
+  `Unsubscribe` (snapshots, state), `Move`, `Resize`, `SetAppearance`,
+  `SetInstance` (name, lock, click-through, z-order, visible, accent,
+  background, opacity, fonts, the type's own settings), `Add`, `Duplicate`,
+  `Remove`, `Identify`, `SetStartup`, `SetRecovery`, `SetLogLevels`.
+  **From the host:** `Welcome` (its version, the monitors with their work
+  areas and scales, the widget types), `State` (config and every instance,
+  sent on connect and after every change from either side), `Snapshot`,
+  `Refused` (an edit the host could not apply, with the reason the page
+  shows), `Focus`.
+- A version mismatch in `Hello` / `Welcome` (an update replaced one side)
+  shows "Zenith was updated — reopen Settings" and disables the controls.
+- Every edit is applied by the host on its UI thread exactly as the same
+  action from the tray or a widget menu is, and saved through the existing
+  `config-save` thread (debounced, atomic, DESIGN §11.2). So the tray and the
+  window can never disagree, and an edit from settings survives a crash
+  within a second.
+- **Reconnect:** when the pipe breaks the client tries again every second,
+  and on connecting takes `Welcome` and `State` afresh. Nothing the user typed
+  is lost while it waits: an edit made while disconnected is not possible
+  (controls disabled).
+
+### 4.2 Desktop page
+
+- A scaled drawing of every monitor's work area, placed as Windows arranges
+  them, each labelled with its number and scale. Every visible widget is drawn
+  from its **snapshot**: the pixels the host last presented, premultiplied
+  BGRA at the widget's pixel size, with the instance id, monitor and rectangle.
+- Snapshots are sent only while the Desktop page is open (`Subscribe`), once
+  for every widget on subscribe and then when a widget presents again —
+  at most 10 a second per widget, only the newest kept (a widget that redraws
+  faster is coalesced, never queued). Nothing is sent once the page closes or
+  the window is minimised.
+- Drag a widget to move it, across monitors too; drag its edges or corner to
+  resize it. The real widget moves and resizes while dragging, and the end of
+  the drag is saved. Positions are stored as monitor + percentage (DESIGN
+  §4.5), sizes in DIPs.
+- **Resize** changes width and height independently (owner, 2026-12-20).
+  Each built-in definition declares a minimum size, and its layout reflows
+  into the new size the way rows and columns already share space
+  ([elements.md](elements.md)); nothing is scaled as a picture. The resize
+  stops at the minimum and at the monitor's work area.
+- Select a widget to get the row from DESIGN §9: size, Lock, Click-Through,
+  Z-Order, Background, Opacity, Accent, **Identify on desktop** (the real
+  widget flashes its accent frame three times), **Edit widget…** (Widgets
+  page), Duplicate and Remove (Remove asks, No is the default).
+
+### 4.3 Widget backgrounds
+
+The background modes of DESIGN §5.1 for every built-in widget, chosen as a
+default on the Appearance page and per instance:
+
+| Mode | Drawn as |
+|---|---|
+| `solid` | Today's panel, the `panel` token (default) |
+| `transparent` | No panel; the elements on clear pixels |
+| `image` | A picture the user chooses, `cover` fit, under the elements; checked by magic bytes, size- and pixel-limited and decoded on a worker thread (security.md) |
+| `acrylic` | A crop of the wallpaper behind the widget, blurred, tinted with the `panel` token and given a fine noise (ADR-021) |
+| `mica` | The same crop, blurred more and tinted more strongly, no noise |
+
+- The crop is taken from the wallpaper as Windows shows it on that monitor
+  (fill, fit, stretch, tile, centre and span), rebuilt when a widget is moved
+  or resized, when the wallpaper or its style changes (`WM_SETTINGCHANGE`) and
+  at a DPI change — never per frame. It is part of the cached static layer.
+- When there is no picture wallpaper (a solid colour, a slideshow that can't be
+  read) the crop is that colour; when reading it fails the widget falls back
+  to a translucent `solid`, logged once in `render` and shown in Settings next
+  to the widget's Background ("Wallpaper could not be read — showing a
+  translucent panel").
+- **Opacity** (10–100 %, default 100 %) multiplies the whole widget at
+  present, so it costs no redraw.
+
+### 4.4 Appearance page
+
+- **Accent:** Fixed (the colour picker), Follow Windows, and the presets
+  (eight, from the Zenith Nova palette, DESIGN §13). Gradient and palette modes
+  are M3.
+- **Default background** and **default opacity** for widgets that don't set
+  their own.
+- **App theme:** Dark, Light, System — the tray's Theme submenu, kept in step.
+- **Fonts** (§4.5): one picker per role.
+- Every change applies live to the desktop and the preview and is saved.
+- Not in M2 (DESIGN §9 lists them): editing other theme tokens, the animation
+  toggle in the window (it stays a `config.toml` key), glow strength.
+
+### 4.5 Font pickers
+
+- One picker per role — Settings, Widget text, Widget display, Widget mono,
+  Dock labels — on the Appearance page, and an override per role on each
+  widget instance (Widgets page). The emoji style (colour or monochrome) and
+  **Use my fonts in every skin** sit under the role pickers (DESIGN §13.2).
+- The list: *Default*, the bundled fonts, then the installed families. The
+  installed list comes from `fonts::list_installed_families` on its own
+  `font-list` thread in the settings process; until it arrives the list says
+  "Loading installed fonts…", and if it fails it says so and keeps the bundled
+  ones. A search box filters it.
+- **Live preview:** each row shows its name drawn in that font, and the picker
+  shows a sample line (digits, the role's typical text, Arabic for Widget
+  text). The preview is drawn by `zenith-render` (cosmic-text) into a picture
+  on the font-list thread and cached per family — never in `ui()`, and only the
+  rows on screen are drawn.
+- A chosen `system:` font that is later uninstalled falls back as DESIGN §13.2
+  already says, with the notice; the picker shows it as "missing".
+
+### 4.6 Widgets page
+
+- **Gallery:** the built-in widget types with a thumbnail (the host renders
+  each once with sample values when the page opens), name and one-line
+  description. **Add** always places a new instance, unlocked, on the primary
+  monitor below the last one placed (the start layout's rule).
+- **Instances:** listed under their type by name (the type's name and a number
+  until renamed), each with Duplicate, Rename (inline, 1–40 characters, any
+  script) and Remove (asks; No is the default). Hidden (closed) instances are
+  listed too, with **Show**.
+- **Instance panel:** selecting one opens its settings — name, Lock,
+  Click-Through, Z-Order, Background, Opacity, Accent, a font override per
+  role — and below them the type's own settings: Volume's **Beep when the
+  wheel changes the volume** (on by default, FEAT-0024), and the others' as
+  their definitions list them.
+
+### 4.7 Startup & Recovery page
+
+- **Start with Windows**, with "Disabled by Windows Startup settings" when
+  `StartupApproved` says so (DESIGN §11.1) — the same code path as the tray
+  item, so the Run value is written or deleted first and the setting saved
+  only if that worked.
+- **Start delay** (0–60 s), **Restore last session**, **Show cached values at
+  start**.
+- **Auto-restart after a crash**, **Restarts before giving up** and **Hang
+  timeout**; the supervisor reads them at its next start, and the page says so.
+- **Crash history:** the reports in `crash/`, newest first, with their time
+  and first line; **Open report** opens one with the program Windows uses
+  for `.txt`; **Open folder**. Empty state: "No crashes recorded."
+  Safe mode's buttons arrive with safe mode (M3).
+
+### 4.8 Logs page
+
+- **Live view** of the files under `logs/`, read by the settings process
+  itself, read-only and shared (owner, 2026-12-20): every category, the
+  supervisor's included, and it keeps working while the host restarts. It
+  starts with the last 500 lines and follows new ones; a rotated file is
+  followed into its successor.
+- **Filters:** category (checkboxes), lowest level, widget (instance id or
+  name, matched in the line), and text. **Pause** stops following; the
+  scroll stays where it is. At most 10,000 lines are held; older ones drop.
+- **Levels:** one dropdown per category, the animation log's included.
+  `SetLogLevels` applies them to the running host at once (the FEAT-0029 path)
+  and saves them in `[logging]`; the supervisor takes them at its next start.
+- **Export logs:** a zip of `logs/` and `crash/` written to
+  `ZenithDeskletData/exports/logs-<date>-<time>.zip`, then shown in Explorer.
+  Lines are redacted again on the way into the zip whatever `redact` is set
+  to — public IPs, coordinates, URL query strings — and the data folder, the
+  exe's folder and the user's profile folder become `<data>`, `<app>` and
+  `<home>`. Nothing is uploaded.
+- **Open folder** opens `logs/`.
+
+## 5. Data
+
+| Key | File | Default | Notes |
+|---|---|---|---|
+| `[settings_window] size`, `pos`, `maximized` | `config.toml` | 1100 × 720, centred | Written by the host on a `SetWindow` message when the window closes |
+| `[appearance] background`, `opacity` | `config.toml` | `solid`, 1.0 | The defaults for every instance |
+| `[appearance.fonts] settings`, `text`, `display`, `mono`, `dock`, `emoji`, `user_fonts_everywhere` | `config.toml` | `default`, colour, off | Font ids as DESIGN §13.2 |
+| `background`, `background_image`, `opacity`, `[instance.fonts]` | `layout.toml`, per instance | unset (follow the defaults) | `background_image` is a path the user chose: absolute, dropped from exports unless included (DESIGN §6.6) |
+| `size` | `layout.toml`, per instance | the definition's size | Already read and written; M2 makes the host honour it |
+| `[instance.settings] beep` | `layout.toml`, Volume | `true` | |
+
+The format numbers don't change: every key is new and optional, and an older
+build ignores it with the unknown-key warning.
+
+## 6. Threads and idle cost
+
+- **Host:** one new thread, `settings-ipc`, blocked in `ConnectNamedPipe` or a
+  read; it costs nothing while no window is open. Messages reach the UI thread
+  through a bounded channel (64) and one `PostMessage`, as dirty marks do; a
+  full channel closes the connection (a client that floods is broken). Edits
+  are applied on the UI thread. Snapshots are copied out on the UI thread
+  after a present (the pixels are already there) only while subscribed, and
+  written by the IPC thread; a slow reader means older snapshots are replaced,
+  not queued.
+- **With the window closed, the host's idle cost does not change** — M1's
+  exit criterion 1 is measured again at the end of M2.
+- **Settings process:** eframe in reactive mode — it repaints on input, on a
+  message from the host and on a new log line, never on a timer. Its own
+  threads: `settings-pipe` (read and reconnect), `font-list` (the scan and the
+  previews), `log-tail` (one blocking read loop over the open files with a 250
+  ms check for new data and rotation — the only polling, and only while the
+  Logs page is open). Under 120 MB while open (DESIGN §14).
+- **Backgrounds:** the wallpaper crop and its blur run on a worker thread and
+  land in the static layer; idle cost is unchanged.
+
+## 7. Permissions and privacy
+
+- No network. Nothing leaves the machine; Export logs writes a file the user
+  attaches themselves.
+- The pipe is local, this user's only, and checked against squatting (§4.1).
+- A background image and a crash report are files the user picks or Zenith
+  wrote; nothing here lets a skin choose a file or launch anything.
+- **Open report** and **Open folder** open a file or folder through the
+  shell's default handler for that type, through `zenith-platform-win` — the
+  path is always one under the data folder.
+
+## 8. Failure and offline behaviour
+
+| What fails | What the user sees | Logged |
+|---|---|---|
+| The host is not running or restarting | The status line, controls disabled, Logs still live | `activity` (settings) |
+| An edit the host refuses (a Run value it can't write, an image that won't decode) | `Refused`'s reason beside the control, the control back to its old value | `error` (host) |
+| A malformed frame | The connection drops and reconnects; the host carries on | `error` (host) |
+| The installed-font scan fails | "Installed fonts could not be listed"; bundled fonts still offered | `render` (settings) |
+| The wallpaper can't be read | The translucent panel, and the note beside Background | `render` (host), once |
+| A crash report or log can't be read | Its row says so | `error` (settings) |
+| Export fails (disk full, folder not writable) | A message naming the file and the reason; no half-written zip left | `error` (settings) |
+
+## 9. Implementation notes
+
+- **`zenith-settings`** (library, no Windows code): the pages, the shared
+  controls, the client state machine, the log tail and filters, the export's
+  redaction. Its Windows needs (the pipe client, the shell open, the font
+  scan) come through `zenith-platform-win`, which the binary passes in, so
+  clippy on Linux still checks it.
+- **`zenith-core`**: the message types and their TOML encoding (`ipc`
+  module), the new config and layout keys, and `size` honoured in resolve.
+- **`zenith-platform-win`**: the pipe server and client (`ipc`), the server's
+  image check, the wallpaper crop (from the M0 `spike_wallcrop`), shell open,
+  the identify flash.
+- **`zenith-render`**: the background modes in the static layer, the blur and
+  noise, a definition's minimum size and reflow at any size.
+- **`zenith-log`**: the line parser the viewer filters with, and the
+  redaction the export reuses.
+- **`apps/zenith`**: the `--settings` role, the host's `settings-ipc` thread
+  and message handling, the tray item and the hand-over change.
+- **New dependencies**, each with its ADR before it lands: `eframe` / `egui`
+  (ADR-009, accepted with its features when FEAT-0030 measures them —
+  `default-features = false`, the `glow` backend unless measurement says
+  otherwise), and a zip writer for Export logs (FEAT-0037).
+
+## 10. Open questions
+
+None open. Answered by the owner, 2026-12-20: resize is free width and height
+with each widget reflowing; the Logs page tails the files; the pages built in
+later milestones are listed with a note; image, acrylic and Mica backgrounds
+are built in M2; the M2 exit criteria in ROADMAP.md.
+
+## What is implemented (2026-12-20)
+
+Nothing yet: this spec is written before the code.
