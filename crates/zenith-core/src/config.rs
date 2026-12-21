@@ -1,7 +1,7 @@
 //! `config.toml` in the data folder (DESIGN §8.3): `[fonts]`,
 //! `[appearance]`, `[snap]`, `[startup]`, `[recovery]` and `[logging]` are
-//! read and checked; `[appearance] theme` and `[startup]
-//! start_with_windows` are written. `[behaviour]`,
+//! read and checked; `[appearance]` (from the tray and the settings
+//! window) and `[startup] start_with_windows` are written. `[behaviour]`,
 //! `[privacy]` and `[update]` arrive with what uses them.
 //!
 //! The file is the user's: it is edited in place with `toml_edit`, so a
@@ -35,7 +35,166 @@ impl Rgb {
         let [_, r, g, b] = n.to_be_bytes();
         Some(Self(r, g, b))
     }
+
+    /// `#RRGGBB`, as [`Self::parse`] reads it.
+    pub fn hex(self) -> String {
+        let Self(r, g, b) = self;
+        format!("#{r:02X}{g:02X}{b:02X}")
+    }
+
+    /// Hue, saturation and value, each 0–1.
+    pub fn to_hsv(self) -> [f32; 3] {
+        let Self(r, g, b) = self;
+        let [r, g, b] = [r, g, b].map(|c| f32::from(c) / 255.0);
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let d = max - min;
+        let h = if d == 0.0 {
+            0.0
+        } else if max == r {
+            ((g - b) / d).rem_euclid(6.0) / 6.0
+        } else if max == g {
+            ((b - r) / d + 2.0) / 6.0
+        } else {
+            ((r - g) / d + 4.0) / 6.0
+        };
+        let s = if max == 0.0 { 0.0 } else { d / max };
+        [h, s, max]
+    }
+
+    /// The colour of hue, saturation and value, each 0–1; the hue wraps.
+    pub fn from_hsv([h, s, v]: [f32; 3]) -> Self {
+        let h6 = h.rem_euclid(1.0) * 6.0;
+        let c = v * s;
+        let x = c * (1.0 - (h6.rem_euclid(2.0) - 1.0).abs());
+        let (r, g, b) = match h6 as u32 {
+            0 => (c, x, 0.0),
+            1 => (x, c, 0.0),
+            2 => (0.0, c, x),
+            3 => (0.0, x, c),
+            4 => (x, 0.0, c),
+            _ => (c, 0.0, x),
+        };
+        let m = v - c;
+        let byte = |f: f32| ((f + m) * 255.0).round().clamp(0.0, 255.0) as u8;
+        Self(byte(r), byte(g), byte(b))
+    }
 }
+
+/// Zenith Nova's accent and secondary (DESIGN §13.1): the pair
+/// [`Harmony::Nova`] keeps.
+pub const NOVA_ACCENT: Rgb = Rgb(0x00, 0xE5, 0xFF);
+pub const NOVA_SECONDARY: Rgb = Rgb(0xB4, 0x4C, 0xFF);
+
+/// Where the `accent_alt` token, the secondary colour, comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecondaryMode {
+    /// Worked out from the accent by a [`Harmony`].
+    Auto,
+    /// The colour the user picked.
+    Custom,
+}
+
+impl SecondaryMode {
+    /// The value written to `config.toml`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Custom => "custom",
+        }
+    }
+
+    /// The mode [`Self::as_str`] names.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Auto, Self::Custom]
+            .into_iter()
+            .find(|mode| mode.as_str() == text)
+    }
+}
+
+/// How an automatic secondary colour is worked out from the accent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Harmony {
+    /// The step from Nova's cyan to its violet, in hue, saturation and
+    /// value: the default accent gives exactly Nova's secondary.
+    Nova,
+    /// The opposite hue.
+    Complementary,
+    /// One of the two hues beside the opposite one.
+    Split,
+    /// A third of the way round.
+    Triadic,
+    /// A neighbouring hue.
+    Analogous,
+}
+
+impl Harmony {
+    pub const ALL: [Self; 5] = [
+        Self::Nova,
+        Self::Complementary,
+        Self::Split,
+        Self::Triadic,
+        Self::Analogous,
+    ];
+
+    /// The value written to `config.toml`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Nova => "nova",
+            Self::Complementary => "complementary",
+            Self::Split => "split",
+            Self::Triadic => "triadic",
+            Self::Analogous => "analogous",
+        }
+    }
+
+    /// The harmony [`Self::as_str`] names.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|h| h.as_str() == text)
+    }
+
+    /// The secondary colour this harmony gives `accent`.
+    pub fn apply(self, accent: Rgb) -> Rgb {
+        let [h, s, v] = accent.to_hsv();
+        let turn = match self {
+            Self::Nova => {
+                let [ha, sa, va] = NOVA_ACCENT.to_hsv();
+                let [hs, ss, vs] = NOVA_SECONDARY.to_hsv();
+                let ratio = |to: f32, from: f32| if from > 0.0 { to / from } else { 1.0 };
+                return Rgb::from_hsv([
+                    h + hs - ha,
+                    (s * ratio(ss, sa)).clamp(0.0, 1.0),
+                    (v * ratio(vs, va)).clamp(0.0, 1.0),
+                ]);
+            }
+            Self::Complementary => 0.5,
+            Self::Split => 150.0 / 360.0,
+            Self::Triadic => 1.0 / 3.0,
+            Self::Analogous => 30.0 / 360.0,
+        };
+        Rgb::from_hsv([h + turn, s, v])
+    }
+}
+
+/// The secondary colour drawn beside `accent`: the custom one, or the one
+/// `harmony` works out from `accent`.
+pub fn secondary(mode: SecondaryMode, harmony: Harmony, custom: Rgb, accent: Rgb) -> Rgb {
+    match mode {
+        SecondaryMode::Auto => harmony.apply(accent),
+        SecondaryMode::Custom => custom,
+    }
+}
+
+/// The accent presets (DESIGN §13.1), each a colour of the Zenith Nova
+/// palette; Follow Windows is the other mode, not a preset.
+pub const ACCENT_PRESETS: [(&str, Rgb); 6] = [
+    ("Cyan", Rgb(0x00, 0xE5, 0xFF)),
+    ("Plasma Violet", Rgb(0xB4, 0x4C, 0xFF)),
+    ("Solar Amber", Rgb(0xFF, 0xB0, 0x20)),
+    ("Matrix Green", Rgb(0x2E, 0xF2, 0xA0)),
+    ("Crimson", Rgb(0xFF, 0x4D, 0x4D)),
+    ("Ice White", Rgb(0xE6, 0xF1, 0xFF)),
+];
 
 /// Where the `accent` token comes from (DESIGN §4.4). Gradient and palette
 /// arrive with the skin format (M3).
@@ -45,6 +204,23 @@ pub enum AccentMode {
     Fixed,
     /// Windows' accent colour, followed live.
     Windows,
+}
+
+impl AccentMode {
+    /// The value written to `config.toml`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::Windows => "windows",
+        }
+    }
+
+    /// The mode [`Self::as_str`] names.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Fixed, Self::Windows]
+            .into_iter()
+            .find(|mode| mode.as_str() == text)
+    }
 }
 
 /// The theme of Zenith's own menus and, from M2, its settings window.
@@ -132,6 +308,11 @@ pub struct Appearance {
     pub accent_mode: AccentMode,
     /// The accent in fixed mode.
     pub accent: Rgb,
+    /// Where the secondary colour comes from, the harmony Auto uses and
+    /// the colour Custom uses.
+    pub secondary_mode: SecondaryMode,
+    pub harmony: Harmony,
+    pub secondary: Rgb,
     pub theme: AppTheme,
     /// Off, and meters jump to their values instead of moving there.
     pub animations: bool,
@@ -147,7 +328,10 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             accent_mode: AccentMode::Fixed,
-            accent: Rgb(0x00, 0xE5, 0xFF),
+            accent: NOVA_ACCENT,
+            secondary_mode: SecondaryMode::Auto,
+            harmony: Harmony::Nova,
+            secondary: NOVA_SECONDARY,
             theme: AppTheme::Dark,
             animations: true,
             background: Background::Solid,
@@ -654,6 +838,34 @@ fn read_appearance(
             ),
         }
     }
+    if let Some(item) = table.get("secondary_mode") {
+        match item.as_str().and_then(SecondaryMode::parse) {
+            Some(mode) => appearance.secondary_mode = mode,
+            None => warn(
+                item,
+                "secondary_mode is not auto or custom; using auto".into(),
+            ),
+        }
+    }
+    if let Some(item) = table.get("harmony") {
+        match item.as_str().and_then(Harmony::parse) {
+            Some(harmony) => appearance.harmony = harmony,
+            None => warn(
+                item,
+                "harmony is not nova, complementary, split, triadic or analogous; using nova"
+                    .into(),
+            ),
+        }
+    }
+    if let Some(item) = table.get("secondary") {
+        match item.as_str().and_then(Rgb::parse) {
+            Some(rgb) => appearance.secondary = rgb,
+            None => warn(
+                item,
+                "secondary is not a colour like \"#B44CFF\"; using #B44CFF".into(),
+            ),
+        }
+    }
     if let Some(item) = table.get("theme") {
         match item.as_str() {
             Some("dark") => appearance.theme = AppTheme::Dark,
@@ -699,6 +911,9 @@ fn read_appearance(
         &[
             "accent_mode",
             "accent",
+            "secondary_mode",
+            "harmony",
+            "secondary",
             "theme",
             "animations",
             "background",
@@ -792,6 +1007,31 @@ pub fn save_theme(path: &Path, theme: AppTheme) -> Result<(), ConfigError> {
     save_value(path, "appearance", "theme", Value::from(theme.as_str()))
 }
 
+/// Writes what the Appearance page sets in `[appearance]` — the accent mode
+/// and colour, the secondary colour's mode, harmony and colour, the default
+/// background and opacity, and the theme — into
+/// `path`, and leaves the rest of the file (`animations`, comments, keys
+/// this code doesn't know) as it was.
+pub fn save_appearance(path: &Path, appearance: &Appearance) -> Result<(), ConfigError> {
+    save_values(
+        path,
+        "appearance",
+        vec![
+            ("accent_mode", Value::from(appearance.accent_mode.as_str())),
+            ("accent", Value::from(appearance.accent.hex())),
+            (
+                "secondary_mode",
+                Value::from(appearance.secondary_mode.as_str()),
+            ),
+            ("harmony", Value::from(appearance.harmony.as_str())),
+            ("secondary", Value::from(appearance.secondary.hex())),
+            ("background", Value::from(appearance.background.as_str())),
+            ("opacity", Value::from(i64::from(appearance.opacity))),
+            ("theme", Value::from(appearance.theme.as_str())),
+        ],
+    )
+}
+
 /// Writes `[startup] start_with_windows` into `path` and leaves the rest of
 /// the file as it was. A file that isn't TOML is left alone and reported.
 pub fn save_start_with_windows(path: &Path, on: bool) -> Result<(), ConfigError> {
@@ -800,6 +1040,12 @@ pub fn save_start_with_windows(path: &Path, on: bool) -> Result<(), ConfigError>
 
 /// Sets `[section] key` in `path` to `new`, keeping everything else.
 fn save_value(path: &Path, section: &str, key: &str, new: Value) -> Result<(), ConfigError> {
+    save_values(path, section, vec![(key, new)])
+}
+
+/// Sets each `[section] key` in `path` to its value in one write, keeping
+/// everything else.
+fn save_values(path: &Path, section: &str, values: Vec<(&str, Value)>) -> Result<(), ConfigError> {
     let file = file_name(path);
     let text = read(path)?.unwrap_or_default();
     let mut doc: DocumentMut = text.parse().map_err(|e| malformed(&file, &text, &e))?;
@@ -813,7 +1059,9 @@ fn save_value(path: &Path, section: &str, key: &str, new: Value) -> Result<(), C
             message: format!("{section} is not a table"),
         });
     };
-    set_value(table, key, new);
+    for (key, new) in values {
+        set_value(table, key, new);
+    }
     // Written beside the file and renamed over it, so a crash mid-write
     // leaves the old file whole.
     let tmp = path.with_extension("toml.tmp");
@@ -910,6 +1158,9 @@ mod tests {
             Appearance {
                 accent_mode: AccentMode::Fixed,
                 accent: Rgb(0x00, 0xE5, 0xFF),
+                secondary_mode: SecondaryMode::Auto,
+                harmony: Harmony::Nova,
+                secondary: Rgb(0xB4, 0x4C, 0xFF),
                 theme: AppTheme::Dark,
                 animations: true,
                 background: Background::Solid,
@@ -1090,7 +1341,7 @@ pause_fullscreen = true
     fn appearance_is_read() {
         let loaded = load_text(
             "read",
-            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\ntheme = \"system\"\nanimations = false\nbackground = \"mica\"\nopacity = 80\n",
+            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\nsecondary_mode = \"custom\"\nharmony = \"split\"\nsecondary = \"#2ef2a0\"\ntheme = \"system\"\nanimations = false\nbackground = \"mica\"\nopacity = 80\n",
         )
         .unwrap();
         assert_eq!(
@@ -1098,6 +1349,9 @@ pause_fullscreen = true
             Appearance {
                 accent_mode: AccentMode::Windows,
                 accent: Rgb(0xFF, 0xB0, 0x20),
+                secondary_mode: SecondaryMode::Custom,
+                harmony: Harmony::Split,
+                secondary: Rgb(0x2E, 0xF2, 0xA0),
                 theme: AppTheme::System,
                 animations: false,
                 background: Background::Mica,
@@ -1225,6 +1479,103 @@ pause_fullscreen = true
         assert!(e.to_string().starts_with("config.toml, line 1: "), "{e}");
         assert_eq!(fs::read_to_string(&file).unwrap(), before);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn each_appearance_field_is_saved_keeping_the_rest_and_read_back() {
+        let (dir, file) = scratch("save-appearance");
+        let before = "# mine\n[appearance]\naccent = \"#00E5FF\" # cyan\nanimations = false\n\n[future]\nkey = 1\n";
+        fs::write(&file, before).unwrap();
+        let start = load(&file).unwrap().appearance;
+        let changes: [fn(&mut Appearance); 8] = [
+            |a| a.accent_mode = AccentMode::Windows,
+            |a| a.accent = Rgb(0xB4, 0x4C, 0xFF),
+            |a| a.secondary_mode = SecondaryMode::Custom,
+            |a| a.harmony = Harmony::Triadic,
+            |a| a.secondary = Rgb(0x2E, 0xF2, 0xA0),
+            |a| a.background = Background::Mica,
+            |a| a.opacity = 35,
+            |a| a.theme = AppTheme::System,
+        ];
+        let mut wanted = start;
+        for change in changes {
+            change(&mut wanted);
+            save_appearance(&file, &wanted).unwrap();
+            assert_eq!(load(&file).unwrap().appearance, wanted);
+        }
+        let text = fs::read_to_string(&file).unwrap();
+        // The comment, the key it doesn't set and the other table stay.
+        assert!(
+            text.starts_with(
+                "# mine\n[appearance]\naccent = \"#B44CFF\" # cyan\nanimations = false\n"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("[future]\nkey = 1\n"), "{text}");
+        assert!(!wanted.animations);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn every_preset_and_a_grey_survive_hsv_and_back() {
+        let greys = [Rgb(0, 0, 0), Rgb(128, 128, 128), Rgb(255, 255, 255)];
+        for rgb in ACCENT_PRESETS.map(|(_, c)| c).into_iter().chain(greys) {
+            assert_eq!(Rgb::from_hsv(rgb.to_hsv()), rgb);
+        }
+        assert_eq!(Rgb::from_hsv([0.0, 1.0, 1.0]), Rgb(255, 0, 0));
+        assert_eq!(Rgb::from_hsv([1.0 / 3.0, 1.0, 1.0]), Rgb(0, 255, 0));
+        // Hue 1 is hue 0, all the way round.
+        assert_eq!(Rgb::from_hsv([1.0, 1.0, 1.0]), Rgb(255, 0, 0));
+    }
+
+    #[test]
+    fn each_harmony_turns_the_hue_and_nova_gives_novas_own_pair() {
+        // The default accent and the default harmony give Nova's violet.
+        assert_eq!(Harmony::Nova.apply(NOVA_ACCENT), NOVA_SECONDARY);
+        let red = Rgb(255, 0, 0);
+        assert_eq!(Harmony::Complementary.apply(red), Rgb(0, 255, 255));
+        assert_eq!(Harmony::Triadic.apply(red), Rgb(0, 255, 0));
+        assert_eq!(Harmony::Split.apply(red), Rgb(0, 255, 128));
+        assert_eq!(Harmony::Analogous.apply(red), Rgb(255, 128, 0));
+        // A grey has no hue to turn: it stays a grey.
+        let grey = Rgb(128, 128, 128);
+        for harmony in Harmony::ALL {
+            assert_eq!(harmony.apply(grey), grey, "{harmony:?}");
+            assert_eq!(Harmony::parse(harmony.as_str()), Some(harmony));
+        }
+        assert_eq!(
+            secondary(SecondaryMode::Custom, Harmony::Nova, red, NOVA_ACCENT),
+            red
+        );
+        assert_eq!(
+            secondary(SecondaryMode::Auto, Harmony::Complementary, red, red),
+            Rgb(0, 255, 255)
+        );
+    }
+
+    #[test]
+    fn a_bad_secondary_warns_and_keeps_the_default() {
+        let (dir, file) = scratch("bad-secondary");
+        fs::write(
+            &file,
+            "[appearance]\nsecondary_mode = \"palette\"\nharmony = \"tetradic\"\nsecondary = \"violet\"\n",
+        )
+        .unwrap();
+        let loaded = load(&file).unwrap();
+        assert_eq!(loaded.appearance, Appearance::default());
+        assert_eq!(loaded.warnings.len(), 3, "{:?}", loaded.warnings);
+        assert!(loaded.warnings[2].starts_with("config.toml, line 4: [appearance] secondary"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_presets_are_the_palettes_colours_and_hex_reads_back() {
+        for (name, rgb) in ACCENT_PRESETS {
+            assert_eq!(Rgb::parse(&rgb.hex()), Some(rgb), "{name}");
+        }
+        assert_eq!(ACCENT_PRESETS[0].1, Appearance::default().accent);
+        assert_eq!(AccentMode::parse("windows"), Some(AccentMode::Windows));
+        assert_eq!(AccentMode::parse("gradient"), None);
     }
 
     #[test]

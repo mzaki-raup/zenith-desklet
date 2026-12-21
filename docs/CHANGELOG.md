@@ -10,6 +10,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Fixed: a widget's Own Colour accent started from a dull teal; it now starts from the accent the widget is drawn in (FEAT-0033)
+- Fixed: the Settings window showed eframe's icon in its title bar and on the taskbar; it now shows Zenith Desklet's (FEAT-0030)
+- Fixed: holding the mouse still on the colour wheel sent the same colour to Zenith again on every frame (FEAT-0033)
+- The Settings window's Appearance page: the accent, fixed (a hue wheel, a hex field and six Zenith Nova presets) or Windows'; a secondary colour, Auto from the accent (Nova's Offset, Complementary, Split-Complementary, Triadic or Analogous) or Custom; the background and opacity of every widget without its own; and Dark, Light or System, kept in step with the tray. Each change shows on the desktop at once and is saved to `config.toml` (FEAT-0033)
+- A widget can have a secondary colour of its own, set from its panel on the Desktop page and saved as `secondary` in `layout.toml`; without one, Auto follows the widget's own accent (FEAT-0033)
+- The Desktop page's selected-widget settings are now one tidy panel: name, size and actions on top, Behaviour, Layer and Opacity on the left, Background, Accent and Secondary on the right (FEAT-0033)
+- Fixed: dragging a widget on the Settings window's Desktop page didn't snap; a move there now snaps to the grid, the screen edges and the other widgets as a drag on the desktop does, and Alt makes it freeform (FEAT-0031)
 - Widget backgrounds: Solid, Transparent, Picture, Acrylic and Mica, per widget from the Desktop page's row or in `layout.toml` (`background`, `background_image`, `opacity`), with defaults in `config.toml`'s `[appearance]`; Acrylic and Mica are the wallpaper behind the widget as Windows places it (fill, fit, stretch, tile, centre, span or a plain colour), blurred and tinted (darker over a light wallpaper, so text stays readable), made again when a move or resize ends, at a DPI change and when the wallpaper changes; a picture is chosen with Windows' Open dialog and fitted to cover the widget (FEAT-0032, ADR-021)
 - Widget opacity, 10–100 %, applied as the widget is shown so changing it draws nothing again (FEAT-0032)
 - When a widget's acrylic, Mica or picture can't be made it shows a translucent panel, logs why in `render.log`, and Settings says so under its Background (FEAT-0032)

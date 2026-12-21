@@ -116,6 +116,7 @@ pub struct WidgetType {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Overrides {
     pub accent: Option<Rgb>,
+    pub secondary: Option<Rgb>,
 }
 
 /// One widget on the desktop.
@@ -140,6 +141,7 @@ pub struct Resolved {
     /// title when there is none.
     pub label: String,
     pub accent: Option<Rgb>,
+    pub secondary: Option<Rgb>,
     pub settings: Settings,
 }
 
@@ -160,6 +162,7 @@ pub fn resolve(widget_type: &WidgetType, instance: &Instance) -> Resolved {
             .clone()
             .unwrap_or_else(|| widget_type.title.clone()),
         accent: instance.overrides.accent,
+        secondary: instance.overrides.secondary,
         settings,
     }
 }

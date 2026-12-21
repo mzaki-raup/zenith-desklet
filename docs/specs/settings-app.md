@@ -152,12 +152,23 @@ the colour picker (wheel, hex, the presets, "follow Windows"), the font picker
   resize it. The real widget moves and resizes while dragging, and the end of
   the drag is saved. Positions are stored as monitor + percentage (DESIGN
   §4.5), sizes in DIPs.
+- A **move** snaps as a drag on the desktop does (DESIGN §5.3): the same
+  `zenith_core::snap` with `[snap]`, which `State` carries, on the work area
+  and scale of the monitor the widget is mostly on, beside the other shown
+  widgets; **Alt** held makes it freeform. The page sends the snapped
+  rectangle, so the preview and the real widget land in the same place. A
+  resize doesn't snap, as on the desktop.
 - **Resize** changes width and height independently (owner, 2026-12-20).
   Each built-in definition declares a minimum size, and its layout reflows
   into the new size the way rows and columns already share space
   ([elements.md](elements.md)); nothing is scaled as a picture. The resize
   stops at the minimum and at the monitor's work area.
-- Select a widget to get the row from DESIGN §9: size, Lock, Click-Through,
+- Select a widget to get its panel (DESIGN §9), one framed box under the
+  drawing, the same size with nothing selected: the name and size with
+  Identify, Edit Widget…, Duplicate and Remove on the right, then two
+  labelled columns — Behaviour (Lock, Click-Through), Layer, Opacity; and
+  Background, Accent, Secondary (owner, 2026-12-21). Click-Through is shown
+  greyed out while the widget is unlocked. It holds: size, Lock, Click-Through,
   Z-Order, Background, Opacity, Accent, **Identify on desktop** (the real
   widget flashes its accent frame three times), **Edit widget…** (Widgets
   page), Duplicate and Remove (Remove asks, No is the default). Background
@@ -211,14 +222,25 @@ default on the Appearance page and per instance:
 ### 4.4 Appearance page
 
 - **Accent:** Fixed (the colour picker), Follow Windows, and the presets
-  (eight, from the Zenith Nova palette, DESIGN §13). Gradient and palette modes
-  are M3.
+  (six, from the Zenith Nova palette, DESIGN §13: Cyan, Plasma Violet, Solar
+  Amber, Matrix Green, Crimson, Ice White; owner, 2026-12-21). Gradient and
+  palette modes are M3.
+- **The colour picker** is shared: a hue ring around a saturation and
+  brightness square, a hex field (a bad one says "Use six hex digits, like
+  #00E5FF") and the preset swatches. The Appearance page shows it inline;
+  a widget's own accent and secondary colour open it from a swatch.
+- **Secondary colour** (`accent_alt`, DESIGN §4.4; owner, 2026-12-21):
+  **Auto**, worked out from the accent by a harmony — Nova's Offset (the
+  default), Complementary, Split-Complementary, Triadic, Analogous — with a
+  swatch of the colour it gives; or **Custom**, from the picker. The
+  Desktop page's widget panel has **Own Colour** for it beside the accent's.
 - **Default background** and **default opacity** for widgets that don't set
   their own.
 - **App theme:** Dark, Light, System — the tray's Theme submenu, kept in step.
 - **Fonts** (§4.5): one picker per role.
 - Every change applies live to the desktop and the preview and is saved.
-- Not in M2 (DESIGN §9 lists them): editing other theme tokens, the animation
+- Not in M2 (DESIGN §9 lists them): editing theme tokens other than the
+  accent and the secondary colour, the animation
   toggle in the window (it stays a `config.toml` key), glow strength.
 
 ### 4.5 Font pickers
@@ -383,7 +405,16 @@ with each widget reflowing; the Logs page tails the files; the pages built in
 later milestones are listed with a note; image, acrylic and Mica backgrounds
 are built in M2; the M2 exit criteria in ROADMAP.md.
 
-## What is implemented (2026-12-20)
+## What is implemented (2026-12-21)
+
+- FEAT-0033 (in progress): §4.4 without the font pickers (§4.5,
+  FEAT-0034) — `SetAppearance` (accent mode and colour, secondary mode,
+  harmony and colour, background, opacity, theme) and the matching `State`
+  fields, `config::save_appearance` (one write, keeping the rest of the
+  file), the shared picker (`zenith-settings::color`), the Appearance page,
+  and a widget's own secondary colour (`Change::Secondary`, `secondary` in
+  `layout.toml`) beside its own accent on the Desktop panel. The theme set
+  here moves the tray's Theme submenu, and the tray's moves the page.
 
 - FEAT-0030: §4.1 — the process, the pipe, `Hello`, `Welcome`, `State`
   (theme and instances), `Refused`, `Focus` and `Exit`, and the pages listed.
@@ -402,4 +433,5 @@ are built in M2; the M2 exit criteria in ROADMAP.md.
   `Unsubscribe`, `Place`, `Change`, snapshots through the host's pacer, the
   monitors and places in `State`, a minimum size per built-in widget, and
   the Desktop page. The page clamps a drag as the host does
-  (`zenith-settings::place`); a move keeps the widget's size in DIPs.
+  (`zenith-settings::place`); a move keeps the widget's size in DIPs, and
+  snaps with `[snap]` from `State` unless Alt is held.

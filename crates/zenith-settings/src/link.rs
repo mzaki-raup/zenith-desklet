@@ -214,7 +214,8 @@ fn read_until_gone(
             | Message::Subscribe
             | Message::Unsubscribe
             | Message::Place { .. }
-            | Message::Change { .. } => {
+            | Message::Change { .. }
+            | Message::SetAppearance(_) => {
                 tracing::warn!(target: "error", "settings: the host sent {message:?}; ignored");
             }
         }

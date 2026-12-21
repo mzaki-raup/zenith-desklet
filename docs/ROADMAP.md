@@ -52,12 +52,13 @@
 ### M2 — Settings app (≈ 3 weeks)
 - [ ] `ZenithDesklet.exe --settings` (egui) and the named-pipe IPC.
 - [ ] Desktop page: a multi-monitor preview built from live widget snapshots, with drag and resize.
-- [ ] Appearance page: accent picker, presets, background mode, opacity.
+- [ ] Appearance page: accent picker, presets, a secondary colour (Auto by harmony or Custom), background mode, opacity (secondary colour added by the owner, 2026-12-21).
 - [ ] Font pickers per role and per widget instance: bundled and installed fonts (DirectWrite scan on a worker thread), live preview, emoji style, "Use my fonts in every skin".
 - [ ] Widgets gallery: add (always a new instance), duplicate, rename, remove; per-instance settings panel.
 - [ ] Startup & Recovery page: autostart, restore session, auto-restart, crash history.
 - [ ] **Logs page**: live viewer with category, level, widget and text filters; per-category levels; Export logs (redacted).
 - [ ] Widget backgrounds: solid, transparent, image, acrylic and Mica (added by the owner, 2026-12-20).
+- [ ] Your own backdrop picture for acrylic and Mica in place of Windows' wallpaper, copied into the data folder (FEAT-0038, added by the owner, 2026-12-21).
 
 The spec is [specs/settings-app.md](specs/settings-app.md).
 
@@ -76,7 +77,7 @@ The spec is [specs/settings-app.md](specs/settings-app.md).
 - [ ] TOML skin and widget schema with validation and helpful errors.
 - [ ] Hot reload of skins and config.
 - [ ] Rhai sandbox for custom providers, with the permission manifest enforced.
-- [ ] `.zdpack` export (skin, skin + layout, all settings) and import with the review dialog.
+- [ ] `.zdpack` export (skin, skin + layout, all settings — with the backdrop picture in `wallpapers/`, FEAT-0038) and import with the review dialog.
 - [ ] Remaining elements: `table`, `console`, `chart`, `anim`.
 - [ ] Analog clock face (moved from M1 by the owner, 2026-12-16).
 - [ ] **Dock**: app/folder/file/action items, icon extraction and cache, custom icons and icon packs, magnification, running indicators, drag-in/reorder/drag-out, auto-hide, optional AppBar space reservation, dock settings page. Checked beside the Windows taskbar **and** FlexTaskbar on the same edge, including an Explorer restart.

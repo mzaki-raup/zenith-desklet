@@ -5,20 +5,25 @@
 use std::collections::BTreeMap;
 
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, FontId, Pos2, Sense, StrokeKind, TextureHandle,
-    TextureOptions, Vec2,
+    self, Align, Align2, Color32, CursorIcon, FontId, Layout, Pos2, RichText, Sense, StrokeKind,
+    TextureHandle, TextureOptions, Vec2,
 };
-use zenith_core::config::{Background, OPACITY, Rgb};
+use zenith_core::config::{self, Background, OPACITY};
 use zenith_core::ipc::{Change, InstanceInfo, Message, Snapshot, State};
 use zenith_core::layout::ZOrder;
 use zenith_core::snap::Rect;
 
+use crate::appearance::drawn_accent;
 use crate::place::{self, Edges};
 
 /// How near an edge, in screen points, a press takes that edge.
 const EDGE: f32 = 6.0;
-/// The space kept under the drawing for the selected widget's row.
-const ROW: f32 = 132.0;
+/// The space kept under the drawing for the selected widget's panel.
+const ROW: f32 = 196.0;
+/// The panel's label columns, the gap after each, and its dropdowns' width.
+const LABEL_WIDTH: f32 = 84.0;
+const LABEL_GAP: f32 = 16.0;
+const CONTROL_WIDTH: f32 = 160.0;
 
 pub struct DesktopPage {
     /// Each built-in type's title, by type id.
@@ -194,25 +199,39 @@ impl DesktopPage {
 
         // Topmost drawn last takes the pointer first.
         for instance in shown.iter().rev() {
-            self.interact(ui, &view, instance, &state.monitors, asks, seq);
+            self.interact(ui, &view, instance, state, asks, seq);
         }
         if response.clicked() {
             self.selected = None;
         }
 
-        ui.add_space(8.0);
+        ui.add_space(12.0);
         let selected = self
             .selected
             .as_ref()
             .and_then(|id| state.instances.iter().find(|i| &i.id == id));
-        match selected {
-            Some(instance) => self.row(ui, instance, picking, asks),
-            None => {
-                ui.weak(
-                    "Select a widget to change it. Drag it to move it, or its edges to resize it.",
-                );
-            }
-        }
+        // One framed panel, the same size selected or not, so the page
+        // doesn't jump.
+        let visuals = ui.visuals().clone();
+        egui::Frame::group(ui.style())
+            .fill(visuals.faint_bg_color)
+            .corner_radius(6.0)
+            .inner_margin(12.0)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                // The gap above, the margins and the gap below come off.
+                ui.set_min_height(ROW - 12.0 - 2.0 * 12.0 - 2.0 - 8.0);
+                match selected {
+                    Some(instance) => self.row(ui, instance, state, picking, asks),
+                    None => {
+                        ui.centered_and_justified(|ui| {
+                            ui.weak(
+                                "Select a widget to change it. Drag it to move it, or its edges to resize it.",
+                            );
+                        });
+                    }
+                }
+            });
         self.confirm_remove(ui.ctx(), state, asks);
     }
 
@@ -247,10 +266,11 @@ impl DesktopPage {
         ui: &egui::Ui,
         view: &View,
         instance: &InstanceInfo,
-        monitors: &[zenith_core::ipc::Monitor],
+        state: &State,
         asks: &mut Vec<Ask>,
         seq: u64,
     ) {
+        let monitors = &state.monitors;
         let r = view.screen(self.rect_of(instance)).expand(EDGE / 2.0);
         let id = ui.scope_id().with(("widget", &instance.id));
         let response = ui.interact(r, id, Sense::click_and_drag());
@@ -289,6 +309,17 @@ impl DesktopPage {
             let delta = (at - drag.from) / view.scale;
             let delta = (delta.x.round() as i32, delta.y.round() as i32);
             drag.now = place::dragged(drag.start, drag.edges, delta, instance.min_size, monitors);
+            // A move snaps as on the desktop; Alt held makes it freeform,
+            // as there.
+            if drag.edges.is_move() && !ui.input(|i| i.modifiers.alt) {
+                let others: Vec<Rect> = state
+                    .instances
+                    .iter()
+                    .filter(|o| o.id != instance.id && o.visible)
+                    .filter_map(|o| o.rect)
+                    .collect();
+                drag.now = place::snapped(drag.now, &others, monitors, &state.snap);
+            }
         }
         let done = response.drag_stopped();
         if drag.now != drag.sent || done {
@@ -305,11 +336,13 @@ impl DesktopPage {
         }
     }
 
-    /// The selected widget's row (DESIGN §9).
+    /// The selected widget's panel (DESIGN §9): its name and actions on
+    /// top, its settings below in two labelled columns.
     fn row(
         &mut self,
         ui: &mut egui::Ui,
         instance: &InstanceInfo,
+        state: &State,
         picking: bool,
         asks: &mut Vec<Ask>,
     ) {
@@ -319,120 +352,191 @@ impl DesktopPage {
                 change,
             }));
         };
-        let mut row = |ui: &mut egui::Ui| {
-            ui.strong(self.name(instance));
+        let height = ui.spacing().interact_size.y;
+
+        // The header: what it is, and what can be done with it.
+        ui.horizontal(|ui| {
+            ui.set_min_height(height);
+            ui.label(RichText::new(self.name(instance)).strong().size(15.0));
             if let Some(r) = instance.rect {
                 ui.weak(format!("{} × {} px", r.width(), r.height()));
             }
-            ui.separator();
-            let mut locked = instance.locked;
-            if ui.checkbox(&mut locked, "Lock").changed() {
-                change(asks, Change::Lock(locked));
-            }
-            if instance.locked {
-                let mut through = instance.click_through;
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let remove = RichText::new("Remove").color(ui.visuals().error_fg_color);
+                if ui.button(remove).clicked() {
+                    self.removing = Some(instance.id.clone());
+                }
+                if ui.button("Duplicate").clicked() {
+                    change(asks, Change::Duplicate);
+                }
+                if ui.button("Edit Widget…").clicked() {
+                    asks.push(Ask::Edit);
+                }
                 if ui
-                    .checkbox(&mut through, "Click-Through")
-                    .on_hover_text("Clicks go to the desktop behind it")
-                    .changed()
+                    .button("Identify")
+                    .on_hover_text("Flash it on the desktop")
+                    .clicked()
                 {
-                    change(asks, Change::ClickThrough(through));
+                    change(asks, Change::Identify);
                 }
-            }
-            let mut z = instance.z_order;
-            egui::ComboBox::from_id_salt(("z-order", &instance.id))
-                .selected_text(z_order_title(z))
-                .show_ui(ui, |ui| {
-                    for option in [ZOrder::OnDesktop, ZOrder::Normal, ZOrder::Topmost] {
-                        ui.selectable_value(&mut z, option, z_order_title(option));
-                    }
-                });
-            if z != instance.z_order {
-                change(asks, Change::ZOrder(z));
-            }
-            let mut own = instance.accent.is_some();
-            if ui
-                .checkbox(&mut own, "Own Accent")
-                .on_hover_text("Off follows the accent in Appearance")
-                .changed()
-            {
-                // Starts from the window's own accent; the picker beside it
-                // changes it.
-                let [r, g, b, _] = ui.visuals().selection.bg_fill.to_array();
-                change(asks, Change::Accent(own.then_some(Rgb(r, g, b))));
-            }
-            if let Some(Rgb(r, g, b)) = instance.accent {
-                let mut color = [r, g, b];
-                if egui::color_picker::color_edit_button_srgb(ui, &mut color).changed() {
-                    let [r, g, b] = color;
-                    change(asks, Change::Accent(Some(Rgb(r, g, b))));
-                }
-            }
+            });
+        });
+        ui.add_space(4.0);
+        ui.separator();
+        ui.add_space(4.0);
+
+        let grid = |salt: &str| {
+            egui::Grid::new(("widget settings", salt, &instance.id))
+                .num_columns(2)
+                .spacing([LABEL_GAP, 6.0])
+                .min_col_width(LABEL_WIDTH)
+                .min_row_height(height)
         };
-        ui.horizontal(|ui| {
-            ui.set_min_height(ui.spacing().interact_size.y);
-            row(ui);
-        });
-        ui.horizontal(|ui| {
-            ui.set_min_height(ui.spacing().interact_size.y);
-            if ui
-                .button("Identify")
-                .on_hover_text("Flash it on the desktop")
-                .clicked()
-            {
-                change(asks, Change::Identify);
-            }
-            if ui.button("Edit Widget…").clicked() {
-                asks.push(Ask::Edit);
-            }
-            if ui.button("Duplicate").clicked() {
-                change(asks, Change::Duplicate);
-            }
-            if ui.button("Remove").clicked() {
-                self.removing = Some(instance.id.clone());
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.set_min_height(ui.spacing().interact_size.y);
-            ui.label("Background");
-            let mut background = instance.background;
-            egui::ComboBox::from_id_salt(("background", &instance.id))
-                .selected_text(background_title(background))
-                .show_ui(ui, |ui| {
-                    for option in Background::ALL {
-                        ui.selectable_value(&mut background, option, background_title(option));
+        // Where it sits and how it behaves on the left; its colours on the
+        // right.
+        ui.columns(2, |columns| {
+            grid("place").show(&mut columns[0], |ui| {
+                ui.weak("Behaviour");
+                ui.horizontal(|ui| {
+                    let mut locked = instance.locked;
+                    if ui.checkbox(&mut locked, "Lock").changed() {
+                        change(asks, Change::Lock(locked));
+                    }
+                    // Offered only while locked, as in its menu; shown
+                    // always so the row doesn't move.
+                    let mut through = instance.click_through;
+                    let hint = if instance.locked {
+                        "Clicks go to the desktop behind it"
+                    } else {
+                        "Lock it first"
+                    };
+                    if ui
+                        .add_enabled(
+                            instance.locked,
+                            egui::Checkbox::new(&mut through, "Click-Through"),
+                        )
+                        .on_hover_text(hint)
+                        .on_disabled_hover_text(hint)
+                        .changed()
+                    {
+                        change(asks, Change::ClickThrough(through));
                     }
                 });
-            if background != instance.background {
-                change(asks, Change::Background(background));
-            }
-            if instance.background == Background::Image {
-                let chosen = instance
-                    .background_image
-                    .as_deref()
-                    .map(|p| p.rsplit(['\\', '/']).next().unwrap_or(p).to_string());
-                let button = ui
-                    .add_enabled(!picking, egui::Button::new("Choose Picture…"))
-                    .on_hover_text(
-                        instance
+                ui.end_row();
+
+                ui.weak("Layer");
+                let mut z = instance.z_order;
+                egui::ComboBox::from_id_salt(("z-order", &instance.id))
+                    .width(CONTROL_WIDTH)
+                    .selected_text(z_order_title(z))
+                    .show_ui(ui, |ui| {
+                        for option in [ZOrder::OnDesktop, ZOrder::Normal, ZOrder::Topmost] {
+                            ui.selectable_value(&mut z, option, z_order_title(option));
+                        }
+                    });
+                if z != instance.z_order {
+                    change(asks, Change::ZOrder(z));
+                }
+                ui.end_row();
+
+                ui.weak("Opacity");
+                let mut opacity = instance.opacity;
+                let slider = ui.add(egui::Slider::new(&mut opacity, OPACITY).suffix(" %"));
+                if slider.changed() && opacity != instance.opacity {
+                    change(asks, Change::Opacity(opacity));
+                }
+                ui.end_row();
+            });
+            grid("look").show(&mut columns[1], |ui| {
+                ui.weak("Background");
+                ui.horizontal(|ui| {
+                    let mut background = instance.background;
+                    egui::ComboBox::from_id_salt(("background", &instance.id))
+                        .width(CONTROL_WIDTH)
+                        .selected_text(background_title(background))
+                        .show_ui(ui, |ui| {
+                            for option in Background::ALL {
+                                ui.selectable_value(
+                                    &mut background,
+                                    option,
+                                    background_title(option),
+                                );
+                            }
+                        });
+                    if background != instance.background {
+                        change(asks, Change::Background(background));
+                    }
+                    if instance.background == Background::Image {
+                        let button = ui
+                            .add_enabled(!picking, egui::Button::new("Choose Picture…"))
+                            .on_hover_text(
+                                instance
+                                    .background_image
+                                    .as_deref()
+                                    .unwrap_or("No picture chosen yet"),
+                            );
+                        if button.clicked() {
+                            asks.push(Ask::PickPicture(instance.id.clone()));
+                        }
+                        let chosen = instance
                             .background_image
                             .as_deref()
-                            .unwrap_or("No picture chosen yet"),
-                    );
-                if button.clicked() {
-                    asks.push(Ask::PickPicture(instance.id.clone()));
-                }
-                if let Some(name) = chosen {
-                    ui.add(egui::Label::new(name).truncate());
-                }
-            }
-            ui.separator();
-            ui.label("Opacity");
-            let mut opacity = instance.opacity;
-            let slider = ui.add(egui::Slider::new(&mut opacity, OPACITY).suffix(" %"));
-            if slider.changed() && opacity != instance.opacity {
-                change(asks, Change::Opacity(opacity));
-            }
+                            .map(|p| p.rsplit(['\\', '/']).next().unwrap_or(p));
+                        if let Some(name) = chosen {
+                            ui.add(egui::Label::new(RichText::new(name).weak()).truncate());
+                        }
+                    }
+                });
+                ui.end_row();
+
+                ui.weak("Accent");
+                ui.horizontal(|ui| {
+                    let mut own = instance.accent.is_some();
+                    if ui
+                        .checkbox(&mut own, "Own Colour")
+                        .on_hover_text("Off follows the accent on the Appearance page")
+                        .changed()
+                    {
+                        // Starts from the accent it is drawn in now; the
+                        // swatch beside it changes it.
+                        change(asks, Change::Accent(own.then_some(drawn_accent(state))));
+                    }
+                    if let Some(accent) = instance.accent
+                        && let Some(picked) =
+                            crate::color::button(ui, ("accent", &instance.id), accent)
+                    {
+                        change(asks, Change::Accent(Some(picked)));
+                    }
+                });
+                ui.end_row();
+
+                ui.weak("Secondary");
+                ui.horizontal(|ui| {
+                    let mut own = instance.secondary.is_some();
+                    if ui
+                        .checkbox(&mut own, "Own Colour")
+                        .on_hover_text("Off follows the secondary colour on the Appearance page")
+                        .changed()
+                    {
+                        // Starts from the colour it is drawn in now.
+                        let accent = instance.accent.unwrap_or_else(|| drawn_accent(state));
+                        let now = config::secondary(
+                            state.secondary_mode,
+                            state.harmony,
+                            state.secondary,
+                            accent,
+                        );
+                        change(asks, Change::Secondary(own.then_some(now)));
+                    }
+                    if let Some(secondary) = instance.secondary
+                        && let Some(picked) =
+                            crate::color::button(ui, ("secondary", &instance.id), secondary)
+                    {
+                        change(asks, Change::Secondary(Some(picked)));
+                    }
+                });
+                ui.end_row();
+            });
         });
         if let Some(note) = &instance.background_note {
             ui.colored_label(ui.visuals().warn_fg_color, note);
@@ -488,7 +592,7 @@ impl DesktopPage {
     }
 }
 
-fn background_title(background: Background) -> &'static str {
+pub(crate) fn background_title(background: Background) -> &'static str {
     match background {
         Background::Solid => "Solid",
         Background::Transparent => "Transparent",

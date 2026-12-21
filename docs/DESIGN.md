@@ -209,6 +209,8 @@ Accent modes (`[appearance] accent_mode`, §8.3):
 - **Gradient** between two tokens (with the skin format, M3).
 - **Palette cycle**, which gives each series its own colour (with the skin format, M3).
 
+**The secondary colour** (`accent_alt`; `[appearance] secondary_mode`, `harmony`, `secondary`) is set beside the accent (owner, 2026-12-21). **Auto** (the default) works it out from the accent a widget is drawn in by a harmony: *Nova's offset* (the default: the step in hue, saturation and value from Nova's cyan to its violet, so the default accent gives exactly `#B44CFF`), *complementary* (+180° of hue), *split-complementary* (+150°), *triadic* (+120°) or *analogous* (+30°). **Custom** is a colour picked by hand. An instance can have a secondary colour of its own (`secondary` in `layout.toml`); without one, Auto follows that instance's own accent when it has one.
+
 **The app theme** (`[appearance] theme`: `dark`, `light` or `system`; dark by default) is separate from the tokens: it themes Zenith's own menus (the tray menu and a widget's right-click menu) and, from M2, the settings window. Widgets keep their skin's palette. It is chosen from the tray's **Theme** submenu and saved to `config.toml` at once; `system` follows Windows' app mode live. How the menus are themed is ADR-025.
 
 ### 4.5 Widget types and instances
@@ -261,6 +263,7 @@ monitor  = 1
 pos      = ["70%", "5%"]
 size     = [480, 300]
 accent   = "#2EF2A0"          # per-instance accent override
+secondary = "#FFB020"         # per-instance secondary colour override
 
 [instance.settings]
 sources = [{ kind = "file", path = "D:\\Servers\\mc\\logs\\latest.log", parse = "auto" }]
@@ -808,6 +811,9 @@ use_my_fonts_in_every_skin = false
 [appearance]
 accent_mode = "fixed"          # fixed | windows | gradient | palette (the last two with the skin format, M3)
 accent      = "#00E5FF"        # the accent in fixed mode
+secondary_mode = "auto"        # auto | custom: where the secondary colour (accent_alt) comes from (§4.4)
+harmony     = "nova"           # nova | complementary | split | triadic | analogous: how auto works it out from the accent
+secondary   = "#B44CFF"        # the secondary colour in custom mode
 theme       = "dark"           # dark | light | system: Zenith's menus and the settings window; widgets keep their skin's palette
 animations  = true             # false: meters jump to their values. Windows' "Animation effects" off does the same
 
@@ -904,7 +910,9 @@ It's started from the tray or with a double-click on the exe while the host is a
 | **Updates** | Current version, channel, "Check now", release notes, "Install and restart". |
 | **About** | Versions, licences (third-party notices), log folder, perf stats (RAM/CPU of the host, per-provider timings). |
 
-Built so far (FEAT-0031): the Desktop page draws every monitor's work area to scale with its number and scale, each shown widget from its snapshot; drag moves the real widget, its edges and corners resize it, and the drop is saved as monitor + percentage. The selected widget's row has its size, Lock, Click-Through (while locked), Z-Order, its own accent, Identify (three flashes of the accent frame), Edit Widget…, Duplicate and Remove (asks, No by default). Background and Opacity join the row with FEAT-0032.
+Built so far (FEAT-0031): the Desktop page draws every monitor's work area to scale with its number and scale, each shown widget from its snapshot; drag moves the real widget, its edges and corners resize it, and the drop is saved as monitor + percentage. The selected widget's row has its size, Lock, Click-Through (while locked), Z-Order, its own accent, Identify (three flashes of the accent frame), Edit Widget…, Duplicate and Remove (asks, No by default). Background and Opacity join the row with FEAT-0032. A move in the preview snaps as one on the desktop does, Alt for freeform. The row became one framed panel in two labelled columns (owner, 2026-12-21).
+
+Built so far (FEAT-0033): the Appearance page — the accent, Fixed with the shared colour picker (a hue ring around a saturation and brightness square, a hex field, six Zenith Nova presets) or Follow Windows; the secondary colour, Auto by a harmony or Custom (§4.4); the default background and opacity; and Dark, Light or System, kept in step with the tray. Each change reaches every widget without its own at once and is saved to `config.toml` through the `config-save` thread, newest only. The font pickers are FEAT-0034. The Settings window shows Zenith Desklet's icon.
 
 **M2's spec** is [specs/settings-app.md](specs/settings-app.md): the pipe and its messages, the pages M2 builds (Desktop, Widgets, Appearance with the font pickers, Startup & Recovery, Logs), the widget background modes, and what the other pages show until their milestone.
 

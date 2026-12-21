@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use zenith_core::bus::{Bus, WidgetId};
 use zenith_core::config::{self, AppTheme, Appearance, Background, OPACITY, Rgb};
 use zenith_core::fonts::UserFonts;
-use zenith_core::ipc::{self, InstanceInfo, Message, Snapshot, State};
+use zenith_core::ipc::{self, AppearanceChange, InstanceInfo, Message, Snapshot, State};
 use zenith_core::layout::{self, Placed};
 use zenith_core::scheduler::Scheduler;
 use zenith_core::session::{self, Debounce};
@@ -94,6 +94,8 @@ enum Save {
     StartWithWindows(bool),
     /// Whatever [`LayoutSaver::latest`] holds.
     Layout,
+    /// Whatever [`LayoutSaver::appearance`] holds.
+    Appearance,
 }
 
 /// The layout on its way to `layout.toml`. Only the newest matters, so
@@ -105,6 +107,11 @@ struct LayoutSaver {
     latest: Arc<Mutex<Option<Vec<Placed>>>>,
     /// A `Save::Layout` is in the channel and not yet taken.
     queued: Arc<AtomicBool>,
+    /// `[appearance]` as the Appearance page left it: a slider dragged
+    /// sends many, and only the newest is written.
+    appearance: Arc<Mutex<Option<Appearance>>>,
+    /// A `Save::Appearance` is in the channel and not yet taken.
+    appearance_queued: Arc<AtomicBool>,
     send: SyncSender<Save>,
 }
 
@@ -116,6 +123,19 @@ impl LayoutSaver {
             tracing::error!(
                 target: "error",
                 "the layout was not saved: earlier changes are still being written"
+            );
+        }
+    }
+
+    fn save_appearance(&self, appearance: Appearance) {
+        *self.appearance.lock().unwrap_or_else(|e| e.into_inner()) = Some(appearance);
+        if !self.appearance_queued.swap(true, Ordering::AcqRel)
+            && self.send.try_send(Save::Appearance).is_err()
+        {
+            self.appearance_queued.store(false, Ordering::Release);
+            tracing::error!(
+                target: "error",
+                "the appearance was not saved: earlier changes are still being written"
             );
         }
     }
@@ -227,6 +247,8 @@ struct HostApp {
     /// One set of loaded fonts for every widget (DESIGN §13.2).
     fonts: Rc<RefCell<Fonts>>,
     appearance: Appearance,
+    /// `appearance`, as every widget reads it when it draws.
+    global: Rc<Cell<Appearance>>,
     user_fonts: UserFonts,
     snap: SnapSettings,
     start_with_windows: StartWithWindows,
@@ -422,6 +444,7 @@ impl App for HostApp {
                     MenuTheme::System => AppTheme::System,
                 };
                 self.appearance.theme = theme;
+                self.global.set(self.appearance);
                 self.send_settings_state();
                 if self.saver.send.try_send(Save::Theme(theme)).is_err() {
                     tracing::error!(
@@ -481,6 +504,7 @@ impl HostApp {
         };
         instance.name.clone_from(&placed.name);
         instance.overrides.accent = placed.accent;
+        instance.overrides.secondary = placed.secondary;
         instance.settings.clone_from(&placed.settings);
         let resolved = resolve(&definition.widget, instance);
         tracing::info!(
@@ -508,7 +532,9 @@ impl HostApp {
                 self.snap,
             )
             .named(placed.id.to_string())
-            .with_background(Rc::clone(&background), backdrop_key.clone()),
+            .with_background(Rc::clone(&background), backdrop_key.clone())
+            .with_secondary(resolved.secondary)
+            .with_global(Rc::clone(&self.global)),
         );
         #[allow(unused_mut, reason = "a debug build may ask for every provider")]
         let mut every_provider = false;
@@ -745,6 +771,7 @@ impl HostApp {
                         self.change(key, change);
                     }
                 }
+                Inbound::Message(Message::SetAppearance(change)) => self.set_appearance(change),
                 Inbound::Message(other) => tracing::warn!(
                     target: "error",
                     "settings: {other:?} is not a message for Zenith; ignored"
@@ -796,6 +823,19 @@ impl HostApp {
                 }
                 self.save_layout();
             }
+            ipc::Change::Secondary(secondary) => {
+                widget::change(
+                    key,
+                    Change::Secondary(secondary.map(|Rgb(r, g, b)| (r, g, b))),
+                );
+                if let Some(shown) = self.widgets.get_mut(&key) {
+                    shown.placed.secondary = secondary;
+                }
+                if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
+                    instance.overrides.secondary = secondary;
+                }
+                self.save_layout();
+            }
             ipc::Change::Background(background) => {
                 if let Some(shown) = self.widgets.get_mut(&key) {
                     shown.placed.background = Some(background);
@@ -821,6 +861,68 @@ impl HostApp {
                 self.save_layout();
             }
         }
+    }
+
+    /// An edit on the Appearance page: applied at once to every widget
+    /// that doesn't set its own, the tray kept in step, and saved.
+    fn set_appearance(&mut self, change: AppearanceChange) {
+        tracing::info!(target: "activity", "settings: {change:?}");
+        let keys: Vec<WidgetKey> = self.widgets.keys().copied().collect();
+        match change {
+            AppearanceChange::AccentMode(mode) => self.appearance.accent_mode = mode,
+            AppearanceChange::Accent(accent) => self.appearance.accent = accent,
+            AppearanceChange::SecondaryMode(mode) => self.appearance.secondary_mode = mode,
+            AppearanceChange::Harmony(harmony) => self.appearance.harmony = harmony,
+            AppearanceChange::Secondary(secondary) => self.appearance.secondary = secondary,
+            AppearanceChange::Background(background) => {
+                self.appearance.background = background;
+                for &key in &keys {
+                    let follows = self
+                        .widgets
+                        .get(&key)
+                        .filter(|s| s.placed.background.is_none());
+                    if let Some(shown) = follows {
+                        shown.background.set(background);
+                        self.request_backdrop(key);
+                    }
+                }
+            }
+            AppearanceChange::Opacity(opacity) => {
+                let opacity = opacity.clamp(*OPACITY.start(), *OPACITY.end());
+                self.appearance.opacity = opacity;
+                for (&key, shown) in &self.widgets {
+                    if shown.placed.opacity.is_none() {
+                        widget::change(key, Change::Opacity(opacity));
+                    }
+                }
+            }
+            AppearanceChange::Theme(theme) => {
+                self.appearance.theme = theme;
+                let menus = menu_theme(theme);
+                appearance::set_menu_theme(menus);
+                if let Some(tray) = &self.tray {
+                    tray.set_theme(menus);
+                }
+            }
+        }
+        self.global.set(self.appearance);
+        // A new accent or background draws again; opacity and the theme
+        // of the menus draw nothing.
+        if matches!(
+            change,
+            AppearanceChange::AccentMode(_)
+                | AppearanceChange::Accent(_)
+                | AppearanceChange::SecondaryMode(_)
+                | AppearanceChange::Harmony(_)
+                | AppearanceChange::Secondary(_)
+                | AppearanceChange::Background(_)
+        ) {
+            for &key in &keys {
+                widget::change(key, Change::Redraw);
+            }
+        }
+        self.saver.save_appearance(self.appearance);
+        self.send_settings_state();
     }
 
     /// No more snapshots: the Desktop page closed or the window went.
@@ -872,6 +974,7 @@ impl HostApp {
                 click_through: shown.placed.click_through,
                 z_order: shown.placed.z_order,
                 accent: shown.placed.accent,
+                secondary: shown.placed.secondary,
                 background: shown.background.get(),
                 background_image: shown.placed.background_image.clone(),
                 background_note: match self.bus.get(&backdrop::key(&shown.placed.id.to_string())) {
@@ -890,6 +993,15 @@ impl HostApp {
             .collect();
         self.settings.send(Message::State(State {
             theme: self.appearance.theme,
+            accent_mode: self.appearance.accent_mode,
+            accent: self.appearance.accent,
+            windows_accent: appearance::accent_color().map(|(r, g, b)| Rgb(r, g, b)),
+            secondary_mode: self.appearance.secondary_mode,
+            harmony: self.appearance.harmony,
+            secondary: self.appearance.secondary,
+            background: self.appearance.background,
+            opacity: self.appearance.opacity,
+            snap: self.snap,
             monitors,
             instances,
         }));
@@ -1170,6 +1282,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         saver,
         fonts,
         appearance,
+        global: Rc::new(Cell::new(appearance)),
         user_fonts: loaded.fonts,
         snap: loaded.snap,
         start_with_windows,
@@ -1387,9 +1500,15 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
     let saver = LayoutSaver {
         latest: Arc::default(),
         queued: Arc::default(),
+        appearance: Arc::default(),
+        appearance_queued: Arc::default(),
         send,
     };
     let (latest, queued) = (Arc::clone(&saver.latest), Arc::clone(&saver.queued));
+    let (appearance, appearance_queued) = (
+        Arc::clone(&saver.appearance),
+        Arc::clone(&saver.appearance_queued),
+    );
     let thread = std::thread::Builder::new()
         .name("config-save".into())
         .spawn(move || {
@@ -1425,6 +1544,19 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                                 target: "error",
                                 "Start with Windows was not saved: {e}"
                             ),
+                        }
+                    }
+                    Ok(Save::Appearance) => {
+                        appearance_queued.store(false, Ordering::Release);
+                        let wanted = appearance.lock().unwrap_or_else(|e| e.into_inner()).take();
+                        if let Some(wanted) = wanted {
+                            match config::save_appearance(&files.config, &wanted) {
+                                Ok(()) => tracing::info!(target: "config", "saved [appearance]"),
+                                Err(e) => tracing::error!(
+                                    target: "error",
+                                    "the appearance was not saved: {e}"
+                                ),
+                            }
                         }
                     }
                     Ok(Save::Layout) => {

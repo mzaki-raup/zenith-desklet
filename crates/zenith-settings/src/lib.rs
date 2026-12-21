@@ -4,6 +4,8 @@
 //! and the font files come in through [`Options`], so this crate builds and
 //! is linted anywhere.
 
+mod appearance;
+mod color;
 mod desktop;
 mod link;
 mod look;
@@ -17,7 +19,7 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 use zenith_core::config::AppTheme;
-use zenith_core::ipc::{Change, Message};
+use zenith_core::ipc::{AppearanceChange, Change, Message};
 
 use desktop::{Ask, DesktopPage};
 use link::{Shared, Status};
@@ -27,6 +29,13 @@ pub use look::settings_font;
 
 /// The window's title; a second `--settings` finds the first by it.
 pub const WINDOW_TITLE: &str = "Zenith Desklet — Settings";
+
+/// The app icon (`assets/icon`, made from the master by
+/// `scripts/generate-icons.ps1`), large enough for the taskbar at 200 %.
+const APP_ICON: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../assets/icon/png/zenithdesklet-256.png"
+));
 
 /// One connection to the host: its two directions.
 pub struct Link {
@@ -76,11 +85,17 @@ pub fn run(options: Options) -> Result<(), String> {
         close,
         pick_picture,
     } = options;
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title(WINDOW_TITLE)
+        .with_inner_size([1100.0, 720.0])
+        .with_min_inner_size([860.0, 560.0]);
+    // Zenith's own icon in the title bar and on the taskbar, not eframe's.
+    match eframe::icon_data::from_png_bytes(APP_ICON) {
+        Ok(icon) => viewport = viewport.with_icon(icon),
+        Err(e) => tracing::error!(target: "error", "settings: the app icon didn't load: {e}"),
+    }
     let native = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title(WINDOW_TITLE)
-            .with_inner_size([1100.0, 720.0])
-            .with_min_inner_size([860.0, 560.0]),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
@@ -239,6 +254,7 @@ impl eframe::App for SettingsApp {
             }
         }
         let mut asks = Vec::new();
+        let mut appearance: Vec<AppearanceChange> = Vec::new();
         egui::CentralPanel::default_margins().show(ui, |ui| {
             ui.heading(self.page.title());
             ui.add_space(8.0);
@@ -250,10 +266,22 @@ impl eframe::App for SettingsApp {
                     self.desktop
                         .ui(ui, live, states, self.picking.is_some(), &mut asks);
                 });
+            } else if self.page == Page::Appearance {
+                match state.as_ref().filter(|_| connected) {
+                    Some(state) => appearance::ui(ui, state, &mut appearance),
+                    None => {
+                        ui.label(
+                            "Not connected to Zenith — the appearance can be changed once it is.",
+                        );
+                    }
+                }
             } else {
                 ui.label(self.page.note());
             }
         });
+        for change in appearance {
+            self.send(Message::SetAppearance(change));
+        }
         for ask in asks {
             match ask {
                 Ask::Send(message) => self.send(message),

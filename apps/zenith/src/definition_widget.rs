@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use zenith_core::bus::Bus;
 use zenith_core::clock::TimeFormat;
-use zenith_core::config::{AccentMode, Appearance, Background, Rgb};
+use zenith_core::config::{self, AccentMode, Appearance, Background, Rgb};
 use zenith_core::fonts::UserFonts;
 use zenith_core::format::Locale;
 use zenith_core::snap::{Rect, SnapSettings, snap};
@@ -43,6 +43,8 @@ pub struct DefinitionWidget {
     appearance: Appearance,
     /// This instance's own accent, if it has one (DESIGN §4.5).
     accent: Option<Rgb>,
+    /// Its own secondary colour, if it has one.
+    secondary: Option<Rgb>,
     theme: Theme,
     locale: Locale,
     /// The user's setting and Windows' "Animation effects", both on.
@@ -67,6 +69,9 @@ pub struct DefinitionWidget {
     background: Rc<Cell<Background>>,
     /// Where the `backdrop` thread publishes its panel picture.
     backdrop: Key,
+    /// `[appearance]` as the Appearance page sets it now; `appearance` is
+    /// the one it was last drawn with.
+    global: Rc<Cell<Appearance>>,
 }
 
 /// How much of the panel colour a widget keeps when its acrylic, Mica or
@@ -115,6 +120,7 @@ impl DefinitionWidget {
             identify: None,
             background: Rc::new(Cell::new(appearance.background)),
             backdrop: Key::from(""),
+            global: Rc::new(Cell::new(appearance)),
             bus,
             fonts,
             user_fonts: user_fonts.clone(),
@@ -123,7 +129,8 @@ impl DefinitionWidget {
             scene,
             appearance,
             accent,
-            theme: instance_theme(&appearance, accent),
+            secondary: None,
+            theme: instance_theme(&appearance, accent, None),
             locale: windows_locale(),
             animations: appearance.animations && system::animations_enabled(),
             started: Instant::now(),
@@ -144,6 +151,19 @@ impl DefinitionWidget {
     pub fn with_background(mut self, background: Rc<Cell<Background>>, backdrop: Key) -> Self {
         self.background = background;
         self.backdrop = backdrop;
+        self
+    }
+
+    /// Draws in its own secondary colour, if it has one.
+    pub fn with_secondary(mut self, secondary: Option<Rgb>) -> Self {
+        self.secondary = secondary;
+        self.theme = instance_theme(&self.appearance, self.accent, secondary);
+        self
+    }
+
+    /// Follows `global` for the accent and animations.
+    pub fn with_global(mut self, global: Rc<Cell<Appearance>>) -> Self {
+        self.global = global;
         self
     }
 
@@ -197,27 +217,43 @@ fn flash(identify: &mut Option<Duration>, now: Duration) -> Option<(bool, Durati
 /// The global theme (DESIGN §4.4): Zenith Nova with the user's accent, the
 /// fixed one or Windows'.
 pub(crate) fn global_theme(appearance: &Appearance) -> Theme {
-    let Rgb(r, g, b) = appearance.accent;
-    let (r, g, b) = match appearance.accent_mode {
-        AccentMode::Fixed => (r, g, b),
-        AccentMode::Windows => appearance::accent_color().unwrap_or_else(|| {
-            tracing::warn!(
-                target: "render",
-                "Windows gave no accent colour; using the fixed accent"
-            );
-            (r, g, b)
-        }),
-    };
-    Theme::nova().with_accent(r, g, b)
+    instance_theme(appearance, None, None)
 }
 
-/// The theme one instance is drawn in: its own accent over the global
-/// theme's (DESIGN §4.4, widget override), whatever the accent mode.
-fn instance_theme(appearance: &Appearance, accent: Option<Rgb>) -> Theme {
-    match accent {
-        Some(Rgb(r, g, b)) => Theme::nova().with_accent(r, g, b),
-        None => global_theme(appearance),
+/// The accent every widget without its own is drawn in: the fixed one, or
+/// Windows' in Follow Windows.
+fn global_accent(appearance: &Appearance) -> Rgb {
+    match appearance.accent_mode {
+        AccentMode::Fixed => appearance.accent,
+        AccentMode::Windows => appearance::accent_color()
+            .map(|(r, g, b)| Rgb(r, g, b))
+            .unwrap_or_else(|| {
+                tracing::warn!(
+                    target: "render",
+                    "Windows gave no accent colour; using the fixed accent"
+                );
+                appearance.accent
+            }),
     }
+}
+
+/// The theme one instance is drawn in (DESIGN §4.4, widget override): its
+/// own accent, else the global one; its own secondary colour, else the
+/// global custom one or, on Auto, the harmony of the accent it is drawn in.
+fn instance_theme(appearance: &Appearance, accent: Option<Rgb>, secondary: Option<Rgb>) -> Theme {
+    let accent = accent.unwrap_or_else(|| global_accent(appearance));
+    let secondary = secondary.unwrap_or_else(|| {
+        config::secondary(
+            appearance.secondary_mode,
+            appearance.harmony,
+            appearance.secondary,
+            accent,
+        )
+    });
+    let (Rgb(r, g, b), Rgb(sr, sg, sb)) = (accent, secondary);
+    Theme::nova()
+        .with_accent(r, g, b)
+        .with_accent_alt(sr, sg, sb)
 }
 
 /// The animation log (DESIGN §12.1) for one draw of `widget`, which took
@@ -276,6 +312,13 @@ pub(crate) fn windows_locale() -> Locale {
 
 impl WidgetContent for DefinitionWidget {
     fn tick(&mut self, dpi: u32, redraw: bool) -> Tick<'_> {
+        let global = self.global.get();
+        if global != self.appearance {
+            // A new theme draws the static layer again in the scene.
+            self.appearance = global;
+            self.theme = instance_theme(&global, self.accent, self.secondary);
+            self.animations = global.animations && system::animations_enabled();
+        }
         let began = self.started.elapsed();
         self.reshape();
         let dimmed = self.bus.any_cached(&self.keys);
@@ -401,7 +444,7 @@ impl WidgetContent for DefinitionWidget {
     }
 
     fn colors_changed(&mut self) {
-        let theme = instance_theme(&self.appearance, self.accent);
+        let theme = instance_theme(&self.appearance, self.accent, self.secondary);
         if theme != self.theme {
             // The scene draws its static layer again for a new theme.
             self.theme = theme;
@@ -419,7 +462,12 @@ impl WidgetContent for DefinitionWidget {
 
     fn set_accent(&mut self, accent: Option<(u8, u8, u8)>) {
         self.accent = accent.map(|(r, g, b)| Rgb(r, g, b));
-        self.theme = instance_theme(&self.appearance, self.accent);
+        self.theme = instance_theme(&self.appearance, self.accent, self.secondary);
+    }
+
+    fn set_secondary(&mut self, secondary: Option<(u8, u8, u8)>) {
+        self.secondary = secondary.map(|(r, g, b)| Rgb(r, g, b));
+        self.theme = instance_theme(&self.appearance, self.accent, self.secondary);
     }
 
     fn animations_changed(&mut self) {

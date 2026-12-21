@@ -13,9 +13,9 @@ use std::time::{Duration, Instant};
 
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
-use crate::config::{AppTheme, Background, OPACITY, Rgb};
+use crate::config::{AccentMode, AppTheme, Background, Harmony, OPACITY, Rgb, SecondaryMode};
 use crate::layout::ZOrder;
-use crate::snap::Rect;
+use crate::snap::{Rect, SnapSettings};
 
 /// The most a frame's body may hold: a snapshot of a large widget.
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
@@ -61,6 +61,9 @@ pub enum Message {
     Place { id: String, rect: Rect, done: bool },
     /// One edit to the instance `id`.
     Change { id: String, change: Change },
+    /// One edit on the Appearance page, for every widget that doesn't set
+    /// its own.
+    SetAppearance(AppearanceChange),
     /// The host's answer to `Hello`: its version. A different version from
     /// the window's means one side was updated.
     Welcome { version: String },
@@ -82,6 +85,8 @@ pub enum Change {
     ZOrder(ZOrder),
     /// Its own accent, or `None` to follow the global one.
     Accent(Option<Rgb>),
+    /// Its own secondary colour, or `None` to follow the global one.
+    Secondary(Option<Rgb>),
     /// Flash its accent frame on the desktop.
     Identify,
     Background(Background),
@@ -94,10 +99,41 @@ pub enum Change {
     Remove,
 }
 
+/// An edit on the Appearance page (docs/specs/settings-app.md §4.4).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AppearanceChange {
+    AccentMode(AccentMode),
+    /// The fixed accent.
+    Accent(Rgb),
+    SecondaryMode(SecondaryMode),
+    Harmony(Harmony),
+    /// The custom secondary colour.
+    Secondary(Rgb),
+    Background(Background),
+    /// Percent, within [`OPACITY`].
+    Opacity(u8),
+    Theme(AppTheme),
+}
+
 /// The host's settings as the window shows them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
     pub theme: AppTheme,
+    pub accent_mode: AccentMode,
+    /// The fixed accent.
+    pub accent: Rgb,
+    /// Windows' accent now, if it says: what Follow Windows gives.
+    pub windows_accent: Option<Rgb>,
+    pub secondary_mode: SecondaryMode,
+    pub harmony: Harmony,
+    /// The custom secondary colour.
+    pub secondary: Rgb,
+    /// The background and opacity of widgets that don't set their own.
+    pub background: Background,
+    pub opacity: u8,
+    /// `[snap]`, so a drag on the Desktop page lands where one on the
+    /// desktop would.
+    pub snap: SnapSettings,
     /// Every monitor, the primary first, as the layout counts them.
     pub monitors: Vec<Monitor>,
     pub instances: Vec<InstanceInfo>,
@@ -129,6 +165,8 @@ pub struct InstanceInfo {
     pub z_order: ZOrder,
     /// Its own accent, if it has one.
     pub accent: Option<Rgb>,
+    /// Its own secondary colour, if it has one.
+    pub secondary: Option<Rgb>,
     /// Its background, its own or the default.
     pub background: Background,
     pub background_image: Option<String>,
@@ -304,6 +342,7 @@ fn encode(message: &Message) -> String {
                 Change::ClickThrough(on) => ("click-through", Some(Value::from(*on))),
                 Change::ZOrder(z) => ("z-order", Some(Value::from(z.as_str()))),
                 Change::Accent(accent) => ("accent", accent.map(|c| Value::from(hex(c)))),
+                Change::Secondary(c) => ("secondary", c.map(|c| Value::from(hex(c)))),
                 Change::Identify => ("identify", None),
                 Change::Background(b) => ("background", Some(Value::from(b.as_str()))),
                 Change::BackgroundImage(path) => {
@@ -319,8 +358,43 @@ fn encode(message: &Message) -> String {
             }
             "change"
         }
+        Message::SetAppearance(change) => {
+            let (name, to) = match change {
+                AppearanceChange::AccentMode(m) => ("accent-mode", Value::from(m.as_str())),
+                AppearanceChange::Accent(c) => ("accent", Value::from(hex(*c))),
+                AppearanceChange::SecondaryMode(m) => ("secondary-mode", Value::from(m.as_str())),
+                AppearanceChange::Harmony(h) => ("harmony", Value::from(h.as_str())),
+                AppearanceChange::Secondary(c) => ("secondary", Value::from(hex(*c))),
+                AppearanceChange::Background(b) => ("background", Value::from(b.as_str())),
+                AppearanceChange::Opacity(n) => ("opacity", Value::from(i64::from(*n))),
+                AppearanceChange::Theme(t) => ("theme", Value::from(t.as_str())),
+            };
+            doc["set"] = value(name);
+            doc["to"] = value(to);
+            "set-appearance"
+        }
         Message::State(state) => {
             doc["theme"] = value(state.theme.as_str());
+            doc["accent_mode"] = value(state.accent_mode.as_str());
+            doc["accent"] = value(hex(state.accent));
+            doc["secondary_mode"] = value(state.secondary_mode.as_str());
+            doc["harmony"] = value(state.harmony.as_str());
+            doc["secondary"] = value(hex(state.secondary));
+            if let Some(windows) = state.windows_accent {
+                doc["windows_accent"] = value(hex(windows));
+            }
+            doc["background"] = value(state.background.as_str());
+            doc["opacity"] = value(i64::from(state.opacity));
+            let snap = &state.snap;
+            let mut table = Table::new();
+            table["grid"] = value(snap.grid);
+            table["grid_size"] = value(i64::from(snap.grid_size));
+            table["edges"] = value(snap.edges);
+            table["edge_gap"] = value(i64::from(snap.edge_gap));
+            table["widgets"] = value(snap.widgets);
+            table["widget_gap"] = value(i64::from(snap.widget_gap));
+            table["threshold"] = value(i64::from(snap.threshold));
+            doc["snap"] = Item::Table(table);
             let mut monitors = ArrayOfTables::new();
             for monitor in &state.monitors {
                 let mut table = Table::new();
@@ -348,6 +422,9 @@ fn encode(message: &Message) -> String {
                 table["z_order"] = value(instance.z_order.as_str());
                 if let Some(accent) = instance.accent {
                     table["accent"] = value(hex(accent));
+                }
+                if let Some(secondary) = instance.secondary {
+                    table["secondary"] = value(hex(secondary));
                 }
                 table["background"] = value(instance.background.as_str());
                 if let Some(path) = &instance.background_image {
@@ -398,6 +475,31 @@ fn tables<'a>(table: &'a Table, key: &str) -> Result<Vec<&'a Table>, IpcError> {
     }
 }
 
+/// The `[snap]` table of a `State`.
+fn snap_of(root: &Table) -> Result<SnapSettings, IpcError> {
+    let table = root
+        .get("snap")
+        .and_then(Item::as_table)
+        .ok_or_else(|| missing("snap"))?;
+    let size = |key: &str| {
+        table
+            .get(key)
+            .and_then(Item::as_integer)
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| *n <= 256)
+            .ok_or_else(|| missing(key))
+    };
+    Ok(SnapSettings {
+        grid: boolean(table, "grid")?,
+        grid_size: size("grid_size")?.max(1),
+        edges: boolean(table, "edges")?,
+        edge_gap: size("edge_gap")?,
+        widgets: boolean(table, "widgets")?,
+        widget_gap: size("widget_gap")?,
+        threshold: size("threshold")?,
+    })
+}
+
 /// An opacity in percent, if `item` is one.
 fn opacity(item: Option<&Item>) -> Option<u8> {
     item?
@@ -438,8 +540,8 @@ fn rect_of(table: &Table, key: &str) -> Result<Option<Rect>, IpcError> {
     }
 }
 
-fn hex(Rgb(r, g, b): Rgb) -> String {
-    format!("#{r:02X}{g:02X}{b:02X}")
+fn hex(rgb: Rgb) -> String {
+    rgb.hex()
 }
 
 /// The newest snapshot of each widget, let out at most once per `gap`: a
@@ -553,6 +655,12 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                             .ok_or_else(|| IpcError::Bad("an accent that isn't #RRGGBB".into()))?,
                     ),
                 }),
+                "secondary" => Change::Secondary(match to {
+                    None => None,
+                    Some(item) => Some(item.as_str().and_then(Rgb::parse).ok_or_else(|| {
+                        IpcError::Bad("a secondary colour that isn't #RRGGBB".into())
+                    })?),
+                }),
                 "identify" => Change::Identify,
                 "background" => Change::Background(
                     to.and_then(Item::as_str)
@@ -574,6 +682,38 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 id: string(root, "id")?,
                 change,
             }
+        }
+        "set-appearance" => {
+            let to = root.get("to");
+            let text = || to.and_then(Item::as_str).ok_or_else(|| missing("to"));
+            Message::SetAppearance(match string(root, "set")?.as_str() {
+                "accent-mode" => AppearanceChange::AccentMode(
+                    AccentMode::parse(text()?).ok_or_else(|| missing("to"))?,
+                ),
+                "accent" => AppearanceChange::Accent(
+                    Rgb::parse(text()?)
+                        .ok_or_else(|| IpcError::Bad("an accent that isn't #RRGGBB".into()))?,
+                ),
+                "secondary-mode" => AppearanceChange::SecondaryMode(
+                    SecondaryMode::parse(text()?).ok_or_else(|| missing("to"))?,
+                ),
+                "harmony" => {
+                    AppearanceChange::Harmony(Harmony::parse(text()?).ok_or_else(|| missing("to"))?)
+                }
+                "secondary" => {
+                    AppearanceChange::Secondary(Rgb::parse(text()?).ok_or_else(|| {
+                        IpcError::Bad("a secondary colour that isn't #RRGGBB".into())
+                    })?)
+                }
+                "background" => AppearanceChange::Background(
+                    Background::parse(text()?).ok_or_else(|| missing("to"))?,
+                ),
+                "opacity" => AppearanceChange::Opacity(opacity(to).ok_or_else(|| missing("to"))?),
+                "theme" => {
+                    AppearanceChange::Theme(AppTheme::parse(text()?).ok_or_else(|| missing("to"))?)
+                }
+                other => return Err(IpcError::Bad(format!("unknown appearance `{other}`"))),
+            })
         }
         "state" => {
             let theme = AppTheme::parse(&string(root, "theme")?)
@@ -617,6 +757,14 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                                 .ok_or_else(|| missing("accent"))?,
                         ),
                     },
+                    secondary: match table.get("secondary") {
+                        None => None,
+                        Some(item) => Some(
+                            item.as_str()
+                                .and_then(Rgb::parse)
+                                .ok_or_else(|| missing("secondary"))?,
+                        ),
+                    },
                     background: Background::parse(&string(table, "background")?)
                         .ok_or_else(|| missing("background"))?,
                     background_image: text_of(table, "background_image"),
@@ -624,8 +772,31 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     opacity: opacity(table.get("opacity")).ok_or_else(|| missing("opacity"))?,
                 });
             }
+            let colour = |key: &str| -> Result<Option<Rgb>, IpcError> {
+                match root.get(key) {
+                    None => Ok(None),
+                    Some(item) => item
+                        .as_str()
+                        .and_then(Rgb::parse)
+                        .map(Some)
+                        .ok_or_else(|| missing(key)),
+                }
+            };
             Message::State(State {
                 theme,
+                accent_mode: AccentMode::parse(&string(root, "accent_mode")?)
+                    .ok_or_else(|| missing("accent_mode"))?,
+                accent: colour("accent")?.ok_or_else(|| missing("accent"))?,
+                windows_accent: colour("windows_accent")?,
+                secondary_mode: SecondaryMode::parse(&string(root, "secondary_mode")?)
+                    .ok_or_else(|| missing("secondary_mode"))?,
+                harmony: Harmony::parse(&string(root, "harmony")?)
+                    .ok_or_else(|| missing("harmony"))?,
+                secondary: colour("secondary")?.ok_or_else(|| missing("secondary"))?,
+                background: Background::parse(&string(root, "background")?)
+                    .ok_or_else(|| missing("background"))?,
+                opacity: opacity(root.get("opacity")).ok_or_else(|| missing("opacity"))?,
+                snap: snap_of(root)?,
                 monitors,
                 instances,
             })
@@ -692,6 +863,14 @@ pub fn samples() -> Vec<Message> {
         },
         Message::Change {
             id: "clock#1".into(),
+            change: Change::Secondary(Some(Rgb(0xFF, 0x4D, 0x4D))),
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Secondary(None),
+        },
+        Message::Change {
+            id: "clock#1".into(),
             change: Change::Identify,
         },
         Message::Change {
@@ -714,8 +893,33 @@ pub fn samples() -> Vec<Message> {
             id: "clock#1".into(),
             change: Change::Opacity(55),
         },
+        Message::SetAppearance(AppearanceChange::AccentMode(AccentMode::Windows)),
+        Message::SetAppearance(AppearanceChange::Accent(Rgb(0xB4, 0x4C, 0xFF))),
+        Message::SetAppearance(AppearanceChange::SecondaryMode(SecondaryMode::Custom)),
+        Message::SetAppearance(AppearanceChange::Harmony(Harmony::Analogous)),
+        Message::SetAppearance(AppearanceChange::Secondary(Rgb(0x2E, 0xF2, 0xA0))),
+        Message::SetAppearance(AppearanceChange::Background(Background::Acrylic)),
+        Message::SetAppearance(AppearanceChange::Opacity(10)),
+        Message::SetAppearance(AppearanceChange::Theme(AppTheme::Light)),
         Message::State(State {
             theme: AppTheme::Light,
+            accent_mode: AccentMode::Windows,
+            accent: Rgb(0xFF, 0xB0, 0x20),
+            windows_accent: Some(Rgb(0x00, 0x78, 0xD4)),
+            secondary_mode: SecondaryMode::Custom,
+            harmony: Harmony::Triadic,
+            secondary: Rgb(0x2E, 0xF2, 0xA0),
+            background: Background::Mica,
+            opacity: 80,
+            snap: SnapSettings {
+                grid: false,
+                grid_size: 16,
+                edges: true,
+                edge_gap: 0,
+                widgets: true,
+                widget_gap: 12,
+                threshold: 10,
+            },
             monitors: vec![
                 Monitor {
                     work: Rect {
@@ -753,6 +957,7 @@ pub fn samples() -> Vec<Message> {
                     click_through: true,
                     z_order: ZOrder::Normal,
                     accent: Some(Rgb(0xFF, 0x00, 0x80)),
+                    secondary: Some(Rgb(0x00, 0xFF, 0x80)),
                     background: Background::Image,
                     background_image: Some(r"C:\Users\me\Pictures\a.png".into()),
                     background_note: Some("The picture could not be read".into()),
@@ -769,6 +974,7 @@ pub fn samples() -> Vec<Message> {
                     click_through: false,
                     z_order: ZOrder::OnDesktop,
                     accent: None,
+                    secondary: None,
                     background: Background::Solid,
                     background_image: None,
                     background_note: None,
@@ -778,6 +984,15 @@ pub fn samples() -> Vec<Message> {
         }),
         Message::State(State {
             theme: AppTheme::System,
+            accent_mode: AccentMode::Fixed,
+            accent: Rgb(0x00, 0xE5, 0xFF),
+            windows_accent: None,
+            secondary_mode: SecondaryMode::Auto,
+            harmony: Harmony::Nova,
+            secondary: Rgb(0xB4, 0x4C, 0xFF),
+            background: Background::Solid,
+            opacity: 100,
+            snap: SnapSettings::default(),
             monitors: Vec::new(),
             instances: Vec::new(),
         }),
@@ -885,6 +1100,16 @@ mod tests {
             "kind = \"change\"\nid = \"a\"\nchange = \"opacity\"\nto = 5",
             "kind = \"change\"\nid = \"a\"\nchange = \"background\"\nto = \"glass\"",
             "kind = \"change\"\nid = \"a\"\nchange = \"background-image\"\nto = \"\"",
+            // A bad hex from the Appearance page is refused, not applied.
+            "kind = \"set-appearance\"\nset = \"accent\"\nto = \"#00E5F\"",
+            "kind = \"set-appearance\"\nset = \"accent\"\nto = \"#GGE5FF\"",
+            "kind = \"set-appearance\"\nset = \"accent-mode\"\nto = \"gradient\"",
+            "kind = \"set-appearance\"\nset = \"opacity\"\nto = 101",
+            "kind = \"set-appearance\"\nset = \"glow\"\nto = 1",
+            "kind = \"set-appearance\"\nset = \"secondary\"\nto = \"violet\"",
+            "kind = \"set-appearance\"\nset = \"harmony\"\nto = \"tetradic\"",
+            "kind = \"set-appearance\"\nset = \"secondary-mode\"\nto = \"palette\"",
+            "kind = \"change\"\nid = \"a\"\nchange = \"secondary\"\nto = \"#12\"",
         ] {
             assert!(
                 read_frame(&mut Cursor::new(frame(KIND_MESSAGE, body.as_bytes()))).is_err(),

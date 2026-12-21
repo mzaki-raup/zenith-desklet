@@ -125,7 +125,7 @@ Refs: FEAT-0005
 
 ```
 Version : v0.0.3
-Features : FEAT-0038
+Features : FEAT-0039
 Bugs : BUG-0001
 Change Request : CR-0002
 ```
@@ -719,6 +719,7 @@ Branch for every item: `feat/m2-settings-app`.
   - Gate (2026-12-20): fmt, clippy, 330 tests passed, deny, self-test passed. Tests added: the protocol's new messages and snapshot frames round trip, and a snapshot whose pixels don't match its size is refused; the pacer (one per 100 ms per widget, newest kept, cleared); a widget dropped on another monitor keeps that monitor and percentage after the monitors change; every built-in at its minimum, default and twice default at 100 % and 200 % with no layout problem, and each with problems at half its minimum (the check can fail); the page's drag clamps (a move across scales keeps DIPs, the minimum, the work area); Identify's three flashes.
   - Seen in the running app (release, `tmp-data`, one monitor at 100 %): the monitor labelled "1 · 100%" with all seven widgets drawn from their snapshots, the clock ticking in the preview; minimised, the window used 0 ms of CPU in 30 s and the clock was current again on restore; memory steady at 172 MB over a minute. Host CPU per 30 s: 219 ms with Settings closed, 312 ms minimised, 391 ms with the page open.
   - Not checked yet, so Drag, Resize, the row and the App box stay open: every one needs a real drag or click, which I don't make; nor 150 %/200 % (changing the scale needs the owner's go-ahead), nor a second monitor (there is none). `layout.toml` written within 1 s of a drop: not seen.
+  - Owner, 2026-12-21: a drag in the preview didn't snap. A move there now snaps with `[snap]` from `State` through the same `zenith_core::snap` (`place::snapped`), Alt for freeform; test `a_move_snaps_beside_another_widget_and_freeform_leaves_it`; gate 348 tests passed. The owner dragged in the preview on 2026-12-21 and reported it snapping.
   - A size in `layout.toml` now wins over the definition's default; Disk Space's height follows its drives only while no size is saved larger than it needs.
 
 ### FEAT-0032 · Widget backgrounds: solid, transparent, image, acrylic and Mica
@@ -735,6 +736,7 @@ Branch for every item: `feat/m2-settings-app`.
 - [ ] App: `--data-dir ./tmp-data` — every built-in widget in every mode over a light and a dark picture wallpaper (the owner's go-ahead is needed before the wallpaper is changed), then over the solid one; drag an acrylic widget and see the crop follow; perf-smoke with every widget on acrylic
 - [x] Docs: DESIGN §5.1 · spec · ADR-021 accepted · CHANGELOG · CHECKLIST · GOTCHAS
 - **Notes:** Part of exit criterion 4. Windows 10 can't be checked on this machine (ADR-018); recorded as not made.
+  - GitHub CI, 2026-12-21: run 50792220367 (started by hand; GitHub runs only on `main`, `beta` and pull requests) passed the gate on `b934cfe` in 12 min, as Forgejo run 3102 had.
   - Built 2026-12-20: the `backdrop` thread (`apps/zenith/src/backdrop.rs`), `zenith-platform-win::wallpaper` (`IDesktopWallpaper` + WIC, only the part behind the widget), `zenith-core::wallpaper` (placement for each style), `zenith-render::backdrop` (blur, tint, noise, cover), the picture panel in the static layer, opacity at present (`Change::Opacity`), `AppEvent::WallpaperChanged`, and the row's Background, Choose Picture… and Opacity with the note.
   - Tests: 7 placement tests in `zenith-core::wallpaper` (every style, two monitors, span); a real crop of this desk's wallpaper; blur, Mica lighter than acrylic, fixed noise; cover fit; `a_picture_panel_is_drawn_once_and_again_only_for_a_new_picture`; the refusal of a mislabelled, damaged, oversized or too-many-pixel image was already tested in `zenith-platform-win::image` and is the same `decode` the backdrop thread calls. Gate 2026-12-20: fmt, clippy, 342 tests, deny, self-test.
   - App, 2026-12-20, release build, this desk's wallpaper as it is (none: a black background colour): the Settings preview showed Volume transparent, Disk Space on a picture, the clock on acrylic and the calendar on Mica; `layout.toml` kept every field through the host's rewrite; no backdrop warnings in `render.log`. Over a very colourful picture Disk Space's small text is hard to read at the 45 % tint.
@@ -742,17 +744,26 @@ Branch for every item: `feat/m2-settings-app`.
   - Still to check: the row's controls clicked (and the note seen under Background), a drag with acrylic, opacity on the desktop (the widgets were under a maximised window, and the preview doesn't carry opacity), perf-smoke with every widget on acrylic. The Acrylic, fallback and opacity boxes stay open until those are seen.
 
 ### FEAT-0033 · Appearance page
-- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.4 · **Milestone:** M2
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.4 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Depends on:** FEAT-0030, FEAT-0032
-- [ ] The shared colour picker: wheel, hex, the eight Zenith Nova presets, Follow Windows
+- [x] The shared colour picker: wheel, hex, the six Zenith Nova presets, Follow Windows
+- [x] Secondary colour: Auto from the accent by a harmony (Nova's offset, complementary, split, triadic, analogous) or Custom; and Own Colour per widget on the Desktop panel
 - [ ] Accent Fixed / Follow Windows, default background, default opacity, App theme (kept in step with the tray's Theme submenu)
 - [ ] Each change live on the desktop and in the preview, and saved
-- [ ] Test: each `SetAppearance` field round-trips through `config.toml`; a bad hex is refused with a message
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Test: each `SetAppearance` field round-trips through `config.toml`; a bad hex is refused with a message; each harmony, and Nova's offset giving Nova's own pair
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — two accents and Follow Windows on every widget, each background default, opacity; restart and see them kept; the tray and the page agree on the theme
 - [ ] Docs: DESIGN §9 · spec · CHANGELOG · CHECKLIST
 - **Notes:** Part of exit criterion 4. Gradient and palette accents are M3.
+  - Owner, 2026-12-21: the six presets in DESIGN (not eight), a hue wheel for the picker; a secondary colour added, Auto (every harmony offered, Nova's offset the default) or Custom, and per widget on the Desktop panel. The Desktop page's row became a framed panel in two labelled columns (owner asked for it tidy).
+  - Built: `SetAppearance` and `[appearance]`'s new keys (`config::save_appearance`, one write, newest only through the `config-save` thread), `Harmony` and `Rgb::to_hsv`/`from_hsv` in `zenith-core::config`, `secondary` per instance in `layout.toml`, `Theme::with_accent_alt`, `Change::Secondary` in the widget window; the Appearance page and `zenith-settings::color`.
+  - Gate (2026-12-21): fmt, clippy, 350 tests passed, deny, self-test passed. Tests added: each `[appearance]` field saved, keeping the rest, and read back; bad secondary keys warn; every new message round-trips and a bad hex, harmony or mode is refused; each harmony, a grey staying grey, and Nova's offset giving `#B44CFF` from `#00E5FF`; the hex field's message.
+  - Seen in the running app: the Appearance page drawn (Follow Windows with Windows' swatch, the wheel greyed out, the presets, Background, Opacity, the theme) and the Desktop page's empty panel. Not yet: any change made from the page, nor a restart to see it kept.
+  - Owner's check, 2026-12-21 (`activity.log`, `config.toml`): Fixed and three accents picked on the wheel reached Zenith and were saved (`accent = "#FEF301"`, `accent_mode = "fixed"`, the secondary keys written with their defaults). Found: a still pointer on the wheel sent the same accent up to ten times a drag. Fixed (the picker keeps what it last sent; GOTCHAS), test `a_still_pointer_on_the_wheel_picks_once_even_before_zenith_answers`, failing before the fix; gate 351 tests passed. Not yet exercised: the secondary controls, a widget's own secondary colour, Background, Opacity, the theme from the page, a restart.
+  - Owner's second check, 2026-12-21 (`activity.log`, `config.toml`, `layout.toml`): every harmony chosen in turn, Custom with a colour from the swatch's picker, and Own Colour for the secondary on three widgets, each sent once and saved (`secondary_mode = "custom"`, `secondary = "#4F4CFF"`; `secondary` on clock#1, calendar#1 and system-monitor#1); a 24-step drag on the wheel sent 24 different colours, none twice. After a restart the Desktop preview showed the red accent, the blue custom secondary on Network's Up and Disk's Write lines, and the three widgets' own teal accent. Not yet: Background, Opacity and the theme from the page.
+  - Owner, 2026-12-21: a widget's Own Colour for the accent now starts from the accent it is drawn in (fixed or Windows'), as the secondary's does, not the window's selection colour (it gave a dull #07596A). Gate 351 tests passed; not yet ticked by hand.
+  - Owner, 2026-12-21: README screenshots to come, showing several accent and secondary colours over different wallpapers (`docs/screenshots/`); each wallpaper change needs the owner's go-ahead.
 
 ### FEAT-0034 · Font pickers per role and per widget
 - **State:** Pending · **Spec:** docs/specs/settings-app.md §4.5; docs/DESIGN.md §13.2 · **Milestone:** M2
@@ -808,6 +819,21 @@ Branch for every item: `feat/m2-settings-app`.
 - [ ] App: `--data-dir ./tmp-data` — watch lines arrive while the host restarts; filter; change a level and see the host's log change without a restart; export and open the zip
 - [ ] Docs: DESIGN §12 · spec · ADR · CHANGELOG · CHECKLIST · GOTCHAS
 - **Notes:** Exit criterion 7. The view tails the files (owner, 2026-12-20).
+
+### FEAT-0038 · Your own backdrop picture for Acrylic and Mica
+- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.4; docs/DESIGN.md §5.1, §8.2 · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- **Depends on:** FEAT-0032, FEAT-0033
+- **Source:** owner, 2026-12-21
+- [ ] Appearance page: **Backdrop** — Windows' Wallpaper or My Picture, with Choose Picture… (Windows' Open dialog) and the chosen picture's name
+- [ ] The picture checked by magic bytes, size and pixel limits, decoded off the UI thread, and copied into `ZenithDeskletData/wallpapers/`, replacing the one before; a bad file says why and changes nothing
+- [ ] `[appearance] backdrop = "windows" | "picture"` and `backdrop_picture`, a path relative to the data folder
+- [ ] Acrylic and Mica blur the part of the picture behind each widget, the picture filling each monitor; remade when the choice or the picture changes; Windows' wallpaper changes are ignored while My Picture is on
+- [ ] Test: the copy lands in `wallpapers/` and replaces the last one; a mislabelled or oversized file is refused; the crop geometry for a picture filling two monitors; the keys round-trip through `config.toml`
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — choose a picture, see every Acrylic and Mica widget take it; switch back to Windows' wallpaper; restart and see the choice kept; move the data folder and see it still found
+- [ ] Docs: DESIGN §5.1, §8.2, §8.3 · spec · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Owner's choices, 2026-12-21: behind Zenith's panels only — Windows' own wallpaper is never changed (portable rules); one picture at a time, copied in; planned here in M2, and M3's "all settings" export (ROADMAP M3, `.zdpack`) carries `wallpapers/` with it.
 
 ## Backlog
 

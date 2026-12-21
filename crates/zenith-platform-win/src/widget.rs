@@ -107,6 +107,9 @@ pub trait WidgetContent {
     fn identify(&mut self) {}
     /// Draw in this accent from the next tick; `None` is the global one.
     fn set_accent(&mut self, _accent: Option<(u8, u8, u8)>) {}
+    /// Draw in this secondary colour from the next tick; `None` is the
+    /// global one.
+    fn set_secondary(&mut self, _secondary: Option<(u8, u8, u8)>) {}
 }
 
 /// Where a widget sits among other windows (DESIGN §5.2 spike 3).
@@ -156,6 +159,7 @@ pub enum Change {
     Remove,
     Identify,
     Accent(Option<(u8, u8, u8)>),
+    Secondary(Option<(u8, u8, u8)>),
     /// Percent; the picture is shown again as it is, not drawn again.
     Opacity(u8),
     /// Something the content draws from changed outside it (its
@@ -806,6 +810,10 @@ pub fn change(key: WidgetKey, change: Change) {
         }
         Change::Accent(accent) => {
             widget.inner.borrow_mut().content.set_accent(accent);
+            redraw(&widget, true);
+        }
+        Change::Secondary(secondary) => {
+            widget.inner.borrow_mut().content.set_secondary(secondary);
             redraw(&widget, true);
         }
         Change::Redraw => redraw(&widget, true),

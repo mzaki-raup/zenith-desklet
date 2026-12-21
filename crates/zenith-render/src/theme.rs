@@ -89,6 +89,12 @@ impl Theme {
         self
     }
 
+    /// This theme with the user's secondary colour (`accent_alt`).
+    pub fn with_accent_alt(mut self, r: u8, g: u8, b: u8) -> Self {
+        self.accent_alt = Color::from_rgba8(r, g, b, 255);
+        self
+    }
+
     /// The theme one element draws with: the global theme, then the skin's
     /// theme, the widget's overrides and the element's own style, each over
     /// the one before (DESIGN §4.4).

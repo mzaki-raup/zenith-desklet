@@ -3,7 +3,7 @@
 //! jump when the host's answer comes back. Physical pixels throughout.
 
 use zenith_core::ipc::Monitor;
-use zenith_core::snap::Rect;
+use zenith_core::snap::{self, Rect, SnapSettings};
 
 /// Which edges a drag holds; none is a move.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -98,6 +98,22 @@ pub fn dragged(
     r
 }
 
+/// Where a widget moved to `moving` lands with the `[snap]` rules, as a
+/// drag on the desktop would leave it (DESIGN §5.3): the same function, on
+/// the work area of the monitor it is mostly on, at that monitor's scale.
+/// `others` are the other widgets shown.
+pub fn snapped(
+    moving: Rect,
+    others: &[Rect],
+    monitors: &[Monitor],
+    settings: &SnapSettings,
+) -> Rect {
+    let Some(m) = monitor_of(moving, monitors) else {
+        return moving;
+    };
+    snap::snap(moving, m.work, others, settings, f64::from(m.dpi) / 96.0)
+}
+
 /// `dips` at `m`'s scale, rounded up so the minimum is never undercut.
 fn px(dips: f32, m: Monitor) -> i32 {
     (dips * scale(m)).ceil() as i32
@@ -128,6 +144,26 @@ mod tests {
                 dpi: 96,
             },
         ]
+    }
+
+    #[test]
+    fn a_move_snaps_beside_another_widget_and_freeform_leaves_it() {
+        let other = rect(600, 300, 900, 432);
+        // 10 px short of the 12 px gap (8 DIPs at 150 %), inside the 15 px
+        // threshold.
+        let moving = rect(170, 300, 578, 432);
+        let settings = SnapSettings::default();
+        let r = snapped(moving, &[other], &monitors(), &settings);
+        assert_eq!((r.right, r.width(), r.height()), (588, 408, 132));
+        let free = SnapSettings {
+            grid: false,
+            edges: false,
+            widgets: false,
+            ..settings
+        };
+        assert_eq!(snapped(moving, &[other], &monitors(), &free), moving);
+        // On no monitor at all, it stays where it is.
+        assert_eq!(snapped(moving, &[other], &[], &settings), moving);
     }
 
     #[test]
