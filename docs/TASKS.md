@@ -918,6 +918,21 @@ Milestones M1–M5 are filed with `/milestone M<n> start` when they begin; an
 item already here moves under that milestone's task version instead of being
 filed again.
 
+### FEAT-0041 · Widget shapes: more than a rounded rectangle
+- **State:** Pending · **Spec:** to be written before the work starts: docs/specs/elements.md (the panel), docs/DESIGN.md §4.5, §5.1, §13 · **Milestone:** M3 (proposed; the owner has not placed it)
+- **Source:** owner request, 2026-12-22
+- **Depends on:** FEAT-0031
+- [ ] A `shape` for a widget's panel, with a corner radius that applies to any of them: rounded rectangle (today's, the default), circle, oval, hexagon, trapezium first; then triangle (sharp and rounded) and arc-sided shapes
+- [ ] The one outline drives the fill, the border, the glow and the acrylic, Mica and picture crop; nothing is drawn outside it
+- [ ] Dragging, resizing and the right-click menu answer only inside the shape
+- [ ] Content arranges itself to the shape chosen: each row is given the width the shape has at its height (narrow rows near a triangle's point or a circle's top, wide ones across the middle), rows that no longer fit side by side stack, and a widget may give an arrangement of its own per shape; no text or meter is cut by an edge. Each built-in widget's minimum size per shape
+- [ ] Saved per widget as `shape` in `layout.toml`; a Shape row in the widget's panel in Settings; the Desktop preview shows it
+- [ ] Test: the width every shape gives at a height, and a widget's rows placed inside it for each shape; a point inside the box and outside the shape is not a hit; golden images of each shape at 1.0, 1.5 and 2.0; an unknown `shape` warns and draws the rounded rectangle
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each shape on a clock, Volume and a System Monitor over every background, at 100 % and 150 %; drag by the shape and click through its empty corners; restart and see it kept
+- [ ] Docs: spec · DESIGN §4.5, §5.1, §13 · README · CHANGELOG · CHECKLIST
+- **Notes:** Possible because each widget is a window with per-pixel transparency. The hard part is content fit. The owner's rule (2026-12-22): on choosing a shape the content follows it, rearranged to what the shape allows, not merely shrunk into a rectangle inside it. Layout today is rectangular, so this needs a shape-aware pass in `zenith-render`'s layout, done on a shape or size change only, never per frame. A triangle still leaves under half its box, so text-heavy widgets need a larger size there; that is why triangles come second. Whether a skin may also set a shape is a question for the skin format (M3), to be asked before the spec is written.
+
 ### FEAT-0014 · Forgejo's release secrets work on the first release run
 - **State:** Pending · **Spec:** docs/specs/ci-cd-and-releases.md §8–§9 · **Milestone:** M4
 - **Source:** FEAT-0010's Owner box, moved here by the owner on 2026-12-16
