@@ -2,3 +2,7 @@
 // loads it at its own size (FEAT-0009). Generated from the master by
 // scripts/generate-icons.ps1; never edited by hand.
 1 ICON "../../assets/icon/ZenithDesklet.ico"
+
+// The application manifest (RT_MANIFEST, 24): the Windows versions it is
+// written for (ADR-022).
+1 24 "zenith.manifest"

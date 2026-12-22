@@ -121,6 +121,8 @@ pub enum AppearanceChange {
     Theme(AppTheme),
     /// What acrylic and Mica blur.
     Backdrop(Backdrop),
+    /// The backdrop picture across the desktop is behind the desktop icons.
+    BackdropBehindIcons(bool),
 }
 
 /// The host's settings as the window shows them.
@@ -142,6 +144,7 @@ pub struct State {
     /// What acrylic and Mica blur, the picture in `wallpapers/` (relative to
     /// the data folder) and why it can't be used, if it can't.
     pub backdrop: Backdrop,
+    pub backdrop_behind_icons: bool,
     pub backdrop_picture: Option<String>,
     pub backdrop_note: Option<String>,
     /// `[snap]`, so a drag on the Desktop page lands where one on the
@@ -382,6 +385,9 @@ fn encode(message: &Message) -> String {
                 AppearanceChange::Opacity(n) => ("opacity", Value::from(i64::from(*n))),
                 AppearanceChange::Theme(t) => ("theme", Value::from(t.as_str())),
                 AppearanceChange::Backdrop(b) => ("backdrop", Value::from(b.as_str())),
+                AppearanceChange::BackdropBehindIcons(on) => {
+                    ("backdrop-behind-icons", Value::from(*on))
+                }
             };
             doc["set"] = value(name);
             doc["to"] = value(to);
@@ -404,6 +410,7 @@ fn encode(message: &Message) -> String {
             doc["background"] = value(state.background.as_str());
             doc["opacity"] = value(i64::from(state.opacity));
             doc["backdrop"] = value(state.backdrop.as_str());
+            doc["backdrop_behind_icons"] = value(state.backdrop_behind_icons);
             if let Some(picture) = &state.backdrop_picture {
                 doc["backdrop_picture"] = value(picture.as_str());
             }
@@ -740,6 +747,9 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 "backdrop" => AppearanceChange::Backdrop(
                     Backdrop::parse(text()?).ok_or_else(|| missing("to"))?,
                 ),
+                "backdrop-behind-icons" => AppearanceChange::BackdropBehindIcons(
+                    to.and_then(Item::as_bool).ok_or_else(|| missing("to"))?,
+                ),
                 other => return Err(IpcError::Bad(format!("unknown appearance `{other}`"))),
             })
         }
@@ -826,6 +836,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 opacity: opacity(root.get("opacity")).ok_or_else(|| missing("opacity"))?,
                 backdrop: Backdrop::parse(&string(root, "backdrop")?)
                     .ok_or_else(|| missing("backdrop"))?,
+                backdrop_behind_icons: boolean(root, "backdrop_behind_icons")?,
                 backdrop_picture: text_of(root, "backdrop_picture"),
                 backdrop_note: text_of(root, "backdrop_note"),
                 snap: snap_of(root)?,
@@ -937,6 +948,7 @@ pub fn samples() -> Vec<Message> {
         Message::SetAppearance(AppearanceChange::Opacity(10)),
         Message::SetAppearance(AppearanceChange::Theme(AppTheme::Light)),
         Message::SetAppearance(AppearanceChange::Backdrop(Backdrop::Picture)),
+        Message::SetAppearance(AppearanceChange::BackdropBehindIcons(true)),
         Message::ImportBackdrop {
             path: r"D:\Pictures\dunes 砂丘.jpg".into(),
         },
@@ -951,6 +963,7 @@ pub fn samples() -> Vec<Message> {
             background: Background::Mica,
             opacity: 80,
             backdrop: Backdrop::Picture,
+            backdrop_behind_icons: true,
             backdrop_picture: Some("wallpapers/dunes.jpg".into()),
             backdrop_note: Some("The picture could not be read".into()),
             snap: SnapSettings {
@@ -1035,6 +1048,7 @@ pub fn samples() -> Vec<Message> {
             background: Background::Solid,
             opacity: 100,
             backdrop: Backdrop::Windows,
+            backdrop_behind_icons: false,
             backdrop_picture: None,
             backdrop_note: None,
             snap: SnapSettings::default(),

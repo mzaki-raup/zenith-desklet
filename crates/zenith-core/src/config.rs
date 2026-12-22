@@ -367,6 +367,9 @@ pub struct Appearance {
     /// What acrylic and Mica blur; the picture's path is
     /// [`Loaded::backdrop_picture`].
     pub backdrop: Backdrop,
+    /// The backdrop picture across the desktop goes behind the desktop
+    /// icons rather than in front of them.
+    pub backdrop_behind_icons: bool,
 }
 
 impl Default for Appearance {
@@ -384,6 +387,7 @@ impl Default for Appearance {
             background: Background::Solid,
             opacity: 100,
             backdrop: Backdrop::Windows,
+            backdrop_behind_icons: false,
         }
     }
 }
@@ -967,6 +971,15 @@ fn read_appearance(
             ),
         }
     }
+    if let Some(item) = table.get("backdrop_behind_icons") {
+        match item.as_bool() {
+            Some(behind) => appearance.backdrop_behind_icons = behind,
+            None => warn(
+                item,
+                "backdrop_behind_icons is not true or false; using false".into(),
+            ),
+        }
+    }
     let mut backdrop_picture = None;
     if let Some(item) = table.get("backdrop_picture") {
         match item.as_str().filter(|path| is_backdrop_picture(path)) {
@@ -991,6 +1004,7 @@ fn read_appearance(
             "background",
             "opacity",
             "backdrop",
+            "backdrop_behind_icons",
             "backdrop_picture",
         ],
         file,
@@ -1103,6 +1117,10 @@ pub fn save_appearance(path: &Path, appearance: &Appearance) -> Result<(), Confi
             ("opacity", Value::from(i64::from(appearance.opacity))),
             ("theme", Value::from(appearance.theme.as_str())),
             ("backdrop", Value::from(appearance.backdrop.as_str())),
+            (
+                "backdrop_behind_icons",
+                Value::from(appearance.backdrop_behind_icons),
+            ),
         ],
     )
 }
@@ -1248,6 +1266,7 @@ mod tests {
                 background: Background::Solid,
                 opacity: 100,
                 backdrop: Backdrop::Windows,
+                backdrop_behind_icons: false,
             }
         );
         assert_eq!(loaded.backdrop_picture, None);
@@ -1425,7 +1444,7 @@ pause_fullscreen = true
     fn appearance_is_read() {
         let loaded = load_text(
             "read",
-            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\nsecondary_mode = \"custom\"\nharmony = \"split\"\nsecondary = \"#2ef2a0\"\ntheme = \"system\"\nanimations = false\nbackground = \"mica\"\nopacity = 80\nbackdrop = \"picture\"\nbackdrop_picture = \"wallpapers/dunes.jpg\"\n",
+            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\nsecondary_mode = \"custom\"\nharmony = \"split\"\nsecondary = \"#2ef2a0\"\ntheme = \"system\"\nanimations = false\nbackground = \"mica\"\nopacity = 80\nbackdrop = \"picture\"\nbackdrop_behind_icons = true\nbackdrop_picture = \"wallpapers/dunes.jpg\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -1441,6 +1460,7 @@ pause_fullscreen = true
                 background: Background::Mica,
                 opacity: 80,
                 backdrop: Backdrop::Picture,
+                backdrop_behind_icons: true,
             }
         );
         assert_eq!(
@@ -1576,7 +1596,7 @@ pause_fullscreen = true
         let before = "# mine\n[appearance]\naccent = \"#00E5FF\" # cyan\nanimations = false\n\n[future]\nkey = 1\n";
         fs::write(&file, before).unwrap();
         let start = load(&file).unwrap().appearance;
-        let changes: [fn(&mut Appearance); 9] = [
+        let changes: [fn(&mut Appearance); 10] = [
             |a| a.accent_mode = AccentMode::Windows,
             |a| a.accent = Rgb(0xB4, 0x4C, 0xFF),
             |a| a.secondary_mode = SecondaryMode::Custom,
@@ -1586,6 +1606,7 @@ pause_fullscreen = true
             |a| a.opacity = 35,
             |a| a.theme = AppTheme::System,
             |a| a.backdrop = Backdrop::Picture,
+            |a| a.backdrop_behind_icons = true,
         ];
         let mut wanted = start;
         for change in changes {

@@ -451,7 +451,10 @@ are built in M2; the M2 exit criteria in ROADMAP.md.
   backdrop picture the base tint is 35 % for acrylic and 25 % for Mica.
   While My Picture is the backdrop the picture is also shown across the
   whole desktop, under the widgets and over the icons (DESIGN §5.1,
-  ADR-022), and the Desktop page draws the backdrop — the picture or
+  ADR-022) — or behind the icons, with **In Front of Icons** or **Behind
+  Icons** under the Backdrop row (`SetAppearance` `backdrop-behind-icons`,
+  `State`'s `backdrop_behind_icons`, `[appearance] backdrop_behind_icons`;
+  owner, 2026-12-22) — and the Desktop page draws the backdrop — the picture or
   Windows' wallpaper — under its monitors (owner, 2026-12-22).
 - FEAT-0031: §4.2 without Background and Opacity (FEAT-0032) — `Subscribe`,
   `Unsubscribe`, `Place`, `Change`, snapshots through the host's pacer, the

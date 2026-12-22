@@ -1,7 +1,8 @@
-//! Embeds the app icon (`zenith.rc`) when building for Windows.
+//! Embeds the app icon and manifest (`zenith.rc`) when building for Windows.
 
 fn main() {
     println!("cargo:rerun-if-changed=zenith.rc");
+    println!("cargo:rerun-if-changed=zenith.manifest");
     println!("cargo:rerun-if-changed=../../assets/icon/ZenithDesklet.ico");
     // Build scripts run on the host, so ask about the target.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {

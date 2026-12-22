@@ -28,8 +28,8 @@ use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
     CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject,
     EnumDisplayMonitors, GetDC, GetMonitorInfoW, HBITMAP, HDC, HGDIOBJ, HMONITOR,
-    MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect, ReleaseDC,
-    SelectObject,
+    MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MapWindowPoints, MonitorFromRect,
+    ReleaseDC, SelectObject,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::RegisterPowerSettingNotification;
@@ -37,26 +37,28 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE,
-    DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW, GWL_EXSTYLE,
-    GWLP_HWNDPARENT, GetCursorPos, GetMessageW, GetWindowLongPtrW, GetWindowRect, HC_ACTION, HHOOK,
-    HTCAPTION, HTCLIENT, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDYES, KillTimer,
-    LoadCursorW, MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
-    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MONITORINFOF_PRIMARY, MSG,
-    MSLLHOOKSTRUCT, MessageBoxW, PBT_APMPOWERSTATUSCHANGE, PBT_APMRESUMEAUTOMATIC,
-    PBT_POWERSETTINGCHANGE, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
-    SC_MINIMIZE, SPI_SETDESKWALLPAPER, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    SetWindowsHookExW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-    TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS,
-    WM_APP, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVING, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCRBUTTONUP,
-    WM_NULL, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND,
-    WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowExW, FindWindowW,
+    GWL_EXSTYLE, GWLP_HWNDPARENT, GetCursorPos, GetMessageW, GetWindowLongPtrW, GetWindowRect,
+    HC_ACTION, HHOOK, HTCAPTION, HTCLIENT, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW,
+    IDYES, IsWindow, KillTimer, LoadCursorW, MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND,
+    MB_TOPMOST, MB_YESNO, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
+    MONITORINFOF_PRIMARY, MSG, MSLLHOOKSTRUCT, MessageBoxW, PBT_APMPOWERSTATUSCHANGE,
+    PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE, PostMessageW, PostQuitMessage, RegisterClassW,
+    RegisterWindowMessageW, SC_MINIMIZE, SMTO_NORMAL, SPI_SETDESKWALLPAPER, SW_HIDE,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW,
+    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA,
+    UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS, WM_APP, WM_CLOSE, WM_DESTROY,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_MOVING, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST,
+    WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER,
+    WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, Result, w};
 
 use crate::appearance::{self, MenuTheme};
+use crate::composition::Composed;
 use crate::heartbeat;
 
 /// A rectangle in physical pixels; `right` and `bottom` are exclusive.
@@ -449,8 +451,11 @@ thread_local! {
     static HEARTBEAT: RefCell<Option<heartbeat::Client>> = const { RefCell::new(None) };
     static PRESENT_FAILED: Cell<bool> = const { Cell::new(false) };
     /// The desktop backdrop window ([`set_desktop_backdrop`]), while there
-    /// is one.
+    /// is one, and whether it is behind the desktop icons.
     static BACKDROP: Cell<usize> = const { Cell::new(0) };
+    static BACKDROP_BEHIND: Cell<bool> = const { Cell::new(false) };
+    /// Behind the icons, what shows the backdrop's picture.
+    static BACKDROP_COMPOSED: RefCell<Option<Composed>> = const { RefCell::new(None) };
 }
 
 /// The window class a second launch looks for ([`crate::instance`]).
@@ -1084,19 +1089,72 @@ fn progman() -> isize {
     unsafe { FindWindowW(w!("Progman"), None) }.map_or(0, |p| p.0 as isize)
 }
 
-/// The desktop backdrop window, if there is one.
+/// The desktop backdrop window, if there is one. Behind the icons it is
+/// a child of Explorer's window and goes when Explorer restarts.
 fn backdrop_window() -> Option<HWND> {
     let hwnd = HWND(BACKDROP.get() as *mut _);
-    (!hwnd.is_invalid()).then_some(hwnd)
+    // SAFETY: IsWindow only tests the handle.
+    (!hwnd.is_invalid() && unsafe { IsWindow(Some(hwnd)) }.as_bool()).then_some(hwnd)
+}
+
+/// The desktop backdrop is on the screen.
+pub fn desktop_backdrop_shown() -> bool {
+    backdrop_window().is_some()
+}
+
+/// Where a window goes to be between the wallpaper and the desktop icons:
+/// its parent, and the window to go just below (`None`: the bottom).
+/// `0x052C` to `Progman` makes Explorer's `WorkerW` layer for it
+/// (undocumented, as wallpaper programs use it). On Windows 11 24H2 and
+/// later that layer is a child of `Progman`, which has no surface of its own
+/// (`WS_EX_NOREDIRECTIONBITMAP`), so nothing inside the `WorkerW` is drawn:
+/// the window is a child of `Progman` just below the icons'
+/// `SHELLDLL_DefView`. Before, it is a child of the top-level `WorkerW`
+/// after the one holding the icons.
+fn layer_behind_icons() -> Option<(HWND, Option<HWND>)> {
+    let progman = HWND(progman() as *mut _);
+    if progman.is_invalid() {
+        return None;
+    }
+    // SAFETY: a message with no pointers in it, with a timeout, and window
+    // lookups by class.
+    unsafe {
+        let mut answer = 0;
+        SendMessageTimeoutW(
+            progman,
+            0x052C,
+            WPARAM(0xD),
+            LPARAM(1),
+            SMTO_NORMAL,
+            1000,
+            Some(&mut answer),
+        );
+        if FindWindowExW(Some(progman), None, w!("WorkerW"), None).is_ok() {
+            let icons = FindWindowExW(Some(progman), None, w!("SHELLDLL_DefView"), None).ok()?;
+            return Some((progman, Some(icons)));
+        }
+        let mut after = None;
+        while let Ok(worker) = FindWindowExW(None, after, w!("WorkerW"), None) {
+            if FindWindowExW(Some(worker), None, w!("SHELLDLL_DefView"), None).is_ok() {
+                let layer = FindWindowExW(None, Some(worker), w!("WorkerW"), None).ok()?;
+                return Some((layer, None));
+            }
+            after = Some(worker);
+        }
+        None
+    }
 }
 
 /// Shows `picture` — premultiplied RGBA pixels covering `rect`, in physical
 /// pixels — as the desktop's backdrop: one click-through window over the
-/// wallpaper, owned by `Progman` and kept at the bottom, under every widget
-/// that is on the desktop (they are owned by it while it is there). `None`
-/// takes it away. The pixels are copied to Windows and not kept.
-pub fn set_desktop_backdrop(picture: Option<(PxRect, &[u8])>) -> Result<()> {
-    let Some((rect, rgba)) = picture else {
+/// wallpaper. In front of the icons it is owned by `Progman` and kept at the
+/// bottom, under every widget that is on the desktop (they are owned by it
+/// while it is there); `behind_icons`, it is a child of Explorer's layer
+/// between the wallpaper and the icons. `None` takes it away. The pixels
+/// are copied to Windows and not kept.
+pub fn set_desktop_backdrop(picture: Option<(PxRect, &[u8])>, behind_icons: bool) -> Result<()> {
+    // Moving between in front of and behind the icons is a new window.
+    if picture.is_none() || BACKDROP_BEHIND.get() != behind_icons {
         if let Some(hwnd) = backdrop_window() {
             BACKDROP.set(0);
             // Owned windows close with their owner: the widgets go back to
@@ -1106,11 +1164,16 @@ pub fn set_desktop_backdrop(picture: Option<(PxRect, &[u8])>) -> Result<()> {
                     apply_z_order(&widget);
                 }
             }
+            BACKDROP_COMPOSED.set(None);
             // SAFETY: our own window, on its own thread.
             unsafe { DestroyWindow(hwnd)? };
         }
+        BACKDROP.set(0);
+    }
+    let Some((rect, rgba)) = picture else {
         return Ok(());
     };
+    BACKDROP_BEHIND.set(behind_icons);
     let (width, height) = (
         (rect.right - rect.left).max(1) as u32,
         (rect.bottom - rect.top).max(1) as u32,
@@ -1120,22 +1183,48 @@ pub fn set_desktop_backdrop(picture: Option<(PxRect, &[u8])>) -> Result<()> {
             windows::Win32::Foundation::E_INVALIDARG,
         ));
     }
+    let layer = if behind_icons {
+        Some(layer_behind_icons().ok_or_else(|| {
+            windows::core::Error::new(
+                windows::Win32::Foundation::E_FAIL,
+                "Explorer has no layer behind the desktop icons",
+            )
+        })?)
+    } else {
+        None
+    };
+    let (layer, below) = layer.unzip();
+    let below = below.flatten();
+    // Behind the icons the place is in the parent's client coordinates.
+    let mut at = [POINT {
+        x: rect.left,
+        y: rect.top,
+    }];
+    if let Some(layer) = layer {
+        // SAFETY: maps one point from the screen into the layer.
+        unsafe { MapWindowPoints(None, Some(layer), &mut at) };
+    }
     let created = backdrop_window().is_none();
     let hwnd = match backdrop_window() {
         Some(hwnd) => hwnd,
         // SAFETY: created on the thread that called `start`, which drives
-        // and destroys it.
+        // and destroys it. Behind the icons it is a plain child with no
+        // surface of its own, shown through DirectComposition (ADR-022).
         None => unsafe {
             CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                if layer.is_some() {
+                    WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE
+                } else {
+                    WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+                },
                 BACKDROP_CLASS,
                 w!("Zenith Desklet backdrop"),
-                WS_POPUP,
-                rect.left,
-                rect.top,
-                1,
-                1,
-                None,
+                if layer.is_some() { WS_CHILD } else { WS_POPUP },
+                at[0].x,
+                at[0].y,
+                width as i32,
+                height as i32,
+                layer,
                 None,
                 Some(GetModuleHandleW(None)?.into()),
                 None,
@@ -1144,26 +1233,39 @@ pub fn set_desktop_backdrop(picture: Option<(PxRect, &[u8])>) -> Result<()> {
     };
     // SAFETY: owner, place and z-order of our own window.
     unsafe {
-        SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, progman());
+        if layer.is_none() {
+            SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, progman());
+        }
         SetWindowPos(
             hwnd,
-            Some(HWND_BOTTOM),
-            rect.left,
-            rect.top,
-            0,
-            0,
-            SWP_NOSIZE | SWP_NOACTIVATE,
+            Some(below.unwrap_or(HWND_BOTTOM)),
+            at[0].x,
+            at[0].y,
+            width as i32,
+            height as i32,
+            if layer.is_some() {
+                SWP_NOACTIVATE
+            } else {
+                SWP_NOSIZE | SWP_NOACTIVATE
+            },
         )?;
     }
-    let surface = Surface::new(width, height)
-        .ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_OUTOFMEMORY))?;
-    let frame = Frame {
-        width,
-        height,
-        rgba,
+    let shown = if layer.is_some() {
+        if created {
+            BACKDROP_COMPOSED.set(None);
+        }
+        BACKDROP_COMPOSED.with_borrow_mut(|composed| {
+            if composed.is_none() {
+                *composed = Some(Composed::new(hwnd)?);
+            }
+            composed
+                .as_ref()
+                .expect("made above")
+                .show(width, height, rgba)
+        })
+    } else {
+        show_layered(hwnd, width, height, rgba)
     };
-    let shown = present(hwnd, &surface, &frame, 255);
-    drop(surface);
     if created {
         BACKDROP.set(hwnd.0 as usize);
         // SAFETY: shows our own window without activating it.
@@ -1177,10 +1279,23 @@ pub fn set_desktop_backdrop(picture: Option<(PxRect, &[u8])>) -> Result<()> {
     shown
 }
 
-/// The desktop backdrop's window: kept at the bottom, and owned by the new
-/// `Progman` after Explorer restarts.
+/// Shows premultiplied RGBA pixels in a layered window.
+fn show_layered(hwnd: HWND, width: u32, height: u32, rgba: &[u8]) -> Result<()> {
+    let surface = Surface::new(width, height)
+        .ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_OUTOFMEMORY))?;
+    let frame = Frame {
+        width,
+        height,
+        rgba,
+    };
+    present(hwnd, &surface, &frame, 255)
+}
+
+/// The desktop backdrop's window: in front of the icons, kept at the bottom
+/// and owned by the new `Progman` after Explorer restarts; behind them, left
+/// where [`set_desktop_backdrop`] put it.
 extern "system" fn backdrop_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if msg != 0 && msg == TASKBAR_CREATED.get() {
+    if msg != 0 && msg == TASKBAR_CREATED.get() && !BACKDROP_BEHIND.get() {
         // SAFETY: owner and z-order of our own window.
         unsafe {
             SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, progman());
@@ -1196,7 +1311,7 @@ extern "system" fn backdrop_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
         }
         return LRESULT(0);
     }
-    if msg == WM_WINDOWPOSCHANGING {
+    if msg == WM_WINDOWPOSCHANGING && !BACKDROP_BEHIND.get() {
         // SAFETY: lParam is a WINDOWPOS for this message.
         let pos = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
         if !pos.flags.contains(SWP_NOZORDER) {
@@ -1216,8 +1331,8 @@ fn apply_z_order(widget: &Widget) {
             // Over the desktop backdrop, which Windows keeps it above as
             // its owner; else over the desktop itself.
             ZOrder::OnDesktop => match backdrop_window() {
-                Some(backdrop) => backdrop.0 as isize,
-                None => progman(),
+                Some(backdrop) if !BACKDROP_BEHIND.get() => backdrop.0 as isize,
+                _ => progman(),
             },
             _ => 0,
         };

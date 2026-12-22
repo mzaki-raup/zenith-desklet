@@ -273,6 +273,8 @@ struct HostApp {
     /// an older answer is dropped.
     desktop: Arc<Mutex<Option<(u64, DesktopPicture)>>>,
     desktop_asked: u64,
+    /// The latest ask is being made.
+    desktop_pending: bool,
     /// The window's Desktop page wants the widgets' snapshots.
     subscribed: bool,
     instances: Instances,
@@ -433,7 +435,19 @@ impl App for HostApp {
                 self.send_settings_state();
                 return;
             }
-            WidgetEvent::BroughtBack { .. } | WidgetEvent::TaskbarCreated => {
+            WidgetEvent::BroughtBack { .. } => {
+                self.send_settings_state();
+                return;
+            }
+            // Explorer restarted: a backdrop behind the icons went with its
+            // windows. Every widget says so; it is made again once.
+            WidgetEvent::TaskbarCreated => {
+                if !self.desktop_pending
+                    && self.backdrop_source().is_some()
+                    && !widget::desktop_backdrop_shown()
+                {
+                    self.show_desktop_backdrop();
+                }
                 self.send_settings_state();
                 return;
             }
@@ -685,12 +699,13 @@ impl HostApp {
     fn show_desktop_backdrop(&mut self) {
         self.desktop_asked += 1;
         let Some(picture) = self.backdrop_source() else {
-            if let Err(e) = widget::set_desktop_backdrop(None) {
+            if let Err(e) = widget::set_desktop_backdrop(None, false) {
                 tracing::error!(target: "render", "the desktop backdrop could not be taken away: {e}");
             }
             return;
         };
         let asked = self.desktop_asked;
+        self.desktop_pending = true;
         let answer = Arc::clone(&self.desktop);
         let started = std::thread::Builder::new()
             .name("desktop-backdrop".into())
@@ -707,11 +722,16 @@ impl HostApp {
     /// A desktop backdrop was made for the ask numbered `asked`: shown if
     /// it is still the one wanted.
     fn desktop_backdrop_made(&mut self, asked: u64, picture: DesktopPicture) {
-        if asked != self.desktop_asked || self.backdrop_source().is_none() {
+        if asked != self.desktop_asked {
             return;
         }
+        self.desktop_pending = false;
+        if self.backdrop_source().is_none() {
+            return;
+        }
+        let behind = self.appearance.backdrop_behind_icons;
         let shown = picture.and_then(|(rect, rgba)| {
-            widget::set_desktop_backdrop(Some((rect, &rgba))).map_err(|e| e.to_string())
+            widget::set_desktop_backdrop(Some((rect, &rgba)), behind).map_err(|e| e.to_string())
         });
         if let Err(why) = shown {
             tracing::warn!(target: "render", "the desktop backdrop could not be shown: {why}");
@@ -1044,6 +1064,10 @@ impl HostApp {
                 self.request_wallpaper_backdrops();
                 self.show_desktop_backdrop();
             }
+            AppearanceChange::BackdropBehindIcons(behind) => {
+                self.appearance.backdrop_behind_icons = behind;
+                self.show_desktop_backdrop();
+            }
             AppearanceChange::Theme(theme) => {
                 self.appearance.theme = theme;
                 let menus = menu_theme(theme);
@@ -1150,6 +1174,7 @@ impl HostApp {
             background: self.appearance.background,
             opacity: self.appearance.opacity,
             backdrop: self.appearance.backdrop,
+            backdrop_behind_icons: self.appearance.backdrop_behind_icons,
             backdrop_picture: self.backdrop_picture.clone(),
             backdrop_note: self.backdrop_note.clone(),
             snap: self.snap,
@@ -1447,6 +1472,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         imported: Arc::new(Mutex::new(None)),
         desktop: Arc::new(Mutex::new(None)),
         desktop_asked: 0,
+        desktop_pending: false,
         subscribed: false,
         instances: Instances::default(),
         widgets: BTreeMap::new(),

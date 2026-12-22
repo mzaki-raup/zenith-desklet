@@ -700,6 +700,26 @@ the backdrop window is destroyed the widgets are given back to `Progman`, as
 owned windows close with their owner. It covers the desktop icons, which the
 owner accepted over the undocumented `WorkerW` route.
 
+Amended again 2026-12-22 (FEAT-0038, owner): the picture can also go
+**behind the desktop icons** (`[appearance] backdrop_behind_icons`). Tried on
+Windows 11 build 26300: sending `0x052C` to `Progman` makes a `WorkerW` child
+of `Progman`, below the icons' `SHELLDLL_DefView`. Since 24H2 `Progman` has
+`WS_EX_NOREDIRECTIONBITMAP`, no surface of its own, so a layered child — of
+that `WorkerW`, or of `Progman` just below `SHELLDLL_DefView` — is placed
+right and visible but never drawn, which is also why M0's layered child
+didn't draw. Content through **DirectComposition** is composed by DWM
+whatever the parent, so behind the icons the backdrop is a plain child of
+`Progman` (`WS_EX_NOREDIRECTIONBITMAP`, no layering) just below
+`SHELLDLL_DefView`, showing the picture as a DirectComposition surface on a
+Direct3D 11 device (the graphics card, else WARP). Clicks still reach the
+desktop, which is above it. On builds before 24H2 the window is a child of
+the top-level `WorkerW` after the one that holds the icons, as wallpaper
+programs do; not checked here. The exe now carries a manifest declaring
+Windows 7 to 11 (`apps/zenith/zenith.manifest`), which Windows needs before
+it allows a layered child window. The window goes with Explorer when it
+restarts and is made again once on `TaskbarCreated`. The route is
+undocumented; the in-front window stays the default.
+
 ---
 
 ## ADR-023 · Click-through is `WS_EX_TRANSPARENT`, with a mouse hook only for Ctrl

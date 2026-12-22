@@ -4,6 +4,7 @@
 
 pub mod appearance;
 pub mod autostart;
+mod composition;
 pub mod console;
 pub mod dialog;
 pub mod fonts;

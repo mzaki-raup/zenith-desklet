@@ -129,7 +129,9 @@ pub fn ui(
             });
 
             section(ui, "Backdrop");
-            ui.weak("What acrylic and Mica blur. Windows' own wallpaper is never changed.");
+            ui.weak(
+                "What acrylic and Mica blur. My Picture also fills the desktop; Windows' own wallpaper is never changed.",
+            );
             let mut backdrop = state.backdrop;
             ui.horizontal(|ui| {
                 ui.set_min_height(ui.spacing().interact_size.y);
@@ -152,6 +154,18 @@ pub fn ui(
                     }
                 }
             });
+            // Where the picture across the desktop sits.
+            let mut behind = state.backdrop_behind_icons;
+            ui.add_enabled_ui(state.backdrop == Backdrop::Picture, |ui| {
+                ui.horizontal(|ui| {
+                    ui.set_min_height(ui.spacing().interact_size.y);
+                    ui.radio_value(&mut behind, false, "In Front of Icons");
+                    ui.radio_value(&mut behind, true, "Behind Icons");
+                });
+            });
+            if behind != state.backdrop_behind_icons {
+                asks.push(AppearanceChange::BackdropBehindIcons(behind));
+            }
             if let Some(note) = &state.backdrop_note {
                 ui.colored_label(ui.visuals().error_fg_color, note);
             }
