@@ -881,6 +881,17 @@ Branch for every item: `feat/m2-settings-app`.
   - App, release build, 2026-12-22 (100 %, one monitor): with `face = "analog"` written into the scratch `layout.toml` the clock started as the dial at 200 × 216, hands at the time, second hand in the secondary colour, date in label text, with the custom text colours of the scratch config; the Desktop page's preview showed the same dial. Not checked: the Face submenu and the panel's Face row (they need real clicks, which the owner makes), Neon Ring on the desktop, the face kept after a change and a restart, two clocks with different faces, idle CPU.
   - Owner's check, 2026-12-22: "Works" — Face from the clock's right-click menu and from the Desktop panel, and the face kept over a restart, as asked. The App box stays open for what was not confirmed: a second clock with its own face, and idle CPU.
 
+### BUG-0001 · A test fails when the processor is boosted: the raw CPU counter is over 100
+- **State:** In-Progress · **Spec:** docs/GOTCHAS.md (Providers: `% Processor Utility` can read past 100) · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- **Source:** Forgejo CI run 3128 on bbab205, 2026-12-22
+- [x] Reproduced: `metrics::tests::counters_open_read_and_keep_the_order_asked_for` asserted the raw `_Total` of `% Processor Utility` within 0–100 and read 146.87 in CI
+- [x] Fix: the test accepts any finite reading that is not negative; the raw counter is allowed past 100 and the `cpu` provider clamps it (already tested by `the_total_each_core_in_order_and_a_history_are_published`)
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] CI green on the branch again
+- [x] Docs: GOTCHAS · CHANGELOG not needed (no behaviour a user sees)
+- **Notes:** The test was wrong, not the code: GOTCHAS already said the counter passes 100 and must be clamped by whoever shows it. The owner chose to fix the bound (2026-12-22). The failure depends on the processor's speed at the moment of the test, which is why earlier runs passed.
+
 ## Backlog
 
 Milestones M1–M5 are filed with `/milestone M<n> start` when they begin; an

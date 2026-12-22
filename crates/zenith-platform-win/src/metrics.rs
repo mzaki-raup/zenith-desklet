@@ -493,7 +493,9 @@ mod tests {
         assert!(read[1].is_empty(), "a counter this PC lacks reads as empty");
         let total = read[0].iter().find(|(name, _)| name == "_Total");
         let (_, total) = total.expect("the processor counter has a total");
-        assert!((0.0..=100.0).contains(total), "{total}");
+        // Utility reads past 100 on a processor above its base speed (146.9
+        // seen in CI); the `cpu` provider clamps what it shows.
+        assert!(total.is_finite() && *total >= 0.0, "{total}");
         assert!(read[0].len() >= 2, "a total and at least one core");
         assert!(read[2].iter().all(|(_, rate)| *rate >= 0.0));
     }
