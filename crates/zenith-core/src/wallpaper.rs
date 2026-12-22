@@ -228,6 +228,21 @@ mod tests {
     }
 
     #[test]
+    fn fill_on_a_work_area_keeps_clear_of_a_reserved_taskbar() {
+        // A 1920 × 986 picture on the work area a 94 px taskbar leaves:
+        // all of it shows, none cut, and nothing is drawn under the taskbar.
+        let work = rect(0, 0, 1920, 986);
+        let p = one(Style::Fill, (1920, 986), work, work);
+        assert_eq!(p.dst, rect(0, 0, 1920, 986));
+        assert!(near(p.src, (0.0, 0.0, 1920.0, 986.0)), "{p:?}");
+        let under = pieces(Style::Fill, (1920, 986), work, rect(0, 986, 1920, 1080));
+        assert!(under.is_empty(), "{under:?}");
+        // On the whole monitor the same picture would lose its sides.
+        let p = one(Style::Fill, (1920, 986), PRIMARY, PRIMARY);
+        assert!(p.src.0 > 5.0, "{p:?}");
+    }
+
+    #[test]
     fn fit_leaves_bars_of_the_background_colour() {
         // A square picture fits as 1080 × 1080 with 420 px bars at the sides.
         let bar = pieces(Style::Fit, (540, 540), PRIMARY, rect(0, 0, 400, 100));

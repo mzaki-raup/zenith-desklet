@@ -1,12 +1,14 @@
 //! The Appearance page (docs/specs/settings-app.md §4.4): the accent, fixed
 //! or Windows', the secondary colour, worked out from the accent or picked,
+//! widgets' main and label text colours,
 //! the background and opacity of every widget that doesn't set
 //! its own, what acrylic and Mica blur, and the app theme. Each change goes to Zenith at once, which
 //! applies it on the desktop and saves it.
 
 use eframe::egui::{self, Color32, RichText, Vec2};
 use zenith_core::config::{
-    self, AccentMode, AppTheme, Backdrop, Background, Harmony, OPACITY, Rgb, SecondaryMode,
+    self, AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, OPACITY,
+    Rgb, SecondaryMode, TextMode,
 };
 use zenith_core::ipc::{AppearanceChange, State};
 
@@ -103,6 +105,50 @@ pub fn ui(
                 asks.push(AppearanceChange::SecondaryMode(mode));
             }
 
+            section(ui, "Text");
+            ui.weak(
+                "Main text is values and figures; label text is units, captions and names. Text drawn in the accent keeps it.",
+            );
+            let mut text_mode = state.text_mode;
+            let mut label_mode = state.label_mode;
+            egui::Grid::new("text colours")
+                .num_columns(2)
+                .spacing([16.0, 6.0])
+                .show(ui, |ui| {
+                    ui.label("Main Text");
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(height);
+                        ui.radio_value(&mut text_mode, TextMode::Theme, "Theme");
+                        ui.radio_value(&mut text_mode, TextMode::Custom, "Custom");
+                        ui.add_enabled_ui(state.text_mode == TextMode::Custom, |ui| {
+                            if let Some(rgb) = color::button(ui, "main text", state.text) {
+                                asks.push(AppearanceChange::Text(rgb));
+                            }
+                        });
+                    });
+                    ui.end_row();
+                    ui.label("Label Text");
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(height);
+                        ui.radio_value(&mut label_mode, LabelMode::Auto, "Auto")
+                            .on_hover_text("The main text colour, dimmed");
+                        ui.radio_value(&mut label_mode, LabelMode::Theme, "Theme");
+                        ui.radio_value(&mut label_mode, LabelMode::Custom, "Custom");
+                        ui.add_enabled_ui(state.label_mode == LabelMode::Custom, |ui| {
+                            if let Some(rgb) = color::button(ui, "label text", state.label) {
+                                asks.push(AppearanceChange::Label(rgb));
+                            }
+                        });
+                    });
+                    ui.end_row();
+                });
+            if text_mode != state.text_mode {
+                asks.push(AppearanceChange::TextMode(text_mode));
+            }
+            if label_mode != state.label_mode {
+                asks.push(AppearanceChange::LabelMode(label_mode));
+            }
+
             section(ui, "Widgets");
             ui.weak("For every widget that doesn't set its own on the Desktop page.");
             ui.horizontal(|ui| {
@@ -165,6 +211,20 @@ pub fn ui(
             });
             if behind != state.backdrop_behind_icons {
                 asks.push(AppearanceChange::BackdropBehindIcons(behind));
+            }
+            // How much of each monitor the picture fills.
+            let mut area = state.backdrop_area;
+            ui.add_enabled_ui(state.backdrop == Backdrop::Picture, |ui| {
+                ui.horizontal(|ui| {
+                    ui.set_min_height(ui.spacing().interact_size.y);
+                    ui.radio_value(&mut area, BackdropArea::Work, "Fill Work Area")
+                        .on_hover_text("Stops at a taskbar that keeps its own space, as a maximised window does");
+                    ui.radio_value(&mut area, BackdropArea::Screen, "Fill Whole Screen")
+                        .on_hover_text("Runs under the taskbar");
+                });
+            });
+            if area != state.backdrop_area {
+                asks.push(AppearanceChange::BackdropArea(area));
             }
             if let Some(note) = &state.backdrop_note {
                 ui.colored_label(ui.visuals().error_fg_color, note);

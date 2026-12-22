@@ -95,6 +95,18 @@ impl Theme {
         self
     }
 
+    /// This theme with the user's main text colour.
+    pub fn with_text(mut self, r: u8, g: u8, b: u8) -> Self {
+        self.text = Color::from_rgba8(r, g, b, 255);
+        self
+    }
+
+    /// This theme with the user's label text colour (`text_dim`).
+    pub fn with_text_dim(mut self, r: u8, g: u8, b: u8) -> Self {
+        self.text_dim = Color::from_rgba8(r, g, b, 255);
+        self
+    }
+
     /// The theme one element draws with: the global theme, then the skin's
     /// theme, the widget's overrides and the element's own style, each over
     /// the one before (DESIGN §4.4).

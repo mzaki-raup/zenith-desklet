@@ -185,6 +185,93 @@ pub fn secondary(mode: SecondaryMode, harmony: Harmony, custom: Rgb, accent: Rgb
     }
 }
 
+/// Zenith Nova's main and label text colours (DESIGN §13.1): where the
+/// custom ones start.
+pub const NOVA_TEXT: Rgb = Rgb(0xE6, 0xF1, 0xFF);
+pub const NOVA_LABEL: Rgb = Rgb(0x7A, 0x8B, 0xA8);
+
+/// Where the `text` token, a widget's main text, comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextMode {
+    /// The theme's.
+    Theme,
+    /// The colour the user picked.
+    Custom,
+}
+
+impl TextMode {
+    /// The value written to `config.toml`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Theme => "theme",
+            Self::Custom => "custom",
+        }
+    }
+
+    /// The mode [`Self::as_str`] names.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Theme, Self::Custom]
+            .into_iter()
+            .find(|mode| mode.as_str() == text)
+    }
+}
+
+/// Where the `text_dim` token — labels, units and captions — comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LabelMode {
+    /// The main text colour dimmed; the theme's while the main text is.
+    Auto,
+    /// The theme's.
+    Theme,
+    /// The colour the user picked.
+    Custom,
+}
+
+impl LabelMode {
+    /// The value written to `config.toml`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Theme => "theme",
+            Self::Custom => "custom",
+        }
+    }
+
+    /// The mode [`Self::as_str`] names.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Auto, Self::Theme, Self::Custom]
+            .into_iter()
+            .find(|mode| mode.as_str() == text)
+    }
+}
+
+/// `text` as a label beside it: 55 % of it over Zenith Nova's dark panel,
+/// about what the theme's own label colour is to its text.
+pub fn dimmed(text: Rgb) -> Rgb {
+    let mix = |c: u8, panel: u8| ((u16::from(c) * 55 + u16::from(panel) * 45 + 50) / 100) as u8;
+    Rgb(mix(text.0, 0x0A), mix(text.1, 0x0E), mix(text.2, 0x1A))
+}
+
+/// The main and label text colours one widget is drawn in, `None` for the
+/// theme's: its own (`own_text`, `own_label`), else `appearance`'s. An
+/// automatic label follows the main text the widget is drawn in.
+pub fn text_colours(
+    appearance: &Appearance,
+    own_text: Option<Rgb>,
+    own_label: Option<Rgb>,
+) -> (Option<Rgb>, Option<Rgb>) {
+    let text = own_text.or(match appearance.text_mode {
+        TextMode::Theme => None,
+        TextMode::Custom => Some(appearance.text),
+    });
+    let label = own_label.or(match appearance.label_mode {
+        LabelMode::Auto => text.map(dimmed),
+        LabelMode::Theme => None,
+        LabelMode::Custom => Some(appearance.label),
+    });
+    (text, label)
+}
+
 /// The accent presets (DESIGN §13.1), each a colour of the Zenith Nova
 /// palette; Follow Windows is the other mode, not a preset.
 pub const ACCENT_PRESETS: [(&str, Rgb); 6] = [
@@ -305,9 +392,37 @@ pub enum Backdrop {
     /// Windows' own wallpaper, as Windows shows it.
     #[default]
     Windows,
-    /// The user's picture in [`WALLPAPERS`], filling each monitor. Windows'
-    /// wallpaper is never changed.
+    /// The user's picture in [`WALLPAPERS`], filling each monitor's
+    /// [`BackdropArea`]. Windows' wallpaper is never changed.
     Picture,
+}
+
+/// The part of each monitor the user's backdrop picture fills.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BackdropArea {
+    /// The work area: what no taskbar or other bar reserves, as a
+    /// maximised window takes.
+    #[default]
+    Work,
+    /// The whole monitor, under any bar.
+    Screen,
+}
+
+impl BackdropArea {
+    /// The value written to `config.toml`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Work => "work",
+            Self::Screen => "screen",
+        }
+    }
+
+    /// Reads what [`BackdropArea::as_str`] writes.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Work, Self::Screen]
+            .into_iter()
+            .find(|a| a.as_str() == text)
+    }
 }
 
 impl Backdrop {
@@ -357,6 +472,13 @@ pub struct Appearance {
     pub secondary_mode: SecondaryMode,
     pub harmony: Harmony,
     pub secondary: Rgb,
+    /// Where widgets' main text colour comes from, and the colour Custom
+    /// uses.
+    pub text_mode: TextMode,
+    pub text: Rgb,
+    /// The same for labels, units and captions.
+    pub label_mode: LabelMode,
+    pub label: Rgb,
     pub theme: AppTheme,
     /// Off, and meters jump to their values instead of moving there.
     pub animations: bool,
@@ -370,6 +492,8 @@ pub struct Appearance {
     /// The backdrop picture across the desktop goes behind the desktop
     /// icons rather than in front of them.
     pub backdrop_behind_icons: bool,
+    /// The part of each monitor the backdrop picture fills.
+    pub backdrop_area: BackdropArea,
 }
 
 impl Default for Appearance {
@@ -382,12 +506,17 @@ impl Default for Appearance {
             secondary_mode: SecondaryMode::Auto,
             harmony: Harmony::Nova,
             secondary: NOVA_SECONDARY,
+            text_mode: TextMode::Theme,
+            text: NOVA_TEXT,
+            label_mode: LabelMode::Auto,
+            label: NOVA_LABEL,
             theme: AppTheme::Dark,
             animations: true,
             background: Background::Solid,
             opacity: 100,
             backdrop: Backdrop::Windows,
             backdrop_behind_icons: false,
+            backdrop_area: BackdropArea::Work,
         }
     }
 }
@@ -934,6 +1063,39 @@ fn read_appearance(
             ),
         }
     }
+    if let Some(item) = table.get("text_mode") {
+        match item.as_str().and_then(TextMode::parse) {
+            Some(mode) => appearance.text_mode = mode,
+            None => warn(item, "text_mode is not theme or custom; using theme".into()),
+        }
+    }
+    if let Some(item) = table.get("text") {
+        match item.as_str().and_then(Rgb::parse) {
+            Some(rgb) => appearance.text = rgb,
+            None => warn(
+                item,
+                "text is not a colour like \"#E6F1FF\"; using #E6F1FF".into(),
+            ),
+        }
+    }
+    if let Some(item) = table.get("label_mode") {
+        match item.as_str().and_then(LabelMode::parse) {
+            Some(mode) => appearance.label_mode = mode,
+            None => warn(
+                item,
+                "label_mode is not auto, theme or custom; using auto".into(),
+            ),
+        }
+    }
+    if let Some(item) = table.get("label") {
+        match item.as_str().and_then(Rgb::parse) {
+            Some(rgb) => appearance.label = rgb,
+            None => warn(
+                item,
+                "label is not a colour like \"#7A8BA8\"; using #7A8BA8".into(),
+            ),
+        }
+    }
     if let Some(item) = table.get("animations") {
         match item.as_bool() {
             Some(on) => appearance.animations = on,
@@ -980,6 +1142,15 @@ fn read_appearance(
             ),
         }
     }
+    if let Some(item) = table.get("backdrop_area") {
+        match item.as_str().and_then(BackdropArea::parse) {
+            Some(area) => appearance.backdrop_area = area,
+            None => warn(
+                item,
+                "backdrop_area is not work or screen; using work".into(),
+            ),
+        }
+    }
     let mut backdrop_picture = None;
     if let Some(item) = table.get("backdrop_picture") {
         match item.as_str().filter(|path| is_backdrop_picture(path)) {
@@ -999,12 +1170,17 @@ fn read_appearance(
             "secondary_mode",
             "harmony",
             "secondary",
+            "text_mode",
+            "text",
+            "label_mode",
+            "label",
             "theme",
             "animations",
             "background",
             "opacity",
             "backdrop",
             "backdrop_behind_icons",
+            "backdrop_area",
             "backdrop_picture",
         ],
         file,
@@ -1113,6 +1289,10 @@ pub fn save_appearance(path: &Path, appearance: &Appearance) -> Result<(), Confi
             ),
             ("harmony", Value::from(appearance.harmony.as_str())),
             ("secondary", Value::from(appearance.secondary.hex())),
+            ("text_mode", Value::from(appearance.text_mode.as_str())),
+            ("text", Value::from(appearance.text.hex())),
+            ("label_mode", Value::from(appearance.label_mode.as_str())),
+            ("label", Value::from(appearance.label.hex())),
             ("background", Value::from(appearance.background.as_str())),
             ("opacity", Value::from(i64::from(appearance.opacity))),
             ("theme", Value::from(appearance.theme.as_str())),
@@ -1120,6 +1300,10 @@ pub fn save_appearance(path: &Path, appearance: &Appearance) -> Result<(), Confi
             (
                 "backdrop_behind_icons",
                 Value::from(appearance.backdrop_behind_icons),
+            ),
+            (
+                "backdrop_area",
+                Value::from(appearance.backdrop_area.as_str()),
             ),
         ],
     )
@@ -1261,12 +1445,17 @@ mod tests {
                 secondary_mode: SecondaryMode::Auto,
                 harmony: Harmony::Nova,
                 secondary: Rgb(0xB4, 0x4C, 0xFF),
+                text_mode: TextMode::Theme,
+                text: Rgb(0xE6, 0xF1, 0xFF),
+                label_mode: LabelMode::Auto,
+                label: Rgb(0x7A, 0x8B, 0xA8),
                 theme: AppTheme::Dark,
                 animations: true,
                 background: Background::Solid,
                 opacity: 100,
                 backdrop: Backdrop::Windows,
                 backdrop_behind_icons: false,
+                backdrop_area: BackdropArea::Work,
             }
         );
         assert_eq!(loaded.backdrop_picture, None);
@@ -1444,7 +1633,7 @@ pause_fullscreen = true
     fn appearance_is_read() {
         let loaded = load_text(
             "read",
-            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\nsecondary_mode = \"custom\"\nharmony = \"split\"\nsecondary = \"#2ef2a0\"\ntheme = \"system\"\nanimations = false\nbackground = \"mica\"\nopacity = 80\nbackdrop = \"picture\"\nbackdrop_behind_icons = true\nbackdrop_picture = \"wallpapers/dunes.jpg\"\n",
+            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\nsecondary_mode = \"custom\"\nharmony = \"split\"\nsecondary = \"#2ef2a0\"\ntext_mode = \"custom\"\ntext = \"#ffe9c2\"\nlabel_mode = \"custom\"\nlabel = \"#9c8a6b\"\ntheme = \"system\"\nanimations = false\nbackground = \"mica\"\nopacity = 80\nbackdrop = \"picture\"\nbackdrop_behind_icons = true\nbackdrop_area = \"screen\"\nbackdrop_picture = \"wallpapers/dunes.jpg\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -1455,12 +1644,17 @@ pause_fullscreen = true
                 secondary_mode: SecondaryMode::Custom,
                 harmony: Harmony::Split,
                 secondary: Rgb(0x2E, 0xF2, 0xA0),
+                text_mode: TextMode::Custom,
+                text: Rgb(0xFF, 0xE9, 0xC2),
+                label_mode: LabelMode::Custom,
+                label: Rgb(0x9C, 0x8A, 0x6B),
                 theme: AppTheme::System,
                 animations: false,
                 background: Background::Mica,
                 opacity: 80,
                 backdrop: Backdrop::Picture,
                 backdrop_behind_icons: true,
+                backdrop_area: BackdropArea::Screen,
             }
         );
         assert_eq!(
@@ -1596,17 +1790,22 @@ pause_fullscreen = true
         let before = "# mine\n[appearance]\naccent = \"#00E5FF\" # cyan\nanimations = false\n\n[future]\nkey = 1\n";
         fs::write(&file, before).unwrap();
         let start = load(&file).unwrap().appearance;
-        let changes: [fn(&mut Appearance); 10] = [
+        let changes: [fn(&mut Appearance); 15] = [
             |a| a.accent_mode = AccentMode::Windows,
             |a| a.accent = Rgb(0xB4, 0x4C, 0xFF),
             |a| a.secondary_mode = SecondaryMode::Custom,
             |a| a.harmony = Harmony::Triadic,
             |a| a.secondary = Rgb(0x2E, 0xF2, 0xA0),
+            |a| a.text_mode = TextMode::Custom,
+            |a| a.text = Rgb(0xFF, 0xE9, 0xC2),
+            |a| a.label_mode = LabelMode::Theme,
+            |a| a.label = Rgb(0x9C, 0x8A, 0x6B),
             |a| a.background = Background::Mica,
             |a| a.opacity = 35,
             |a| a.theme = AppTheme::System,
             |a| a.backdrop = Backdrop::Picture,
             |a| a.backdrop_behind_icons = true,
+            |a| a.backdrop_area = BackdropArea::Screen,
         ];
         let mut wanted = start;
         for change in changes {
@@ -1701,6 +1900,65 @@ pause_fullscreen = true
             secondary(SecondaryMode::Auto, Harmony::Complementary, red, red),
             Rgb(0, 255, 255)
         );
+    }
+
+    #[test]
+    fn a_bad_text_colour_warns_and_keeps_the_default() {
+        let (dir, file) = scratch("bad-text");
+        fs::write(
+            &file,
+            "[appearance]\ntext_mode = \"own\"\ntext = \"white\"\nlabel_mode = \"dim\"\nlabel = 7\n",
+        )
+        .unwrap();
+        let loaded = load(&file).unwrap();
+        assert_eq!(loaded.appearance, Appearance::default());
+        assert_eq!(loaded.warnings.len(), 4, "{:?}", loaded.warnings);
+        assert!(loaded.warnings[0].starts_with("config.toml, line 2: [appearance] text_mode"));
+        assert!(loaded.warnings[3].starts_with("config.toml, line 5: [appearance] label"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_widgets_text_colours_are_its_own_then_the_apps_then_the_themes() {
+        let (cream, grey, pink, teal) = (
+            Rgb(0xFF, 0xE9, 0xC2),
+            Rgb(0x9C, 0x8A, 0x6B),
+            Rgb(0xFF, 0x80, 0xC0),
+            Rgb(0x20, 0xC0, 0xB0),
+        );
+        // Out of the box both are the theme's.
+        let mut app = Appearance::default();
+        assert_eq!(text_colours(&app, None, None), (None, None));
+        // An automatic label follows the main text the widget is drawn in:
+        // the app's custom one, or the widget's own.
+        app.text_mode = TextMode::Custom;
+        app.text = cream;
+        assert_eq!(
+            text_colours(&app, None, None),
+            (Some(cream), Some(dimmed(cream)))
+        );
+        assert_eq!(
+            text_colours(&app, Some(pink), None),
+            (Some(pink), Some(dimmed(pink)))
+        );
+        // Theme keeps the theme's label under a custom main text.
+        app.label_mode = LabelMode::Theme;
+        assert_eq!(text_colours(&app, None, None), (Some(cream), None));
+        // Custom is the picked one, and a widget's own beats it.
+        app.label_mode = LabelMode::Custom;
+        app.label = grey;
+        assert_eq!(text_colours(&app, None, None), (Some(cream), Some(grey)));
+        assert_eq!(
+            text_colours(&app, Some(pink), Some(teal)),
+            (Some(pink), Some(teal))
+        );
+        // A colour not in use is kept but not drawn.
+        app.text_mode = TextMode::Theme;
+        assert_eq!(text_colours(&app, None, None), (None, Some(grey)));
+        // Dimmed is darker, towards the panel, and keeps the colour's cast.
+        let Rgb(r, g, b) = dimmed(cream);
+        assert!(r < cream.0 && g < cream.1 && b < cream.2 && r > g && g > b);
+        assert_eq!(dimmed(Rgb(0x0A, 0x0E, 0x1A)), Rgb(0x0A, 0x0E, 0x1A));
     }
 
     #[test]

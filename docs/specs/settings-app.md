@@ -167,7 +167,8 @@ the colour picker (wheel, hex, the presets, "follow Windows"), the font picker
   drawing, the same size with nothing selected: the name and size with
   Identify, Edit Widget…, Duplicate and Remove on the right, then two
   labelled columns — Behaviour (Lock, Click-Through), Layer, Opacity; and
-  Background, Accent, Secondary (owner, 2026-12-21). Click-Through is shown
+  Background, Accent, Secondary, Main Text, Label Text (owner, 2026-12-21
+  and 2026-12-22). Click-Through is shown
   greyed out while the widget is unlocked. It holds: size, Lock, Click-Through,
   Z-Order, Background, Opacity, Accent, **Identify on desktop** (the real
   widget flashes its accent frame three times), **Edit widget…** (Widgets
@@ -234,6 +235,11 @@ default on the Appearance page and per instance:
   default), Complementary, Split-Complementary, Triadic, Analogous — with a
   swatch of the colour it gives; or **Custom**, from the picker. The
   Desktop page's widget panel has **Own Colour** for it beside the accent's.
+- **Text** (FEAT-0039; owner, 2026-12-22; DESIGN §4.4): **Main Text** —
+  Theme or Custom — and **Label Text** — Auto (the main text colour,
+  dimmed), Theme or Custom — each Custom with the picker from a swatch.
+  The Desktop page's widget panel has **Own Colour** for each. Text a
+  widget draws in the accent, secondary, warn or crit colour keeps it.
 - **Default background** and **default opacity** for widgets that don't set
   their own.
 - **Backdrop** (FEAT-0038; owner, 2026-12-21): what acrylic and Mica blur —
@@ -246,7 +252,11 @@ default on the Appearance page and per instance:
   backdrop = "picture"` and `backdrop_picture` (relative to the data folder)
   and makes every acrylic and Mica panel again. A refused file says why
   under the row (`backdrop_note` in `State`) and changes nothing. The
-  picture fills each monitor, cropped evenly, over black; Windows'
+  picture fills each monitor's work area (clear of a taskbar that reserves
+  its space; owner, 2026-12-22) — **Fill Work Area**, the default — or the
+  whole monitor — **Fill Whole Screen** (`SetAppearance` `backdrop-area`,
+  `State`'s `backdrop_area`, `[appearance] backdrop_area`) — cropped
+  evenly, over black, and is made again when a work area changes; Windows'
   wallpaper is never changed. M3's "all settings" export carries
   `wallpapers/` with it (ROADMAP M3).
 - **App theme:** Dark, Light, System — the tray's Theme submenu, kept in step.
@@ -424,6 +434,12 @@ are built in M2; the M2 exit criteria in ROADMAP.md.
   `SetAppearance` `backdrop`, `State`'s `backdrop`, `backdrop_picture` and
   `backdrop_note`, the copy into `wallpapers/` (`apps/zenith` `backdrop::import`)
   and the crop of the picture (`zenith-platform-win::wallpaper::behind`).
+
+- FEAT-0039 (in progress): §4.4's Text — `SetAppearance` `text-mode`,
+  `text`, `label-mode`, `label` and the matching `State` fields,
+  `Change::Text` and `Change::Label` (`text`, `label` in `layout.toml`),
+  and `config::text_colours`, which the host turns into the `text` and
+  `text_dim` tokens of each widget's theme.
 
 - FEAT-0033 (in progress): §4.4 without the font pickers (§4.5,
   FEAT-0034) — `SetAppearance` (accent mode and colour, secondary mode,

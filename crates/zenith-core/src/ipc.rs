@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
 use crate::config::{
-    AccentMode, AppTheme, Backdrop, Background, Harmony, OPACITY, Rgb, SecondaryMode,
+    AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, OPACITY, Rgb,
+    SecondaryMode, TextMode,
 };
 use crate::layout::ZOrder;
 use crate::snap::{Rect, SnapSettings};
@@ -93,6 +94,10 @@ pub enum Change {
     Accent(Option<Rgb>),
     /// Its own secondary colour, or `None` to follow the global one.
     Secondary(Option<Rgb>),
+    /// Its own main text colour, or `None` to follow the global one.
+    Text(Option<Rgb>),
+    /// Its own label text colour, or `None` to follow the global one.
+    Label(Option<Rgb>),
     /// Flash its accent frame on the desktop.
     Identify,
     Background(Background),
@@ -115,6 +120,12 @@ pub enum AppearanceChange {
     Harmony(Harmony),
     /// The custom secondary colour.
     Secondary(Rgb),
+    TextMode(TextMode),
+    /// The custom main text colour.
+    Text(Rgb),
+    LabelMode(LabelMode),
+    /// The custom label text colour.
+    Label(Rgb),
     Background(Background),
     /// Percent, within [`OPACITY`].
     Opacity(u8),
@@ -123,6 +134,8 @@ pub enum AppearanceChange {
     Backdrop(Backdrop),
     /// The backdrop picture across the desktop is behind the desktop icons.
     BackdropBehindIcons(bool),
+    /// The part of each monitor the backdrop picture fills.
+    BackdropArea(BackdropArea),
 }
 
 /// The host's settings as the window shows them.
@@ -138,6 +151,11 @@ pub struct State {
     pub harmony: Harmony,
     /// The custom secondary colour.
     pub secondary: Rgb,
+    /// Widgets' main and label text: the modes and the custom colours.
+    pub text_mode: TextMode,
+    pub text: Rgb,
+    pub label_mode: LabelMode,
+    pub label: Rgb,
     /// The background and opacity of widgets that don't set their own.
     pub background: Background,
     pub opacity: u8,
@@ -145,6 +163,7 @@ pub struct State {
     /// the data folder) and why it can't be used, if it can't.
     pub backdrop: Backdrop,
     pub backdrop_behind_icons: bool,
+    pub backdrop_area: BackdropArea,
     pub backdrop_picture: Option<String>,
     pub backdrop_note: Option<String>,
     /// `[snap]`, so a drag on the Desktop page lands where one on the
@@ -183,6 +202,9 @@ pub struct InstanceInfo {
     pub accent: Option<Rgb>,
     /// Its own secondary colour, if it has one.
     pub secondary: Option<Rgb>,
+    /// Its own main and label text colours, if it has them.
+    pub text: Option<Rgb>,
+    pub label: Option<Rgb>,
     /// Its background, its own or the default.
     pub background: Background,
     pub background_image: Option<String>,
@@ -359,6 +381,8 @@ fn encode(message: &Message) -> String {
                 Change::ZOrder(z) => ("z-order", Some(Value::from(z.as_str()))),
                 Change::Accent(accent) => ("accent", accent.map(|c| Value::from(hex(c)))),
                 Change::Secondary(c) => ("secondary", c.map(|c| Value::from(hex(c)))),
+                Change::Text(c) => ("text", c.map(|c| Value::from(hex(c)))),
+                Change::Label(c) => ("label", c.map(|c| Value::from(hex(c)))),
                 Change::Identify => ("identify", None),
                 Change::Background(b) => ("background", Some(Value::from(b.as_str()))),
                 Change::BackgroundImage(path) => {
@@ -381,6 +405,10 @@ fn encode(message: &Message) -> String {
                 AppearanceChange::SecondaryMode(m) => ("secondary-mode", Value::from(m.as_str())),
                 AppearanceChange::Harmony(h) => ("harmony", Value::from(h.as_str())),
                 AppearanceChange::Secondary(c) => ("secondary", Value::from(hex(*c))),
+                AppearanceChange::TextMode(m) => ("text-mode", Value::from(m.as_str())),
+                AppearanceChange::Text(c) => ("text", Value::from(hex(*c))),
+                AppearanceChange::LabelMode(m) => ("label-mode", Value::from(m.as_str())),
+                AppearanceChange::Label(c) => ("label", Value::from(hex(*c))),
                 AppearanceChange::Background(b) => ("background", Value::from(b.as_str())),
                 AppearanceChange::Opacity(n) => ("opacity", Value::from(i64::from(*n))),
                 AppearanceChange::Theme(t) => ("theme", Value::from(t.as_str())),
@@ -388,6 +416,7 @@ fn encode(message: &Message) -> String {
                 AppearanceChange::BackdropBehindIcons(on) => {
                     ("backdrop-behind-icons", Value::from(*on))
                 }
+                AppearanceChange::BackdropArea(a) => ("backdrop-area", Value::from(a.as_str())),
             };
             doc["set"] = value(name);
             doc["to"] = value(to);
@@ -404,6 +433,10 @@ fn encode(message: &Message) -> String {
             doc["secondary_mode"] = value(state.secondary_mode.as_str());
             doc["harmony"] = value(state.harmony.as_str());
             doc["secondary"] = value(hex(state.secondary));
+            doc["text_mode"] = value(state.text_mode.as_str());
+            doc["text"] = value(hex(state.text));
+            doc["label_mode"] = value(state.label_mode.as_str());
+            doc["label"] = value(hex(state.label));
             if let Some(windows) = state.windows_accent {
                 doc["windows_accent"] = value(hex(windows));
             }
@@ -411,6 +444,7 @@ fn encode(message: &Message) -> String {
             doc["opacity"] = value(i64::from(state.opacity));
             doc["backdrop"] = value(state.backdrop.as_str());
             doc["backdrop_behind_icons"] = value(state.backdrop_behind_icons);
+            doc["backdrop_area"] = value(state.backdrop_area.as_str());
             if let Some(picture) = &state.backdrop_picture {
                 doc["backdrop_picture"] = value(picture.as_str());
             }
@@ -457,6 +491,12 @@ fn encode(message: &Message) -> String {
                 }
                 if let Some(secondary) = instance.secondary {
                     table["secondary"] = value(hex(secondary));
+                }
+                if let Some(text) = instance.text {
+                    table["text"] = value(hex(text));
+                }
+                if let Some(label) = instance.label {
+                    table["label"] = value(hex(label));
                 }
                 table["background"] = value(instance.background.as_str());
                 if let Some(path) = &instance.background_image {
@@ -693,6 +733,20 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                         IpcError::Bad("a secondary colour that isn't #RRGGBB".into())
                     })?),
                 }),
+                "text" => Change::Text(match to {
+                    None => None,
+                    Some(item) => {
+                        Some(item.as_str().and_then(Rgb::parse).ok_or_else(|| {
+                            IpcError::Bad("a text colour that isn't #RRGGBB".into())
+                        })?)
+                    }
+                }),
+                "label" => Change::Label(match to {
+                    None => None,
+                    Some(item) => Some(item.as_str().and_then(Rgb::parse).ok_or_else(|| {
+                        IpcError::Bad("a label colour that isn't #RRGGBB".into())
+                    })?),
+                }),
                 "identify" => Change::Identify,
                 "background" => Change::Background(
                     to.and_then(Item::as_str)
@@ -737,6 +791,20 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                         IpcError::Bad("a secondary colour that isn't #RRGGBB".into())
                     })?)
                 }
+                "text-mode" => AppearanceChange::TextMode(
+                    TextMode::parse(text()?).ok_or_else(|| missing("to"))?,
+                ),
+                "text" => AppearanceChange::Text(
+                    Rgb::parse(text()?)
+                        .ok_or_else(|| IpcError::Bad("a text colour that isn't #RRGGBB".into()))?,
+                ),
+                "label-mode" => AppearanceChange::LabelMode(
+                    LabelMode::parse(text()?).ok_or_else(|| missing("to"))?,
+                ),
+                "label" => AppearanceChange::Label(
+                    Rgb::parse(text()?)
+                        .ok_or_else(|| IpcError::Bad("a label colour that isn't #RRGGBB".into()))?,
+                ),
                 "background" => AppearanceChange::Background(
                     Background::parse(text()?).ok_or_else(|| missing("to"))?,
                 ),
@@ -749,6 +817,9 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 ),
                 "backdrop-behind-icons" => AppearanceChange::BackdropBehindIcons(
                     to.and_then(Item::as_bool).ok_or_else(|| missing("to"))?,
+                ),
+                "backdrop-area" => AppearanceChange::BackdropArea(
+                    BackdropArea::parse(text()?).ok_or_else(|| missing("to"))?,
                 ),
                 other => return Err(IpcError::Bad(format!("unknown appearance `{other}`"))),
             })
@@ -803,6 +874,22 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                                 .ok_or_else(|| missing("secondary"))?,
                         ),
                     },
+                    text: match table.get("text") {
+                        None => None,
+                        Some(item) => Some(
+                            item.as_str()
+                                .and_then(Rgb::parse)
+                                .ok_or_else(|| missing("text"))?,
+                        ),
+                    },
+                    label: match table.get("label") {
+                        None => None,
+                        Some(item) => Some(
+                            item.as_str()
+                                .and_then(Rgb::parse)
+                                .ok_or_else(|| missing("label"))?,
+                        ),
+                    },
                     background: Background::parse(&string(table, "background")?)
                         .ok_or_else(|| missing("background"))?,
                     background_image: text_of(table, "background_image"),
@@ -831,12 +918,20 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 harmony: Harmony::parse(&string(root, "harmony")?)
                     .ok_or_else(|| missing("harmony"))?,
                 secondary: colour("secondary")?.ok_or_else(|| missing("secondary"))?,
+                text_mode: TextMode::parse(&string(root, "text_mode")?)
+                    .ok_or_else(|| missing("text_mode"))?,
+                text: colour("text")?.ok_or_else(|| missing("text"))?,
+                label_mode: LabelMode::parse(&string(root, "label_mode")?)
+                    .ok_or_else(|| missing("label_mode"))?,
+                label: colour("label")?.ok_or_else(|| missing("label"))?,
                 background: Background::parse(&string(root, "background")?)
                     .ok_or_else(|| missing("background"))?,
                 opacity: opacity(root.get("opacity")).ok_or_else(|| missing("opacity"))?,
                 backdrop: Backdrop::parse(&string(root, "backdrop")?)
                     .ok_or_else(|| missing("backdrop"))?,
                 backdrop_behind_icons: boolean(root, "backdrop_behind_icons")?,
+                backdrop_area: BackdropArea::parse(&string(root, "backdrop_area")?)
+                    .ok_or_else(|| missing("backdrop_area"))?,
                 backdrop_picture: text_of(root, "backdrop_picture"),
                 backdrop_note: text_of(root, "backdrop_note"),
                 snap: snap_of(root)?,
@@ -917,6 +1012,22 @@ pub fn samples() -> Vec<Message> {
         },
         Message::Change {
             id: "clock#1".into(),
+            change: Change::Text(Some(Rgb(0xFF, 0xE9, 0xC2))),
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Text(None),
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Label(Some(Rgb(0x9C, 0x8A, 0x6B))),
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Label(None),
+        },
+        Message::Change {
+            id: "clock#1".into(),
             change: Change::Identify,
         },
         Message::Change {
@@ -944,11 +1055,16 @@ pub fn samples() -> Vec<Message> {
         Message::SetAppearance(AppearanceChange::SecondaryMode(SecondaryMode::Custom)),
         Message::SetAppearance(AppearanceChange::Harmony(Harmony::Analogous)),
         Message::SetAppearance(AppearanceChange::Secondary(Rgb(0x2E, 0xF2, 0xA0))),
+        Message::SetAppearance(AppearanceChange::TextMode(TextMode::Custom)),
+        Message::SetAppearance(AppearanceChange::Text(Rgb(0xFF, 0xE9, 0xC2))),
+        Message::SetAppearance(AppearanceChange::LabelMode(LabelMode::Theme)),
+        Message::SetAppearance(AppearanceChange::Label(Rgb(0x9C, 0x8A, 0x6B))),
         Message::SetAppearance(AppearanceChange::Background(Background::Acrylic)),
         Message::SetAppearance(AppearanceChange::Opacity(10)),
         Message::SetAppearance(AppearanceChange::Theme(AppTheme::Light)),
         Message::SetAppearance(AppearanceChange::Backdrop(Backdrop::Picture)),
         Message::SetAppearance(AppearanceChange::BackdropBehindIcons(true)),
+        Message::SetAppearance(AppearanceChange::BackdropArea(BackdropArea::Screen)),
         Message::ImportBackdrop {
             path: r"D:\Pictures\dunes 砂丘.jpg".into(),
         },
@@ -960,10 +1076,15 @@ pub fn samples() -> Vec<Message> {
             secondary_mode: SecondaryMode::Custom,
             harmony: Harmony::Triadic,
             secondary: Rgb(0x2E, 0xF2, 0xA0),
+            text_mode: TextMode::Custom,
+            text: Rgb(0xFF, 0xE9, 0xC2),
+            label_mode: LabelMode::Custom,
+            label: Rgb(0x9C, 0x8A, 0x6B),
             background: Background::Mica,
             opacity: 80,
             backdrop: Backdrop::Picture,
             backdrop_behind_icons: true,
+            backdrop_area: BackdropArea::Screen,
             backdrop_picture: Some("wallpapers/dunes.jpg".into()),
             backdrop_note: Some("The picture could not be read".into()),
             snap: SnapSettings {
@@ -1013,6 +1134,8 @@ pub fn samples() -> Vec<Message> {
                     z_order: ZOrder::Normal,
                     accent: Some(Rgb(0xFF, 0x00, 0x80)),
                     secondary: Some(Rgb(0x00, 0xFF, 0x80)),
+                    text: Some(Rgb(0xFF, 0xE9, 0xC2)),
+                    label: Some(Rgb(0x9C, 0x8A, 0x6B)),
                     background: Background::Image,
                     background_image: Some(r"C:\Users\me\Pictures\a.png".into()),
                     background_note: Some("The picture could not be read".into()),
@@ -1030,6 +1153,8 @@ pub fn samples() -> Vec<Message> {
                     z_order: ZOrder::OnDesktop,
                     accent: None,
                     secondary: None,
+                    text: None,
+                    label: None,
                     background: Background::Solid,
                     background_image: None,
                     background_note: None,
@@ -1045,10 +1170,15 @@ pub fn samples() -> Vec<Message> {
             secondary_mode: SecondaryMode::Auto,
             harmony: Harmony::Nova,
             secondary: Rgb(0xB4, 0x4C, 0xFF),
+            text_mode: TextMode::Theme,
+            text: Rgb(0xE6, 0xF1, 0xFF),
+            label_mode: LabelMode::Auto,
+            label: Rgb(0x7A, 0x8B, 0xA8),
             background: Background::Solid,
             opacity: 100,
             backdrop: Backdrop::Windows,
             backdrop_behind_icons: false,
+            backdrop_area: BackdropArea::Work,
             backdrop_picture: None,
             backdrop_note: None,
             snap: SnapSettings::default(),
@@ -1170,7 +1300,13 @@ mod tests {
             "kind = \"set-appearance\"\nset = \"secondary-mode\"\nto = \"palette\"",
             "kind = \"set-appearance\"\nset = \"backdrop\"\nto = \"slideshow\"",
             "kind = \"import-backdrop\"",
+            "kind = \"set-appearance\"\nset = \"backdrop-area\"\nto = \"monitor\"",
             "kind = \"change\"\nid = \"a\"\nchange = \"secondary\"\nto = \"#12\"",
+            "kind = \"change\"\nid = \"a\"\nchange = \"text\"\nto = \"white\"",
+            "kind = \"change\"\nid = \"a\"\nchange = \"label\"\nto = 7",
+            "kind = \"set-appearance\"\nset = \"text\"\nto = \"#FFF\"",
+            "kind = \"set-appearance\"\nset = \"text-mode\"\nto = \"auto\"",
+            "kind = \"set-appearance\"\nset = \"label-mode\"\nto = \"dim\"",
         ] {
             assert!(
                 read_frame(&mut Cursor::new(frame(KIND_MESSAGE, body.as_bytes()))).is_err(),

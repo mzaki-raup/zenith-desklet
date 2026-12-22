@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Changed: your backdrop picture fills each monitor's work area instead of the whole monitor, so it no longer runs under a taskbar that reserves its own space, and follows the work area when a taskbar is docked, resized, closed or set to hide itself; Fill Whole Screen on the Appearance page puts it back under the taskbar (FEAT-0038)
+- Added: text colours — Main Text (Theme or Custom) and Label Text (Auto, Theme or Custom) on the Appearance page, and a widget's own of each on the Desktop page; saved as `text_mode`, `text`, `label_mode`, `label` in `config.toml` and `text`, `label` in `layout.toml` (FEAT-0039)
 - Added: a backdrop of your own — acrylic and Mica can blur a picture you choose instead of Windows' wallpaper; it is copied into the data folder's `wallpapers/`, and Windows' wallpaper is left alone (FEAT-0038)
 - Changed: acrylic and Mica keep the colours behind them when they darken a light wallpaper, instead of turning it navy, and tint your own backdrop picture more lightly so it can be recognised (FEAT-0038)
 - Added: your backdrop picture fills the whole desktop under the widgets while it is chosen, and the Desktop page's preview shows the backdrop under its monitors (FEAT-0038)

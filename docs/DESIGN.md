@@ -211,6 +211,8 @@ Accent modes (`[appearance] accent_mode`, §8.3):
 
 **The secondary colour** (`accent_alt`; `[appearance] secondary_mode`, `harmony`, `secondary`) is set beside the accent (owner, 2026-12-21). **Auto** (the default) works it out from the accent a widget is drawn in by a harmony: *Nova's offset* (the default: the step in hue, saturation and value from Nova's cyan to its violet, so the default accent gives exactly `#B44CFF`), *complementary* (+180° of hue), *split-complementary* (+150°), *triadic* (+120°) or *analogous* (+30°). **Custom** is a colour picked by hand. An instance can have a secondary colour of its own (`secondary` in `layout.toml`); without one, Auto follows that instance's own accent when it has one.
 
+**Text colours** (`text` and `text_dim`; `[appearance] text_mode`, `text`, `label_mode`, `label`; FEAT-0039, owner 2026-12-22). **Main text** — values, figures, day numbers — is the theme's (the default) or **Custom**. **Label text** — units, captions, names, the date under the clock — is **Auto** (the default: the main text colour at 55 % over Nova's dark panel, and the theme's own label colour while the main text is the theme's), **Theme** or **Custom**. An instance can have either of its own (`text`, `label` in `layout.toml`); without its own label, Auto follows that instance's own main text. They reach a widget only through the two tokens (`config::text_colours`), so no widget picks a text colour itself, and text an element draws in the accent, secondary, warn or crit token keeps that token.
+
 **The app theme** (`[appearance] theme`: `dark`, `light` or `system`; dark by default) is separate from the tokens: it themes Zenith's own menus (the tray menu and a widget's right-click menu) and, from M2, the settings window. Widgets keep their skin's palette. It is chosen from the tray's **Theme** submenu and saved to `config.toml` at once; `system` follows Windows' app mode live. How the menus are themed is ADR-025.
 
 ### 4.5 Widget types and instances
@@ -264,6 +266,8 @@ pos      = ["70%", "5%"]
 size     = [480, 300]
 accent   = "#2EF2A0"          # per-instance accent override
 secondary = "#FFB020"         # per-instance secondary colour override
+text     = "#FFE9C2"          # per-instance main text colour override
+label    = "#9C8A6B"          # per-instance label text colour override
 
 [instance.settings]
 sources = [{ kind = "file", path = "D:\\Servers\\mc\\logs\\latest.log", parse = "auto" }]
@@ -315,7 +319,7 @@ Each widget window keeps its own state (lock, click-through, z-order, shown or h
 | **Acrylic** | The renderer draws a blurred, darkened crop of the wallpaper behind the widget, cached and rebuilt after a move or a wallpaper change (ADR-021). If the crop fails: a translucent solid, logged and shown in Settings. | 10, 11 |
 | **Mica** | As acrylic, with a stronger blur and a lighter tint (ADR-021). Both are darkened further over a light wallpaper, to a brightness ceiling, so text stays readable; the darkening keeps the colours, and over the user's own backdrop picture the tint is lighter, so the picture can be recognised. | 10, 11 |
 
-What acrylic and Mica blur is the **backdrop**: Windows' own wallpaper, or a picture of the user's own (FEAT-0038), copied into `wallpapers/` and drawn filling each monitor as Windows' Fill does, over black. Windows' wallpaper itself is never changed. While the user's picture is the backdrop, a change of Windows' wallpaper makes no new crop, and Zenith also shows the picture across the whole desktop: one click-through layered window covering every monitor, owned by `Progman` and kept at the bottom like an on-desktop widget (ADR-022), with each on-desktop widget owned by it so Windows keeps the widgets above it. By default it covers the desktop icons (owner's choice, 2026-12-22; clicks still reach the desktop); with `backdrop_behind_icons` it is instead a child of `Progman` just below the icons, drawn through DirectComposition (ADR-022, amended). It is made on a `desktop-backdrop` thread, and is made again when a monitor changes. The settings window's Desktop page draws the backdrop — the picture, or Windows' wallpaper — under its monitors.
+What acrylic and Mica blur is the **backdrop**: Windows' own wallpaper, or a picture of the user's own (FEAT-0038), copied into `wallpapers/` and drawn filling each monitor's **work area** as Windows' Fill does, over black — the part no taskbar or other app bar reserves, so a bar that keeps its own space (FlexTaskbar, a docked taskbar) never has the picture under it (owner, 2026-12-22). `backdrop_area = "screen"` fills the whole monitor instead. A bar set to hide itself reserves nothing, so the work area is then the whole monitor; when a work area changes (`WM_SETTINGCHANGE` with `SPI_SETWORKAREA`) the desktop picture, the acrylic and Mica panels and the settings preview are made again. Windows' wallpaper itself is never changed. While the user's picture is the backdrop, a change of Windows' wallpaper makes no new crop, and Zenith also shows the picture across the whole desktop: one click-through layered window covering every monitor, owned by `Progman` and kept at the bottom like an on-desktop widget (ADR-022), with each on-desktop widget owned by it so Windows keeps the widgets above it. By default it covers the desktop icons (owner's choice, 2026-12-22; clicks still reach the desktop); with `backdrop_behind_icons` it is instead a child of `Progman` just below the icons, drawn through DirectComposition (ADR-022, amended). It is made on a `desktop-backdrop` thread, and is made again when a monitor changes. The settings window's Desktop page draws the backdrop — the picture, or Windows' wallpaper — under its monitors.
 
 Acrylic, Mica and Image panels are made on the host's `backdrop` thread and reach the widget through the bus as an image, which becomes part of its cached static layer ([specs/settings-app.md](specs/settings-app.md) §4.3). Opacity (10–100 %) applies to every mode when the window is shown (`UpdateLayeredWindow`'s constant alpha), so changing it draws nothing again.
 
@@ -817,11 +821,16 @@ accent      = "#00E5FF"        # the accent in fixed mode
 secondary_mode = "auto"        # auto | custom: where the secondary colour (accent_alt) comes from (§4.4)
 harmony     = "nova"           # nova | complementary | split | triadic | analogous: how auto works it out from the accent
 secondary   = "#B44CFF"        # the secondary colour in custom mode
+text_mode   = "theme"          # theme | custom: widgets' main text (the text token, §4.4)
+text        = "#E6F1FF"        # the main text colour in custom mode
+label_mode  = "auto"           # auto | theme | custom: labels, units and captions (text_dim); auto is the main text dimmed
+label       = "#7A8BA8"        # the label text colour in custom mode
 theme       = "dark"           # dark | light | system: Zenith's menus and the settings window; widgets keep their skin's palette
 animations  = true             # false: meters jump to their values. Windows' "Animation effects" off does the same
 backdrop    = "windows"        # windows | picture: what acrylic and Mica blur (§5.1); Windows' wallpaper is never changed
 backdrop_picture = "wallpapers/dunes.jpg"   # the picture, relative to the data folder; only a file in wallpapers/ is read
 backdrop_behind_icons = false  # true: the picture across the desktop goes behind the desktop icons, not in front of them (ADR-022)
+backdrop_area = "work"         # work | screen: the picture fills each monitor's work area (clear of a taskbar that reserves space) or the whole monitor
 
 [behaviour]
 pause_fullscreen = true

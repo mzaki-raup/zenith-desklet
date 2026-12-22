@@ -44,16 +44,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MB_TOPMOST, MB_YESNO, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
     MONITORINFOF_PRIMARY, MSG, MSLLHOOKSTRUCT, MessageBoxW, PBT_APMPOWERSTATUSCHANGE,
     PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE, PostMessageW, PostQuitMessage, RegisterClassW,
-    RegisterWindowMessageW, SC_MINIMIZE, SMTO_NORMAL, SPI_SETDESKWALLPAPER, SW_HIDE,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW,
-    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA,
-    UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS, WM_APP, WM_CLOSE, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_MOVING, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST,
-    WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER,
-    WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    RegisterWindowMessageW, SC_MINIMIZE, SMTO_NORMAL, SPI_SETDESKWALLPAPER, SPI_SETWORKAREA,
+    SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SendMessageTimeoutW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
+    SetWindowsHookExW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+    TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS,
+    WM_APP, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVING, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCRBUTTONUP,
+    WM_NULL, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND,
+    WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CHILD, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, Result, w};
 
@@ -112,6 +112,12 @@ pub trait WidgetContent {
     /// Draw in this secondary colour from the next tick; `None` is the
     /// global one.
     fn set_secondary(&mut self, _secondary: Option<(u8, u8, u8)>) {}
+    /// Draw main text in this colour from the next tick; `None` is the
+    /// global one.
+    fn set_text(&mut self, _text: Option<(u8, u8, u8)>) {}
+    /// Draw labels in this colour from the next tick; `None` is the global
+    /// one.
+    fn set_label(&mut self, _label: Option<(u8, u8, u8)>) {}
 }
 
 /// Where a widget sits among other windows (DESIGN §5.2 spike 3).
@@ -164,6 +170,10 @@ pub enum Change {
     Identify,
     Accent(Option<(u8, u8, u8)>),
     Secondary(Option<(u8, u8, u8)>),
+    /// Main text.
+    Text(Option<(u8, u8, u8)>),
+    /// Labels, units and captions.
+    Label(Option<(u8, u8, u8)>),
     /// Percent; the picture is shown again as it is, not drawn again.
     Opacity(u8),
     /// Something the content draws from changed outside it (its
@@ -242,6 +252,9 @@ pub enum AppEvent {
     WallpaperChanged,
     /// A monitor was added, removed or changed its resolution.
     DisplayChanged,
+    /// A monitor's work area changed: a taskbar or another bar was docked,
+    /// resized, closed or set to hide itself.
+    WorkAreaChanged,
 }
 
 /// Who the windows answer to; supplied by the caller. Called on the UI
@@ -841,6 +854,14 @@ pub fn change(key: WidgetKey, change: Change) {
         }
         Change::Secondary(secondary) => {
             widget.inner.borrow_mut().content.set_secondary(secondary);
+            redraw(&widget, true);
+        }
+        Change::Text(text) => {
+            widget.inner.borrow_mut().content.set_text(text);
+            redraw(&widget, true);
+        }
+        Change::Label(label) => {
+            widget.inner.borrow_mut().content.set_label(label);
             redraw(&widget, true);
         }
         Change::Redraw => redraw(&widget, true),
@@ -1697,6 +1718,9 @@ extern "system" fn control_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             }
             if wparam.0 == SPI_SETDESKWALLPAPER.0 as usize {
                 emit_app(AppEvent::WallpaperChanged);
+            }
+            if wparam.0 == SPI_SETWORKAREA.0 as usize {
+                emit_app(AppEvent::WorkAreaChanged);
             }
             LRESULT(0)
         }

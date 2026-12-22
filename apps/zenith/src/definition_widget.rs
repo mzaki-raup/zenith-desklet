@@ -45,6 +45,9 @@ pub struct DefinitionWidget {
     accent: Option<Rgb>,
     /// Its own secondary colour, if it has one.
     secondary: Option<Rgb>,
+    /// Its own main and label text colours, if it has them.
+    text: Option<Rgb>,
+    label: Option<Rgb>,
     theme: Theme,
     locale: Locale,
     /// The user's setting and Windows' "Animation effects", both on.
@@ -130,7 +133,9 @@ impl DefinitionWidget {
             appearance,
             accent,
             secondary: None,
-            theme: instance_theme(&appearance, accent, None),
+            text: None,
+            label: None,
+            theme: instance_theme(&appearance, accent, None, None, None),
             locale: windows_locale(),
             animations: appearance.animations && system::animations_enabled(),
             started: Instant::now(),
@@ -157,8 +162,27 @@ impl DefinitionWidget {
     /// Draws in its own secondary colour, if it has one.
     pub fn with_secondary(mut self, secondary: Option<Rgb>) -> Self {
         self.secondary = secondary;
-        self.theme = instance_theme(&self.appearance, self.accent, secondary);
+        self.theme = self.own_theme();
         self
+    }
+
+    /// Draws main text and labels in its own colours, if it has them.
+    pub fn with_text(mut self, text: Option<Rgb>, label: Option<Rgb>) -> Self {
+        self.text = text;
+        self.label = label;
+        self.theme = self.own_theme();
+        self
+    }
+
+    /// The theme this instance is drawn in now.
+    fn own_theme(&self) -> Theme {
+        instance_theme(
+            &self.appearance,
+            self.accent,
+            self.secondary,
+            self.text,
+            self.label,
+        )
     }
 
     /// Follows `global` for the accent and animations.
@@ -217,7 +241,7 @@ fn flash(identify: &mut Option<Duration>, now: Duration) -> Option<(bool, Durati
 /// The global theme (DESIGN §4.4): Zenith Nova with the user's accent, the
 /// fixed one or Windows'.
 pub(crate) fn global_theme(appearance: &Appearance) -> Theme {
-    instance_theme(appearance, None, None)
+    instance_theme(appearance, None, None, None, None)
 }
 
 /// The accent every widget without its own is drawn in: the fixed one, or
@@ -239,8 +263,15 @@ fn global_accent(appearance: &Appearance) -> Rgb {
 
 /// The theme one instance is drawn in (DESIGN §4.4, widget override): its
 /// own accent, else the global one; its own secondary colour, else the
-/// global custom one or, on Auto, the harmony of the accent it is drawn in.
-fn instance_theme(appearance: &Appearance, accent: Option<Rgb>, secondary: Option<Rgb>) -> Theme {
+/// global custom one or, on Auto, the harmony of the accent it is drawn in;
+/// and its main and label text colours as `config::text_colours` picks them.
+fn instance_theme(
+    appearance: &Appearance,
+    accent: Option<Rgb>,
+    secondary: Option<Rgb>,
+    text: Option<Rgb>,
+    label: Option<Rgb>,
+) -> Theme {
     let accent = accent.unwrap_or_else(|| global_accent(appearance));
     let secondary = secondary.unwrap_or_else(|| {
         config::secondary(
@@ -251,9 +282,17 @@ fn instance_theme(appearance: &Appearance, accent: Option<Rgb>, secondary: Optio
         )
     });
     let (Rgb(r, g, b), Rgb(sr, sg, sb)) = (accent, secondary);
-    Theme::nova()
+    let mut theme = Theme::nova()
         .with_accent(r, g, b)
-        .with_accent_alt(sr, sg, sb)
+        .with_accent_alt(sr, sg, sb);
+    let (text, label) = config::text_colours(appearance, text, label);
+    if let Some(Rgb(r, g, b)) = text {
+        theme = theme.with_text(r, g, b);
+    }
+    if let Some(Rgb(r, g, b)) = label {
+        theme = theme.with_text_dim(r, g, b);
+    }
+    theme
 }
 
 /// The animation log (DESIGN §12.1) for one draw of `widget`, which took
@@ -316,7 +355,7 @@ impl WidgetContent for DefinitionWidget {
         if global != self.appearance {
             // A new theme draws the static layer again in the scene.
             self.appearance = global;
-            self.theme = instance_theme(&global, self.accent, self.secondary);
+            self.theme = self.own_theme();
             self.animations = global.animations && system::animations_enabled();
         }
         let began = self.started.elapsed();
@@ -444,7 +483,7 @@ impl WidgetContent for DefinitionWidget {
     }
 
     fn colors_changed(&mut self) {
-        let theme = instance_theme(&self.appearance, self.accent, self.secondary);
+        let theme = self.own_theme();
         if theme != self.theme {
             // The scene draws its static layer again for a new theme.
             self.theme = theme;
@@ -462,12 +501,22 @@ impl WidgetContent for DefinitionWidget {
 
     fn set_accent(&mut self, accent: Option<(u8, u8, u8)>) {
         self.accent = accent.map(|(r, g, b)| Rgb(r, g, b));
-        self.theme = instance_theme(&self.appearance, self.accent, self.secondary);
+        self.theme = self.own_theme();
     }
 
     fn set_secondary(&mut self, secondary: Option<(u8, u8, u8)>) {
         self.secondary = secondary.map(|(r, g, b)| Rgb(r, g, b));
-        self.theme = instance_theme(&self.appearance, self.accent, self.secondary);
+        self.theme = self.own_theme();
+    }
+
+    fn set_text(&mut self, text: Option<(u8, u8, u8)>) {
+        self.text = text.map(|(r, g, b)| Rgb(r, g, b));
+        self.theme = self.own_theme();
+    }
+
+    fn set_label(&mut self, label: Option<(u8, u8, u8)>) {
+        self.label = label.map(|(r, g, b)| Rgb(r, g, b));
+        self.theme = self.own_theme();
     }
 
     fn animations_changed(&mut self) {

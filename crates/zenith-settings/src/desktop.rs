@@ -8,7 +8,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, FontId, Layout, Pos2, RichText, Sense, StrokeKind,
     TextureHandle, TextureOptions, Vec2,
 };
-use zenith_core::config::{self, Background, OPACITY};
+use zenith_core::config::{self, Background, OPACITY, Rgb};
 use zenith_core::ipc::{Change, InstanceInfo, Message, Snapshot, State};
 use zenith_core::layout::ZOrder;
 use zenith_core::snap::Rect;
@@ -565,6 +565,45 @@ impl DesktopPage {
                     }
                 });
                 ui.end_row();
+
+                // The colours it is drawn in now: where an own one starts.
+                let (text_now, label_now) = drawn_text(state, instance);
+                ui.weak("Main Text");
+                ui.horizontal(|ui| {
+                    let mut own = instance.text.is_some();
+                    if ui
+                        .checkbox(&mut own, "Own Colour")
+                        .on_hover_text("Off follows Main Text on the Appearance page")
+                        .changed()
+                    {
+                        change(asks, Change::Text(own.then_some(text_now)));
+                    }
+                    if let Some(text) = instance.text
+                        && let Some(picked) = crate::color::button(ui, ("text", &instance.id), text)
+                    {
+                        change(asks, Change::Text(Some(picked)));
+                    }
+                });
+                ui.end_row();
+
+                ui.weak("Label Text");
+                ui.horizontal(|ui| {
+                    let mut own = instance.label.is_some();
+                    if ui
+                        .checkbox(&mut own, "Own Colour")
+                        .on_hover_text("Off follows Label Text on the Appearance page")
+                        .changed()
+                    {
+                        change(asks, Change::Label(own.then_some(label_now)));
+                    }
+                    if let Some(label) = instance.label
+                        && let Some(picked) =
+                            crate::color::button(ui, ("label", &instance.id), label)
+                    {
+                        change(asks, Change::Label(Some(picked)));
+                    }
+                });
+                ui.end_row();
             });
         });
         if let Some(note) = &instance.background_note {
@@ -629,6 +668,23 @@ pub(crate) fn background_title(background: Background) -> &'static str {
         Background::Acrylic => "Acrylic",
         Background::Mica => "Mica",
     }
+}
+
+/// The main and label text colours `instance` is drawn in now: its own,
+/// else the Appearance page's, else Zenith Nova's.
+fn drawn_text(state: &State, instance: &InstanceInfo) -> (Rgb, Rgb) {
+    let appearance = config::Appearance {
+        text_mode: state.text_mode,
+        text: state.text,
+        label_mode: state.label_mode,
+        label: state.label,
+        ..Default::default()
+    };
+    let (text, label) = config::text_colours(&appearance, instance.text, instance.label);
+    (
+        text.unwrap_or(config::NOVA_TEXT),
+        label.unwrap_or(config::NOVA_LABEL),
+    )
 }
 
 fn z_order_title(z: ZOrder) -> &'static str {

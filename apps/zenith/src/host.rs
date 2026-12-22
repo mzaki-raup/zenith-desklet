@@ -14,7 +14,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use zenith_core::bus::{Bus, WidgetId};
-use zenith_core::config::{self, AppTheme, Appearance, Backdrop, Background, OPACITY, Rgb};
+use zenith_core::config::{
+    self, AppTheme, Appearance, Backdrop, BackdropArea, Background, OPACITY, Rgb,
+};
 use zenith_core::fonts::UserFonts;
 use zenith_core::ipc::{self, AppearanceChange, InstanceInfo, Message, Snapshot, State};
 use zenith_core::layout::{self, Placed};
@@ -510,6 +512,15 @@ impl App for HostApp {
                 }
             }
             AppEvent::DisplayChanged => self.show_desktop_backdrop(),
+            // The user's picture fills the work area, and the Desktop page
+            // draws the monitors by theirs.
+            AppEvent::WorkAreaChanged => {
+                if self.backdrop_source().is_some() {
+                    self.show_desktop_backdrop();
+                    self.request_wallpaper_backdrops();
+                }
+                self.send_settings_state();
+            }
             // Windows' wallpaper is not what the panels show while the
             // user's own picture is.
             AppEvent::WallpaperChanged if self.backdrop_source().is_some() => {}
@@ -543,6 +554,8 @@ impl HostApp {
         instance.name.clone_from(&placed.name);
         instance.overrides.accent = placed.accent;
         instance.overrides.secondary = placed.secondary;
+        instance.overrides.text = placed.text;
+        instance.overrides.label = placed.label;
         instance.settings.clone_from(&placed.settings);
         let resolved = resolve(&definition.widget, instance);
         tracing::info!(
@@ -572,6 +585,7 @@ impl HostApp {
             .named(placed.id.to_string())
             .with_background(Rc::clone(&background), backdrop_key.clone())
             .with_secondary(resolved.secondary)
+            .with_text(resolved.text, resolved.label_colour)
             .with_global(Rc::clone(&self.global)),
         );
         #[allow(unused_mut, reason = "a debug build may ask for every provider")]
@@ -655,10 +669,11 @@ impl HostApp {
 
     /// The user's backdrop picture, while acrylic and Mica are to blur it
     /// rather than Windows' wallpaper.
-    fn backdrop_source(&self) -> Option<PathBuf> {
+    fn backdrop_source(&self) -> Option<(PathBuf, BackdropArea)> {
         (self.appearance.backdrop == Backdrop::Picture)
             .then(|| self.backdrop_picture.as_ref().map(|p| self.data.join(p)))
             .flatten()
+            .map(|picture| (picture, self.appearance.backdrop_area))
     }
 
     /// Asks every acrylic and Mica widget for a new panel: what they blur
@@ -698,7 +713,7 @@ impl HostApp {
     /// made on a thread of its own; [`Self::desktop_backdrop_made`] shows it.
     fn show_desktop_backdrop(&mut self) {
         self.desktop_asked += 1;
-        let Some(picture) = self.backdrop_source() else {
+        let Some((picture, area)) = self.backdrop_source() else {
             if let Err(e) = widget::set_desktop_backdrop(None, false) {
                 tracing::error!(target: "render", "the desktop backdrop could not be taken away: {e}");
             }
@@ -710,7 +725,7 @@ impl HostApp {
         let started = std::thread::Builder::new()
             .name("desktop-backdrop".into())
             .spawn(move || {
-                let made = backdrop::desktop(&picture, &widget::monitor_info());
+                let made = backdrop::desktop(&picture, area, &widget::monitor_info());
                 *answer.lock().unwrap_or_else(|e| e.into_inner()) = Some((asked, made));
                 widget::notify_settings();
             });
@@ -999,6 +1014,26 @@ impl HostApp {
                 }
                 self.save_layout();
             }
+            ipc::Change::Text(text) => {
+                widget::change(key, Change::Text(text.map(|Rgb(r, g, b)| (r, g, b))));
+                if let Some(shown) = self.widgets.get_mut(&key) {
+                    shown.placed.text = text;
+                }
+                if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
+                    instance.overrides.text = text;
+                }
+                self.save_layout();
+            }
+            ipc::Change::Label(label) => {
+                widget::change(key, Change::Label(label.map(|Rgb(r, g, b)| (r, g, b))));
+                if let Some(shown) = self.widgets.get_mut(&key) {
+                    shown.placed.label = label;
+                }
+                if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
+                    instance.overrides.label = label;
+                }
+                self.save_layout();
+            }
             ipc::Change::Background(background) => {
                 if let Some(shown) = self.widgets.get_mut(&key) {
                     shown.placed.background = Some(background);
@@ -1037,6 +1072,10 @@ impl HostApp {
             AppearanceChange::SecondaryMode(mode) => self.appearance.secondary_mode = mode,
             AppearanceChange::Harmony(harmony) => self.appearance.harmony = harmony,
             AppearanceChange::Secondary(secondary) => self.appearance.secondary = secondary,
+            AppearanceChange::TextMode(mode) => self.appearance.text_mode = mode,
+            AppearanceChange::Text(text) => self.appearance.text = text,
+            AppearanceChange::LabelMode(mode) => self.appearance.label_mode = mode,
+            AppearanceChange::Label(label) => self.appearance.label = label,
             AppearanceChange::Background(background) => {
                 self.appearance.background = background;
                 for &key in &keys {
@@ -1068,6 +1107,11 @@ impl HostApp {
                 self.appearance.backdrop_behind_icons = behind;
                 self.show_desktop_backdrop();
             }
+            AppearanceChange::BackdropArea(area) => {
+                self.appearance.backdrop_area = area;
+                self.request_wallpaper_backdrops();
+                self.show_desktop_backdrop();
+            }
             AppearanceChange::Theme(theme) => {
                 self.appearance.theme = theme;
                 let menus = menu_theme(theme);
@@ -1080,15 +1124,7 @@ impl HostApp {
         self.global.set(self.appearance);
         // A new accent or background draws again; opacity and the theme
         // of the menus draw nothing.
-        if matches!(
-            change,
-            AppearanceChange::AccentMode(_)
-                | AppearanceChange::Accent(_)
-                | AppearanceChange::SecondaryMode(_)
-                | AppearanceChange::Harmony(_)
-                | AppearanceChange::Secondary(_)
-                | AppearanceChange::Background(_)
-        ) {
+        if draws_again(&change) {
             for &key in &keys {
                 widget::change(key, Change::Redraw);
             }
@@ -1147,6 +1183,8 @@ impl HostApp {
                 z_order: shown.placed.z_order,
                 accent: shown.placed.accent,
                 secondary: shown.placed.secondary,
+                text: shown.placed.text,
+                label: shown.placed.label,
                 background: shown.background.get(),
                 background_image: shown.placed.background_image.clone(),
                 background_note: match self.bus.get(&backdrop::key(&shown.placed.id.to_string())) {
@@ -1171,10 +1209,15 @@ impl HostApp {
             secondary_mode: self.appearance.secondary_mode,
             harmony: self.appearance.harmony,
             secondary: self.appearance.secondary,
+            text_mode: self.appearance.text_mode,
+            text: self.appearance.text,
+            label_mode: self.appearance.label_mode,
+            label: self.appearance.label,
             background: self.appearance.background,
             opacity: self.appearance.opacity,
             backdrop: self.appearance.backdrop,
             backdrop_behind_icons: self.appearance.backdrop_behind_icons,
+            backdrop_area: self.appearance.backdrop_area,
             backdrop_picture: self.backdrop_picture.clone(),
             backdrop_note: self.backdrop_note.clone(),
             snap: self.snap,
@@ -1652,6 +1695,31 @@ fn unix_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
+/// Whether `change` is to something the widgets draw in, so each must be
+/// told to draw again: one whose values are still draws at no other time.
+fn draws_again(change: &AppearanceChange) -> bool {
+    // Every change is named, so a new one must be put on one side.
+    match change {
+        AppearanceChange::AccentMode(_)
+        | AppearanceChange::Accent(_)
+        | AppearanceChange::SecondaryMode(_)
+        | AppearanceChange::Harmony(_)
+        | AppearanceChange::Secondary(_)
+        | AppearanceChange::TextMode(_)
+        | AppearanceChange::Text(_)
+        | AppearanceChange::LabelMode(_)
+        | AppearanceChange::Label(_)
+        | AppearanceChange::Background(_) => true,
+        // Opacity is shown again as it is, the theme is the menus', and
+        // a new backdrop makes the panels again by itself.
+        AppearanceChange::Opacity(_)
+        | AppearanceChange::Theme(_)
+        | AppearanceChange::Backdrop(_)
+        | AppearanceChange::BackdropBehindIcons(_)
+        | AppearanceChange::BackdropArea(_) => false,
+    }
+}
+
 fn menu_theme(theme: AppTheme) -> MenuTheme {
     match theme {
         AppTheme::Dark => MenuTheme::Dark,
@@ -1865,6 +1933,38 @@ fn start_position() -> (i32, i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_of_any_colour_a_widget_draws_in_redraws_every_widget() {
+        use zenith_core::config::{AccentMode, Harmony, LabelMode, SecondaryMode, TextMode};
+        let rgb = Rgb(1, 2, 3);
+        // A widget whose values are still (a calendar, the volume) draws
+        // only when told to: each of these must tell it.
+        for change in [
+            AppearanceChange::AccentMode(AccentMode::Windows),
+            AppearanceChange::Accent(rgb),
+            AppearanceChange::SecondaryMode(SecondaryMode::Custom),
+            AppearanceChange::Harmony(Harmony::Triadic),
+            AppearanceChange::Secondary(rgb),
+            AppearanceChange::TextMode(TextMode::Custom),
+            AppearanceChange::Text(rgb),
+            AppearanceChange::LabelMode(LabelMode::Custom),
+            AppearanceChange::Label(rgb),
+            AppearanceChange::Background(Background::Mica),
+        ] {
+            assert!(draws_again(&change), "{change:?}");
+        }
+        // These are shown or remade another way and draw nothing here.
+        for change in [
+            AppearanceChange::Opacity(50),
+            AppearanceChange::Theme(AppTheme::Light),
+            AppearanceChange::Backdrop(Backdrop::Picture),
+            AppearanceChange::BackdropBehindIcons(true),
+            AppearanceChange::BackdropArea(BackdropArea::Screen),
+        ] {
+            assert!(!draws_again(&change), "{change:?}");
+        }
+    }
 
     #[test]
     fn widgets_start_one_under_another_and_then_in_a_new_column() {

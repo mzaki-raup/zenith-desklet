@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 
 use zenith_core::bus::Bus;
-use zenith_core::config::WALLPAPERS;
+use zenith_core::config::{BackdropArea, WALLPAPERS};
 use zenith_core::value::{ImageRef, Key, Value};
 use zenith_platform_win::widget::PxRect;
 use zenith_platform_win::{image, wallpaper, widget};
@@ -28,7 +28,7 @@ const QUEUE: usize = 64;
 pub enum Source {
     /// The wallpaper behind the widget: Windows' own, or the user's
     /// backdrop picture (FEAT-0038) when there is one.
-    Wallpaper(Material, Option<PathBuf>),
+    Wallpaper(Material, Option<(PathBuf, BackdropArea)>),
     Picture(PathBuf),
 }
 
@@ -132,7 +132,7 @@ fn make(job: &Job) -> Value {
     );
     let made = match &job.source {
         Source::Wallpaper(material, picture) => {
-            match wallpaper::behind(job.rect, picture.as_deref()) {
+            match wallpaper::behind(job.rect, picture.as_ref().map(|(p, a)| (p.as_path(), *a))) {
                 Ok(mut crop) => {
                     backdrop::material(
                         &mut crop.rgba,
@@ -214,14 +214,19 @@ pub fn import(data: &Path, source: &Path) -> Result<String, String> {
 /// premultiplied RGBA pixels, or why it couldn't be made.
 pub type DesktopPicture = Result<(PxRect, Vec<u8>), String>;
 
-/// The backdrop `picture` across every monitor, filling each as Windows'
-/// Fill does, as one picture covering them all; where no monitor is, it is
-/// clear. Blocks: call it from a worker thread.
-pub fn desktop(picture: &Path, monitors: &[widget::Monitor]) -> DesktopPicture {
+/// The backdrop `picture` across every monitor, filling `area` of each as
+/// Windows' Fill does, as one picture covering them all; where none is —
+/// between monitors, or for the work area under a taskbar that reserves
+/// its space — it is clear. Blocks: call it from a worker thread.
+pub fn desktop(picture: &Path, area: BackdropArea, monitors: &[widget::Monitor]) -> DesktopPicture {
     let mut pieces = Vec::with_capacity(monitors.len());
     for monitor in monitors {
-        let crop = wallpaper::behind(monitor.full, Some(picture)).map_err(|e| e.to_string())?;
-        pieces.push((monitor.full, crop.rgba));
+        let rect = match area {
+            BackdropArea::Work => monitor.work,
+            BackdropArea::Screen => monitor.full,
+        };
+        let crop = wallpaper::behind(rect, Some((picture, area))).map_err(|e| e.to_string())?;
+        pieces.push((rect, crop.rgba));
     }
     compose(&pieces).ok_or_else(|| "there is no monitor to show it on".to_string())
 }

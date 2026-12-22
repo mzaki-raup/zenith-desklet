@@ -72,6 +72,9 @@ pub struct Placed {
     pub accent: Option<Rgb>,
     /// Its own secondary colour, else `[appearance]`'s for its accent.
     pub secondary: Option<Rgb>,
+    /// Its own main and label text colours, else `[appearance]`'s.
+    pub text: Option<Rgb>,
+    pub label: Option<Rgb>,
     /// Its own background, else `[appearance] background`.
     pub background: Option<Background>,
     /// The picture of an `image` background: an absolute path the user
@@ -100,6 +103,8 @@ impl Placed {
             z_order: ZOrder::default(),
             accent: None,
             secondary: None,
+            text: None,
+            label: None,
             background: None,
             background_image: None,
             opacity: None,
@@ -116,7 +121,7 @@ pub struct Loaded {
     pub warnings: Vec<String>,
 }
 
-const KEYS: [&str; 16] = [
+const KEYS: [&str; 18] = [
     "id",
     "type",
     "name",
@@ -129,6 +134,8 @@ const KEYS: [&str; 16] = [
     "z_order",
     "accent",
     "secondary",
+    "text",
+    "label",
     "settings",
     "background",
     "background_image",
@@ -286,6 +293,24 @@ fn read_instance(
             None => warn(
                 item,
                 "secondary is not a colour like \"#B44CFF\"; using the theme's".into(),
+            ),
+        }
+    }
+    if let Some(item) = table.get("text") {
+        match item.as_str().and_then(Rgb::parse) {
+            Some(rgb) => placed.text = Some(rgb),
+            None => warn(
+                item,
+                "text is not a colour like \"#E6F1FF\"; using the theme's".into(),
+            ),
+        }
+    }
+    if let Some(item) = table.get("label") {
+        match item.as_str().and_then(Rgb::parse) {
+            Some(rgb) => placed.label = Some(rgb),
+            None => warn(
+                item,
+                "label is not a colour like \"#7A8BA8\"; using the theme's".into(),
             ),
         }
     }
@@ -530,6 +555,12 @@ fn write_instance(table: &mut Table, placed: &Placed) {
         "secondary",
         placed.secondary.map(|rgb| Value::from(rgb.hex())),
     );
+    put(table, "text", placed.text.map(|rgb| Value::from(rgb.hex())));
+    put(
+        table,
+        "label",
+        placed.label.map(|rgb| Value::from(rgb.hex())),
+    );
     put(
         table,
         "background",
@@ -687,6 +718,8 @@ visible  = false
 z_order  = "topmost"
 accent   = "#2EF2A0"          # per-instance accent override
 secondary = "#FFB020"
+text     = "#FFE9C2"
+label    = "#9C8A6B"
 background = "image"
 background_image = 'D:\Pictures\nebula.png'
 opacity  = 70
@@ -737,6 +770,8 @@ opacity  = 70
                     z_order: ZOrder::Topmost,
                     accent: Some(Rgb(0x2E, 0xF2, 0xA0)),
                     secondary: Some(Rgb(0xFF, 0xB0, 0x20)),
+                    text: Some(Rgb(0xFF, 0xE9, 0xC2)),
+                    label: Some(Rgb(0x9C, 0x8A, 0x6B)),
                     background: Some(Background::Image),
                     background_image: Some(r"D:\Pictures\nebula.png".into()),
                     opacity: Some(70),

@@ -10,6 +10,9 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
 use windows::Win32::Foundation::{GENERIC_READ, RECT};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
+};
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPRGBA, IWICBitmapSource, IWICImagingFactory,
     WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
@@ -23,6 +26,7 @@ use windows::Win32::UI::Shell::{
     IDesktopWallpaper,
 };
 use windows::core::{Interface, PCWSTR, PWSTR};
+use zenith_core::config::BackdropArea;
 use zenith_core::snap::Rect;
 use zenith_core::wallpaper::{self, Style};
 
@@ -55,9 +59,14 @@ pub enum WallpaperError {
 }
 
 /// The wallpaper behind `rect` (physical pixels on the desktop): Windows'
-/// own, or `picture` filling the monitor `rect` is mostly on, which leaves
-/// Windows' wallpaper alone.
-pub fn behind(rect: PxRect, picture: Option<&Path>) -> Result<Crop, WallpaperError> {
+/// own, or `picture` filling its [`BackdropArea`] of the monitor `rect` is
+/// mostly on — the work area, clear of a taskbar or another bar that
+/// reserves its space and black under it, or the whole monitor — which
+/// leaves Windows' wallpaper alone.
+pub fn behind(
+    rect: PxRect,
+    picture: Option<(&Path, BackdropArea)>,
+) -> Result<Crop, WallpaperError> {
     let crop = Rect {
         left: rect.left,
         top: rect.top,
@@ -78,7 +87,11 @@ pub fn behind(rect: PxRect, picture: Option<&Path>) -> Result<Crop, WallpaperErr
         let desktop: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)?;
         let (id, monitor, around) = monitor_under(&desktop, crop)?;
         let (w, h) = (crop.width() as u32, crop.height() as u32);
-        if let Some(picture) = picture {
+        if let Some((picture, area)) = picture {
+            let area = match area {
+                BackdropArea::Work => work_area(monitor),
+                BackdropArea::Screen => monitor,
+            };
             // Checked when it was copied in; checked again, as the file is
             // the user's to replace.
             let bytes = std::fs::metadata(picture)?.len();
@@ -90,7 +103,7 @@ pub fn behind(rect: PxRect, picture: Option<&Path>) -> Result<Crop, WallpaperErr
             for _ in 0..w * h {
                 rgba.extend_from_slice(&[0, 0, 0, 255]);
             }
-            draw(&path, Style::Fill, monitor, crop, w, &mut rgba)?;
+            draw(&path, Style::Fill, area, crop, w, &mut rgba)?;
             // Over black: a premultiplied pixel keeps its colour and turns
             // opaque, so a picture's transparent parts leave no hole.
             for pixel in rgba.as_chunks_mut::<4>().0 {
@@ -227,6 +240,27 @@ unsafe fn monitor_under(
         (Some((_, id, r)), Some(around)) => Ok((id, r, around)),
         _ => Err(WallpaperError::NoMonitor),
     }
+}
+
+/// The part of the monitor at `monitor` that no taskbar or other app bar
+/// reserves; `monitor` itself if Windows doesn't say.
+fn work_area(monitor: Rect) -> Rect {
+    let at = RECT {
+        left: monitor.left,
+        top: monitor.top,
+        right: monitor.right,
+        bottom: monitor.bottom,
+    };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `at` and `info` are locals that outlive the calls, and
+    // `cbSize` is set as GetMonitorInfoW requires.
+    let known = unsafe {
+        GetMonitorInfoW(MonitorFromRect(&at, MONITOR_DEFAULTTONEAREST), &mut info).as_bool()
+    };
+    if known { rect(info.rcWork) } else { monitor }
 }
 
 fn rect(r: RECT) -> Rect {
@@ -422,7 +456,11 @@ mod tests {
         // Windows' own wallpaper, then a picture of the user's in its place.
         let picture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/icon/png/zenithdesklet-64.png");
-        for chosen in [None, Some(picture.as_path())] {
+        for chosen in [
+            None,
+            Some((picture.as_path(), BackdropArea::Work)),
+            Some((picture.as_path(), BackdropArea::Screen)),
+        ] {
             match behind(r, chosen) {
                 Ok(crop) => {
                     assert_eq!((crop.width, crop.height), (120, 60));

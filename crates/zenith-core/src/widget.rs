@@ -117,6 +117,9 @@ pub struct WidgetType {
 pub struct Overrides {
     pub accent: Option<Rgb>,
     pub secondary: Option<Rgb>,
+    /// Main and label text.
+    pub text: Option<Rgb>,
+    pub label: Option<Rgb>,
 }
 
 /// One widget on the desktop.
@@ -142,6 +145,9 @@ pub struct Resolved {
     pub label: String,
     pub accent: Option<Rgb>,
     pub secondary: Option<Rgb>,
+    pub text: Option<Rgb>,
+    /// Its own label text colour (not its name: that is `label`).
+    pub label_colour: Option<Rgb>,
     pub settings: Settings,
 }
 
@@ -163,6 +169,8 @@ pub fn resolve(widget_type: &WidgetType, instance: &Instance) -> Resolved {
             .unwrap_or_else(|| widget_type.title.clone()),
         accent: instance.overrides.accent,
         secondary: instance.overrides.secondary,
+        text: instance.overrides.text,
+        label_colour: instance.overrides.label,
         settings,
     }
 }

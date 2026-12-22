@@ -18,7 +18,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui;
-use zenith_core::config::{AppTheme, Backdrop};
+use zenith_core::config::{AppTheme, Backdrop, BackdropArea};
 use zenith_core::ipc::{AppearanceChange, Change, Message};
 use zenith_core::snap::Rect;
 
@@ -61,11 +61,11 @@ pub type PickPicture = Box<dyn Fn(Box<dyn FnOnce(Option<PathBuf>) + Send>)>;
 /// Windows' wallpaper; `None` for one that can't be read. Blocks: called on
 /// a thread of its own.
 pub type PreviewBackdrop =
-    Arc<dyn Fn(&[Rect], Option<&str>) -> Vec<Option<(u32, u32, Vec<u8>)>> + Send + Sync>;
+    Arc<dyn Fn(&[Rect], Option<&str>, BackdropArea) -> BackdropPictures + Send + Sync>;
 
-/// What a preview backdrop was made for: the picture, if any, and the
-/// monitors' work areas.
-type BackdropFor = (Option<String>, Vec<Rect>);
+/// What a preview backdrop was made for: the picture, if any, the part of
+/// each monitor it fills, and the monitors' work areas.
+type BackdropFor = (Option<String>, BackdropArea, Vec<Rect>);
 
 /// Each monitor's backdrop picture, as [`PreviewBackdrop`] makes them.
 type BackdropPictures = Vec<Option<(u32, u32, Vec<u8>)>>;
@@ -353,7 +353,11 @@ impl SettingsApp {
             .backdrop_picture
             .clone()
             .filter(|_| state.backdrop == Backdrop::Picture);
-        let want: BackdropFor = (picture, state.monitors.iter().map(|m| m.work).collect());
+        let want: BackdropFor = (
+            picture,
+            state.backdrop_area,
+            state.monitors.iter().map(|m| m.work).collect(),
+        );
         if self.backdrop_for.as_ref() == Some(&want) {
             return;
         }
@@ -366,7 +370,7 @@ impl SettingsApp {
         let started = std::thread::Builder::new()
             .name("backdrop-preview".into())
             .spawn(move || {
-                let pictures = make(&want.1, want.0.as_deref());
+                let pictures = make(&want.2, want.0.as_deref(), want.1);
                 // The window is gone if this fails: nothing to tell.
                 let _ = send.send((want, pictures));
                 wake.request_repaint();

@@ -72,7 +72,7 @@ pub fn run(data: &Path) -> ExitCode {
         }),
         preview_backdrop: {
             let data = data.to_path_buf();
-            Arc::new(move |works, picture| {
+            Arc::new(move |works, picture, area| {
                 // Only a picture inside `wallpapers/`, as the host keeps it.
                 let picture = picture
                     .filter(|p| config::is_backdrop_picture(p))
@@ -86,7 +86,7 @@ pub fn run(data: &Path) -> ExitCode {
                             right: work.right,
                             bottom: work.bottom,
                         };
-                        match wallpaper::behind(rect, picture.as_deref()) {
+                        match wallpaper::behind(rect, picture.as_deref().map(|p| (p, area))) {
                             Ok(crop) => Some(shrink(crop.width, crop.height, &crop.rgba, PREVIEW)),
                             Err(e) => {
                                 tracing::warn!(target: "render", "settings: the backdrop preview: {e}");
