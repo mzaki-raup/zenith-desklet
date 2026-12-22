@@ -21,7 +21,7 @@ use zenith_core::value::{ImageRef, Key, Time, Value};
 use zenith_render::{
     Align, ArcMeter, Area, Bar, Definition, Direction, Element, Fit, Fonts, Frame, Graph,
     GraphStyle, Group, Histogram, Image, Kind, Layout, Length, Scene, Text, Theme, Thresholds,
-    Token, widgets,
+    Token, widgets, widgets::ClockFace,
 };
 
 /// The canvas, in DIPs.
@@ -328,7 +328,11 @@ fn check(name: &str, root: Element) {
 /// A built-in widget in one of its states, as the host draws it.
 fn check_widget(definition: &Definition, state: &str) {
     let name = format!("widget-{}-{state}", definition.widget.id.name());
-    check_with(&name, &|scale| {
+    check_definition(&name, definition, state);
+}
+
+fn check_definition(name: &str, definition: &Definition, state: &str) {
+    check_with(name, &|scale| {
         render_sized(
             definition.root.clone(),
             scale,
@@ -470,6 +474,7 @@ fn widget_value(state: &str, key: &str) -> Option<Value> {
             unix_ms: 1_797_660_309_000,
             offset_minutes: 480,
         }),
+        "time.second" => Value::Number(9.0),
         "calendar.title" => text("December 2026"),
         "cpu.total" => Value::Percent(load),
         "memory.percent" => Value::Percent(load + 0.03),
@@ -519,9 +524,38 @@ fn built_in() -> Vec<Definition> {
         .collect()
 }
 
+/// The clock's faces other than the digital one `built_in` has.
+fn other_clock_faces() -> Vec<(ClockFace, Definition)> {
+    [ClockFace::Analog, ClockFace::Ring]
+        .into_iter()
+        .map(|face| (face, widgets::clock_face(face)))
+        .collect()
+}
+
+/// Every definition a built-in widget can be.
+fn every_definition() -> Vec<Definition> {
+    let mut all = built_in();
+    all.extend(
+        other_clock_faces()
+            .into_iter()
+            .map(|(_, definition)| definition),
+    );
+    all
+}
+
+#[test]
+fn the_clocks_other_faces() {
+    for (face, definition) in other_clock_faces() {
+        for state in ["normal", "unavailable"] {
+            let name = format!("widget-clock-{}-{state}", face.as_str());
+            check_definition(&name, &definition, state);
+        }
+    }
+}
+
 #[test]
 fn every_value_a_widget_shows_is_one_of_the_fixed_ones() {
-    for definition in built_in() {
+    for definition in every_definition() {
         for key in definition.root.keys() {
             assert!(
                 widget_value("normal", &key).is_some(),
@@ -587,7 +621,7 @@ fn the_comparison_can_fail() {
 #[test]
 fn widgets_reflow_at_their_minimum_default_and_twice_default_size() {
     let mut problems = Vec::new();
-    for definition in built_in() {
+    for definition in every_definition() {
         let (w, h) = definition.size;
         for size in [definition.min_size, (w, h), (2.0 * w, 2.0 * h)] {
             for scale in [1.0_f32, 2.0] {

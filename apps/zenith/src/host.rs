@@ -24,7 +24,7 @@ use zenith_core::scheduler::Scheduler;
 use zenith_core::session::{self, Debounce};
 use zenith_core::snap::{Rect, SnapSettings};
 use zenith_core::value::Value;
-use zenith_core::widget::{Instances, TypeId, resolve};
+use zenith_core::widget::{Instances, Setting, Settings, TypeId, resolve};
 use zenith_providers::audio;
 use zenith_render::{Action, Definition, Fonts, Theme, Token, widgets};
 
@@ -327,7 +327,9 @@ impl App for HostApp {
                 let types = new_desktop();
                 let sizes: Vec<(f32, f32)> = types
                     .iter()
-                    .map(|type_id| definition_of(type_id).map_or((0.0, 0.0), |d| d.size))
+                    .map(|type_id| {
+                        definition_of(type_id, &Settings::new()).map_or((0.0, 0.0), |d| d.size)
+                    })
                     .collect();
                 let positions = start_positions(&sizes, start_position(), system::system_dpi());
                 for (type_id, at) in types.into_iter().zip(positions) {
@@ -421,6 +423,7 @@ impl App for HostApp {
                 self.request_backdrop(key);
             }
             WidgetEvent::Duplicate => self.duplicate(key),
+            WidgetEvent::Chose(option) => self.chose(key, option),
             WidgetEvent::Removed => {
                 // Its picture is let go.
                 self.bus.publish(vec![(
@@ -536,7 +539,7 @@ impl HostApp {
     /// and not shown.
     fn add(&mut self, placed: Placed, widget: WidgetId, at: (i32, i32)) {
         let _span = tracing::info_span!("widget", widget = %placed.id).entered();
-        let Some(definition) = definition_of(&placed.type_id) else {
+        let Some(definition) = definition_of(&placed.type_id, &placed.settings) else {
             tracing::warn!(
                 target: "config",
                 "there is no widget type {}; {} is not shown and stays in {}",
@@ -861,6 +864,32 @@ impl HostApp {
         }
     }
 
+    /// The widget took the look numbered `option` (a clock's face): its
+    /// `[instance.settings]` names it, and it is at that look's own size.
+    fn chose(&mut self, key: WidgetKey, option: usize) {
+        let Some(shown) = self.widgets.get_mut(&key) else {
+            return;
+        };
+        let Some(looks) = shown.definition.looks else {
+            return;
+        };
+        let Some((value, _)) = looks.options.get(option) else {
+            return;
+        };
+        if option == looks.current {
+            return;
+        }
+        shown
+            .placed
+            .settings
+            .insert(looks.setting.into(), Setting::Text((*value).into()));
+        shown.placed.size = None;
+        shown.definition = (looks.build)(option);
+        if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
+            instance.settings.clone_from(&shown.placed.settings);
+        }
+    }
+
     /// Reads every widget's place from where its window is.
     fn locate_all(&mut self) {
         let monitors = work_areas();
@@ -985,6 +1014,12 @@ impl HostApp {
             ipc::Change::ClickThrough(on) => widget::change(key, Change::ClickThrough(on)),
             ipc::Change::ZOrder(z) => widget::change(key, Change::ZOrder(shown_z_order(z))),
             ipc::Change::Identify => widget::change(key, Change::Identify),
+            // The widget takes it and reports back, as from its menu.
+            ipc::Change::Choose(option) => {
+                widget::change(key, Change::Choose(usize::from(option)));
+                self.chose(key, usize::from(option));
+                self.save_layout();
+            }
             ipc::Change::Remove => widget::change(key, Change::Remove),
             ipc::Change::Duplicate => {
                 self.duplicate(key);
@@ -1192,6 +1227,15 @@ impl HostApp {
                     _ => None,
                 },
                 opacity: shown.placed.opacity.unwrap_or(self.appearance.opacity),
+                choice: shown.definition.looks.map(|looks| ipc::ChoiceInfo {
+                    title: looks.title.into(),
+                    options: looks
+                        .options
+                        .iter()
+                        .map(|(_, title)| (*title).to_string())
+                        .collect(),
+                    current: looks.current as u8,
+                }),
             })
             .collect();
         let monitors = widget::monitor_info()
@@ -1284,14 +1328,37 @@ impl HostApp {
 /// The definition of the widget type `type_id`, if this build has it. Disk
 /// Space is made for the volumes present now, so it starts at the size it
 /// will have.
-fn definition_of(type_id: &TypeId) -> Option<Definition> {
+fn definition_of(type_id: &TypeId, settings: &Settings) -> Option<Definition> {
     let definition = widgets::built_in()
         .into_iter()
         .find(|definition| &definition.widget.id == type_id)?;
-    Some(match definition.shape {
-        Some(shape) if shape.key == zenith_providers::disks::LETTERS => {
+    Some(match (definition.shape, definition.looks) {
+        (Some(shape), _) if shape.key == zenith_providers::disks::LETTERS => {
             (shape.build)(&crate::providers::volume_letters())
         }
+        // A clock with the face its settings name.
+        (_, Some(looks)) => match settings.get(looks.setting) {
+            None => definition,
+            Some(named) => {
+                let option = match named {
+                    Setting::Text(name) => looks.options.iter().position(|(v, _)| v == name),
+                    _ => None,
+                };
+                match option {
+                    Some(option) => (looks.build)(option),
+                    None => {
+                        tracing::warn!(
+                            target: "config",
+                            "{}: {} is not one of {type_id}'s; using {}",
+                            layout::LAYOUT_FILE,
+                            looks.setting,
+                            looks.options[looks.current].0
+                        );
+                        definition
+                    }
+                }
+            }
+        },
         _ => definition,
     })
 }
@@ -1933,6 +2000,27 @@ fn start_position() -> (i32, i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clock_is_made_with_the_face_its_settings_name() {
+        let clock = TypeId::new("zenith-nova/clock");
+        let face = |settings: &Settings| {
+            let definition = definition_of(&clock, settings).expect("a clock");
+            let looks = definition.looks.expect("a clock has looks");
+            looks.options[looks.current].0
+        };
+        let mut settings = Settings::new();
+        assert_eq!(face(&settings), "digital");
+        for name in ["analog", "ring", "digital"] {
+            settings.insert("face".into(), Setting::Text(name.into()));
+            assert_eq!(face(&settings), name);
+        }
+        // One it doesn't have, or not a text, is the digital one.
+        settings.insert("face".into(), Setting::Text("sundial".into()));
+        assert_eq!(face(&settings), "digital");
+        settings.insert("face".into(), Setting::Integer(2));
+        assert_eq!(face(&settings), "digital");
+    }
 
     #[test]
     fn a_change_of_any_colour_a_widget_draws_in_redraws_every_widget() {

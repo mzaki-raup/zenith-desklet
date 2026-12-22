@@ -168,7 +168,10 @@ the colour picker (wheel, hex, the presets, "follow Windows"), the font picker
   Identify, Edit Widget…, Duplicate and Remove on the right, then two
   labelled columns — Behaviour (Lock, Click-Through), Layer, Opacity; and
   Background, Accent, Secondary, Main Text, Label Text (owner, 2026-12-21
-  and 2026-12-22). Click-Through is shown
+  and 2026-12-22). A widget whose type has several looks gets one more row
+  under Opacity, named by the type — a clock's **Face**: Digital, Analog or
+  Neon Ring (FEAT-0040) — and choosing one is the widget's own menu doing it
+  (`choose`); `State` carries each instance's choice. Click-Through is shown
   greyed out while the widget is unlocked. It holds: size, Lock, Click-Through,
   Z-Order, Background, Opacity, Accent, **Identify on desktop** (the real
   widget flashes its accent frame three times), **Edit widget…** (Widgets

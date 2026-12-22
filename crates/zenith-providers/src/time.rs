@@ -9,6 +9,9 @@ use zenith_core::value::{Key, Time, Value};
 
 /// The key the time is published under.
 pub const NOW: &str = "time.now";
+/// The second of the minute, 0–59, as a number: what a ring of seconds
+/// is a meter of.
+pub const SECOND: &str = "time.second";
 
 /// The provider key of the one `time` instance every clock shares.
 pub fn key() -> ProviderKey {
@@ -46,13 +49,17 @@ impl Provider for TimeProvider {
         let unix_ms = i64::try_from(since.as_secs())
             .map_err(|_| ProviderError("the clock is out of range".into()))?
             * 1000;
-        Ok(vec![(
-            Key::from(NOW),
-            Value::Time(Time {
-                unix_ms,
-                offset_minutes: (self.offset)(),
-            }),
-        )])
+        let now = Time {
+            unix_ms,
+            offset_minutes: (self.offset)(),
+        };
+        Ok(vec![
+            (Key::from(NOW), Value::Time(now)),
+            (
+                Key::from(SECOND),
+                Value::Number(f64::from(now.local().second)),
+            ),
+        ])
     }
 
     /// Just past the next second boundary, so the clock turns over on time
@@ -82,15 +89,19 @@ mod tests {
             now: at(1_765_850_000_789),
         };
         let values = p.sample(&mut ctx).expect("a sample");
+        // 1 765 850 000 s is 20 s past a minute, in any whole-minute offset.
         assert_eq!(
             values,
-            vec![(
-                Key::from(NOW),
-                Value::Time(Time {
-                    unix_ms: 1_765_850_000_000,
-                    offset_minutes: 480
-                })
-            )]
+            vec![
+                (
+                    Key::from(NOW),
+                    Value::Time(Time {
+                        unix_ms: 1_765_850_000_000,
+                        offset_minutes: 480
+                    })
+                ),
+                (Key::from(SECOND), Value::Number(20.0)),
+            ]
         );
     }
 

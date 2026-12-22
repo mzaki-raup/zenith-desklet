@@ -50,7 +50,7 @@ anything else, so a skin never reaches a Windows call of its own.
 
 | Widget | Size (DIPs) | Sources and intervals | Shows | Thresholds |
 |---|---|---|---|---|
-| Clock | 272 × 88 | `time` 1 s | The time in Windows' format, the short date under it | none |
+| Clock | 272 × 88 (Digital), 200 × 216 (Analog, Neon Ring) | `time` 1 s | One of three faces, the short date under each: the time in Windows' format; a dial with three hands; the time inside a ring of sixty segments lit by the second | none |
 | Calendar | 272 × 236 | `calendar` 1 h, and at midnight | Month and year, the weekday heads, a 6 × 7 grid with today in the accent | none |
 | Volume | 240 × 84 | `audio` 66 ms while something plays, else 500 ms | The volume as a figure and a bar, "muted", the peak level as a second bar | peak: warn 0.8, crit 0.95 |
 | Battery | 160 × 160 | `battery` (event-driven) | Charge as an arc and a figure, the state, the time left | falling: warn 0.2, crit 0.1 |
@@ -65,7 +65,24 @@ anything else, so a skin never reaches a Windows call of its own.
 - Month and day names are English (`MMMM`, `dddd` and their short forms in a
   date pattern, [elements.md](elements.md)); the first day of the week is
   Windows' (`LOCALE_IFIRSTDAYOFWEEK`).
-- Deferred by the owner (2026-12-16): the analog clock face (M3), the Hijri
+- **Clock faces** (FEAT-0040; owner, 2026-12-22). A clock is Digital, Analog
+  or Neon Ring, chosen per instance: `face = "digital" | "analog" | "ring"` in
+  its `[instance.settings]`, from the **Face** submenu of its right-click menu
+  or the **Face** row of its panel on the Desktop page. A missing `face` is
+  Digital; one that is none of the three is Digital with a warning under
+  `config`. Analog is a `dial` ([elements.md](elements.md) §4.12): hour marks
+  in label text, hour and minute hands in main text, the second hand and the
+  pin in the secondary colour. Neon Ring is an `arc` of sixty segments from
+  twelve o'clock, in the secondary colour with glow, bound to `time.second`;
+  it empties as the minute turns over. Minimum sizes: 170 × 84, 120 × 136 and
+  170 × 186. Choosing a face puts the clock at that face's own size, since a
+  size made for one shape does not suit another. A definition that has
+  several looks says so in `Definition.looks` (`Looks`: the title, the
+  setting, the options and how to build each); the host, the menu and
+  Settings read that and know nothing of clocks. Every face ticks once a
+  second and none moves between seconds.
+- Deferred by the owner (2026-12-16; the analog face was brought forward on
+  2026-12-22): the analog clock face (M3), the Hijri
   date (M4), `.ics` events (M5).
 
 ## 6. Click and wheel

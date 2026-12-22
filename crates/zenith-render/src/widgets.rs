@@ -9,10 +9,10 @@ use std::time::Duration;
 
 use zenith_core::fonts::Role;
 use zenith_core::value::Key;
-use zenith_core::widget::{Settings, TypeId, WidgetType};
+use zenith_core::widget::{Setting, Settings, TypeId, WidgetType};
 
 use crate::element::{
-    Align, Animate, ArcMeter, Area, Bar, Ease, Element, Glow, Graph, GraphStyle, Group, Kind,
+    Align, Animate, ArcMeter, Area, Bar, Dial, Ease, Element, Glow, Graph, GraphStyle, Group, Kind,
     Layout, Length, Text,
 };
 use crate::theme::{Thresholds, Token};
@@ -44,6 +44,22 @@ pub struct Shape {
     pub widest: &'static str,
 }
 
+/// For a widget with a few looks, one at a time (a clock's faces): which
+/// they are, which this definition is, and how to make another.
+#[derive(Clone, Copy, Debug)]
+pub struct Looks {
+    /// What the choice is called in a menu and in Settings: "Face".
+    pub title: &'static str,
+    /// The instance setting that names the look.
+    pub setting: &'static str,
+    /// Each look's value in that setting, and its name in a list.
+    pub options: &'static [(&'static str, &'static str)],
+    /// The one of `options` this definition is.
+    pub current: usize,
+    /// The definition with the look numbered `option`.
+    pub build: fn(usize) -> Definition,
+}
+
 /// A widget type, ready to be drawn.
 #[derive(Clone, Debug)]
 pub struct Definition {
@@ -60,6 +76,7 @@ pub struct Definition {
     pub on_click: Option<Action>,
     pub on_scroll: Option<Action>,
     pub shape: Option<Shape>,
+    pub looks: Option<Looks>,
 }
 
 impl Definition {
@@ -69,6 +86,14 @@ impl Definition {
         if let Some(shape) = &self.shape {
             keys.push(Key::from(shape.key));
             keys.extend((shape.build)(shape.widest).root.keys());
+            keys.sort();
+            keys.dedup();
+        }
+        if let Some(looks) = &self.looks {
+            // Every look's, so another look has its values at once.
+            for option in 0..looks.options.len() {
+                keys.extend((looks.build)(option).root.keys());
+            }
             keys.sort();
             keys.dedup();
         }
@@ -123,6 +148,7 @@ fn definition(name: &str, title: &str, size: (f32, f32), root: Element) -> Defin
         on_click: None,
         on_scroll: None,
         shape: None,
+        looks: None,
     }
 }
 
@@ -217,17 +243,130 @@ fn bound(mut text: Text, bind: &str) -> Text {
     text
 }
 
-/// The time in the display font over Windows' short date.
+/// The faces a clock can show (DESIGN §7), chosen per instance by its
+/// `face` setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClockFace {
+    /// The time in the display font.
+    #[default]
+    Digital,
+    /// A dial with hour marks and three hands.
+    Analog,
+    /// The time inside a ring that fills as the minute's seconds pass.
+    Ring,
+}
+
+impl ClockFace {
+    pub const ALL: [Self; 3] = [Self::Digital, Self::Analog, Self::Ring];
+    /// The instance setting that names the face.
+    pub const SETTING: &'static str = "face";
+    /// [`Self::ALL`] as a widget's looks: each face's value and name.
+    const OPTIONS: &'static [(&'static str, &'static str)] = &[
+        ("digital", "Digital"),
+        ("analog", "Analog"),
+        ("ring", "Neon Ring"),
+    ];
+
+    /// The value written to `layout.toml`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Digital => "digital",
+            Self::Analog => "analog",
+            Self::Ring => "ring",
+        }
+    }
+
+    /// The face [`Self::as_str`] names.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|face| face.as_str() == text)
+    }
+
+    /// Its name in a menu or a list.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Digital => "Digital",
+            Self::Analog => "Analog",
+            Self::Ring => "Neon Ring",
+        }
+    }
+}
+
+/// The digital clock: the time in the display font over Windows' short
+/// date.
 pub fn clock() -> Definition {
-    let time = bound(
-        centred(display(text("{:time}", 24.0, Token::Accent))),
-        "time.now",
-    );
+    clock_face(ClockFace::Digital)
+}
+
+/// The clock with `face`, each over Windows' short date.
+pub fn clock_face(face: ClockFace) -> Definition {
     let date = bound(centred(text("{:date}", 13.0, Token::TextDim)), "time.now");
-    let root = column(PAD, 4.0, vec![high(el(time), 36.0), el(date)]);
-    let mut definition = definition("clock", "Clock", (272.0, 88.0), root);
-    definition.min_size = (170.0, 84.0);
+    let (root, size, min_size) = match face {
+        ClockFace::Digital => {
+            let time = bound(
+                centred(display(text("{:time}", 24.0, Token::Accent))),
+                "time.now",
+            );
+            (
+                column(PAD, 4.0, vec![high(el(time), 36.0), el(date)]),
+                (272.0, 88.0),
+                (170.0, 84.0),
+            )
+        }
+        ClockFace::Analog => {
+            let dial = Element::new(Kind::Dial(Dial {
+                bind: key("time.now"),
+                ..Dial::default()
+            }));
+            (
+                column(PAD, 6.0, vec![dial, el(date)]),
+                (200.0, 216.0),
+                (120.0, 136.0),
+            )
+        }
+        ClockFace::Ring => {
+            // A segment a second, from twelve o'clock; it empties as the
+            // minute turns over.
+            let seconds = Element::new(Kind::Arc(ArcMeter {
+                bind: key("time.second"),
+                min: 0.0,
+                max: 60.0,
+                start_angle: -90.0,
+                sweep: 360.0,
+                thickness: 5.0,
+                segments: 60,
+                color: Token::AccentAlt,
+                glow: GLOW,
+                ..ArcMeter::default()
+            }));
+            let time = bound(
+                centred(display(text("{:time}", 15.0, Token::Accent))),
+                "time.now",
+            );
+            let ring = layers(vec![seconds, el(time).at(whole())]);
+            (
+                column(PAD, 6.0, vec![ring, el(date)]),
+                (200.0, 216.0),
+                (170.0, 186.0),
+            )
+        }
+    };
+    let mut definition = definition("clock", "Clock", size, root);
+    definition.min_size = min_size;
+    definition.widget.defaults.insert(
+        ClockFace::SETTING.into(),
+        Setting::Text(face.as_str().into()),
+    );
     definition.sources = vec![source("time", SECOND)];
+    definition.looks = Some(Looks {
+        title: "Face",
+        setting: ClockFace::SETTING,
+        options: ClockFace::OPTIONS,
+        current: ClockFace::ALL
+            .iter()
+            .position(|&f| f == face)
+            .unwrap_or_default(),
+        build: |option| clock_face(ClockFace::ALL.get(option).copied().unwrap_or_default()),
+    });
     definition
 }
 
@@ -684,6 +823,47 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_clock_has_three_faces_each_named_in_its_defaults() {
+        assert_eq!(clock().root, clock_face(ClockFace::Digital).root);
+        for (i, face) in ClockFace::ALL.into_iter().enumerate() {
+            assert_eq!(ClockFace::parse(face.as_str()), Some(face));
+            let definition = clock_face(face);
+            // Its looks are the faces, in order, and it is the one it says.
+            let looks = definition.looks.expect("a clock has looks");
+            assert_eq!(looks.options[i], (face.as_str(), face.title()));
+            assert_eq!(looks.options.len(), ClockFace::ALL.len());
+            assert_eq!((looks.current, looks.setting), (i, "face"));
+            assert_eq!((looks.build)(i).root, definition.root);
+            assert_eq!(definition.widget.id.as_str(), "zenith-nova/clock");
+            assert_eq!(
+                definition.widget.defaults.get(ClockFace::SETTING),
+                Some(&Setting::Text(face.as_str().into()))
+            );
+            // Every face shows the time; all its keys come from `time`.
+            let keys = definition.keys();
+            assert!(keys.iter().any(|k| &**k == "time.now"), "{face:?}");
+            assert!(keys.iter().all(|k| k.starts_with("time.")), "{face:?}");
+            // And every other face's too: the ring's seconds are there
+            // the moment it is chosen.
+            assert!(keys.iter().any(|k| &**k == "time.second"), "{face:?}");
+        }
+        assert_eq!(ClockFace::parse("sundial"), None);
+        let has = |face, wanted: fn(&Kind) -> bool| {
+            fn any(element: &Element, wanted: fn(&Kind) -> bool) -> bool {
+                wanted(&element.kind)
+                    || matches!(&element.kind, Kind::Group(g) if g.children.iter().any(|c| any(c, wanted)))
+            }
+            any(&clock_face(face).root, wanted)
+        };
+        assert!(has(ClockFace::Analog, |k| matches!(k, Kind::Dial(_))));
+        assert!(has(ClockFace::Ring, |k| matches!(k, Kind::Arc(_))));
+        assert!(!has(ClockFace::Digital, |k| matches!(
+            k,
+            Kind::Dial(_) | Kind::Arc(_)
+        )));
     }
 
     #[test]

@@ -157,6 +157,7 @@ sound that lets the new volume be heard.
 | Key | Type | Meaning |
 |---|---|---|
 | `time.now` | Time | Now, with the local offset; ticks on the second |
+| `time.second` | Number | The second of the local minute, 0–59, published with `time.now`: what the clock's Neon Ring face is a meter of (FEAT-0040) |
 
 ### 4.10 `calendar`
 

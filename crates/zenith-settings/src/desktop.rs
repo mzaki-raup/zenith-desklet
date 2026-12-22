@@ -475,6 +475,24 @@ impl DesktopPage {
                     change(asks, Change::Opacity(opacity));
                 }
                 ui.end_row();
+
+                // What its type offers of its own: a clock's Face.
+                if let Some(choice) = &instance.choice {
+                    ui.weak(choice.title.as_str());
+                    let mut current = usize::from(choice.current);
+                    egui::ComboBox::from_id_salt(("choice", &instance.id))
+                        .width(CONTROL_WIDTH)
+                        .selected_text(choice.options.get(current).map_or("", String::as_str))
+                        .show_ui(ui, |ui| {
+                            for (i, option) in choice.options.iter().enumerate() {
+                                ui.selectable_value(&mut current, i, option.as_str());
+                            }
+                        });
+                    if current != usize::from(choice.current) {
+                        change(asks, Change::Choose(current as u8));
+                    }
+                    ui.end_row();
+                }
             });
             grid("look").show(&mut columns[1], |ui| {
                 ui.weak("Background");

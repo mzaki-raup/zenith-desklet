@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: clock faces — a clock can be Digital, Analog (a dial with hour marks and three hands, the date under it) or Neon Ring (the time inside a ring of seconds); choose from Face in the clock's right-click menu or its panel on the Settings window's Desktop page; each clock keeps its own, saved as `face` in `layout.toml` (FEAT-0040)
 - Changed: your backdrop picture fills each monitor's work area instead of the whole monitor, so it no longer runs under a taskbar that reserves its own space, and follows the work area when a taskbar is docked, resized, closed or set to hide itself; Fill Whole Screen on the Appearance page puts it back under the taskbar (FEAT-0038)
 - Added: text colours — Main Text (Theme or Custom) and Label Text (Auto, Theme or Custom) on the Appearance page, and a widget's own of each on the Desktop page; saved as `text_mode`, `text`, `label_mode`, `label` in `config.toml` and `text`, `label` in `layout.toml` (FEAT-0039)
 - Added: a backdrop of your own — acrylic and Mica can blur a picture you choose instead of Windows' wallpaper; it is copied into the data folder's `wallpapers/`, and Windows' wallpaper is left alone (FEAT-0038)

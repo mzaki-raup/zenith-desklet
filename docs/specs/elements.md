@@ -197,6 +197,25 @@ DESIGN §13.4, as built in `Scene::render`:
   draw on which the last move arrives. Between moves the widget waits for
   a value, with no timer.
 
+### 4.12 `dial`
+
+An analog clock face (FEAT-0040), centred in its rect and as large as fits.
+It shows the `Time` it is bound to; any other value, or none, is the hour
+marks alone.
+
+| Field | Meaning | Default |
+|---|---|---|
+| `seconds` | Whether it has a second hand | `true` |
+| `hands` | The token of the hour and minute hands | `text` |
+| `second` | The token of the second hand and the pin at the centre | `accent_alt` (the secondary colour) |
+| `ticks` | The token of the twelve hour marks, the quarters longer and thicker | `text_dim` |
+
+The hour hand moves with the minutes (half way to four at 3:30); the minute
+hand stands on its minute and the second hand on its second. The marks are in
+the static layer; the hands are the dynamic layer, drawn again when the time
+is another and at no other time. A dial never starts the frame clock: its
+hands step once a second with the `time` provider.
+
 ## 5. Data
 
 None yet. Definitions are built in code until M3's loader; no `config.toml`

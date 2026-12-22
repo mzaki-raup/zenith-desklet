@@ -118,6 +118,24 @@ pub trait WidgetContent {
     /// Draw labels in this colour from the next tick; `None` is the global
     /// one.
     fn set_label(&mut self, _label: Option<(u8, u8, u8)>) {}
+    /// A choice of look this content offers in its menu (a clock's face),
+    /// if it has one.
+    fn choice(&self) -> Option<Choice> {
+        None
+    }
+    /// Be the option numbered `option` of [`Self::choice`] from the next
+    /// tick, at that look's own size.
+    fn choose(&mut self, _option: usize) {}
+}
+
+/// One look out of a few that a widget's content can take: a submenu of
+/// its menu, the current one ticked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    /// The submenu's name: "Face".
+    pub title: &'static str,
+    pub options: Vec<&'static str>,
+    pub current: usize,
 }
 
 /// Where a widget sits among other windows (DESIGN §5.2 spike 3).
@@ -174,6 +192,8 @@ pub enum Change {
     Text(Option<(u8, u8, u8)>),
     /// Labels, units and captions.
     Label(Option<(u8, u8, u8)>),
+    /// An option of its content's [`Choice`].
+    Choose(usize),
     /// Percent; the picture is shown again as it is, not drawn again.
     Opacity(u8),
     /// Something the content draws from changed outside it (its
@@ -219,6 +239,9 @@ pub enum WidgetEvent {
     Scrolled(i32),
     /// Edit in Settings was chosen in its menu.
     EditInSettings,
+    /// An option of its content's [`Choice`] was chosen in its menu; the
+    /// content has taken it already.
+    Chose(usize),
     /// A new frame was presented; reported only while
     /// [`report_presents`] is on.
     Presented,
@@ -368,6 +391,8 @@ const CMD_DUPLICATE: usize = 6;
 const CMD_REMOVE: usize = 7;
 const CMD_CLOSE: usize = 8;
 const CMD_EDIT_IN_SETTINGS: usize = 9;
+/// The first option of the content's [`Choice`]; the others follow it.
+const CMD_CHOICE: usize = 100;
 
 struct Surface {
     dc: HDC,
@@ -846,6 +871,10 @@ pub fn change(key: WidgetKey, change: Change) {
         Change::Remove => remove(&widget),
         Change::Identify => {
             widget.inner.borrow_mut().content.identify();
+            redraw(&widget, true);
+        }
+        Change::Choose(option) => {
+            widget.inner.borrow_mut().content.choose(option);
             redraw(&widget, true);
         }
         Change::Accent(accent) => {
@@ -1480,6 +1509,27 @@ fn show_menu(widget: &Widget) {
             w!("Topmost"),
         );
         let _ = AppendMenuW(menu, MF_POPUP, z.0 as usize, w!("Z-Order"));
+        // What the content offers of its own: a clock's Face.
+        let choice = widget.inner.borrow().content.choice();
+        if let Some(choice) = choice
+            && let Ok(looks) = CreatePopupMenu()
+        {
+            for (i, option) in choice.options.iter().enumerate() {
+                let _ = AppendMenuW(
+                    looks,
+                    MF_STRING | check(i == choice.current),
+                    CMD_CHOICE + i,
+                    &HSTRING::from(*option),
+                );
+            }
+            // A submenu goes with the menu it is in.
+            let _ = AppendMenuW(
+                menu,
+                MF_POPUP,
+                looks.0 as usize,
+                &HSTRING::from(choice.title),
+            );
+        }
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
         let _ = AppendMenuW(
             menu,
@@ -1541,6 +1591,12 @@ fn run_command(widget: &Widget, cmd: usize) {
                 remove(widget);
             }
             return;
+        }
+        option if option >= CMD_CHOICE => {
+            let option = option - CMD_CHOICE;
+            widget.inner.borrow_mut().content.choose(option);
+            redraw(widget, true);
+            WidgetEvent::Chose(option)
         }
         _ => return,
     };

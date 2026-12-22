@@ -100,6 +100,8 @@ pub enum Change {
     Label(Option<Rgb>),
     /// Flash its accent frame on the desktop.
     Identify,
+    /// The option numbered so of its [`ChoiceInfo`]: a clock's face.
+    Choose(u8),
     Background(Background),
     /// The picture of its `image` background: a path the user chose.
     BackgroundImage(String),
@@ -213,6 +215,18 @@ pub struct InstanceInfo {
     pub background_note: Option<String>,
     /// Its opacity in percent, its own or the default.
     pub opacity: u8,
+    /// The looks it can take, if its type has more than one.
+    pub choice: Option<ChoiceInfo>,
+}
+
+/// A few looks a widget can take, one at a time: a clock's faces.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChoiceInfo {
+    /// What the choice is called: "Face".
+    pub title: String,
+    pub options: Vec<String>,
+    /// The one of `options` it has now.
+    pub current: u8,
 }
 
 /// Why a frame could not be read or written.
@@ -384,6 +398,7 @@ fn encode(message: &Message) -> String {
                 Change::Text(c) => ("text", c.map(|c| Value::from(hex(c)))),
                 Change::Label(c) => ("label", c.map(|c| Value::from(hex(c)))),
                 Change::Identify => ("identify", None),
+                Change::Choose(n) => ("choose", Some(Value::from(i64::from(*n)))),
                 Change::Background(b) => ("background", Some(Value::from(b.as_str()))),
                 Change::BackgroundImage(path) => {
                     ("background-image", Some(Value::from(path.as_str())))
@@ -506,6 +521,12 @@ fn encode(message: &Message) -> String {
                     table["background_note"] = value(note.as_str());
                 }
                 table["opacity"] = value(i64::from(instance.opacity));
+                if let Some(choice) = &instance.choice {
+                    table["choice_title"] = value(choice.title.as_str());
+                    table["choice_options"] =
+                        value(Array::from_iter(choice.options.iter().map(String::as_str)));
+                    table["choice"] = value(i64::from(choice.current));
+                }
                 list.push(table);
             }
             doc["instance"] = Item::ArrayOfTables(list);
@@ -748,6 +769,11 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     })?),
                 }),
                 "identify" => Change::Identify,
+                "choose" => Change::Choose(
+                    to.and_then(Item::as_integer)
+                        .and_then(|n| u8::try_from(n).ok())
+                        .ok_or_else(|| missing("to"))?,
+                ),
                 "background" => Change::Background(
                     to.and_then(Item::as_str)
                         .and_then(Background::parse)
@@ -895,6 +921,29 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     background_image: text_of(table, "background_image"),
                     background_note: text_of(table, "background_note"),
                     opacity: opacity(table.get("opacity")).ok_or_else(|| missing("opacity"))?,
+                    choice: match text_of(table, "choice_title") {
+                        None => None,
+                        Some(title) => {
+                            let options: Vec<String> = table
+                                .get("choice_options")
+                                .and_then(Item::as_array)
+                                .ok_or_else(|| missing("choice_options"))?
+                                .iter()
+                                .filter_map(|v| v.as_str().map(str::to_string))
+                                .collect();
+                            let current = table
+                                .get("choice")
+                                .and_then(Item::as_integer)
+                                .and_then(|n| u8::try_from(n).ok())
+                                .filter(|n| usize::from(*n) < options.len())
+                                .ok_or_else(|| missing("choice"))?;
+                            Some(ChoiceInfo {
+                                title,
+                                options,
+                                current,
+                            })
+                        }
+                    },
                 });
             }
             let colour = |key: &str| -> Result<Option<Rgb>, IpcError> {
@@ -1040,6 +1089,10 @@ pub fn samples() -> Vec<Message> {
         },
         Message::Change {
             id: "clock#1".into(),
+            change: Change::Choose(2),
+        },
+        Message::Change {
+            id: "clock#1".into(),
             change: Change::Background(Background::Mica),
         },
         Message::Change {
@@ -1140,6 +1193,11 @@ pub fn samples() -> Vec<Message> {
                     background_image: Some(r"C:\Users\me\Pictures\a.png".into()),
                     background_note: Some("The picture could not be read".into()),
                     opacity: 40,
+                    choice: Some(ChoiceInfo {
+                        title: "Face".into(),
+                        options: vec!["Digital".into(), "Analog".into(), "Neon Ring".into()],
+                        current: 2,
+                    }),
                 },
                 InstanceInfo {
                     id: "volume#1".into(),
@@ -1159,6 +1217,7 @@ pub fn samples() -> Vec<Message> {
                     background_image: None,
                     background_note: None,
                     opacity: 100,
+                    choice: None,
                 },
             ],
         }),

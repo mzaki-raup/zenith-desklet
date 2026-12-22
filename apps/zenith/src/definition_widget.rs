@@ -19,7 +19,7 @@ use zenith_core::snap::{Rect, SnapSettings, snap};
 use zenith_core::value::{Key, Value};
 use zenith_platform_win::appearance;
 use zenith_platform_win::system;
-use zenith_platform_win::widget::{Frame, PxRect, Tick, WidgetContent};
+use zenith_platform_win::widget::{Choice, Frame, PxRect, Tick, WidgetContent};
 use zenith_render::{ClockEvent, Definition, Fonts, FrameClock, Scene, Theme, Token};
 
 /// DESIGN §13.4.
@@ -203,15 +203,20 @@ impl DefinitionWidget {
         if self.shaped.as_ref() == Some(&text) {
             return;
         }
-        self.definition = (shape.build)(&text);
+        self.rebuild((shape.build)(&text));
+        tracing::info!(target: "activity", "{} is now \"{text}\"", shape.key);
+        self.shaped = Some(text);
+    }
+
+    /// Becomes `definition`, drawn afresh at the next tick.
+    fn rebuild(&mut self, definition: Definition) {
+        self.definition = definition;
         self.keys = self.definition.root.keys();
         self.scene = Scene::new(
             self.definition.root.clone(),
             &mut self.fonts.borrow_mut(),
             &self.user_fonts,
         );
-        tracing::info!(target: "activity", "{} is now \"{text}\"", shape.key);
-        self.shaped = Some(text);
     }
 }
 
@@ -497,6 +502,27 @@ impl WidgetContent for DefinitionWidget {
 
     fn identify(&mut self) {
         self.identify = Some(self.started.elapsed());
+    }
+
+    fn choice(&self) -> Option<Choice> {
+        let looks = self.definition.looks?;
+        Some(Choice {
+            title: looks.title,
+            options: looks.options.iter().map(|(_, title)| *title).collect(),
+            current: looks.current,
+        })
+    }
+
+    fn choose(&mut self, option: usize) {
+        let Some(looks) = self.definition.looks else {
+            return;
+        };
+        if option == looks.current || option >= looks.options.len() {
+            return;
+        }
+        self.rebuild((looks.build)(option));
+        // Another look has another shape: it starts at its own size.
+        self.size = None;
     }
 
     fn set_accent(&mut self, accent: Option<(u8, u8, u8)>) {

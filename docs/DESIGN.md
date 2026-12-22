@@ -375,6 +375,8 @@ DWM system backdrops are not used on widgets: they don't apply to layered window
   - Hide
   - Remove
 
+  A widget whose type has several looks has a submenu for them under Z-Order, the current one ticked: a clock's **Face ▸** Digital, Analog, Neon Ring (FEAT-0040, [specs/widgets.md](specs/widgets.md) §5). The choice is saved in the instance's `[instance.settings]`.
+
   Built so far (FEAT-0025): Lock, Click-Through, Z-Order, Duplicate, Remove... and Close. **Close** is the list's Hide (owner, 2026-12-19): it hides that one widget and is remembered (`visible = false`), so the widget stays away after a restart; its settings are kept, and the tray's Show All brings it back. **Remove...** asks first (No is the default) and deletes the instance. **Duplicate** puts an unlocked copy 24 DIP down and across. Every change, and the end of a drag, is written to `layout.toml`.
 - **Tray menu:**
   - Show / Hide all

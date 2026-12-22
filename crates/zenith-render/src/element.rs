@@ -106,6 +106,7 @@ pub enum Kind {
     Text(Text),
     Bar(Bar),
     Arc(ArcMeter),
+    Dial(Dial),
     Graph(Graph),
     Histogram(Histogram),
     Image(Image),
@@ -229,6 +230,33 @@ impl Default for Bar {
             thresholds: Thresholds::default(),
             glow: None,
             animate: None,
+        }
+    }
+}
+
+/// An analog clock face, centred in its area and as large as fits: twelve
+/// hour marks, and the hands of the time it is bound to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dial {
+    pub bind: Option<Key>,
+    /// Whether it has a second hand.
+    pub seconds: bool,
+    /// The hour and minute hands.
+    pub hands: Token,
+    /// The second hand and the pin at the centre.
+    pub second: Token,
+    /// The hour marks.
+    pub ticks: Token,
+}
+
+impl Default for Dial {
+    fn default() -> Self {
+        Self {
+            bind: None,
+            seconds: true,
+            hands: Token::Text,
+            second: Token::AccentAlt,
+            ticks: Token::TextDim,
         }
     }
 }
@@ -814,6 +842,7 @@ fn collect_keys(element: &Element, keys: &mut Vec<Key>) {
         }
         Kind::Bar(bar) => &bar.bind,
         Kind::Arc(arc) => &arc.bind,
+        Kind::Dial(dial) => &dial.bind,
         Kind::Graph(graph) => &graph.bind,
         Kind::Histogram(histogram) => &histogram.bind,
         Kind::Image(image) => &image.bind,
@@ -1005,7 +1034,7 @@ fn static_moved(element: &Element, node: &Node) -> bool {
             .iter()
             .zip(&node.children)
             .any(|(child, node)| static_moved(child, node)),
-        Kind::Bar(_) | Kind::Arc(_) => node.static_rect != Some(node.rect),
+        Kind::Bar(_) | Kind::Arc(_) | Kind::Dial(_) => node.static_rect != Some(node.rect),
         _ => is_label(element) && node.static_rect != Some(node.rect),
     }
 }
@@ -1077,6 +1106,13 @@ fn paint_static(
                     stroke_arc(arc, Some(1.0), at, frame.scale, whole(arc.color), shape);
                 })
             });
+        }
+        Kind::Dial(dial) => {
+            node.static_rect = Some(rect);
+            if room {
+                let color = frame.theme.color(dial.ticks);
+                paint_dial_marks(rect, frame.scale, color, pixmap);
+            }
         }
         _ => {}
     }
@@ -1173,6 +1209,7 @@ fn update(
                 glow_reach(arc.glow, frame.scale),
             )
         }
+        Kind::Dial(dial) => (Shown::Value(value(&dial.bind)), 0),
         Kind::Graph(graph) => (Shown::Value(value(&graph.bind)), 0),
         Kind::Histogram(histogram) => (Shown::Value(value(&histogram.bind)), 0),
         Kind::Image(image) => (Shown::Value(value(&image.bind)), 0),
@@ -1315,6 +1352,9 @@ fn paint_dynamic(
                 paint_glow(glow, pixmap, color, lit);
             }
             stroke_arc(arc, Some(part), rect, frame.scale, color, pixmap);
+        }
+        (Kind::Dial(dial), Shown::Value(Some(Value::Time(time)))) => {
+            paint_dial_hands(dial, time, rect, frame, pixmap);
         }
         (Kind::Graph(graph), Shown::Value(value)) => {
             paint_graph(graph, value, rect, frame, pixmap);
@@ -1645,6 +1685,101 @@ fn lit_part(arc: &ArcMeter, part: f32) -> f32 {
 
 /// Strokes a ring in `rect`: all of it for `None` (the track), or what
 /// is lit at `part` of its range.
+/// A line from `from` to `to` of a dial's radius, `turn` of a circle
+/// clockwise from twelve o'clock, about (`cx`, `cy`), with round ends.
+fn dial_line(
+    (cx, cy, r): (f32, f32, f32),
+    turn: f32,
+    (from, to): (f32, f32),
+    width: f32,
+    color: tiny_skia::Color,
+    pixmap: &mut Pixmap,
+) {
+    let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+    let mut path = PathBuilder::new();
+    path.move_to(cx + r * from * sin, cy - r * from * cos);
+    path.line_to(cx + r * to * sin, cy - r * to * cos);
+    let stroke = Stroke {
+        width,
+        line_cap: LineCap::Round,
+        ..Stroke::default()
+    };
+    if let Some(path) = path.finish() {
+        pixmap.stroke_path(&path, &solid(color), &stroke, Transform::identity(), None);
+    }
+}
+
+/// The centre and radius of a dial in `rect`.
+fn dial_circle(rect: Px, scale: f32) -> Option<(f32, f32, f32)> {
+    // Room for a round end at the rim.
+    let r = rect.w.min(rect.h) / 2.0 - scale;
+    (r > 0.0).then_some((rect.x + rect.w / 2.0, rect.y + rect.h / 2.0, r))
+}
+
+/// A dial's twelve hour marks, the quarters longer and thicker.
+fn paint_dial_marks(rect: Px, scale: f32, color: tiny_skia::Color, pixmap: &mut Pixmap) {
+    let Some(circle) = dial_circle(rect, scale) else {
+        return;
+    };
+    for hour in 0..12u8 {
+        let (from, width) = if hour % 3 == 0 {
+            (0.84, 2.5)
+        } else {
+            (0.9, 1.5)
+        };
+        let turn = f32::from(hour) / 12.0;
+        dial_line(circle, turn, (from, 1.0), width * scale, color, pixmap);
+    }
+}
+
+/// A dial's hands at `time`: the hour hand moving with the minutes, the
+/// minute hand on its minute, the second hand on its second, and the pin.
+fn paint_dial_hands(
+    dial: &Dial,
+    time: zenith_core::value::Time,
+    rect: Px,
+    frame: &Frame<'_>,
+    pixmap: &mut Pixmap,
+) {
+    let Some(circle) = dial_circle(rect, frame.scale) else {
+        return;
+    };
+    let t = time.local();
+    let (hour, minute, second) = (t.hour as f32, t.minute as f32, t.second as f32);
+    let hands = frame.theme.color(dial.hands);
+    let scale = frame.scale;
+    let hour_turn = (hour % 12.0 + minute / 60.0) / 12.0;
+    dial_line(circle, hour_turn, (0.0, 0.5), 3.5 * scale, hands, pixmap);
+    dial_line(
+        circle,
+        minute / 60.0,
+        (0.0, 0.74),
+        2.5 * scale,
+        hands,
+        pixmap,
+    );
+    let pin = frame.theme.color(dial.second);
+    if dial.seconds {
+        dial_line(
+            circle,
+            second / 60.0,
+            (-0.12, 0.82),
+            1.5 * scale,
+            pin,
+            pixmap,
+        );
+    }
+    if let Some(path) = PathBuilder::from_circle(circle.0, circle.1, 3.0 * scale) {
+        pixmap.fill_path(
+            &path,
+            &solid(pin),
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+    }
+}
+
 fn stroke_arc(
     arc: &ArcMeter,
     part: Option<f32>,
@@ -2214,6 +2349,98 @@ mod tests {
             assert_eq!(count(&pixmap, Token::Accent), 0);
             assert!(count(&pixmap, Token::PanelLine) > 300);
         }
+    }
+
+    /// How much of `token`'s colour is drawn in the box from (`x0`, `y0`)
+    /// to (`x1`, `y1`): pixels at least half covered by it.
+    fn ink(pixmap: &Pixmap, token: Token, (x0, y0, x1, y1): (u32, u32, u32, u32)) -> usize {
+        let c = Theme::nova().color(token).to_color_u8();
+        let mut n = 0;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let p = pixmap.pixel(x, y).unwrap().demultiply();
+                if p.alpha() > 127
+                    && p.red().abs_diff(c.red()) < 6
+                    && p.green().abs_diff(c.green()) < 6
+                    && p.blue().abs_diff(c.blue()) < 6
+                {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    fn dial(seconds: bool) -> Element {
+        Element::new(Kind::Dial(Dial {
+            bind: key("t"),
+            seconds,
+            ..Dial::default()
+        }))
+    }
+
+    fn time_of(hour: i64, minute: i64, second: i64) -> Value {
+        Value::Time(zenith_core::value::Time {
+            unix_ms: (hour * 3600 + minute * 60 + second) * 1000,
+            offset_minutes: 0,
+        })
+    }
+
+    #[test]
+    fn a_dial_points_its_hands_at_the_time() {
+        // The dial is centred at (60, 30) with a radius of 29. At 3:00:30
+        // the hour hand points right, the minute hand up, the second down.
+        let pixmap = draw(dial(true), &[("t", time_of(3, 0, 30))]);
+        assert!(ink(&pixmap, Token::Text, (64, 29, 73, 31)) >= 14, "hour");
+        assert!(ink(&pixmap, Token::Text, (59, 10, 61, 26)) >= 24, "minute");
+        assert!(
+            ink(&pixmap, Token::AccentAlt, (59, 34, 61, 52)) >= 18,
+            "second"
+        );
+        // Nothing of a hand where none points: left of the pin.
+        assert_eq!(ink(&pixmap, Token::Text, (36, 20, 54, 40)), 0);
+        assert_eq!(ink(&pixmap, Token::AccentAlt, (36, 20, 54, 40)), 0);
+        // The hour hand has moved half way to four by 3:30, and at 15:30
+        // it is where it is at 3:30.
+        let half = draw(dial(true), &[("t", time_of(3, 30, 0))]);
+        assert_eq!(ink(&half, Token::Text, (70, 29, 73, 30)), 0);
+        assert!(ink(&half, Token::Text, (66, 30, 74, 36)) >= 10);
+        let afternoon = draw(dial(true), &[("t", time_of(15, 30, 0))]);
+        assert_eq!(half.data(), afternoon.data());
+    }
+
+    #[test]
+    fn a_dial_without_seconds_has_no_second_hand_and_one_with_no_time_no_hands() {
+        let pixmap = draw(dial(false), &[("t", time_of(3, 0, 30))]);
+        assert_eq!(ink(&pixmap, Token::AccentAlt, (59, 36, 61, 52)), 0);
+        assert!(ink(&pixmap, Token::Text, (59, 10, 61, 26)) >= 24);
+        // The hour marks are there with or without a time: twelve o'clock's.
+        for values in [
+            vec![],
+            vec![("t", Value::Unavailable(Arc::from("no clock")))],
+        ] {
+            let bare = draw(dial(true), &values);
+            assert!(ink(&bare, Token::TextDim, (59, 1, 61, 6)) >= 6);
+            assert_eq!(ink(&bare, Token::Text, (0, 0, W, H)), 0);
+            assert_eq!(ink(&bare, Token::AccentAlt, (0, 0, W, H)), 0);
+        }
+    }
+
+    #[test]
+    fn a_new_second_draws_the_dial_again_and_the_same_one_draws_nothing() {
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(dial(true), &mut fonts, &UserFonts::default());
+        let (_, first, _) = show(&mut scene, &mut fonts, &[("t", time_of(3, 0, 30))], 0, true);
+        assert!(first.is_some());
+        let (_, same, _) = show(&mut scene, &mut fonts, &[("t", time_of(3, 0, 30))], 0, true);
+        assert_eq!(same, None);
+        let (next, changed, moving) =
+            show(&mut scene, &mut fonts, &[("t", time_of(3, 0, 45))], 0, true);
+        assert!(changed.is_some());
+        assert!(!moving, "a dial runs no frame clock");
+        // The second hand is now at nine o'clock, and no longer at six.
+        assert!(ink(&next, Token::AccentAlt, (38, 29, 56, 31)) >= 18);
+        assert_eq!(ink(&next, Token::AccentAlt, (59, 38, 61, 52)), 0);
     }
 
     #[test]
