@@ -268,6 +268,8 @@ accent   = "#2EF2A0"          # per-instance accent override
 secondary = "#FFB020"         # per-instance secondary colour override
 text     = "#FFE9C2"          # per-instance main text colour override
 label    = "#9C8A6B"          # per-instance label text colour override
+font_text = "system:Georgia"  # per-instance fonts, one per role it draws in:
+font_mono = "bundled:fira-code-nf"  # font_text, font_display, font_mono (§13.2)
 
 [instance.settings]
 sources = [{ kind = "file", path = "D:\\Servers\\mc\\logs\\latest.log", parse = "auto" }]
@@ -927,7 +929,7 @@ It's started from the tray or with a double-click on the exe while the host is a
 | **Updates** | Current version, channel, "Check now", release notes, "Install and restart". |
 | **About** | Versions, licences (third-party notices), log folder, perf stats (RAM/CPU of the host, per-provider timings). |
 
-Built so far (FEAT-0031): the Desktop page draws every monitor's work area to scale with its number and scale, each shown widget from its snapshot; drag moves the real widget, its edges and corners resize it, and the drop is saved as monitor + percentage. The selected widget's row has its size, Lock, Click-Through (while locked), Z-Order, its own accent, Identify (three flashes of the accent frame), Edit Widget…, Duplicate and Remove (asks, No by default). Background and Opacity join the row with FEAT-0032. A move in the preview snaps as one on the desktop does, Alt for freeform. The row became one framed panel in two labelled columns (owner, 2026-12-21).
+Built so far (FEAT-0031): the Desktop page draws every monitor's work area to scale with its number and scale, each shown widget from its snapshot; drag moves the real widget, its edges and corners resize it, and the drop is saved as monitor + percentage. The selected widget's row has its size, Lock, Click-Through (while locked), Z-Order, its own accent, Identify (three flashes of the accent frame), Edit Widget…, Duplicate and Remove (asks, No by default). Background and Opacity join the row with FEAT-0032. A move in the preview snaps as one on the desktop does, Alt for freeform. The row became one framed panel in two labelled columns (owner, 2026-12-21). It then moved to a pane on the right of the drawing, a label and a control a row under the sections Behaviour, Colours and Fonts, scrolling when the window is short, so a widget's later settings have room (owner, 2026-12-23).
 
 Built so far (FEAT-0033): the Appearance page — the accent, Fixed with the shared colour picker (a hue ring around a saturation and brightness square, a hex field, six Zenith Nova presets) or Follow Windows; the secondary colour, Auto by a harmony or Custom (§4.4); the default background and opacity; and Dark, Light or System, kept in step with the tray. Each change reaches every widget without its own at once and is saved to `config.toml` through the `config-save` thread, newest only. The font pickers are FEAT-0034. The Settings window shows Zenith Desklet's icon.
 
@@ -1198,7 +1200,7 @@ ids; a `skin:` id belongs to a skin and is refused there with a warning.
 **Where a font choice can be made, most specific wins:**
 
 1. An element's `font` in the skin TOML (for example `font = { family = "theme.font_display", size = 32 }`).
-2. A widget instance's own font override (Settings → Widgets → the instance → Fonts), per role.
+2. A widget instance's own font override (Settings → the widget's panel → Fonts), per role: `font_text`, `font_display`, `font_mono` in `layout.toml`. Never a `skin:` font.
 3. The skin's theme (`theme.font_text`, `theme.font_display`, `theme.font_mono`).
 4. The user's global fonts per role.
 

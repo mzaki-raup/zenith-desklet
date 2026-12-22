@@ -48,6 +48,9 @@ pub fn run(data: &Path) -> ExitCode {
         version: crate::VERSION.to_string(),
         theme,
         font: zenith_settings::settings_font(&user_fonts.settings, &fonts::family_files),
+        font_id: user_fonts.settings.clone(),
+        locate_fonts: Arc::new(fonts::family_files),
+        list_fonts: Box::new(fonts::installed_families),
         connect: Box::new(move || {
             let pipe = Arc::new(Pipe::connect(&name)?);
             if !pipe.peer_runs(&exe) {

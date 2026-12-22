@@ -201,7 +201,7 @@ fn read_until_gone(
                 window.set(|s| s.status = Status::Mismatch { host });
             }
             Message::State(state) => window.set(|s| {
-                s.state = Some(state);
+                s.state = Some(*state);
                 s.states += 1;
             }),
             Message::Focus => (calls.raise)(),
@@ -216,6 +216,7 @@ fn read_until_gone(
             | Message::Place { .. }
             | Message::Change { .. }
             | Message::SetAppearance(_)
+            | Message::SetFonts(_)
             | Message::ImportBackdrop { .. } => {
                 tracing::warn!(target: "error", "settings: the host sent {message:?}; ignored");
             }

@@ -13,6 +13,7 @@ use toml_edit::{
 };
 
 use crate::config::{Background, ConfigError, OPACITY, Rgb, file_name, line_of, malformed, read};
+use crate::fonts::{FontId, InstanceFonts};
 use crate::snap::Rect;
 use crate::widget::{InstanceId, Setting, Settings, TypeId};
 
@@ -82,6 +83,8 @@ pub struct Placed {
     pub background_image: Option<String>,
     /// Its own opacity in percent, else `[appearance] opacity`.
     pub opacity: Option<u8>,
+    /// Its own font for each role a widget draws in (DESIGN §13.2).
+    pub fonts: InstanceFonts,
     /// Only what this instance sets; the rest follows its type.
     pub settings: Settings,
 }
@@ -108,6 +111,7 @@ impl Placed {
             background: None,
             background_image: None,
             opacity: None,
+            fonts: InstanceFonts::default(),
             settings: Settings::new(),
         }
     }
@@ -121,7 +125,7 @@ pub struct Loaded {
     pub warnings: Vec<String>,
 }
 
-const KEYS: [&str; 18] = [
+const KEYS: [&str; 21] = [
     "id",
     "type",
     "name",
@@ -140,6 +144,9 @@ const KEYS: [&str; 18] = [
     "background",
     "background_image",
     "opacity",
+    "font_text",
+    "font_display",
+    "font_mono",
 ];
 
 /// Reads `path`. `None` if there is no file. A value that can't be used is
@@ -312,6 +319,21 @@ fn read_instance(
                 item,
                 "label is not a colour like \"#7A8BA8\"; using the theme's".into(),
             ),
+        }
+    }
+    for (role, key) in InstanceFonts::ROLES {
+        let Some(item) = table.get(key) else { continue };
+        match item.as_str().and_then(FontId::parse) {
+            // There is no skin to look in before M3.
+            Some(FontId::Skin(_)) | None => warn(
+                item,
+                format!(
+                    "{key} is not default, bundled:<id> or system:<Family Name>; using the app's"
+                ),
+            ),
+            Some(id) => {
+                placed.fonts.set(role, id);
+            }
         }
     }
     if let Some(item) = table.get("background") {
@@ -576,6 +598,13 @@ fn write_instance(table: &mut Table, placed: &Placed) {
         "opacity",
         placed.opacity.map(|n| Value::from(i64::from(n))),
     );
+    for (role, key) in InstanceFonts::ROLES {
+        let own = placed
+            .fonts
+            .for_role(role)
+            .filter(|id| **id != FontId::Default);
+        put(table, key, own.map(|id| Value::from(id.to_string())));
+    }
     if placed.settings.is_empty() {
         table.remove("settings");
     } else {
@@ -720,6 +749,8 @@ accent   = "#2EF2A0"          # per-instance accent override
 secondary = "#FFB020"
 text     = "#FFE9C2"
 label    = "#9C8A6B"
+font_text = "system:Georgia"
+font_mono = "bundled:fira-code-nf"
 background = "image"
 background_image = 'D:\Pictures\nebula.png'
 opacity  = 70
@@ -775,6 +806,11 @@ opacity  = 70
                     background: Some(Background::Image),
                     background_image: Some(r"D:\Pictures\nebula.png".into()),
                     opacity: Some(70),
+                    fonts: InstanceFonts {
+                        text: FontId::System("Georgia".into()),
+                        display: FontId::Default,
+                        mono: FontId::Bundled(crate::fonts::Bundled::FiraCodeNf),
+                    },
                     ..placed("clock#2", "zenith-nova/clock")
                 },
             ]

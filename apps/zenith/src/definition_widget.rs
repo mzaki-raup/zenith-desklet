@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use zenith_core::bus::Bus;
 use zenith_core::clock::TimeFormat;
 use zenith_core::config::{self, AccentMode, Appearance, Background, Rgb};
-use zenith_core::fonts::UserFonts;
+use zenith_core::fonts::{InstanceFonts, UserFonts};
 use zenith_core::format::Locale;
 use zenith_core::snap::{Rect, SnapSettings, snap};
 use zenith_core::value::{Key, Value};
@@ -29,6 +29,11 @@ const FRAMES_PER_SECOND: u32 = 60;
 const FLASH: Duration = Duration::from_millis(250);
 const FLASHES: u32 = 3;
 
+/// Fonts that can change while a widget is shown, and a count that goes up
+/// each time they do: the widget builds its scene again when it sees a new
+/// count.
+pub type Shared<T> = Rc<RefCell<(u64, T)>>;
+
 pub struct DefinitionWidget {
     /// The instance's id (`clock#1`), for the animation log.
     id: String,
@@ -36,6 +41,11 @@ pub struct DefinitionWidget {
     /// One set of loaded fonts for every widget.
     fonts: Rc<RefCell<Fonts>>,
     user_fonts: UserFonts,
+    /// `[fonts]` as it is now, and this instance's own fonts.
+    app_fonts: Shared<UserFonts>,
+    own_fonts: Shared<InstanceFonts>,
+    /// The counts of those two the scene was built at.
+    fonts_seen: (u64, u64),
     definition: Definition,
     /// The text the definition was last shaped by, if it follows one.
     shaped: Option<Arc<str>>,
@@ -127,6 +137,9 @@ impl DefinitionWidget {
             bus,
             fonts,
             user_fonts: user_fonts.clone(),
+            app_fonts: Rc::new(RefCell::new((0, user_fonts.clone()))),
+            own_fonts: Rc::default(),
+            fonts_seen: (0, 0),
             definition,
             shaped: None,
             scene,
@@ -185,6 +198,29 @@ impl DefinitionWidget {
         )
     }
 
+    /// Follows `app` for `[fonts]` and `own` for this instance's fonts:
+    /// its texts are laid out again when either's count goes up.
+    pub fn with_fonts(mut self, app: Shared<UserFonts>, own: Shared<InstanceFonts>) -> Self {
+        self.app_fonts = app;
+        self.own_fonts = own;
+        // Built at count 0 with the app's fonts and none of its own.
+        self.fonts_seen = (self.app_fonts.borrow().0, 0);
+        self.follow_fonts();
+        self
+    }
+
+    /// Builds the scene again if the fonts are not the ones it was built
+    /// with.
+    fn follow_fonts(&mut self) {
+        let now = (self.app_fonts.borrow().0, self.own_fonts.borrow().0);
+        if now == self.fonts_seen {
+            return;
+        }
+        self.fonts_seen = now;
+        self.user_fonts = self.app_fonts.borrow().1.clone();
+        self.rebuild(self.definition.clone());
+    }
+
     /// Follows `global` for the accent and animations.
     pub fn with_global(mut self, global: Rc<Cell<Appearance>>) -> Self {
         self.global = global;
@@ -212,10 +248,11 @@ impl DefinitionWidget {
     fn rebuild(&mut self, definition: Definition) {
         self.definition = definition;
         self.keys = self.definition.root.keys();
-        self.scene = Scene::new(
+        self.scene = Scene::with_fonts(
             self.definition.root.clone(),
             &mut self.fonts.borrow_mut(),
             &self.user_fonts,
+            &self.own_fonts.borrow().1,
         );
     }
 }
@@ -364,6 +401,7 @@ impl WidgetContent for DefinitionWidget {
             self.animations = global.animations && system::animations_enabled();
         }
         let began = self.started.elapsed();
+        self.follow_fonts();
         self.reshape();
         let dimmed = self.bus.any_cached(&self.keys);
         // The picture can be the same and still have to be shown again:

@@ -10,10 +10,12 @@ use zenith_core::config::{
     self, AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, OPACITY,
     Rgb, SecondaryMode, TextMode,
 };
-use zenith_core::ipc::{AppearanceChange, State};
+use zenith_core::fonts::{EmojiStyle, Role};
+use zenith_core::ipc::{AppearanceChange, FontsChange, State};
 
 use crate::color;
 use crate::desktop::background_title;
+use crate::fonts::{FontPicker, default_name};
 
 /// Draws the page from `state`; what the user changed goes in `asks`.
 /// `picking`: the Open dialog is up. True when the user asked to choose a
@@ -23,6 +25,8 @@ pub fn ui(
     state: &State,
     picking: bool,
     asks: &mut Vec<AppearanceChange>,
+    picker: &mut FontPicker,
+    font_asks: &mut Vec<FontsChange>,
 ) -> bool {
     let mut pick = false;
     // The full width of the panel, not the widest row's: the picture's name
@@ -253,7 +257,45 @@ pub fn ui(
             }
 
             section(ui, "Fonts");
-            ui.weak("Coming in this version: a font for each role, with a live preview.");
+            egui::Grid::new("fonts")
+                .num_columns(3)
+                .spacing([12.0, 6.0])
+                .show(ui, |ui| {
+                    for role in Role::ALL {
+                        ui.label(role_title(role));
+                        let current = state.fonts.chosen(role);
+                        if let Some(font) =
+                            picker.button(ui, role.as_str(), current, default_name(role), 230.0)
+                        {
+                            font_asks.push(FontsChange::Role(role, font));
+                        }
+                        ui.weak(role_hint(role));
+                        ui.end_row();
+                    }
+                    ui.label("Emoji");
+                    let mut emoji = state.fonts.emoji;
+                    egui::ComboBox::from_id_salt("emoji style")
+                        .width(230.0)
+                        .selected_text(emoji_title(emoji))
+                        .show_ui(ui, |ui| {
+                            for style in EmojiStyle::ALL {
+                                ui.selectable_value(&mut emoji, style, emoji_title(style));
+                            }
+                        });
+                    if emoji != state.fonts.emoji {
+                        font_asks.push(FontsChange::Emoji(emoji));
+                    }
+                    ui.weak("Emoji inside any text");
+                    ui.end_row();
+                });
+            let mut mine = state.fonts.use_my_fonts_in_every_skin;
+            if ui
+                .checkbox(&mut mine, "Use My Fonts in Every Skin")
+                .on_hover_text("Off lets a skin's own fonts win over the ones chosen here")
+                .changed()
+            {
+                font_asks.push(FontsChange::UseMyFontsInEverySkin(mine));
+            }
         });
     pick
 }
@@ -264,6 +306,34 @@ pub(crate) fn drawn_accent(state: &State) -> Rgb {
     match (state.accent_mode, state.windows_accent) {
         (AccentMode::Windows, Some(windows)) => windows,
         _ => state.accent,
+    }
+}
+
+fn role_title(role: Role) -> &'static str {
+    match role {
+        Role::Settings => "Settings",
+        Role::WidgetText => "Widget Text",
+        Role::WidgetDisplay => "Widget Display",
+        Role::WidgetMono => "Widget Mono",
+        Role::DockLabels => "Dock Labels",
+    }
+}
+
+fn role_hint(role: Role) -> &'static str {
+    match role {
+        Role::Settings => "This window",
+        Role::WidgetText => "Labels and body text in widgets",
+        Role::WidgetDisplay => "Large numerals and titles",
+        Role::WidgetMono => "Tables, logs and addresses",
+        Role::DockLabels => "The dock's labels, when the dock arrives; Default follows Widget Text",
+    }
+}
+
+fn emoji_title(style: EmojiStyle) -> &'static str {
+    match style {
+        EmojiStyle::NotoColor => "Noto Color Emoji",
+        EmojiStyle::Twemoji => "Twemoji",
+        EmojiStyle::Plain => "Plain (Single Colour)",
     }
 }
 

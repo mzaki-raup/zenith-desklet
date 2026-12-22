@@ -17,6 +17,7 @@ use crate::config::{
     AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, OPACITY, Rgb,
     SecondaryMode, TextMode,
 };
+use crate::fonts::{EmojiStyle, FontId, InstanceFonts, Role, UserFonts};
 use crate::layout::ZOrder;
 use crate::snap::{Rect, SnapSettings};
 
@@ -67,6 +68,8 @@ pub enum Message {
     /// One edit on the Appearance page, for every widget that doesn't set
     /// its own.
     SetAppearance(AppearanceChange),
+    /// One edit to `[fonts]`, for every widget and the settings window.
+    SetFonts(FontsChange),
     /// Copy the picture at `path` (the user chose it in Windows' Open
     /// dialog) into `wallpapers/` as the backdrop acrylic and Mica blur,
     /// replacing the one before, and use it.
@@ -75,7 +78,7 @@ pub enum Message {
     /// the window's means one side was updated.
     Welcome { version: String },
     /// What the window shows, sent after `Welcome` and after every change.
-    State(State),
+    State(Box<State>),
     /// An edit the host could not apply, and why, for the page to show.
     Refused { reason: String },
     /// The user asked for Settings again: come to the front.
@@ -102,6 +105,8 @@ pub enum Change {
     Identify,
     /// The option numbered so of its [`ChoiceInfo`]: a clock's face.
     Choose(u8),
+    /// Its own font for a role, or `default` to follow the app's.
+    Font(Role, FontId),
     Background(Background),
     /// The picture of its `image` background: a path the user chose.
     BackgroundImage(String),
@@ -110,6 +115,16 @@ pub enum Change {
     Duplicate,
     /// Already confirmed by the user.
     Remove,
+}
+
+/// An edit to the fonts on the Appearance page
+/// (docs/specs/settings-app.md §4.5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FontsChange {
+    /// The font of a role; `default` is the role's own.
+    Role(Role, FontId),
+    Emoji(EmojiStyle),
+    UseMyFontsInEverySkin(bool),
 }
 
 /// An edit on the Appearance page (docs/specs/settings-app.md §4.4).
@@ -168,6 +183,8 @@ pub struct State {
     pub backdrop_area: BackdropArea,
     pub backdrop_picture: Option<String>,
     pub backdrop_note: Option<String>,
+    /// `[fonts]`.
+    pub fonts: UserFonts,
     /// `[snap]`, so a drag on the Desktop page lands where one on the
     /// desktop would.
     pub snap: SnapSettings,
@@ -215,6 +232,8 @@ pub struct InstanceInfo {
     pub background_note: Option<String>,
     /// Its opacity in percent, its own or the default.
     pub opacity: u8,
+    /// Its own fonts, `default` where it follows the app's.
+    pub fonts: InstanceFonts,
     /// The looks it can take, if its type has more than one.
     pub choice: Option<ChoiceInfo>,
 }
@@ -399,6 +418,10 @@ fn encode(message: &Message) -> String {
                 Change::Label(c) => ("label", c.map(|c| Value::from(hex(c)))),
                 Change::Identify => ("identify", None),
                 Change::Choose(n) => ("choose", Some(Value::from(i64::from(*n)))),
+                Change::Font(role, id) => {
+                    doc["role"] = value(role.as_str());
+                    ("font", Some(Value::from(id.to_string())))
+                }
                 Change::Background(b) => ("background", Some(Value::from(b.as_str()))),
                 Change::BackgroundImage(path) => {
                     ("background-image", Some(Value::from(path.as_str())))
@@ -437,6 +460,18 @@ fn encode(message: &Message) -> String {
             doc["to"] = value(to);
             "set-appearance"
         }
+        Message::SetFonts(change) => {
+            let (name, to) = match change {
+                FontsChange::Role(role, id) => (role.as_str(), Value::from(id.to_string())),
+                FontsChange::Emoji(style) => ("emoji", Value::from(style.as_str())),
+                FontsChange::UseMyFontsInEverySkin(on) => {
+                    ("use_my_fonts_in_every_skin", Value::from(*on))
+                }
+            };
+            doc["set"] = value(name);
+            doc["to"] = value(to);
+            "set-fonts"
+        }
         Message::ImportBackdrop { path } => {
             doc["path"] = value(path.as_str());
             "import-backdrop"
@@ -466,6 +501,13 @@ fn encode(message: &Message) -> String {
             if let Some(note) = &state.backdrop_note {
                 doc["backdrop_note"] = value(note.as_str());
             }
+            let mut fonts = Table::new();
+            for role in Role::ALL {
+                fonts[role.as_str()] = value(state.fonts.chosen(role).to_string());
+            }
+            fonts["emoji"] = value(state.fonts.emoji.as_str());
+            fonts["use_my_fonts_in_every_skin"] = value(state.fonts.use_my_fonts_in_every_skin);
+            doc["fonts"] = Item::Table(fonts);
             let snap = &state.snap;
             let mut table = Table::new();
             table["grid"] = value(snap.grid);
@@ -521,6 +563,13 @@ fn encode(message: &Message) -> String {
                     table["background_note"] = value(note.as_str());
                 }
                 table["opacity"] = value(i64::from(instance.opacity));
+                for (role, key) in InstanceFonts::ROLES {
+                    if let Some(id) = instance.fonts.for_role(role)
+                        && *id != FontId::Default
+                    {
+                        table[key] = value(id.to_string());
+                    }
+                }
                 if let Some(choice) = &instance.choice {
                     table["choice_title"] = value(choice.title.as_str());
                     table["choice_options"] =
@@ -543,6 +592,17 @@ fn encode(message: &Message) -> String {
     let mut out = format!("kind = \"{kind}\"\n");
     out.push_str(&doc.to_string());
     out
+}
+
+/// A font id that is `default`, a bundled font or an installed family; a
+/// skin's font is not something the settings window can choose.
+fn font_id(item: Option<&Item>) -> Result<FontId, IpcError> {
+    item.and_then(Item::as_str)
+        .and_then(FontId::parse)
+        .filter(|id| !matches!(id, FontId::Skin(_)))
+        .ok_or_else(|| {
+            IpcError::Bad("a font that isn't default, bundled:<id> or system:<Family>".into())
+        })
 }
 
 fn missing(key: &str) -> IpcError {
@@ -769,6 +829,10 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     })?),
                 }),
                 "identify" => Change::Identify,
+                "font" => Change::Font(
+                    Role::parse(&string(root, "role")?).ok_or_else(|| missing("role"))?,
+                    font_id(to)?,
+                ),
                 "choose" => Change::Choose(
                     to.and_then(Item::as_integer)
                         .and_then(|n| u8::try_from(n).ok())
@@ -921,6 +985,15 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     background_image: text_of(table, "background_image"),
                     background_note: text_of(table, "background_note"),
                     opacity: opacity(table.get("opacity")).ok_or_else(|| missing("opacity"))?,
+                    fonts: {
+                        let mut fonts = InstanceFonts::default();
+                        for (role, key) in InstanceFonts::ROLES {
+                            if let Some(item) = table.get(key) {
+                                fonts.set(role, font_id(Some(item))?);
+                            }
+                        }
+                        fonts
+                    },
                     choice: match text_of(table, "choice_title") {
                         None => None,
                         Some(title) => {
@@ -956,7 +1029,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                         .ok_or_else(|| missing(key)),
                 }
             };
-            Message::State(State {
+            Message::State(Box::new(State {
                 theme,
                 accent_mode: AccentMode::parse(&string(root, "accent_mode")?)
                     .ok_or_else(|| missing("accent_mode"))?,
@@ -983,9 +1056,43 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     .ok_or_else(|| missing("backdrop_area"))?,
                 backdrop_picture: text_of(root, "backdrop_picture"),
                 backdrop_note: text_of(root, "backdrop_note"),
+                fonts: {
+                    let table = root
+                        .get("fonts")
+                        .and_then(Item::as_table)
+                        .ok_or_else(|| missing("fonts"))?;
+                    let mut fonts = UserFonts::default();
+                    for role in Role::ALL {
+                        fonts.set(role, font_id(table.get(role.as_str()))?);
+                    }
+                    fonts.emoji = EmojiStyle::parse(&string(table, "emoji")?)
+                        .ok_or_else(|| missing("emoji"))?;
+                    fonts.use_my_fonts_in_every_skin =
+                        boolean(table, "use_my_fonts_in_every_skin")?;
+                    fonts
+                },
                 snap: snap_of(root)?,
                 monitors,
                 instances,
+            }))
+        }
+        "set-fonts" => {
+            let to = root.get("to");
+            let set = string(root, "set")?;
+            Message::SetFonts(match set.as_str() {
+                "emoji" => FontsChange::Emoji(
+                    to.and_then(Item::as_str)
+                        .and_then(EmojiStyle::parse)
+                        .ok_or_else(|| missing("to"))?,
+                ),
+                "use_my_fonts_in_every_skin" => FontsChange::UseMyFontsInEverySkin(
+                    to.and_then(Item::as_bool).ok_or_else(|| missing("to"))?,
+                ),
+                role => FontsChange::Role(
+                    Role::parse(role)
+                        .ok_or_else(|| IpcError::Bad(format!("unknown font setting `{role}`")))?,
+                    font_id(to)?,
+                ),
             })
         }
         "import-backdrop" => Message::ImportBackdrop {
@@ -1118,10 +1225,24 @@ pub fn samples() -> Vec<Message> {
         Message::SetAppearance(AppearanceChange::Backdrop(Backdrop::Picture)),
         Message::SetAppearance(AppearanceChange::BackdropBehindIcons(true)),
         Message::SetAppearance(AppearanceChange::BackdropArea(BackdropArea::Screen)),
+        Message::SetFonts(FontsChange::Role(
+            Role::WidgetDisplay,
+            FontId::System("Segoe UI Variable".into()),
+        )),
+        Message::SetFonts(FontsChange::Role(Role::Settings, FontId::Default)),
+        Message::SetFonts(FontsChange::Emoji(EmojiStyle::Plain)),
+        Message::SetFonts(FontsChange::UseMyFontsInEverySkin(true)),
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Font(
+                Role::WidgetMono,
+                FontId::Bundled(crate::fonts::Bundled::FiraCodeNf),
+            ),
+        },
         Message::ImportBackdrop {
             path: r"D:\Pictures\dunes 砂丘.jpg".into(),
         },
-        Message::State(State {
+        Message::State(Box::new(State {
             theme: AppTheme::Light,
             accent_mode: AccentMode::Windows,
             accent: Rgb(0xFF, 0xB0, 0x20),
@@ -1140,6 +1261,15 @@ pub fn samples() -> Vec<Message> {
             backdrop_area: BackdropArea::Screen,
             backdrop_picture: Some("wallpapers/dunes.jpg".into()),
             backdrop_note: Some("The picture could not be read".into()),
+            fonts: UserFonts {
+                settings: FontId::System("Segoe UI".into()),
+                widget_text: FontId::System("Yu Gothic UI 游ゴシック".into()),
+                widget_display: FontId::Bundled(crate::fonts::Bundled::Orbitron),
+                widget_mono: FontId::Default,
+                dock_labels: FontId::Default,
+                emoji: EmojiStyle::Twemoji,
+                use_my_fonts_in_every_skin: true,
+            },
             snap: SnapSettings {
                 grid: false,
                 grid_size: 16,
@@ -1193,6 +1323,11 @@ pub fn samples() -> Vec<Message> {
                     background_image: Some(r"C:\Users\me\Pictures\a.png".into()),
                     background_note: Some("The picture could not be read".into()),
                     opacity: 40,
+                    fonts: InstanceFonts {
+                        text: FontId::System("Georgia".into()),
+                        display: FontId::Default,
+                        mono: FontId::Bundled(crate::fonts::Bundled::FiraCodeNf),
+                    },
                     choice: Some(ChoiceInfo {
                         title: "Face".into(),
                         options: vec!["Digital".into(), "Analog".into(), "Neon Ring".into()],
@@ -1217,11 +1352,12 @@ pub fn samples() -> Vec<Message> {
                     background_image: None,
                     background_note: None,
                     opacity: 100,
+                    fonts: InstanceFonts::default(),
                     choice: None,
                 },
             ],
-        }),
-        Message::State(State {
+        })),
+        Message::State(Box::new(State {
             theme: AppTheme::System,
             accent_mode: AccentMode::Fixed,
             accent: Rgb(0x00, 0xE5, 0xFF),
@@ -1240,10 +1376,11 @@ pub fn samples() -> Vec<Message> {
             backdrop_area: BackdropArea::Work,
             backdrop_picture: None,
             backdrop_note: None,
+            fonts: UserFonts::default(),
             snap: SnapSettings::default(),
             monitors: Vec::new(),
             instances: Vec::new(),
-        }),
+        })),
         Message::Refused {
             reason: "the Run value could not be written".into(),
         },

@@ -7,6 +7,7 @@
 mod appearance;
 mod color;
 mod desktop;
+mod fonts;
 mod link;
 mod look;
 mod pages;
@@ -19,13 +20,16 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 use zenith_core::config::{AppTheme, Backdrop, BackdropArea};
-use zenith_core::ipc::{AppearanceChange, Change, Message};
+use zenith_core::fonts::FontId;
+use zenith_core::ipc::{AppearanceChange, Change, FontsChange, Message};
 use zenith_core::snap::Rect;
 
 use desktop::{Ask, DesktopPage};
+use fonts::FontPicker;
 use link::{Shared, Status};
 use pages::Page;
 
+pub use fonts::{ListFonts, LocateFonts};
 pub use look::settings_font;
 
 /// The window's title; a second `--settings` finds the first by it.
@@ -78,6 +82,12 @@ pub struct Options {
     pub theme: AppTheme,
     /// The text font: a name and the file's bytes ([`settings_font`]).
     pub font: (String, Vec<u8>),
+    /// The font `font` was read for: `[fonts] settings`.
+    pub font_id: FontId,
+    /// The files of an installed family, and every installed family, for
+    /// the font pickers.
+    pub locate_fonts: LocateFonts,
+    pub list_fonts: ListFonts,
     pub connect: Connect,
     /// Restores the window and brings it to the front (`Focus`).
     pub raise: WindowCall,
@@ -106,6 +116,9 @@ pub fn run(options: Options) -> Result<(), String> {
         version,
         theme,
         font,
+        font_id,
+        locate_fonts,
+        list_fonts,
         connect,
         raise,
         close,
@@ -143,6 +156,7 @@ pub fn run(options: Options) -> Result<(), String> {
             let (picked_send, picked) = channel();
             let (backdrop_send, backdrop_made) = channel();
             Ok(Box::new(SettingsApp {
+                font_picker: FontPicker::new(locate_fonts, list_fonts, font_id),
                 pick_picture,
                 preview_backdrop,
                 backdrop_for: None,
@@ -166,6 +180,8 @@ pub fn run(options: Options) -> Result<(), String> {
 }
 
 struct SettingsApp {
+    /// The font pickers' list, previews and thread.
+    font_picker: FontPicker,
     page: Page,
     shared: Arc<Mutex<Shared>>,
     /// The theme last applied; `None` before the first frame.
@@ -240,6 +256,12 @@ impl eframe::App for SettingsApp {
         let connected = status == Status::Connected;
         if let Some(state) = state.as_ref().filter(|_| connected) {
             self.ask_backdrop(&ctx, state);
+            // The Settings role's font, read off this thread.
+            self.font_picker
+                .follow_window_font(&ctx, &state.fonts.settings);
+        }
+        if let Some(font) = self.font_picker.poll(&ctx) {
+            look::install(&ctx, font);
         }
         while let Ok((made_for, pictures)) = self.backdrop_made.try_recv() {
             if self.backdrop_for.as_ref() == Some(&made_for) {
@@ -304,6 +326,7 @@ impl eframe::App for SettingsApp {
         let mut pick_backdrop = false;
         let mut asks = Vec::new();
         let mut appearance: Vec<AppearanceChange> = Vec::new();
+        let mut fonts: Vec<FontsChange> = Vec::new();
         egui::CentralPanel::default_margins().show(ui, |ui| {
             ui.heading(self.page.title());
             ui.add_space(8.0);
@@ -312,12 +335,26 @@ impl eframe::App for SettingsApp {
                 // version (§4.1).
                 let live = state.as_ref().filter(|_| connected);
                 ui.add_enabled_ui(connected, |ui| {
-                    self.desktop.ui(ui, live, states, self.picking, &mut asks);
+                    self.desktop.ui(
+                        ui,
+                        live,
+                        states,
+                        self.picking,
+                        &mut self.font_picker,
+                        &mut asks,
+                    );
                 });
             } else if self.page == Page::Appearance {
                 match state.as_ref().filter(|_| connected) {
                     Some(state) => {
-                        pick_backdrop = appearance::ui(ui, state, self.picking, &mut appearance);
+                        pick_backdrop = appearance::ui(
+                            ui,
+                            state,
+                            self.picking,
+                            &mut appearance,
+                            &mut self.font_picker,
+                            &mut fonts,
+                        );
                     }
                     None => {
                         ui.label(
@@ -331,6 +368,9 @@ impl eframe::App for SettingsApp {
         });
         for change in appearance {
             self.send(Message::SetAppearance(change));
+        }
+        for change in fonts {
+            self.send(Message::SetFonts(change));
         }
         if pick_backdrop {
             self.pick(&ctx, Picking::Backdrop);

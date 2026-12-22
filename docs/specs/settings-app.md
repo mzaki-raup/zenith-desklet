@@ -163,12 +163,15 @@ the colour picker (wheel, hex, the presets, "follow Windows"), the font picker
   into the new size the way rows and columns already share space
   ([elements.md](elements.md)); nothing is scaled as a picture. The resize
   stops at the minimum and at the monitor's work area.
-- Select a widget to get its panel (DESIGN §9), one framed box under the
-  drawing, the same size with nothing selected: the name and size with
-  Identify, Edit Widget…, Duplicate and Remove on the right, then two
-  labelled columns — Behaviour (Lock, Click-Through), Layer, Opacity; and
-  Background, Accent, Secondary, Main Text, Label Text (owner, 2026-12-21
-  and 2026-12-22). A widget whose type has several looks gets one more row
+- Select a widget to get its panel (DESIGN §9), one framed pane on the right
+  of the drawing, 330 points wide, the same size with nothing selected and
+  scrolling when the window is short: the name and size, then Identify,
+  Edit Widget…, Duplicate and Remove, then a label and a control a row in
+  sections — **Behaviour** (Lock, Click-Through, Layer, Opacity),
+  **Colours** (Background, and Picture for an image; Accent, Secondary,
+  Main Text, Label Text) and **Fonts** (Text, Display, Mono; §4.5). A
+  widget's later settings join as rows or sections (owner, 2026-12-21,
+  2026-12-22 and 2026-12-23). A widget whose type has several looks gets one more row
   under Opacity, named by the type — a clock's **Face**: Digital, Analog or
   Neon Ring (FEAT-0040) — and choosing one is the widget's own menu doing it
   (`choose`); `State` carries each instance's choice. Click-Through is shown
@@ -272,19 +275,31 @@ default on the Appearance page and per instance:
 ### 4.5 Font pickers
 
 - One picker per role — Settings, Widget text, Widget display, Widget mono,
-  Dock labels — on the Appearance page, and an override per role on each
-  widget instance (Widgets page). The emoji style (colour or monochrome) and
-  **Use my fonts in every skin** sit under the role pickers (DESIGN §13.2).
+  Dock labels — on the Appearance page, and an override for Text, Display and
+  Mono on each widget instance: a **Fonts** row in the selected widget's panel
+  on the Desktop page, which the Widgets page's instance panel reuses
+  (FEAT-0035). *Default* there follows the app's. The emoji style (Noto Color
+  Emoji, Twemoji or Plain) and **Use My Fonts in Every Skin** sit under the
+  role pickers (DESIGN §13.2).
+- A picker chooses a **family** only; weight and size stay the element's.
+- Messages: `SetFonts` (`set` = a role's name, `emoji` or
+  `use_my_fonts_in_every_skin`; `to`) for the app's, saved to `[fonts]` in
+  `config.toml`; `Change` `font` (`role`, `to`) for a widget's, saved as
+  `font_text`, `font_display`, `font_mono` on its `[[instance]]`. `State`
+  carries both. A `skin:` id is refused in either. Widgets draw again at
+  once; a new Settings font is read on the font-list thread and the window
+  takes it when it arrives.
 - The list: *Default*, the bundled fonts, then the installed families. The
   installed list comes from `fonts::list_installed_families` on its own
   `font-list` thread in the settings process; until it arrives the list says
   "Loading installed fonts…", and if it fails it says so and keeps the bundled
   ones. A search box filters it.
-- **Live preview:** each row shows its name drawn in that font, and the picker
-  shows a sample line (digits, the role's typical text, Arabic for Widget
-  text). The preview is drawn by `zenith-render` (cosmic-text) into a picture
+- **Live preview:** each row shows its name drawn in that font, and the
+  desktop and the Desktop page's preview show the change as it is made. The
+  row's picture is drawn by `zenith-render` (cosmic-text)
   on the font-list thread and cached per family — never in `ui()`, and only the
-  rows on screen are drawn.
+  rows on screen are drawn. Not in M2: a sample line in the picker (digits,
+  the role's typical text, Arabic for Widget text).
 - A chosen `system:` font that is later uninstalled falls back as DESIGN §13.2
   already says, with the notice; the picker shows it as "missing".
 

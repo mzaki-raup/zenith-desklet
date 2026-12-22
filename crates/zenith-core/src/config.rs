@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use toml_edit::{Document, DocumentMut, Item, Table, TableLike, Value};
 
-use crate::fonts::{EmojiStyle, FontId, UserFonts};
+use crate::fonts::{EmojiStyle, FontId, Role, UserFonts};
 use crate::snap::SnapSettings;
 
 /// The file's name inside the data folder.
@@ -1203,14 +1203,8 @@ fn read_fonts(
         ));
     };
     let mut fonts = UserFonts::default();
-    let roles: [(&str, &mut FontId); 5] = [
-        ("settings", &mut fonts.settings),
-        ("widget_text", &mut fonts.widget_text),
-        ("widget_display", &mut fonts.widget_display),
-        ("widget_mono", &mut fonts.widget_mono),
-        ("dock_labels", &mut fonts.dock_labels),
-    ];
-    for (key, font) in roles {
+    for role in Role::ALL {
+        let key = role.as_str();
         let Some(item) = table.get(key) else { continue };
         match item.as_str().and_then(FontId::parse) {
             // A skin's font belongs to that skin; there is no skin to look in here.
@@ -1218,7 +1212,7 @@ fn read_fonts(
                 item,
                 format!("{key} names a skin's font, which only a skin can use; using default"),
             ),
-            Some(id) => *font = id,
+            Some(id) => fonts.set(role, id),
             None => warn(
                 item,
                 format!(
@@ -1307,6 +1301,22 @@ pub fn save_appearance(path: &Path, appearance: &Appearance) -> Result<(), Confi
             ),
         ],
     )
+}
+
+/// Writes `[fonts]` — the font of each role, the emoji style and whether the
+/// user's fonts win over a skin's — into `path`, and leaves the rest of the
+/// file as it was.
+pub fn save_fonts(path: &Path, fonts: &UserFonts) -> Result<(), ConfigError> {
+    let mut values: Vec<(&str, Value)> = Role::ALL
+        .into_iter()
+        .map(|role| (role.as_str(), Value::from(fonts.chosen(role).to_string())))
+        .collect();
+    values.push(("emoji", Value::from(fonts.emoji.as_str())));
+    values.push((
+        "use_my_fonts_in_every_skin",
+        Value::from(fonts.use_my_fonts_in_every_skin),
+    ));
+    save_values(path, "fonts", values)
 }
 
 /// Writes `[appearance] backdrop_picture` (a path in [`WALLPAPERS`],
@@ -1900,6 +1910,37 @@ pause_fullscreen = true
             secondary(SecondaryMode::Auto, Harmony::Complementary, red, red),
             Rgb(0, 255, 255)
         );
+    }
+
+    #[test]
+    fn saved_fonts_are_read_back_and_the_rest_of_the_file_is_kept() {
+        let (dir, path) = scratch("save-fonts");
+        fs::write(
+            &path,
+            "# mine\n[appearance]\nopacity = 80\n\n[fonts]\nwidget_mono = \"bundled:fira-code-nf\" # kept\n",
+        )
+        .unwrap();
+        let mut fonts = UserFonts::default();
+        fonts.set(Role::Settings, FontId::System("Segoe UI".into()));
+        fonts.set(Role::WidgetText, FontId::System("Georgia".into()));
+        fonts.set(
+            Role::WidgetDisplay,
+            FontId::Bundled(crate::fonts::Bundled::Orbitron),
+        );
+        fonts.set(Role::DockLabels, FontId::System("Verdana".into()));
+        fonts.emoji = EmojiStyle::Twemoji;
+        fonts.use_my_fonts_in_every_skin = true;
+        save_fonts(&path, &fonts).unwrap();
+        // Written to the file asked for, with nothing left beside it.
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "only {CONFIG_FILE}");
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded.warnings, Vec::<String>::new());
+        assert_eq!(loaded.fonts, fonts);
+        assert_eq!(loaded.appearance.opacity, 80);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# mine\n"), "{text}");
+        assert!(text.contains("widget_mono = \"default\" # kept"), "{text}");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

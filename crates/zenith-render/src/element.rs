@@ -10,7 +10,7 @@ use tiny_skia::{
     FillRule, FilterQuality, LineCap, LineJoin, Paint, PathBuilder, Pattern, Pixmap, PixmapRef,
     Rect, SpreadMode, Stroke, Transform,
 };
-use zenith_core::fonts::{FontId, Role, UserFonts};
+use zenith_core::fonts::{FontId, InstanceFonts, Role, UserFonts};
 use zenith_core::format::{Format, FormatError, Locale};
 use zenith_core::value::{ImageRef, Key, Value};
 
@@ -587,7 +587,18 @@ impl Scene {
     /// Loads the fonts the texts in `root` use (DESIGN §13.2: the
     /// element's own font, then the user's for the role).
     pub fn new(root: Element, fonts: &mut Fonts, user_fonts: &UserFonts) -> Self {
-        let node = build(&root, fonts, user_fonts);
+        Self::with_fonts(root, fonts, user_fonts, &InstanceFonts::default())
+    }
+
+    /// [`Self::new`] for a widget instance with fonts of its own (`own`):
+    /// they come after an element's font and before the user's.
+    pub fn with_fonts(
+        root: Element,
+        fonts: &mut Fonts,
+        user_fonts: &UserFonts,
+        own: &InstanceFonts,
+    ) -> Self {
+        let node = build(&root, fonts, user_fonts, own);
         Self {
             root,
             node,
@@ -722,11 +733,17 @@ impl Scene {
     }
 }
 
-fn build(element: &Element, fonts: &mut Fonts, user_fonts: &UserFonts) -> Node {
+fn build(
+    element: &Element,
+    fonts: &mut Fonts,
+    user_fonts: &UserFonts,
+    own: &InstanceFonts,
+) -> Node {
     let mut node = Node::default();
     match &element.kind {
         Kind::Text(text) => {
-            let id = user_fonts.resolve(text.role, text.font.as_ref(), None, None);
+            let id =
+                user_fonts.resolve(text.role, text.font.as_ref(), own.for_role(text.role), None);
             node.text = Some(TextState {
                 face: fonts.face(&id, text.role),
                 line: None,
@@ -744,7 +761,7 @@ fn build(element: &Element, fonts: &mut Fonts, user_fonts: &UserFonts) -> Node {
             node.children = group
                 .children
                 .iter()
-                .map(|child| build(child, fonts, user_fonts))
+                .map(|child| build(child, fonts, user_fonts, own))
                 .collect();
         }
         _ => {}
@@ -2384,6 +2401,31 @@ mod tests {
             unix_ms: (hour * 3600 + minute * 60 + second) * 1000,
             offset_minutes: 0,
         })
+    }
+
+    #[test]
+    fn a_widgets_own_font_draws_its_role_and_no_other() {
+        use zenith_core::fonts::Bundled;
+        let mono = || {
+            let mut text = Text::new("Hello 123").unwrap();
+            text.role = Role::WidgetMono;
+            Element::new(Kind::Text(text))
+        };
+        let draw_with = |own: &InstanceFonts| {
+            let mut fonts = Fonts::bundled();
+            let mut scene = Scene::with_fonts(mono(), &mut fonts, &UserFonts::default(), own);
+            draw_scene(&mut scene, &mut fonts, &[])
+        };
+        let plain = draw(mono(), &[]);
+        assert_eq!(draw_with(&InstanceFonts::default()).data(), plain.data());
+        // Its own mono font is another face: another picture.
+        let mut own = InstanceFonts::default();
+        own.set(Role::WidgetMono, FontId::Bundled(Bundled::Orbitron));
+        assert_ne!(draw_with(&own).data(), plain.data());
+        // Its own display font is not what a mono text is drawn in.
+        let mut other = InstanceFonts::default();
+        other.set(Role::WidgetDisplay, FontId::Bundled(Bundled::FiraCodeNf));
+        assert_eq!(draw_with(&other).data(), plain.data());
     }
 
     #[test]

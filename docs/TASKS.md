@@ -766,18 +766,38 @@ Branch for every item: `feat/m2-settings-app`.
   - Owner, 2026-12-21: README screenshots to come, showing several accent and secondary colours over different wallpapers (`docs/screenshots/`); each wallpaper change needs the owner's go-ahead.
 
 ### FEAT-0034 · Font pickers per role and per widget
-- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.5; docs/DESIGN.md §13.2 · **Milestone:** M2
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.5; docs/DESIGN.md §13.2 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Depends on:** FEAT-0033
-- [ ] The shared font picker: Default, the bundled fonts, the installed families from the `font-list` thread with Loading and error states, a search box
-- [ ] Previews drawn by zenith-render on the font-list thread, cached per family, only for rows on screen
-- [ ] One picker per role on the Appearance page; an override per role on each instance; emoji style; Use my fonts in every skin
-- [ ] A missing `system:` font shown as missing
-- [ ] Test: the role precedence with an instance override; the preview cache keyed per family; the list filter
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] The shared font picker: Default, the bundled fonts, the installed families from the `font-list` thread with Loading and error states, a search box
+- [x] Previews drawn by zenith-render on the font-list thread, cached per family, only for rows on screen
+- [x] One picker per role on the Appearance page; an override per role on each instance; emoji style; Use my fonts in every skin
+- [x] A missing `system:` font shown as missing
+- [x] Test: the role precedence with an instance override; the preview cache keyed per family; the list filter
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — change each role and one widget's font, watch the desktop; scroll the installed list with no stall; restart and see them kept
 - [ ] Docs: DESIGN §13.2 · spec · CHANGELOG · CHECKLIST
-- **Notes:** Part of exit criterion 4.
+- **Notes:** Part of exit criterion 4. The owner's answers (2026-12-22): the
+  per-widget override sits in the selected widget's panel on the Desktop page
+  now, and the Widgets page reuses it in FEAT-0035; a picker chooses a family
+  only, no weight or size. Left out, and said so in the spec: the picker's
+  sample line (digits, the role's text, Arabic) — a row shows the font's name
+  in that font, and the desktop is the live sample. App, seen 2026-12-22 on the
+  release build: with `widget_text = "system:Georgia"` in `config.toml` every
+  widget's text came up in Georgia, and with `font_display = "system:Impact"`
+  and `font_text = "system:Comic Sans MS"` on `calendar#1` in `layout.toml`
+  that calendar alone drew its title in Impact and its days in Comic Sans, at
+  start. **Not seen yet** (clicks in the Settings window are the owner's): the
+  pickers themselves — the list, the previews, the search, a missing font's
+  label, a live change of each role and of one widget, the window's own font
+  changing, scrolling without a stall, and the choices kept over a restart.
+  Docs stays open for the CHECKLIST row. Owner, 2026-12-23: the Fonts row
+  showed once the panel had room; then asked for the widget's settings in a
+  pane on the right of the drawing, with room for later settings — done here
+  (sections Behaviour, Colours, Fonts; it scrolls), with the drawing at the
+  top beside it; the owner: "Looks good". The App box stays open for what was
+  not confirmed: scrolling the list without a stall, a missing font's label,
+  and the choices kept over a restart.
 
 ### FEAT-0035 · Widgets page: gallery, instances and their settings
 - **State:** Pending · **Spec:** docs/specs/settings-app.md §4.6 · **Milestone:** M2
@@ -882,15 +902,15 @@ Branch for every item: `feat/m2-settings-app`.
   - Owner's check, 2026-12-22: "Works" — Face from the clock's right-click menu and from the Desktop panel, and the face kept over a restart, as asked. The App box stays open for what was not confirmed: a second clock with its own face, and idle CPU.
 
 ### BUG-0001 · A test fails when the processor is boosted: the raw CPU counter is over 100
-- **State:** In-Progress · **Spec:** docs/GOTCHAS.md (Providers: `% Processor Utility` can read past 100) · **Milestone:** M2
+- **State:** Completed · **Spec:** docs/GOTCHAS.md (Providers: `% Processor Utility` can read past 100) · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Source:** Forgejo CI run 3128 on bbab205, 2026-12-22
 - [x] Reproduced: `metrics::tests::counters_open_read_and_keep_the_order_asked_for` asserted the raw `_Total` of `% Processor Utility` within 0–100 and read 146.87 in CI
 - [x] Fix: the test accepts any finite reading that is not negative; the raw counter is allowed past 100 and the `cpu` provider clamps it (already tested by `the_total_each_core_in_order_and_a_history_are_published`)
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] CI green on the branch again
+- [x] CI green on the branch again
 - [x] Docs: GOTCHAS · CHANGELOG not needed (no behaviour a user sees)
-- **Notes:** The test was wrong, not the code: GOTCHAS already said the counter passes 100 and must be clamped by whoever shows it. The owner chose to fix the bound (2026-12-22). The failure depends on the processor's speed at the moment of the test, which is why earlier runs passed.
+- **Notes:** The test was wrong, not the code: GOTCHAS already said the counter passes 100 and must be clamped by whoever shows it. The owner chose to fix the bound (2026-12-22). The failure depends on the processor's speed at the moment of the test, which is why earlier runs passed. Forgejo CI run 3129 on d05822f passed (2026-12-22).
 
 ## Backlog
 

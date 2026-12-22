@@ -17,7 +17,7 @@ use zenith_core::bus::{Bus, WidgetId};
 use zenith_core::config::{
     self, AppTheme, Appearance, Backdrop, BackdropArea, Background, OPACITY, Rgb,
 };
-use zenith_core::fonts::UserFonts;
+use zenith_core::fonts::{FontId, InstanceFonts, Role, UserFonts};
 use zenith_core::ipc::{self, AppearanceChange, InstanceInfo, Message, Snapshot, State};
 use zenith_core::layout::{self, Placed};
 use zenith_core::scheduler::Scheduler;
@@ -40,7 +40,7 @@ use zenith_platform_win::widget::{
 };
 
 use crate::backdrop::{self, Backdrops, DesktopPicture, Job, Source};
-use crate::definition_widget::DefinitionWidget;
+use crate::definition_widget::{DefinitionWidget, Shared};
 use crate::settings_pipe::{Inbound, SettingsPipe};
 
 /// The app icon's resource id (`zenith.rc`).
@@ -88,6 +88,8 @@ struct Shown {
     visible: bool,
     /// What its panel is made of now; its content reads it.
     background: Rc<Cell<Background>>,
+    /// Its own fonts as they are now; its content reads them.
+    fonts: Shared<InstanceFonts>,
 }
 
 /// What the saver thread is asked to write.
@@ -100,6 +102,8 @@ enum Save {
     Appearance,
     /// `[appearance] backdrop_picture`, just copied in.
     BackdropPicture(String),
+    /// `[fonts]`, as it is now.
+    Fonts(UserFonts),
 }
 
 /// The layout on its way to `layout.toml`. Only the newest matters, so
@@ -254,6 +258,8 @@ struct HostApp {
     /// `appearance`, as every widget reads it when it draws.
     global: Rc<Cell<Appearance>>,
     user_fonts: UserFonts,
+    /// `user_fonts`, as every widget reads it when it draws.
+    shared_fonts: Shared<UserFonts>,
     snap: SnapSettings,
     start_with_windows: StartWithWindows,
     /// `session/state.toml`.
@@ -349,14 +355,7 @@ impl App for HostApp {
         // The log line was written where the font was replaced; this is
         // the part the user sees (DESIGN §13.2), once however many widgets
         // ask.
-        let notices = self.fonts.borrow_mut().take_notices();
-        for notice in notices {
-            self.notify(&format!(
-                "{} isn't installed on this PC. Using {} instead.",
-                notice.wanted.name(),
-                notice.using.name()
-            ));
-        }
+        self.report_missing_fonts();
         self.update_tray();
     }
 
@@ -574,6 +573,10 @@ impl HostApp {
             placed.background.unwrap_or(self.appearance.background),
         ));
         let backdrop_key = backdrop::key(&placed.id.to_string());
+        let own_fonts: Shared<InstanceFonts> = Rc::new(RefCell::new((
+            u64::from(placed.fonts != InstanceFonts::default()),
+            placed.fonts.clone(),
+        )));
         #[allow(unused_mut, reason = "a debug build may show something else instead")]
         let mut content: Box<dyn WidgetContent> = Box::new(
             DefinitionWidget::new(
@@ -589,6 +592,7 @@ impl HostApp {
             .with_background(Rc::clone(&background), backdrop_key.clone())
             .with_secondary(resolved.secondary)
             .with_text(resolved.text, resolved.label_colour)
+            .with_fonts(Rc::clone(&self.shared_fonts), Rc::clone(&own_fonts))
             .with_global(Rc::clone(&self.global)),
         );
         #[allow(unused_mut, reason = "a debug build may ask for every provider")]
@@ -665,6 +669,7 @@ impl HostApp {
                 visible: placed.visible,
                 placed,
                 background,
+                fonts: own_fonts,
             },
         );
         self.request_backdrop(key);
@@ -864,6 +869,19 @@ impl HostApp {
         }
     }
 
+    /// Tells the user of each chosen font that had to be replaced since
+    /// the last call.
+    fn report_missing_fonts(&mut self) {
+        let notices = self.fonts.borrow_mut().take_notices();
+        for notice in notices {
+            self.notify(&format!(
+                "{} isn't installed on this PC. Using {} instead.",
+                notice.wanted.name(),
+                notice.using.name()
+            ));
+        }
+    }
+
     /// The widget took the look numbered `option` (a clock's face): its
     /// `[instance.settings]` names it, and it is at that look's own size.
     fn chose(&mut self, key: WidgetKey, option: usize) {
@@ -978,6 +996,7 @@ impl HostApp {
                     }
                 }
                 Inbound::Message(Message::SetAppearance(change)) => self.set_appearance(change),
+                Inbound::Message(Message::SetFonts(change)) => self.set_fonts(change),
                 Inbound::Message(Message::ImportBackdrop { path }) => self.import_backdrop(path),
                 Inbound::Message(other) => tracing::warn!(
                     target: "error",
@@ -1069,6 +1088,17 @@ impl HostApp {
                 }
                 self.save_layout();
             }
+            ipc::Change::Font(role, id) => {
+                if let Some(shown) = self.widgets.get_mut(&key)
+                    && shown.placed.fonts.set(role, id)
+                {
+                    let mut fonts = shown.fonts.borrow_mut();
+                    *fonts = (fonts.0 + 1, shown.placed.fonts.clone());
+                }
+                widget::change(key, Change::Redraw);
+                self.report_missing_fonts();
+                self.save_layout();
+            }
             ipc::Change::Background(background) => {
                 if let Some(shown) = self.widgets.get_mut(&key) {
                     shown.placed.background = Some(background);
@@ -1094,6 +1124,49 @@ impl HostApp {
                 self.save_layout();
             }
         }
+    }
+
+    /// An edit to the fonts on the Appearance page: every widget lays its
+    /// texts out again in them, and `[fonts]` is saved.
+    fn set_fonts(&mut self, change: ipc::FontsChange) {
+        tracing::info!(target: "activity", "settings: {change:?}");
+        let draws = fonts_draw_again(&change);
+        match change {
+            ipc::FontsChange::Role(role, id) => self.user_fonts.set(role, id),
+            ipc::FontsChange::Emoji(style) => {
+                self.user_fonts.emoji = style;
+                // The emoji font is loaded with the first missing glyph and
+                // kept: another style is another set of loaded fonts.
+                *self.fonts.borrow_mut() =
+                    Fonts::new(Box::new(zenith_platform_win::fonts::family_files), style);
+            }
+            ipc::FontsChange::UseMyFontsInEverySkin(on) => {
+                self.user_fonts.use_my_fonts_in_every_skin = on;
+            }
+        }
+        if draws {
+            {
+                let mut shared = self.shared_fonts.borrow_mut();
+                *shared = (shared.0 + 1, self.user_fonts.clone());
+            }
+            let keys: Vec<WidgetKey> = self.widgets.keys().copied().collect();
+            for key in keys {
+                widget::change(key, Change::Redraw);
+            }
+            self.report_missing_fonts();
+        }
+        if self
+            .saver
+            .send
+            .try_send(Save::Fonts(self.user_fonts.clone()))
+            .is_err()
+        {
+            tracing::error!(
+                target: "error",
+                "the fonts were not saved: earlier changes are still being written"
+            );
+        }
+        self.send_settings_state();
     }
 
     /// An edit on the Appearance page: applied at once to every widget
@@ -1227,6 +1300,7 @@ impl HostApp {
                     _ => None,
                 },
                 opacity: shown.placed.opacity.unwrap_or(self.appearance.opacity),
+                fonts: shown.placed.fonts.clone(),
                 choice: shown.definition.looks.map(|looks| ipc::ChoiceInfo {
                     title: looks.title.into(),
                     options: looks
@@ -1245,7 +1319,7 @@ impl HostApp {
                 dpi: m.dpi,
             })
             .collect();
-        self.settings.send(Message::State(State {
+        self.settings.send(Message::State(Box::new(State {
             theme: self.appearance.theme,
             accent_mode: self.appearance.accent_mode,
             accent: self.appearance.accent,
@@ -1264,10 +1338,11 @@ impl HostApp {
             backdrop_area: self.appearance.backdrop_area,
             backdrop_picture: self.backdrop_picture.clone(),
             backdrop_note: self.backdrop_note.clone(),
+            fonts: self.user_fonts.clone(),
             snap: self.snap,
             monitors,
             instances,
-        }));
+        })));
     }
 
     /// Hide All while any is shown; Unlock All once all are locked
@@ -1328,6 +1403,20 @@ impl HostApp {
 /// The definition of the widget type `type_id`, if this build has it. Disk
 /// Space is made for the volumes present now, so it starts at the size it
 /// will have.
+/// Whether a change to `[fonts]` changes what a widget is drawn in. The
+/// settings window's font and the dock's labels are not on a widget.
+fn fonts_draw_again(change: &ipc::FontsChange) -> bool {
+    match change {
+        ipc::FontsChange::Role(Role::Settings | Role::DockLabels, _) => false,
+        ipc::FontsChange::Role(
+            Role::WidgetText | Role::WidgetDisplay | Role::WidgetMono,
+            FontId::Default | FontId::Bundled(_) | FontId::Skin(_) | FontId::System(_),
+        )
+        | ipc::FontsChange::Emoji(_)
+        | ipc::FontsChange::UseMyFontsInEverySkin(_) => true,
+    }
+}
+
 fn definition_of(type_id: &TypeId, settings: &Settings) -> Option<Definition> {
     let definition = widgets::built_in()
         .into_iter()
@@ -1569,6 +1658,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         fonts,
         appearance,
         global: Rc::new(Cell::new(appearance)),
+        shared_fonts: Rc::new(RefCell::new((0, loaded.fonts.clone()))),
         user_fonts: loaded.fonts,
         snap: loaded.snap,
         start_with_windows,
@@ -1877,6 +1967,10 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                             }
                         }
                     }
+                    Ok(Save::Fonts(fonts)) => match config::save_fonts(&files.config, &fonts) {
+                        Ok(()) => tracing::info!(target: "config", "saved [fonts]"),
+                        Err(e) => tracing::error!(target: "error", "the fonts were not saved: {e}"),
+                    },
                     Ok(Save::BackdropPicture(picture)) => {
                         match config::save_backdrop_picture(&files.config, &picture) {
                             Ok(()) => tracing::info!(
@@ -2000,6 +2094,34 @@ fn start_position() -> (i32, i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_font_widgets_draw_in_draws_them_again() {
+        let georgia = FontId::System("Georgia".into());
+        for role in [Role::WidgetText, Role::WidgetDisplay, Role::WidgetMono] {
+            assert!(fonts_draw_again(&ipc::FontsChange::Role(
+                role,
+                georgia.clone()
+            )));
+            assert!(fonts_draw_again(&ipc::FontsChange::Role(
+                role,
+                FontId::Default
+            )));
+        }
+        // The Settings window's font and the dock's labels are in no widget.
+        for role in [Role::Settings, Role::DockLabels] {
+            assert!(!fonts_draw_again(&ipc::FontsChange::Role(
+                role,
+                georgia.clone()
+            )));
+        }
+        assert!(fonts_draw_again(&ipc::FontsChange::Emoji(
+            zenith_core::fonts::EmojiStyle::Twemoji
+        )));
+        assert!(fonts_draw_again(&ipc::FontsChange::UseMyFontsInEverySkin(
+            true
+        )));
+    }
 
     #[test]
     fn a_clock_is_made_with_the_face_its_settings_name() {

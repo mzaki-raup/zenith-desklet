@@ -5,22 +5,26 @@
 use std::collections::BTreeMap;
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CursorIcon, FontId, Layout, Pos2, RichText, Sense, StrokeKind,
-    TextureHandle, TextureOptions, Vec2,
+    self, Align2, Color32, CursorIcon, FontId, Pos2, RichText, Sense, StrokeKind, TextureHandle,
+    TextureOptions, Vec2,
 };
 use zenith_core::config::{self, Background, OPACITY, Rgb};
+use zenith_core::fonts::Role;
 use zenith_core::ipc::{Change, InstanceInfo, Message, Snapshot, State};
 use zenith_core::layout::ZOrder;
 use zenith_core::snap::Rect;
 
 use crate::appearance::drawn_accent;
+use crate::fonts::FontPicker;
 use crate::place::{self, Edges};
 
 /// How near an edge, in screen points, a press takes that edge.
 const EDGE: f32 = 6.0;
-/// The space kept under the drawing for the selected widget's panel.
-const ROW: f32 = 196.0;
-/// The panel's label columns, the gap after each, and its dropdowns' width.
+/// The width of the selected widget's pane, right of the drawing, and the
+/// gap between the two.
+const PANE: f32 = 330.0;
+const PANE_GAP: f32 = 12.0;
+/// The pane's label column, the gap after it, and its dropdowns' width.
 const LABEL_WIDTH: f32 = 84.0;
 const LABEL_GAP: f32 = 16.0;
 const CONTROL_WIDTH: f32 = 160.0;
@@ -128,6 +132,7 @@ impl DesktopPage {
         state: Option<&State>,
         seq: u64,
         picking: bool,
+        picker: &mut FontPicker,
         asks: &mut Vec<Ask>,
     ) {
         let Some(state) = state else {
@@ -152,8 +157,14 @@ impl DesktopPage {
             self.selected = None;
         }
 
-        let size = ui.available_size() - Vec2::new(0.0, ROW);
-        let (response, painter) = ui.allocate_painter(size.max(Vec2::splat(1.0)), Sense::click());
+        // The drawing on the left, the selected widget's pane on the right.
+        let whole = ui.available_rect_before_wrap();
+        let mut drawing = whole;
+        drawing.max.x = (whole.max.x - PANE - PANE_GAP).max(whole.min.x + 1.0);
+        let mut pane = whole;
+        pane.min.x = drawing.max.x + PANE_GAP;
+        let response = ui.allocate_rect(drawing, Sense::click());
+        let painter = ui.painter_at(drawing);
         let view = View::fit(&state.monitors, response.rect);
         let visuals = ui.visuals().clone();
 
@@ -234,33 +245,39 @@ impl DesktopPage {
             self.selected = None;
         }
 
-        ui.add_space(12.0);
         let selected = self
             .selected
             .as_ref()
             .and_then(|id| state.instances.iter().find(|i| &i.id == id));
-        // One framed panel, the same size selected or not, so the page
+        // One framed pane, the same size selected or not, so the page
         // doesn't jump.
         let visuals = ui.visuals().clone();
-        egui::Frame::group(ui.style())
-            .fill(visuals.faint_bg_color)
-            .corner_radius(6.0)
-            .inner_margin(12.0)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                // The gap above, the margins and the gap below come off.
-                ui.set_min_height(ROW - 12.0 - 2.0 * 12.0 - 2.0 - 8.0);
-                match selected {
-                    Some(instance) => self.row(ui, instance, state, picking, asks),
-                    None => {
-                        ui.centered_and_justified(|ui| {
-                            ui.weak(
-                                "Select a widget to change it. Drag it to move it, or its edges to resize it.",
-                            );
-                        });
+        ui.scope_builder(egui::UiBuilder::new().max_rect(pane), |ui| {
+            egui::Frame::group(ui.style())
+                .fill(visuals.faint_bg_color)
+                .corner_radius(6.0)
+                .inner_margin(12.0)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.set_min_height(ui.available_height());
+                    match selected {
+                        Some(instance) => {
+                            egui::ScrollArea::vertical()
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    self.row(ui, instance, state, picking, picker, asks);
+                                });
+                        }
+                        None => {
+                            ui.centered_and_justified(|ui| {
+                                ui.weak(
+                                    "Select a widget to change it. Drag it to move it, or its edges to resize it.",
+                                );
+                            });
+                        }
                     }
-                }
-            });
+                });
+        });
         self.confirm_remove(ui.ctx(), state, asks);
     }
 
@@ -365,14 +382,15 @@ impl DesktopPage {
         }
     }
 
-    /// The selected widget's panel (DESIGN §9): its name and actions on
-    /// top, its settings below in two labelled columns.
+    /// The selected widget's pane (DESIGN §9): its name and actions on
+    /// top, its settings below in sections, a label and a control a row.
     fn row(
         &mut self,
         ui: &mut egui::Ui,
         instance: &InstanceInfo,
         state: &State,
         picking: bool,
+        picker: &mut FontPicker,
         asks: &mut Vec<Ask>,
     ) {
         let change = |asks: &mut Vec<Ask>, change| {
@@ -384,35 +402,30 @@ impl DesktopPage {
         let height = ui.spacing().interact_size.y;
 
         // The header: what it is, and what can be done with it.
-        ui.horizontal(|ui| {
-            ui.set_min_height(height);
-            ui.label(RichText::new(self.name(instance)).strong().size(15.0));
-            if let Some(r) = instance.rect {
-                ui.weak(format!("{} × {} px", r.width(), r.height()));
+        ui.label(RichText::new(self.name(instance)).strong().size(15.0));
+        if let Some(r) = instance.rect {
+            ui.weak(format!("{} × {} px", r.width(), r.height()));
+        }
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button("Identify")
+                .on_hover_text("Flash it on the desktop")
+                .clicked()
+            {
+                change(asks, Change::Identify);
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let remove = RichText::new("Remove").color(ui.visuals().error_fg_color);
-                if ui.button(remove).clicked() {
-                    self.removing = Some(instance.id.clone());
-                }
-                if ui.button("Duplicate").clicked() {
-                    change(asks, Change::Duplicate);
-                }
-                if ui.button("Edit Widget…").clicked() {
-                    asks.push(Ask::Edit);
-                }
-                if ui
-                    .button("Identify")
-                    .on_hover_text("Flash it on the desktop")
-                    .clicked()
-                {
-                    change(asks, Change::Identify);
-                }
-            });
+            if ui.button("Edit Widget…").clicked() {
+                asks.push(Ask::Edit);
+            }
+            if ui.button("Duplicate").clicked() {
+                change(asks, Change::Duplicate);
+            }
+            let remove = RichText::new("Remove").color(ui.visuals().error_fg_color);
+            if ui.button(remove).clicked() {
+                self.removing = Some(instance.id.clone());
+            }
         });
-        ui.add_space(4.0);
-        ui.separator();
-        ui.add_space(4.0);
 
         let grid = |salt: &str| {
             egui::Grid::new(("widget settings", salt, &instance.id))
@@ -421,10 +434,9 @@ impl DesktopPage {
                 .min_col_width(LABEL_WIDTH)
                 .min_row_height(height)
         };
-        // Where it sits and how it behaves on the left; its colours on the
-        // right.
-        ui.columns(2, |columns| {
-            grid("place").show(&mut columns[0], |ui| {
+        section(ui, "Behaviour");
+        {
+            grid("place").show(ui, |ui| {
                 ui.weak("Behaviour");
                 ui.horizontal(|ui| {
                     let mut locked = instance.locked;
@@ -494,9 +506,13 @@ impl DesktopPage {
                     ui.end_row();
                 }
             });
-            grid("look").show(&mut columns[1], |ui| {
+            if let Some(note) = &instance.background_note {
+                ui.colored_label(ui.visuals().warn_fg_color, note);
+            }
+            section(ui, "Colours");
+            grid("look").show(ui, |ui| {
                 ui.weak("Background");
-                ui.horizontal(|ui| {
+                {
                     let mut background = instance.background;
                     egui::ComboBox::from_id_salt(("background", &instance.id))
                         .width(CONTROL_WIDTH)
@@ -513,7 +529,11 @@ impl DesktopPage {
                     if background != instance.background {
                         change(asks, Change::Background(background));
                     }
-                    if instance.background == Background::Image {
+                }
+                ui.end_row();
+                if instance.background == Background::Image {
+                    ui.weak("Picture");
+                    ui.horizontal(|ui| {
                         let button = ui
                             .add_enabled(!picking, egui::Button::new("Choose Picture…"))
                             .on_hover_text(
@@ -532,9 +552,9 @@ impl DesktopPage {
                         if let Some(name) = chosen {
                             ui.add(egui::Label::new(RichText::new(name).weak()).truncate());
                         }
-                    }
-                });
-                ui.end_row();
+                    });
+                    ui.end_row();
+                }
 
                 ui.weak("Accent");
                 ui.horizontal(|ui| {
@@ -623,10 +643,30 @@ impl DesktopPage {
                 });
                 ui.end_row();
             });
-        });
-        if let Some(note) = &instance.background_note {
-            ui.colored_label(ui.visuals().warn_fg_color, note);
         }
+        // Its own font for each role a widget draws in; Default follows
+        // the Appearance page's.
+        section(ui, "Fonts");
+        grid("fonts").show(ui, |ui| {
+            for (role, title) in [
+                (Role::WidgetText, "Text"),
+                (Role::WidgetDisplay, "Display"),
+                (Role::WidgetMono, "Mono"),
+            ] {
+                ui.weak(title);
+                let current = instance.fonts.for_role(role).cloned().unwrap_or_default();
+                if let Some(font) = picker.button(
+                    ui,
+                    (role.as_str(), &instance.id),
+                    &current,
+                    "the app's font",
+                    CONTROL_WIDTH,
+                ) {
+                    change(asks, Change::Font(role, font));
+                }
+                ui.end_row();
+            }
+        });
     }
 
     /// Asks before Remove; No is the default, as in the widget's menu.
@@ -705,6 +745,13 @@ fn drawn_text(state: &State, instance: &InstanceInfo) -> (Rgb, Rgb) {
     )
 }
 
+/// A section's title in the selected widget's pane.
+fn section(ui: &mut egui::Ui, title: &str) {
+    ui.add_space(10.0);
+    ui.label(RichText::new(title).strong());
+    ui.separator();
+}
+
 fn z_order_title(z: ZOrder) -> &'static str {
     match z {
         ZOrder::OnDesktop => "On Desktop",
@@ -765,7 +812,8 @@ impl View {
         let (w, h) = ((right - left).max(1) as f32, (bottom - top).max(1) as f32);
         let room = into.shrink(12.0);
         let scale = (room.width() / w).min(room.height() / h).max(0.01);
-        let at = room.center() - Vec2::new(w, h) * scale / 2.0;
+        // Centred across, and at the top, level with the pane beside it.
+        let at = egui::pos2(room.center().x - w * scale / 2.0, into.top());
         Self {
             origin: (left, top),
             scale,
