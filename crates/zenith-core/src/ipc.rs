@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
-use crate::config::{AccentMode, AppTheme, Background, Harmony, OPACITY, Rgb, SecondaryMode};
+use crate::config::{
+    AccentMode, AppTheme, Backdrop, Background, Harmony, OPACITY, Rgb, SecondaryMode,
+};
 use crate::layout::ZOrder;
 use crate::snap::{Rect, SnapSettings};
 
@@ -64,6 +66,10 @@ pub enum Message {
     /// One edit on the Appearance page, for every widget that doesn't set
     /// its own.
     SetAppearance(AppearanceChange),
+    /// Copy the picture at `path` (the user chose it in Windows' Open
+    /// dialog) into `wallpapers/` as the backdrop acrylic and Mica blur,
+    /// replacing the one before, and use it.
+    ImportBackdrop { path: String },
     /// The host's answer to `Hello`: its version. A different version from
     /// the window's means one side was updated.
     Welcome { version: String },
@@ -113,6 +119,8 @@ pub enum AppearanceChange {
     /// Percent, within [`OPACITY`].
     Opacity(u8),
     Theme(AppTheme),
+    /// What acrylic and Mica blur.
+    Backdrop(Backdrop),
 }
 
 /// The host's settings as the window shows them.
@@ -131,6 +139,11 @@ pub struct State {
     /// The background and opacity of widgets that don't set their own.
     pub background: Background,
     pub opacity: u8,
+    /// What acrylic and Mica blur, the picture in `wallpapers/` (relative to
+    /// the data folder) and why it can't be used, if it can't.
+    pub backdrop: Backdrop,
+    pub backdrop_picture: Option<String>,
+    pub backdrop_note: Option<String>,
     /// `[snap]`, so a drag on the Desktop page lands where one on the
     /// desktop would.
     pub snap: SnapSettings,
@@ -368,10 +381,15 @@ fn encode(message: &Message) -> String {
                 AppearanceChange::Background(b) => ("background", Value::from(b.as_str())),
                 AppearanceChange::Opacity(n) => ("opacity", Value::from(i64::from(*n))),
                 AppearanceChange::Theme(t) => ("theme", Value::from(t.as_str())),
+                AppearanceChange::Backdrop(b) => ("backdrop", Value::from(b.as_str())),
             };
             doc["set"] = value(name);
             doc["to"] = value(to);
             "set-appearance"
+        }
+        Message::ImportBackdrop { path } => {
+            doc["path"] = value(path.as_str());
+            "import-backdrop"
         }
         Message::State(state) => {
             doc["theme"] = value(state.theme.as_str());
@@ -385,6 +403,13 @@ fn encode(message: &Message) -> String {
             }
             doc["background"] = value(state.background.as_str());
             doc["opacity"] = value(i64::from(state.opacity));
+            doc["backdrop"] = value(state.backdrop.as_str());
+            if let Some(picture) = &state.backdrop_picture {
+                doc["backdrop_picture"] = value(picture.as_str());
+            }
+            if let Some(note) = &state.backdrop_note {
+                doc["backdrop_note"] = value(note.as_str());
+            }
             let snap = &state.snap;
             let mut table = Table::new();
             table["grid"] = value(snap.grid);
@@ -712,6 +737,9 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 "theme" => {
                     AppearanceChange::Theme(AppTheme::parse(text()?).ok_or_else(|| missing("to"))?)
                 }
+                "backdrop" => AppearanceChange::Backdrop(
+                    Backdrop::parse(text()?).ok_or_else(|| missing("to"))?,
+                ),
                 other => return Err(IpcError::Bad(format!("unknown appearance `{other}`"))),
             })
         }
@@ -796,11 +824,18 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 background: Background::parse(&string(root, "background")?)
                     .ok_or_else(|| missing("background"))?,
                 opacity: opacity(root.get("opacity")).ok_or_else(|| missing("opacity"))?,
+                backdrop: Backdrop::parse(&string(root, "backdrop")?)
+                    .ok_or_else(|| missing("backdrop"))?,
+                backdrop_picture: text_of(root, "backdrop_picture"),
+                backdrop_note: text_of(root, "backdrop_note"),
                 snap: snap_of(root)?,
                 monitors,
                 instances,
             })
         }
+        "import-backdrop" => Message::ImportBackdrop {
+            path: string(root, "path")?,
+        },
         "refused" => Message::Refused {
             reason: string(root, "reason")?,
         },
@@ -901,6 +936,10 @@ pub fn samples() -> Vec<Message> {
         Message::SetAppearance(AppearanceChange::Background(Background::Acrylic)),
         Message::SetAppearance(AppearanceChange::Opacity(10)),
         Message::SetAppearance(AppearanceChange::Theme(AppTheme::Light)),
+        Message::SetAppearance(AppearanceChange::Backdrop(Backdrop::Picture)),
+        Message::ImportBackdrop {
+            path: r"D:\Pictures\dunes 砂丘.jpg".into(),
+        },
         Message::State(State {
             theme: AppTheme::Light,
             accent_mode: AccentMode::Windows,
@@ -911,6 +950,9 @@ pub fn samples() -> Vec<Message> {
             secondary: Rgb(0x2E, 0xF2, 0xA0),
             background: Background::Mica,
             opacity: 80,
+            backdrop: Backdrop::Picture,
+            backdrop_picture: Some("wallpapers/dunes.jpg".into()),
+            backdrop_note: Some("The picture could not be read".into()),
             snap: SnapSettings {
                 grid: false,
                 grid_size: 16,
@@ -992,6 +1034,9 @@ pub fn samples() -> Vec<Message> {
             secondary: Rgb(0xB4, 0x4C, 0xFF),
             background: Background::Solid,
             opacity: 100,
+            backdrop: Backdrop::Windows,
+            backdrop_picture: None,
+            backdrop_note: None,
             snap: SnapSettings::default(),
             monitors: Vec::new(),
             instances: Vec::new(),
@@ -1109,6 +1154,8 @@ mod tests {
             "kind = \"set-appearance\"\nset = \"secondary\"\nto = \"violet\"",
             "kind = \"set-appearance\"\nset = \"harmony\"\nto = \"tetradic\"",
             "kind = \"set-appearance\"\nset = \"secondary-mode\"\nto = \"palette\"",
+            "kind = \"set-appearance\"\nset = \"backdrop\"\nto = \"slideshow\"",
+            "kind = \"import-backdrop\"",
             "kind = \"change\"\nid = \"a\"\nchange = \"secondary\"\nto = \"#12\"",
         ] {
             assert!(

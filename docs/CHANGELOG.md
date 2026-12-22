@@ -10,6 +10,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: a backdrop of your own — acrylic and Mica can blur a picture you choose instead of Windows' wallpaper; it is copied into the data folder's `wallpapers/`, and Windows' wallpaper is left alone (FEAT-0038)
+- Changed: acrylic and Mica keep the colours behind them when they darken a light wallpaper, instead of turning it navy, and tint your own backdrop picture more lightly so it can be recognised (FEAT-0038)
+- Fixed: a long backdrop picture name on the Appearance page ran under the scroll bar; the page now uses the window's full width (FEAT-0038)
 - Fixed: a widget's Own Colour accent started from a dull teal; it now starts from the accent the widget is drawn in (FEAT-0033)
 - Fixed: the Settings window showed eframe's icon in its title bar and on the taskbar; it now shows Zenith Desklet's (FEAT-0030)
 - Fixed: holding the mouse still on the colour wheel sent the same colour to Zenith again on every frame (FEAT-0033)

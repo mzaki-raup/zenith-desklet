@@ -2,8 +2,12 @@
 //! there (ADR-021, docs/specs/settings-app.md §4.3): the monitor's own
 //! picture from `IDesktopWallpaper`, placed by its style
 //! (`zenith_core::wallpaper`), with only the part under the rectangle
-//! decoded through WIC. It blocks: call it from a worker thread, never the
-//! UI thread.
+//! decoded through WIC. The user's own backdrop picture (FEAT-0038) goes the
+//! same way, filling each monitor. It blocks: call it from a worker thread,
+//! never the UI thread.
+
+use std::os::windows::ffi::OsStrExt;
+use std::path::Path;
 
 use windows::Win32::Foundation::{GENERIC_READ, RECT};
 use windows::Win32::Graphics::Imaging::{
@@ -22,7 +26,7 @@ use windows::core::{Interface, PCWSTR, PWSTR};
 use zenith_core::snap::Rect;
 use zenith_core::wallpaper::{self, Style};
 
-use crate::image::{Com, MAX_PIXELS};
+use crate::image::{Com, MAX_FILE_BYTES, MAX_PIXELS};
 use crate::widget::PxRect;
 
 /// The wallpaper under a rectangle: opaque premultiplied RGBA, four bytes
@@ -42,12 +46,18 @@ pub enum WallpaperError {
     NoMonitor,
     #[error("the wallpaper picture is too large to tile ({width} x {height})")]
     TooLarge { width: u32, height: u32 },
+    #[error("the picture could not be read: {0}")]
+    Read(#[from] std::io::Error),
+    #[error("the picture is {bytes} bytes; the limit is 20 MB")]
+    FileTooLarge { bytes: u64 },
     #[error("Windows could not give or decode the wallpaper: {0}")]
     Windows(#[from] windows::core::Error),
 }
 
-/// The wallpaper behind `rect` (physical pixels on the desktop).
-pub fn behind(rect: PxRect) -> Result<Crop, WallpaperError> {
+/// The wallpaper behind `rect` (physical pixels on the desktop): Windows'
+/// own, or `picture` filling the monitor `rect` is mostly on, which leaves
+/// Windows' wallpaper alone.
+pub fn behind(rect: PxRect, picture: Option<&Path>) -> Result<Crop, WallpaperError> {
     let crop = Rect {
         left: rect.left,
         top: rect.top,
@@ -67,10 +77,34 @@ pub fn behind(rect: PxRect) -> Result<Crop, WallpaperError> {
     unsafe {
         let desktop: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)?;
         let (id, monitor, around) = monitor_under(&desktop, crop)?;
+        let (w, h) = (crop.width() as u32, crop.height() as u32);
+        if let Some(picture) = picture {
+            // Checked when it was copied in; checked again, as the file is
+            // the user's to replace.
+            let bytes = std::fs::metadata(picture)?.len();
+            if bytes > MAX_FILE_BYTES {
+                return Err(WallpaperError::FileTooLarge { bytes });
+            }
+            let path: Vec<u16> = picture.as_os_str().encode_wide().chain(Some(0)).collect();
+            let mut rgba = Vec::with_capacity(w as usize * h as usize * 4);
+            for _ in 0..w * h {
+                rgba.extend_from_slice(&[0, 0, 0, 255]);
+            }
+            draw(&path, Style::Fill, monitor, crop, w, &mut rgba)?;
+            // Over black: a premultiplied pixel keeps its colour and turns
+            // opaque, so a picture's transparent parts leave no hole.
+            for pixel in rgba.as_chunks_mut::<4>().0 {
+                pixel[3] = 255;
+            }
+            return Ok(Crop {
+                width: w,
+                height: h,
+                rgba,
+            });
+        }
         let position = desktop.GetPosition()?;
         let colour = desktop.GetBackgroundColor()?.0;
         let path = desktop.GetWallpaper(PCWSTR(id.as_ptr()));
-        let (w, h) = (crop.width() as u32, crop.height() as u32);
         // The background colour first: what no piece of the picture covers.
         let fill = [colour & 0xFF, (colour >> 8) & 0xFF, (colour >> 16) & 0xFF].map(|c| c as u8);
         let mut rgba = Vec::with_capacity(w as usize * h as usize * 4);
@@ -103,9 +137,33 @@ pub fn behind(rect: PxRect) -> Result<Crop, WallpaperError> {
         } else {
             monitor
         };
+        let path: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+        draw(&path, style, area, crop, w, &mut rgba)?;
+        Ok(Crop {
+            width: w,
+            height: h,
+            rgba,
+        })
+    }
+}
+
+/// Draws the picture at `path` (NUL-terminated), placed on `area` by
+/// `style`, into `rgba`: the crop `crop`, `width` pixels a row.
+///
+/// # Safety
+/// COM must be initialised on this thread.
+unsafe fn draw(
+    path: &[u16],
+    style: Style,
+    area: Rect,
+    crop: Rect,
+    w: u32,
+    rgba: &mut [u8],
+) -> Result<(), WallpaperError> {
+    // SAFETY: as the caller promises; `path` ends with a NUL.
+    unsafe {
         let factory: IWICImagingFactory =
             CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-        let path: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
         let decoder = factory.CreateDecoderFromFilename(
             PCWSTR(path.as_ptr()),
             None,
@@ -117,17 +175,13 @@ pub fn behind(rect: PxRect) -> Result<Crop, WallpaperError> {
         frame.GetSize(&mut iw, &mut ih)?;
         let pieces = wallpaper::pieces(style, (iw, ih), area, crop);
         if style == Style::Tile {
-            tile(&factory, &frame.cast()?, (iw, ih), &pieces, w, &mut rgba)?;
+            tile(&factory, &frame.cast()?, (iw, ih), &pieces, w, rgba)?;
         } else {
             for piece in &pieces {
-                draw_piece(&factory, &frame.cast()?, (iw, ih), piece, w, &mut rgba)?;
+                draw_piece(&factory, &frame.cast()?, (iw, ih), piece, w, rgba)?;
             }
         }
-        Ok(Crop {
-            width: w,
-            height: h,
-            rgba,
-        })
+        Ok(())
     }
 }
 
@@ -365,23 +419,31 @@ mod tests {
             right: 130,
             bottom: 70,
         };
-        match behind(r) {
-            Ok(crop) => {
-                assert_eq!((crop.width, crop.height), (120, 60));
-                assert_eq!(crop.rgba.len(), 120 * 60 * 4);
-                assert!(crop.rgba.chunks(4).all(|p| p[3] == 255));
+        // Windows' own wallpaper, then a picture of the user's in its place.
+        let picture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/icon/png/zenithdesklet-64.png");
+        for chosen in [None, Some(picture.as_path())] {
+            match behind(r, chosen) {
+                Ok(crop) => {
+                    assert_eq!((crop.width, crop.height), (120, 60));
+                    assert_eq!(crop.rgba.len(), 120 * 60 * 4);
+                    assert!(crop.rgba.chunks(4).all(|p| p[3] == 255));
+                }
+                // A session with no desktop (a service) has no monitor to
+                // place it on; that is an error, never a panic.
+                Err(e) => eprintln!("no wallpaper here: {e}"),
             }
-            // A session with no desktop (a service) has no wallpaper to read;
-            // that is an error, never a panic.
-            Err(e) => eprintln!("no wallpaper here: {e}"),
         }
         assert!(matches!(
-            behind(PxRect {
-                left: 5,
-                top: 5,
-                right: 5,
-                bottom: 9
-            }),
+            behind(
+                PxRect {
+                    left: 5,
+                    top: 5,
+                    right: 5,
+                    bottom: 9
+                },
+                None
+            ),
             Err(WallpaperError::Empty)
         ));
     }

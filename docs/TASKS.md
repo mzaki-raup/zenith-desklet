@@ -821,19 +821,36 @@ Branch for every item: `feat/m2-settings-app`.
 - **Notes:** Exit criterion 7. The view tails the files (owner, 2026-12-20).
 
 ### FEAT-0038 · Your own backdrop picture for Acrylic and Mica
-- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.4; docs/DESIGN.md §5.1, §8.2 · **Milestone:** M2
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.4; docs/DESIGN.md §5.1, §8.2 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Depends on:** FEAT-0032, FEAT-0033
 - **Source:** owner, 2026-12-21
-- [ ] Appearance page: **Backdrop** — Windows' Wallpaper or My Picture, with Choose Picture… (Windows' Open dialog) and the chosen picture's name
-- [ ] The picture checked by magic bytes, size and pixel limits, decoded off the UI thread, and copied into `ZenithDeskletData/wallpapers/`, replacing the one before; a bad file says why and changes nothing
-- [ ] `[appearance] backdrop = "windows" | "picture"` and `backdrop_picture`, a path relative to the data folder
+- [x] Appearance page: **Backdrop** — Windows' Wallpaper or My Picture, with Choose Picture… (Windows' Open dialog) and the chosen picture's name
+- [x] The picture checked by magic bytes, size and pixel limits, decoded off the UI thread, and copied into `ZenithDeskletData/wallpapers/`, replacing the one before; a bad file says why and changes nothing
+- [x] `[appearance] backdrop = "windows" | "picture"` and `backdrop_picture`, a path relative to the data folder
 - [ ] Acrylic and Mica blur the part of the picture behind each widget, the picture filling each monitor; remade when the choice or the picture changes; Windows' wallpaper changes are ignored while My Picture is on
-- [ ] Test: the copy lands in `wallpapers/` and replaces the last one; a mislabelled or oversized file is refused; the crop geometry for a picture filling two monitors; the keys round-trip through `config.toml`
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Test: the copy lands in `wallpapers/` and replaces the last one; a mislabelled or oversized file is refused; the crop geometry for a picture filling two monitors; the keys round-trip through `config.toml`
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — choose a picture, see every Acrylic and Mica widget take it; switch back to Windows' wallpaper; restart and see the choice kept; move the data folder and see it still found
 - [ ] Docs: DESIGN §5.1, §8.2, §8.3 · spec · CHANGELOG · CHECKLIST · GOTCHAS
 - **Notes:** Owner's choices, 2026-12-21: behind Zenith's panels only — Windows' own wallpaper is never changed (portable rules); one picture at a time, copied in; planned here in M2, and M3's "all settings" export (ROADMAP M3, `.zdpack`) carries `wallpapers/` with it.
+  - Built 2026-12-21: `ImportBackdrop` and `SetAppearance` `backdrop`; the host copies the picture on a `backdrop-import` thread (`backdrop::import`: 20 MB before reading, magic bytes and pixels by decoding, written as `.importing` then renamed, the old one removed) and answers through `State` (`backdrop`, `backdrop_picture`, `backdrop_note`); `wallpaper::behind(rect, Some(picture))` crops it with Fill on the monitor under the widget, over black. Tests: `a_picture_lands_in_wallpapers_and_replaces_the_last_one`, `a_mislabelled_or_oversized_file_is_refused_and_changes_nothing`, the config round trip and `a_backdrop_picture_outside_wallpapers_is_ignored_with_a_warning`; the geometry is `fill_covers_the_monitor_and_cuts_the_overflow_evenly` (the left monitor). The crop test found a transparent PNG left holes (GOTCHAS). Gate: 354 tests passed. Not yet seen in the app.
+  - Owner's check, 2026-12-22: Choose Picture… copied `Neon Space.png` (1920×986) into `tmp-data/wallpapers/`, wrote `backdrop = "picture"` and `backdrop_picture = "wallpapers/Neon Space.png"`, no error logged. With Background Acrylic the owner saw no change: that picture is nearly black and the acrylic tint darkens it, so it looks like Windows' wallpaper. Checked with a vivid gradient set in `config.toml` and a restart: the calendar's panel turned an olive blur of it, so the choice survives a restart and acrylic blurs the picture. The bad-file refusal is checked by the tests only. Not yet checked in the app: switching back to Windows' Wallpaper, Windows' wallpaper changes being ignored, Mica, and moving the data folder. The page's scroll area shrank to its widest row, so the picture's name ran under the scroll bar; it now takes the panel's full width (owner, 2026-12-22).
+  - The owner still couldn't recognise the picture: the brightness ceiling was reached by growing the navy tint up to 95 %, so every light backdrop became the same grey-blue, and Acrylic's 62 % tint left little of a dark one. Owner's choice, 2026-12-22: colours kept and a lighter tint over the user's own picture — the ceiling is now reached by scaling brightness (`dim`), and the base tint over the own picture is 35 % acrylic, 25 % Mica (ADR-021 amended, GOTCHAS). Tests first, failing on the old code: `a_bright_backdrop_is_darkened_but_keeps_its_colour`, `the_users_own_picture_shows_through_more_than_windows_wallpaper`. Gate: 356 tests passed. App, release build, Acrylic over Neon Space: the clock, calendar, volume and system-monitor panels show its blurred cyan rings, unlike the purple Windows wallpaper around them, and the text stays readable (screenshots taken).
+
+### FEAT-0039 · Main and label text colours, app-wide and per widget
+- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.4; docs/DESIGN.md §4.4, §8.3 · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- **Depends on:** FEAT-0033, FEAT-0038
+- **Source:** owner, 2026-12-22
+- [ ] Appearance page: **Text** — Main Text (Theme or Custom) and Label Text (Auto, Theme or Custom); Auto is the main text colour dimmed
+- [ ] Desktop panel: the same two for one widget, over the app-wide ones, like accent and secondary
+- [ ] `[appearance] text_mode`/`text`, `label_mode`/`label` in `config.toml`; per-instance `text` and `label` in `layout.toml`; drawn through the existing `text` and `text_dim` tokens, so no widget changes its own colours
+- [ ] Test: the keys round-trip; a bad colour warns and falls back; the per-widget colour beats the app-wide one; Auto follows the main text colour
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — set both colours app-wide and on one widget; see main text (values, day numbers) and label text (units, captions, weekday names, the date under the clock) change on the desktop and in the preview; restart and see them kept
+- [ ] Docs: DESIGN §4.4, §8.3 · spec · CHANGELOG · CHECKLIST
+- **Notes:** Owner's choices, 2026-12-22: main text Theme or Custom; label text Auto, Theme or Custom; set app-wide and per widget. Text drawn in the accent, secondary, warn or crit colour (the clock's time, the calendar title and today, Down/Up, the volume state) keeps those colours. Waits for FEAT-0038's app check (owner, 2026-12-22).
 
 ## Backlog
 

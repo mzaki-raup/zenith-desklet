@@ -612,6 +612,13 @@ white text on it, so the tint also grows until the panel's average luma is at
 most 48 (acrylic) or 60 (Mica) of 255 — the job of the luminosity layer in
 Windows' own acrylic. Over a dark wallpaper the base tints hold.
 
+Amended 2026-12-22 (FEAT-0038, owner): growing the tint pulled every light
+wallpaper toward the navy panel colour, so every panel looked alike and the
+user's own backdrop picture couldn't be recognised. The ceiling is now kept by
+scaling the tinted pixels' brightness, which keeps their colour, and over the
+user's own picture the base tint is 35 % (acrylic) and 25 % (Mica). The
+ceilings — and so the readability of light text — are unchanged.
+
 ## ADR-022 · "On desktop" is a top-level window owned by `Progman`, kept at the bottom
 
 **Status:** Proposed · **Milestone:** M0 · **Date:** 2026-12-15

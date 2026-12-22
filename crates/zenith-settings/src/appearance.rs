@@ -1,12 +1,12 @@
 //! The Appearance page (docs/specs/settings-app.md §4.4): the accent, fixed
 //! or Windows', the secondary colour, worked out from the accent or picked,
 //! the background and opacity of every widget that doesn't set
-//! its own, and the app theme. Each change goes to Zenith at once, which
+//! its own, what acrylic and Mica blur, and the app theme. Each change goes to Zenith at once, which
 //! applies it on the desktop and saves it.
 
 use eframe::egui::{self, Color32, RichText, Vec2};
 use zenith_core::config::{
-    self, AccentMode, AppTheme, Background, Harmony, OPACITY, Rgb, SecondaryMode,
+    self, AccentMode, AppTheme, Backdrop, Background, Harmony, OPACITY, Rgb, SecondaryMode,
 };
 use zenith_core::ipc::{AppearanceChange, State};
 
@@ -14,124 +14,174 @@ use crate::color;
 use crate::desktop::background_title;
 
 /// Draws the page from `state`; what the user changed goes in `asks`.
-pub fn ui(ui: &mut egui::Ui, state: &State, asks: &mut Vec<AppearanceChange>) {
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        section(ui, "Accent");
-        let mut mode = state.accent_mode;
-        ui.horizontal(|ui| {
-            ui.set_min_height(ui.spacing().interact_size.y);
-            ui.radio_value(&mut mode, AccentMode::Fixed, "Fixed");
-            ui.radio_value(&mut mode, AccentMode::Windows, "Follow Windows");
-            if mode == AccentMode::Windows {
-                match state.windows_accent {
-                    Some(Rgb(r, g, b)) => {
-                        let (rect, _) = ui.allocate_exact_size(
-                            Vec2::new(28.0, ui.spacing().interact_size.y - 4.0),
-                            egui::Sense::hover(),
-                        );
-                        ui.painter()
-                            .rect_filled(rect, 3.0, Color32::from_rgb(r, g, b));
-                    }
-                    None => {
-                        ui.weak("Windows gives no accent colour; the fixed one is used");
-                    }
-                }
-            }
-        });
-        if mode != state.accent_mode {
-            asks.push(AppearanceChange::AccentMode(mode));
-        }
-        // The fixed colour is kept, and chosen here, whichever mode is on.
-        ui.add_enabled_ui(state.accent_mode == AccentMode::Fixed, |ui| {
-            if let Some(rgb) = color::picker(ui, ui.scope_id().with("accent"), state.accent) {
-                asks.push(AppearanceChange::Accent(rgb));
-            }
-        });
-
-        section(ui, "Secondary");
-        ui.weak("The second colour of charts and figures, beside the accent.");
-        let height = ui.spacing().interact_size.y;
-        let mut mode = state.secondary_mode;
-        let auto = config::secondary(
-            SecondaryMode::Auto,
-            state.harmony,
-            state.secondary,
-            drawn_accent(state),
-        );
-        ui.horizontal(|ui| {
-            ui.set_min_height(height);
-            ui.radio_value(&mut mode, SecondaryMode::Auto, "Auto");
-            ui.add_enabled_ui(state.secondary_mode == SecondaryMode::Auto, |ui| {
-                let mut harmony = state.harmony;
-                egui::ComboBox::from_id_salt("harmony")
-                    .width(170.0)
-                    .selected_text(harmony_title(harmony))
-                    .show_ui(ui, |ui| {
-                        for option in Harmony::ALL {
-                            ui.selectable_value(&mut harmony, option, harmony_title(option))
-                                .on_hover_text(harmony_hint(option));
+/// `picking`: the Open dialog is up. True when the user asked to choose a
+/// backdrop picture.
+pub fn ui(
+    ui: &mut egui::Ui,
+    state: &State,
+    picking: bool,
+    asks: &mut Vec<AppearanceChange>,
+) -> bool {
+    let mut pick = false;
+    // The full width of the panel, not the widest row's: the picture's name
+    // truncates at the window's edge instead of under the scroll bar.
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            section(ui, "Accent");
+            let mut mode = state.accent_mode;
+            ui.horizontal(|ui| {
+                ui.set_min_height(ui.spacing().interact_size.y);
+                ui.radio_value(&mut mode, AccentMode::Fixed, "Fixed");
+                ui.radio_value(&mut mode, AccentMode::Windows, "Follow Windows");
+                if mode == AccentMode::Windows {
+                    match state.windows_accent {
+                        Some(Rgb(r, g, b)) => {
+                            let (rect, _) = ui.allocate_exact_size(
+                                Vec2::new(28.0, ui.spacing().interact_size.y - 4.0),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter()
+                                .rect_filled(rect, 3.0, Color32::from_rgb(r, g, b));
                         }
-                    });
-                if harmony != state.harmony {
-                    asks.push(AppearanceChange::Harmony(harmony));
-                }
-                swatch(ui, auto).on_hover_text(auto.hex());
-            });
-        });
-        ui.horizontal(|ui| {
-            ui.set_min_height(height);
-            ui.radio_value(&mut mode, SecondaryMode::Custom, "Custom");
-            ui.add_enabled_ui(state.secondary_mode == SecondaryMode::Custom, |ui| {
-                if let Some(rgb) = color::button(ui, "secondary", state.secondary) {
-                    asks.push(AppearanceChange::Secondary(rgb));
+                        None => {
+                            ui.weak("Windows gives no accent colour; the fixed one is used");
+                        }
+                    }
                 }
             });
-        });
-        if mode != state.secondary_mode {
-            asks.push(AppearanceChange::SecondaryMode(mode));
-        }
+            if mode != state.accent_mode {
+                asks.push(AppearanceChange::AccentMode(mode));
+            }
+            // The fixed colour is kept, and chosen here, whichever mode is on.
+            ui.add_enabled_ui(state.accent_mode == AccentMode::Fixed, |ui| {
+                if let Some(rgb) = color::picker(ui, ui.scope_id().with("accent"), state.accent) {
+                    asks.push(AppearanceChange::Accent(rgb));
+                }
+            });
 
-        section(ui, "Widgets");
-        ui.weak("For every widget that doesn't set its own on the Desktop page.");
-        ui.horizontal(|ui| {
-            ui.set_min_height(ui.spacing().interact_size.y);
-            ui.label("Background");
-            let mut background = state.background;
-            egui::ComboBox::from_id_salt("default background")
-                .selected_text(background_title(background))
-                .show_ui(ui, |ui| {
-                    for option in Background::ALL {
-                        ui.selectable_value(&mut background, option, background_title(option));
+            section(ui, "Secondary");
+            ui.weak("The second colour of charts and figures, beside the accent.");
+            let height = ui.spacing().interact_size.y;
+            let mut mode = state.secondary_mode;
+            let auto = config::secondary(
+                SecondaryMode::Auto,
+                state.harmony,
+                state.secondary,
+                drawn_accent(state),
+            );
+            ui.horizontal(|ui| {
+                ui.set_min_height(height);
+                ui.radio_value(&mut mode, SecondaryMode::Auto, "Auto");
+                ui.add_enabled_ui(state.secondary_mode == SecondaryMode::Auto, |ui| {
+                    let mut harmony = state.harmony;
+                    egui::ComboBox::from_id_salt("harmony")
+                        .width(170.0)
+                        .selected_text(harmony_title(harmony))
+                        .show_ui(ui, |ui| {
+                            for option in Harmony::ALL {
+                                ui.selectable_value(&mut harmony, option, harmony_title(option))
+                                    .on_hover_text(harmony_hint(option));
+                            }
+                        });
+                    if harmony != state.harmony {
+                        asks.push(AppearanceChange::Harmony(harmony));
+                    }
+                    swatch(ui, auto).on_hover_text(auto.hex());
+                });
+            });
+            ui.horizontal(|ui| {
+                ui.set_min_height(height);
+                ui.radio_value(&mut mode, SecondaryMode::Custom, "Custom");
+                ui.add_enabled_ui(state.secondary_mode == SecondaryMode::Custom, |ui| {
+                    if let Some(rgb) = color::button(ui, "secondary", state.secondary) {
+                        asks.push(AppearanceChange::Secondary(rgb));
                     }
                 });
-            if background != state.background {
-                asks.push(AppearanceChange::Background(background));
+            });
+            if mode != state.secondary_mode {
+                asks.push(AppearanceChange::SecondaryMode(mode));
             }
-            ui.separator();
-            ui.label("Opacity");
-            let mut opacity = state.opacity;
-            let slider = ui.add(egui::Slider::new(&mut opacity, OPACITY).suffix(" %"));
-            if slider.changed() && opacity != state.opacity {
-                asks.push(AppearanceChange::Opacity(opacity));
+
+            section(ui, "Widgets");
+            ui.weak("For every widget that doesn't set its own on the Desktop page.");
+            ui.horizontal(|ui| {
+                ui.set_min_height(ui.spacing().interact_size.y);
+                ui.label("Background");
+                let mut background = state.background;
+                egui::ComboBox::from_id_salt("default background")
+                    .selected_text(background_title(background))
+                    .show_ui(ui, |ui| {
+                        for option in Background::ALL {
+                            ui.selectable_value(&mut background, option, background_title(option));
+                        }
+                    });
+                if background != state.background {
+                    asks.push(AppearanceChange::Background(background));
+                }
+                ui.separator();
+                ui.label("Opacity");
+                let mut opacity = state.opacity;
+                let slider = ui.add(egui::Slider::new(&mut opacity, OPACITY).suffix(" %"));
+                if slider.changed() && opacity != state.opacity {
+                    asks.push(AppearanceChange::Opacity(opacity));
+                }
+            });
+
+            section(ui, "Backdrop");
+            ui.weak("What acrylic and Mica blur. Windows' own wallpaper is never changed.");
+            let mut backdrop = state.backdrop;
+            ui.horizontal(|ui| {
+                ui.set_min_height(ui.spacing().interact_size.y);
+                ui.radio_value(&mut backdrop, Backdrop::Windows, "Windows' Wallpaper");
+                ui.radio_value(&mut backdrop, Backdrop::Picture, "My Picture");
+                ui.separator();
+                if ui
+                    .add_enabled(!picking, egui::Button::new("Choose Picture…"))
+                    .clicked()
+                {
+                    pick = true;
+                }
+                match state.backdrop_picture.as_deref() {
+                    Some(picture) => {
+                        let name = picture.rsplit(['/', '\\']).next().unwrap_or(picture);
+                        ui.add(egui::Label::new(RichText::new(name).weak()).truncate());
+                    }
+                    None => {
+                        ui.weak("No picture yet");
+                    }
+                }
+            });
+            if let Some(note) = &state.backdrop_note {
+                ui.colored_label(ui.visuals().error_fg_color, note);
             }
-        });
+            if backdrop != state.backdrop {
+                // My Picture with no picture yet asks for one first; Zenith
+                // turns it on once the picture is in.
+                if backdrop == Backdrop::Picture && state.backdrop_picture.is_none() {
+                    pick = !picking;
+                } else {
+                    asks.push(AppearanceChange::Backdrop(backdrop));
+                }
+            }
 
-        section(ui, "App Theme");
-        let mut theme = state.theme;
-        ui.horizontal(|ui| {
-            ui.set_min_height(ui.spacing().interact_size.y);
-            ui.radio_value(&mut theme, AppTheme::Dark, "Dark");
-            ui.radio_value(&mut theme, AppTheme::Light, "Light");
-            ui.radio_value(&mut theme, AppTheme::System, "System");
-        });
-        ui.weak("Zenith's menus and this window; widgets keep their skin's colours.");
-        if theme != state.theme {
-            asks.push(AppearanceChange::Theme(theme));
-        }
+            section(ui, "App Theme");
+            let mut theme = state.theme;
+            ui.horizontal(|ui| {
+                ui.set_min_height(ui.spacing().interact_size.y);
+                ui.radio_value(&mut theme, AppTheme::Dark, "Dark");
+                ui.radio_value(&mut theme, AppTheme::Light, "Light");
+                ui.radio_value(&mut theme, AppTheme::System, "System");
+            });
+            ui.weak("Zenith's menus and this window; widgets keep their skin's colours.");
+            if theme != state.theme {
+                asks.push(AppearanceChange::Theme(theme));
+            }
 
-        section(ui, "Fonts");
-        ui.weak("Coming in this version: a font for each role, with a live preview.");
-    });
+            section(ui, "Fonts");
+            ui.weak("Coming in this version: a font for each role, with a live preview.");
+        });
+    pick
 }
 
 /// The accent widgets without their own are drawn in: Windows' in Follow

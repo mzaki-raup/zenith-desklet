@@ -7,12 +7,13 @@
 //! one crop is made is cropped once more, where it ended.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 
 use zenith_core::bus::Bus;
+use zenith_core::config::WALLPAPERS;
 use zenith_core::value::{ImageRef, Key, Value};
 use zenith_platform_win::widget::PxRect;
 use zenith_platform_win::{image, wallpaper, widget};
@@ -25,7 +26,9 @@ const QUEUE: usize = 64;
 /// What one widget's panel is to be made of.
 #[derive(Clone, Debug)]
 pub enum Source {
-    Wallpaper(Material),
+    /// The wallpaper behind the widget: Windows' own, or the user's
+    /// backdrop picture (FEAT-0038) when there is one.
+    Wallpaper(Material, Option<PathBuf>),
     Picture(PathBuf),
 }
 
@@ -51,6 +54,8 @@ pub fn key(id: &str) -> Key {
 pub const WALLPAPER_NOTE: &str = "Wallpaper could not be read — showing a translucent panel";
 pub const PICTURE_NOTE: &str = "The picture could not be used — showing a translucent panel";
 pub const NO_PICTURE: &str = "No picture chosen yet — showing a translucent panel";
+pub const BACKDROP_NOTE: &str =
+    "Your backdrop picture could not be read — showing a translucent panel";
 
 /// The thread's front: the UI thread hands it jobs and never waits.
 pub struct Backdrops {
@@ -126,20 +131,24 @@ fn make(job: &Job) -> Value {
         (job.rect.bottom - job.rect.top).max(0) as u32,
     );
     let made = match &job.source {
-        Source::Wallpaper(material) => match wallpaper::behind(job.rect) {
-            Ok(mut crop) => {
-                backdrop::material(
-                    &mut crop.rgba,
-                    crop.width,
-                    crop.height,
-                    job.scale,
-                    job.panel,
-                    *material,
-                );
-                Ok((crop.width, crop.height, crop.rgba))
+        Source::Wallpaper(material, picture) => {
+            match wallpaper::behind(job.rect, picture.as_deref()) {
+                Ok(mut crop) => {
+                    backdrop::material(
+                        &mut crop.rgba,
+                        crop.width,
+                        crop.height,
+                        job.scale,
+                        job.panel,
+                        *material,
+                        picture.is_some(),
+                    );
+                    Ok((crop.width, crop.height, crop.rgba))
+                }
+                Err(e) if picture.is_some() => Err((BACKDROP_NOTE, e.to_string())),
+                Err(e) => Err((WALLPAPER_NOTE, e.to_string())),
             }
-            Err(e) => Err((WALLPAPER_NOTE, e.to_string())),
-        },
+        }
         Source::Picture(path) => image::decode(path)
             .map_err(|e| (PICTURE_NOTE, e.to_string()))
             .and_then(|decoded| {
@@ -159,5 +168,128 @@ fn make(job: &Job) -> Value {
             tracing::warn!(target: "render", "backdrop for {}: {why}", job.id);
             Value::Unavailable(Arc::from(note))
         }
+    }
+}
+
+/// Checks the picture at `source` — its size, its first bytes (never its
+/// name) and its pixels, by decoding it — and copies it into the data
+/// folder's [`WALLPAPERS`] as the backdrop, removing the one before. The
+/// path to store, relative to `data`; or what to tell the user, with
+/// nothing changed. Blocks: call it from a worker thread.
+pub fn import(data: &Path, source: &Path) -> Result<String, String> {
+    let refused = |why: String| format!("That picture can't be used: {why}");
+    let size = std::fs::metadata(source)
+        .map_err(|e| refused(format!("it could not be read ({e})")))?
+        .len();
+    if size > image::MAX_FILE_BYTES {
+        return Err(refused(format!("it is {size} bytes; the limit is 20 MB")));
+    }
+    let bytes =
+        std::fs::read(source).map_err(|e| refused(format!("it could not be read ({e})")))?;
+    image::decode_bytes(&bytes).map_err(|e| refused(e.to_string()))?;
+    let name = source
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| zenith_core::config::is_backdrop_picture(&format!("{WALLPAPERS}/{name}")))
+        .ok_or_else(|| refused("its name can't be used".into()))?;
+    let folder = data.join(WALLPAPERS);
+    let failed =
+        |e: std::io::Error| format!("The picture could not be copied into {WALLPAPERS}: {e}");
+    std::fs::create_dir_all(&folder).map_err(failed)?;
+    // Written beside the old one first, so a failed copy leaves it as it was.
+    let part = folder.join(".importing");
+    std::fs::write(&part, &bytes).map_err(failed)?;
+    for entry in std::fs::read_dir(&folder).map_err(failed)?.flatten() {
+        let path = entry.path();
+        if path != part && path.is_file() {
+            std::fs::remove_file(&path).map_err(failed)?;
+        }
+    }
+    std::fs::rename(&part, folder.join(&name)).map_err(failed)?;
+    tracing::info!(target: "config", "backdrop picture copied in as {WALLPAPERS}/{name}");
+    Ok(format!("{WALLPAPERS}/{name}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("zenith-backdrop-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn icon(px: u32) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../assets/icon/png/zenithdesklet-{px}.png"))
+    }
+
+    #[test]
+    fn a_picture_lands_in_wallpapers_and_replaces_the_last_one() {
+        let dir = scratch("import");
+        let data = dir.join("data");
+        let first = dir.join("first.png");
+        std::fs::copy(icon(16), &first).unwrap();
+        assert_eq!(import(&data, &first).unwrap(), "wallpapers/first.png");
+        assert!(data.join("wallpapers/first.png").is_file());
+        // A second replaces the first; the folder holds one picture.
+        let second = dir.join("dunes 砂丘.png");
+        std::fs::copy(icon(32), &second).unwrap();
+        assert_eq!(import(&data, &second).unwrap(), "wallpapers/dunes 砂丘.png");
+        let left: Vec<_> = std::fs::read_dir(data.join("wallpapers"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(left, ["dunes 砂丘.png"]);
+        assert_eq!(
+            std::fs::read(data.join("wallpapers/dunes 砂丘.png")).unwrap(),
+            std::fs::read(icon(32)).unwrap()
+        );
+        // Choosing the one already in use again keeps it.
+        let again = data.join("wallpapers/dunes 砂丘.png");
+        assert_eq!(import(&data, &again).unwrap(), "wallpapers/dunes 砂丘.png");
+        assert!(again.is_file());
+        // Nothing was written outside the data folder's wallpapers.
+        let mut top: Vec<_> = std::fs::read_dir(&data)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        top.sort();
+        assert_eq!(top, ["wallpapers"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_mislabelled_or_oversized_file_is_refused_and_changes_nothing() {
+        let dir = scratch("refuse");
+        let data = dir.join("data");
+        let good = dir.join("good.png");
+        std::fs::copy(icon(16), &good).unwrap();
+        import(&data, &good).unwrap();
+        // Text named .png: its first bytes say it is no picture.
+        let fake = dir.join("fake.png");
+        std::fs::write(&fake, "not a picture at all").unwrap();
+        let why = import(&data, &fake).unwrap_err();
+        assert!(why.contains("not a PNG"), "{why}");
+        // Over 20 MB, refused before a byte is read.
+        let big = dir.join("big.png");
+        std::fs::File::create(&big)
+            .unwrap()
+            .set_len(image::MAX_FILE_BYTES + 1)
+            .unwrap();
+        let why = import(&data, &big).unwrap_err();
+        assert!(why.contains("the limit is 20 MB"), "{why}");
+        let why = import(&data, &dir.join("missing.png")).unwrap_err();
+        assert!(why.contains("could not be read"), "{why}");
+        // The picture before is still the one there.
+        let left: Vec<_> = std::fs::read_dir(data.join("wallpapers"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(left, ["good.png"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

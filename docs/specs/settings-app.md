@@ -236,6 +236,19 @@ default on the Appearance page and per instance:
   Desktop page's widget panel has **Own Colour** for it beside the accent's.
 - **Default background** and **default opacity** for widgets that don't set
   their own.
+- **Backdrop** (FEAT-0038; owner, 2026-12-21): what acrylic and Mica blur —
+  **Windows' Wallpaper** or **My Picture** — with **Choose Picture…**
+  (Windows' Open dialog) and the picture's name. Choosing My Picture with no
+  picture yet opens the dialog first. The window sends `ImportBackdrop` with
+  the chosen file's path; the host checks it on a thread of its own (20 MB,
+  its first bytes, at most 4096 × 4096 pixels by decoding it) and copies it
+  into `wallpapers/`, replacing the one before, then sets `[appearance]
+  backdrop = "picture"` and `backdrop_picture` (relative to the data folder)
+  and makes every acrylic and Mica panel again. A refused file says why
+  under the row (`backdrop_note` in `State`) and changes nothing. The
+  picture fills each monitor, cropped evenly, over black; Windows'
+  wallpaper is never changed. M3's "all settings" export carries
+  `wallpapers/` with it (ROADMAP M3).
 - **App theme:** Dark, Light, System — the tray's Theme submenu, kept in step.
 - **Fonts** (§4.5): one picker per role.
 - Every change applies live to the desktop and the preview and is saved.
@@ -407,6 +420,11 @@ are built in M2; the M2 exit criteria in ROADMAP.md.
 
 ## What is implemented (2026-12-21)
 
+- FEAT-0038 (in progress): §4.4's Backdrop — `ImportBackdrop`,
+  `SetAppearance` `backdrop`, `State`'s `backdrop`, `backdrop_picture` and
+  `backdrop_note`, the copy into `wallpapers/` (`apps/zenith` `backdrop::import`)
+  and the crop of the picture (`zenith-platform-win::wallpaper::behind`).
+
 - FEAT-0033 (in progress): §4.4 without the font pickers (§4.5,
   FEAT-0034) — `SetAppearance` (accent mode and colour, secondary mode,
   harmony and colour, background, opacity, theme) and the matching `State`
@@ -428,7 +446,9 @@ are built in M2; the M2 exit criteria in ROADMAP.md.
   grows until the panel's average brightness (luma) is at most 48, 60 and
   48 of 255, so light text stays readable over a light wallpaper (seen,
   2026-12-20); over a dark one the base tint holds and Mica stays the
-  lighter.
+  lighter. Since FEAT-0038 the ceiling is reached by scaling brightness, not
+  by more tint, so a panel keeps the colours behind it; over the user's own
+  backdrop picture the base tint is 35 % for acrylic and 25 % for Mica.
 - FEAT-0031: §4.2 without Background and Opacity (FEAT-0032) — `Subscribe`,
   `Unsubscribe`, `Place`, `Change`, snapshots through the host's pacer, the
   monitors and places in `State`, a minimum size per built-in widget, and

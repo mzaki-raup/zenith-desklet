@@ -67,8 +67,16 @@ pub struct Options {
     pub raise: WindowCall,
     /// Closes the window (`Exit`).
     pub close: WindowCall,
-    /// Choose Picture… on the Desktop page's row.
+    /// Choose Picture… on the Desktop page's row and the Appearance page.
     pub pick_picture: PickPicture,
+}
+
+/// What a picture is being chosen for.
+enum Picking {
+    /// A widget's own background, by instance id.
+    Widget(String),
+    /// The backdrop acrylic and Mica blur.
+    Backdrop,
 }
 
 /// The files of an installed font family, from the platform layer.
@@ -116,7 +124,7 @@ pub fn run(options: Options) -> Result<(), String> {
             let (picked_send, picked) = channel();
             Ok(Box::new(SettingsApp {
                 pick_picture,
-                picking: None,
+                picking: false,
                 picked_send,
                 picked,
                 page: Page::Desktop,
@@ -147,11 +155,11 @@ struct SettingsApp {
     /// The window had the focus last frame.
     focused: bool,
     pick_picture: PickPicture,
-    /// The widget a picture is being chosen for, while the dialog is open.
-    picking: Option<String>,
-    /// The dialog's answers: the widget and the file chosen.
-    picked_send: Sender<(String, Option<PathBuf>)>,
-    picked: Receiver<(String, Option<PathBuf>)>,
+    /// The Open dialog is up.
+    picking: bool,
+    /// The dialog's answers: what it was for and the file chosen.
+    picked_send: Sender<(Picking, Option<PathBuf>)>,
+    picked: Receiver<(Picking, Option<PathBuf>)>,
 }
 
 impl SettingsApp {
@@ -244,15 +252,19 @@ impl eframe::App for SettingsApp {
                     }
                 }
             });
-        while let Ok((id, path)) = self.picked.try_recv() {
-            self.picking = None;
-            if let Some(path) = path {
-                self.send(Message::Change {
+        while let Ok((target, path)) = self.picked.try_recv() {
+            self.picking = false;
+            let Some(path) = path else { continue };
+            let path = path.to_string_lossy().into_owned();
+            self.send(match target {
+                Picking::Widget(id) => Message::Change {
                     id,
-                    change: Change::BackgroundImage(path.to_string_lossy().into_owned()),
-                });
-            }
+                    change: Change::BackgroundImage(path),
+                },
+                Picking::Backdrop => Message::ImportBackdrop { path },
+            });
         }
+        let mut pick_backdrop = false;
         let mut asks = Vec::new();
         let mut appearance: Vec<AppearanceChange> = Vec::new();
         egui::CentralPanel::default_margins().show(ui, |ui| {
@@ -263,12 +275,13 @@ impl eframe::App for SettingsApp {
                 // version (§4.1).
                 let live = state.as_ref().filter(|_| connected);
                 ui.add_enabled_ui(connected, |ui| {
-                    self.desktop
-                        .ui(ui, live, states, self.picking.is_some(), &mut asks);
+                    self.desktop.ui(ui, live, states, self.picking, &mut asks);
                 });
             } else if self.page == Page::Appearance {
                 match state.as_ref().filter(|_| connected) {
-                    Some(state) => appearance::ui(ui, state, &mut appearance),
+                    Some(state) => {
+                        pick_backdrop = appearance::ui(ui, state, self.picking, &mut appearance);
+                    }
                     None => {
                         ui.label(
                             "Not connected to Zenith — the appearance can be changed once it is.",
@@ -282,21 +295,30 @@ impl eframe::App for SettingsApp {
         for change in appearance {
             self.send(Message::SetAppearance(change));
         }
+        if pick_backdrop {
+            self.pick(&ctx, Picking::Backdrop);
+        }
         for ask in asks {
             match ask {
                 Ask::Send(message) => self.send(message),
                 Ask::Edit => self.page = Page::Widgets,
-                Ask::PickPicture(id) => {
-                    let send = self.picked_send.clone();
-                    let wake = ctx.clone();
-                    self.picking = Some(id.clone());
-                    (self.pick_picture)(Box::new(move |path| {
-                        // The window is gone if this fails: nothing to tell.
-                        let _ = send.send((id, path));
-                        wake.request_repaint();
-                    }));
-                }
+                Ask::PickPicture(id) => self.pick(&ctx, Picking::Widget(id)),
             }
         }
+    }
+}
+
+impl SettingsApp {
+    /// Opens Windows' Open dialog for `target`; the answer comes back on
+    /// `picked`.
+    fn pick(&mut self, ctx: &egui::Context, target: Picking) {
+        let send = self.picked_send.clone();
+        let wake = ctx.clone();
+        self.picking = true;
+        (self.pick_picture)(Box::new(move |path| {
+            // The window is gone if this fails: nothing to tell.
+            let _ = send.send((target, path));
+            wake.request_repaint();
+        }));
     }
 }

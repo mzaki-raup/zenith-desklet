@@ -299,6 +299,50 @@ impl Background {
     }
 }
 
+/// What acrylic and Mica blur (docs/specs/settings-app.md §4.4).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Backdrop {
+    /// Windows' own wallpaper, as Windows shows it.
+    #[default]
+    Windows,
+    /// The user's picture in [`WALLPAPERS`], filling each monitor. Windows'
+    /// wallpaper is never changed.
+    Picture,
+}
+
+impl Backdrop {
+    /// The value written to `config.toml`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Windows => "windows",
+            Self::Picture => "picture",
+        }
+    }
+
+    /// Reads what [`Backdrop::as_str`] writes.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Windows, Self::Picture]
+            .into_iter()
+            .find(|b| b.as_str() == text)
+    }
+}
+
+/// The folder in the data folder that holds the backdrop picture, one at a
+/// time.
+pub const WALLPAPERS: &str = "wallpapers";
+
+/// Whether `text` names a file directly in [`WALLPAPERS`], relative to the
+/// data folder: the only place `backdrop_picture` may point, so a hand-edited
+/// file can't send Zenith reading elsewhere.
+pub fn is_backdrop_picture(text: &str) -> bool {
+    let mut parts = text.split(['/', '\\']);
+    parts.next() == Some(WALLPAPERS)
+        && parts.next().is_some_and(|name| {
+            !name.is_empty() && name != "." && name != ".." && !name.contains(':')
+        })
+        && parts.next().is_none()
+}
+
 /// The opacities a widget may have, in percent.
 pub const OPACITY: RangeInclusive<u8> = 10..=100;
 
@@ -320,6 +364,9 @@ pub struct Appearance {
     pub background: Background,
     /// Each widget's opacity in percent ([`OPACITY`]) unless it has its own.
     pub opacity: u8,
+    /// What acrylic and Mica blur; the picture's path is
+    /// [`Loaded::backdrop_picture`].
+    pub backdrop: Backdrop,
 }
 
 impl Default for Appearance {
@@ -336,6 +383,7 @@ impl Default for Appearance {
             animations: true,
             background: Background::Solid,
             opacity: 100,
+            backdrop: Backdrop::Windows,
         }
     }
 }
@@ -443,6 +491,9 @@ impl Default for Logging {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Loaded {
     pub appearance: Appearance,
+    /// `[appearance] backdrop_picture`: the backdrop picture, relative to the
+    /// data folder, always in [`WALLPAPERS`].
+    pub backdrop_picture: Option<String>,
     pub fonts: UserFonts,
     pub snap: SnapSettings,
     pub startup: Startup,
@@ -483,10 +534,11 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
     let file = file_name(path);
     let doc = Document::parse(text.as_str()).map_err(|e| malformed(&file, &text, &e))?;
     let mut warnings = Vec::new();
-    let appearance = match section(&doc, "appearance", &file, &text, &mut warnings) {
-        Some(table) => read_appearance(table, &file, &text, &mut warnings),
-        None => Appearance::default(),
-    };
+    let (appearance, backdrop_picture) =
+        match section(&doc, "appearance", &file, &text, &mut warnings) {
+            Some(table) => read_appearance(table, &file, &text, &mut warnings),
+            None => (Appearance::default(), None),
+        };
     let fonts = match section(&doc, "fonts", &file, &text, &mut warnings) {
         Some(table) => read_fonts(table, &file, &text, &mut warnings),
         None => UserFonts::default(),
@@ -547,6 +599,7 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
     }
     Ok(Loaded {
         appearance,
+        backdrop_picture,
         fonts,
         snap,
         startup,
@@ -807,7 +860,7 @@ fn read_appearance(
     file: &str,
     text: &str,
     warnings: &mut Vec<String>,
-) -> Appearance {
+) -> (Appearance, Option<String>) {
     let mut warn = |item: &Item, message: String| {
         warnings.push(format!(
             "{file}, line {}: [appearance] {message}",
@@ -905,6 +958,25 @@ fn read_appearance(
             ),
         }
     }
+    if let Some(item) = table.get("backdrop") {
+        match item.as_str().and_then(Backdrop::parse) {
+            Some(backdrop) => appearance.backdrop = backdrop,
+            None => warn(
+                item,
+                "backdrop is not windows or picture; using windows".into(),
+            ),
+        }
+    }
+    let mut backdrop_picture = None;
+    if let Some(item) = table.get("backdrop_picture") {
+        match item.as_str().filter(|path| is_backdrop_picture(path)) {
+            Some(path) => backdrop_picture = Some(path.to_owned()),
+            None => warn(
+                item,
+                format!("backdrop_picture is not a file in {WALLPAPERS}/; ignored"),
+            ),
+        }
+    }
     warn_unknown(
         table,
         "appearance",
@@ -918,12 +990,14 @@ fn read_appearance(
             "animations",
             "background",
             "opacity",
+            "backdrop",
+            "backdrop_picture",
         ],
         file,
         text,
         warnings,
     );
-    appearance
+    (appearance, backdrop_picture)
 }
 
 fn read_fonts(
@@ -1028,8 +1102,16 @@ pub fn save_appearance(path: &Path, appearance: &Appearance) -> Result<(), Confi
             ("background", Value::from(appearance.background.as_str())),
             ("opacity", Value::from(i64::from(appearance.opacity))),
             ("theme", Value::from(appearance.theme.as_str())),
+            ("backdrop", Value::from(appearance.backdrop.as_str())),
         ],
     )
+}
+
+/// Writes `[appearance] backdrop_picture` (a path in [`WALLPAPERS`],
+/// relative to the data folder) into `path` and leaves the rest of the file
+/// as it was.
+pub fn save_backdrop_picture(path: &Path, picture: &str) -> Result<(), ConfigError> {
+    save_value(path, "appearance", "backdrop_picture", Value::from(picture))
 }
 
 /// Writes `[startup] start_with_windows` into `path` and leaves the rest of
@@ -1165,8 +1247,10 @@ mod tests {
                 animations: true,
                 background: Background::Solid,
                 opacity: 100,
+                backdrop: Backdrop::Windows,
             }
         );
+        assert_eq!(loaded.backdrop_picture, None);
         assert!(loaded.warnings.is_empty());
         // Reading never creates the file.
         assert!(!file.exists());
@@ -1341,7 +1425,7 @@ pause_fullscreen = true
     fn appearance_is_read() {
         let loaded = load_text(
             "read",
-            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\nsecondary_mode = \"custom\"\nharmony = \"split\"\nsecondary = \"#2ef2a0\"\ntheme = \"system\"\nanimations = false\nbackground = \"mica\"\nopacity = 80\n",
+            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\nsecondary_mode = \"custom\"\nharmony = \"split\"\nsecondary = \"#2ef2a0\"\ntheme = \"system\"\nanimations = false\nbackground = \"mica\"\nopacity = 80\nbackdrop = \"picture\"\nbackdrop_picture = \"wallpapers/dunes.jpg\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -1356,7 +1440,12 @@ pause_fullscreen = true
                 animations: false,
                 background: Background::Mica,
                 opacity: 80,
+                backdrop: Backdrop::Picture,
             }
+        );
+        assert_eq!(
+            loaded.backdrop_picture.as_deref(),
+            Some("wallpapers/dunes.jpg")
         );
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     }
@@ -1487,7 +1576,7 @@ pause_fullscreen = true
         let before = "# mine\n[appearance]\naccent = \"#00E5FF\" # cyan\nanimations = false\n\n[future]\nkey = 1\n";
         fs::write(&file, before).unwrap();
         let start = load(&file).unwrap().appearance;
-        let changes: [fn(&mut Appearance); 8] = [
+        let changes: [fn(&mut Appearance); 9] = [
             |a| a.accent_mode = AccentMode::Windows,
             |a| a.accent = Rgb(0xB4, 0x4C, 0xFF),
             |a| a.secondary_mode = SecondaryMode::Custom,
@@ -1496,6 +1585,7 @@ pause_fullscreen = true
             |a| a.background = Background::Mica,
             |a| a.opacity = 35,
             |a| a.theme = AppTheme::System,
+            |a| a.backdrop = Backdrop::Picture,
         ];
         let mut wanted = start;
         for change in changes {
@@ -1513,7 +1603,46 @@ pause_fullscreen = true
         );
         assert!(text.contains("[future]\nkey = 1\n"), "{text}");
         assert!(!wanted.animations);
+        save_backdrop_picture(&file, "wallpapers/dunes.jpg").unwrap();
+        let loaded = load(&file).unwrap();
+        assert_eq!(loaded.appearance, wanted);
+        assert_eq!(
+            loaded.backdrop_picture.as_deref(),
+            Some("wallpapers/dunes.jpg")
+        );
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_backdrop_picture_outside_wallpapers_is_ignored_with_a_warning() {
+        for path in ["wallpapers/dunes.jpg", "wallpapers\\dunes.jpg"] {
+            assert!(is_backdrop_picture(path), "{path}");
+        }
+        for path in [
+            "dunes.jpg",
+            "wallpapers/",
+            "wallpapers/../config.toml",
+            "wallpapers/a/b.jpg",
+            "C:/wallpapers/a.jpg",
+            "wallpapers/C:a.jpg",
+            "/wallpapers/a.jpg",
+            "skins/a.jpg",
+        ] {
+            assert!(!is_backdrop_picture(path), "{path}");
+        }
+        let loaded = load_text(
+            "bad-backdrop",
+            "[appearance]\nbackdrop = \"slideshow\"\nbackdrop_picture = 'C:\\Users\\me\\a.jpg'\n",
+        )
+        .unwrap();
+        assert_eq!(loaded.appearance.backdrop, Backdrop::Windows);
+        assert_eq!(loaded.backdrop_picture, None);
+        assert_eq!(loaded.warnings.len(), 2, "{:?}", loaded.warnings);
+        assert!(
+            loaded.warnings[1].contains("line 3"),
+            "{:?}",
+            loaded.warnings
+        );
     }
 
     #[test]

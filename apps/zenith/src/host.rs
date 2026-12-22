@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use zenith_core::bus::{Bus, WidgetId};
-use zenith_core::config::{self, AppTheme, Appearance, Background, OPACITY, Rgb};
+use zenith_core::config::{self, AppTheme, Appearance, Backdrop, Background, OPACITY, Rgb};
 use zenith_core::fonts::UserFonts;
 use zenith_core::ipc::{self, AppearanceChange, InstanceInfo, Message, Snapshot, State};
 use zenith_core::layout::{self, Placed};
@@ -96,6 +96,8 @@ enum Save {
     Layout,
     /// Whatever [`LayoutSaver::appearance`] holds.
     Appearance,
+    /// `[appearance] backdrop_picture`, just copied in.
+    BackdropPicture(String),
 }
 
 /// The layout on its way to `layout.toml`. Only the newest matters, so
@@ -260,6 +262,13 @@ struct HostApp {
     settings: SettingsPipe,
     /// Makes the acrylic, Mica and picture panels.
     backdrops: Backdrops,
+    /// The data folder.
+    data: PathBuf,
+    /// The backdrop picture (relative to `data`), why the last one chosen
+    /// was refused, and the answer of a copy under way.
+    backdrop_picture: Option<String>,
+    backdrop_note: Option<String>,
+    imported: Arc<Mutex<Option<Result<String, String>>>>,
     /// The window's Desktop page wants the widgets' snapshots.
     subscribed: bool,
     instances: Instances,
@@ -464,18 +473,19 @@ impl App for HostApp {
                 if self.backdrops.notes_changed.swap(false, Ordering::AcqRel) {
                     self.send_settings_state();
                 }
-            }
-            AppEvent::WallpaperChanged => {
-                let keys: Vec<WidgetKey> = self.widgets.keys().copied().collect();
-                for key in keys {
-                    if self
-                        .background_of(key)
-                        .is_some_and(Background::is_wallpaper)
-                    {
-                        self.request_backdrop(key);
-                    }
+                let imported = self
+                    .imported
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take();
+                if let Some(imported) = imported {
+                    self.backdrop_imported(imported);
                 }
             }
+            // Windows' wallpaper is not what the panels show while the
+            // user's own picture is.
+            AppEvent::WallpaperChanged if self.backdrop_source().is_some() => {}
+            AppEvent::WallpaperChanged => self.request_wallpaper_backdrops(),
         }
     }
 }
@@ -615,6 +625,76 @@ impl HostApp {
         self.request_backdrop(key);
     }
 
+    /// The user's backdrop picture, while acrylic and Mica are to blur it
+    /// rather than Windows' wallpaper.
+    fn backdrop_source(&self) -> Option<PathBuf> {
+        (self.appearance.backdrop == Backdrop::Picture)
+            .then(|| self.backdrop_picture.as_ref().map(|p| self.data.join(p)))
+            .flatten()
+    }
+
+    /// Asks every acrylic and Mica widget for a new panel: what they blur
+    /// changed.
+    fn request_wallpaper_backdrops(&self) {
+        for &key in self.widgets.keys() {
+            if self
+                .background_of(key)
+                .is_some_and(Background::is_wallpaper)
+            {
+                self.request_backdrop(key);
+            }
+        }
+    }
+
+    /// Copies the picture at `path` into `wallpapers/` on a thread of its
+    /// own (it is read, checked and decoded); [`Self::backdrop_imported`]
+    /// takes the answer.
+    fn import_backdrop(&mut self, path: String) {
+        tracing::info!(target: "activity", "settings: import a backdrop picture");
+        let data = self.data.clone();
+        let answer = Arc::clone(&self.imported);
+        let started = std::thread::Builder::new()
+            .name("backdrop-import".into())
+            .spawn(move || {
+                let result = backdrop::import(&data, Path::new(&path));
+                *answer.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
+                widget::notify_settings();
+            });
+        if let Err(e) = started {
+            self.backdrop_imported(Err(format!("The picture could not be copied in: {e}")));
+        }
+    }
+
+    /// A copy has ended: use the picture, or say why not.
+    fn backdrop_imported(&mut self, imported: Result<String, String>) {
+        match imported {
+            Ok(picture) => {
+                self.backdrop_note = None;
+                self.backdrop_picture = Some(picture.clone());
+                self.appearance.backdrop = Backdrop::Picture;
+                self.global.set(self.appearance);
+                if self
+                    .saver
+                    .send
+                    .try_send(Save::BackdropPicture(picture))
+                    .is_err()
+                {
+                    tracing::error!(
+                        target: "error",
+                        "the backdrop picture was not saved: earlier changes are still being written"
+                    );
+                }
+                self.saver.save_appearance(self.appearance);
+                self.request_wallpaper_backdrops();
+            }
+            Err(why) => {
+                tracing::warn!(target: "error", "{why}");
+                self.backdrop_note = Some(why);
+            }
+        }
+        self.send_settings_state();
+    }
+
     /// What the widget `key`'s panel is made of: its own choice or
     /// `[appearance]`'s.
     fn background_of(&self, key: WidgetKey) -> Option<Background> {
@@ -629,8 +709,14 @@ impl HostApp {
         };
         let id = shown.placed.id.to_string();
         let source = match shown.background.get() {
-            Background::Acrylic => Source::Wallpaper(zenith_render::backdrop::Material::Acrylic),
-            Background::Mica => Source::Wallpaper(zenith_render::backdrop::Material::Mica),
+            Background::Acrylic => Source::Wallpaper(
+                zenith_render::backdrop::Material::Acrylic,
+                self.backdrop_source(),
+            ),
+            Background::Mica => Source::Wallpaper(
+                zenith_render::backdrop::Material::Mica,
+                self.backdrop_source(),
+            ),
             Background::Image => match &shown.placed.background_image {
                 Some(path) => Source::Picture(path.into()),
                 None => {
@@ -772,6 +858,7 @@ impl HostApp {
                     }
                 }
                 Inbound::Message(Message::SetAppearance(change)) => self.set_appearance(change),
+                Inbound::Message(Message::ImportBackdrop { path }) => self.import_backdrop(path),
                 Inbound::Message(other) => tracing::warn!(
                     target: "error",
                     "settings: {other:?} is not a message for Zenith; ignored"
@@ -896,6 +983,10 @@ impl HostApp {
                     }
                 }
             }
+            AppearanceChange::Backdrop(backdrop) => {
+                self.appearance.backdrop = backdrop;
+                self.request_wallpaper_backdrops();
+            }
             AppearanceChange::Theme(theme) => {
                 self.appearance.theme = theme;
                 let menus = menu_theme(theme);
@@ -1001,6 +1092,9 @@ impl HostApp {
             secondary: self.appearance.secondary,
             background: self.appearance.background,
             opacity: self.appearance.opacity,
+            backdrop: self.appearance.backdrop,
+            backdrop_picture: self.backdrop_picture.clone(),
+            backdrop_note: self.backdrop_note.clone(),
             snap: self.snap,
             monitors,
             instances,
@@ -1290,6 +1384,10 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         volume: audio::Control::default(),
         settings,
         backdrops,
+        data: data.to_path_buf(),
+        backdrop_picture: loaded.backdrop_picture,
+        backdrop_note: None,
+        imported: Arc::new(Mutex::new(None)),
         subscribed: false,
         instances: Instances::default(),
         widgets: BTreeMap::new(),
@@ -1557,6 +1655,18 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                                     "the appearance was not saved: {e}"
                                 ),
                             }
+                        }
+                    }
+                    Ok(Save::BackdropPicture(picture)) => {
+                        match config::save_backdrop_picture(&files.config, &picture) {
+                            Ok(()) => tracing::info!(
+                                target: "config",
+                                "saved [appearance] backdrop_picture = \"{picture}\""
+                            ),
+                            Err(e) => tracing::error!(
+                                target: "error",
+                                "the backdrop picture was not saved: {e}"
+                            ),
                         }
                     }
                     Ok(Save::Layout) => {

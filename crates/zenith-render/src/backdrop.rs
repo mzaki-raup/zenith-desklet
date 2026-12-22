@@ -27,11 +27,14 @@ impl Material {
         }
     }
 
-    /// How much of the panel colour is laid over the blur, at least.
-    fn tint(self) -> f32 {
-        match self {
-            Self::Acrylic => 0.62,
-            Self::Mica => 0.42,
+    /// How much of the panel colour is laid over the blur: less over the
+    /// user's own backdrop picture (`own`), which is there to be seen.
+    fn tint(self, own: bool) -> f32 {
+        match (self, own) {
+            (Self::Acrylic, false) => 0.62,
+            (Self::Mica, false) => 0.42,
+            (Self::Acrylic, true) => 0.35,
+            (Self::Mica, true) => 0.25,
         }
     }
 
@@ -53,7 +56,8 @@ const PICTURE_CEILING: f32 = 48.0;
 
 /// Turns `rgba`, the wallpaper behind a `width` × `height` widget
 /// (premultiplied, four bytes a pixel), into `material` at `scale`, tinted
-/// with `panel`. The result is opaque.
+/// with `panel`; `own`: it is the user's backdrop picture, not Windows'
+/// wallpaper. The result is opaque.
 pub fn material(
     rgba: &mut [u8],
     width: u32,
@@ -61,6 +65,7 @@ pub fn material(
     scale: f32,
     panel: Color,
     material: Material,
+    own: bool,
 ) {
     let (w, h) = (width as usize, height as usize);
     if rgba.len() != w * h * 4 || w == 0 || h == 0 {
@@ -70,8 +75,8 @@ pub fn material(
         .min(w.min(h) / 2)
         .max(1);
     blur(rgba, w, h, radius);
-    let amount = darkening(rgba, panel, material.tint(), material.ceiling());
-    tint(rgba, panel, amount);
+    tint(rgba, panel, material.tint(own));
+    dim(rgba, material.ceiling());
     if material == Material::Acrylic {
         noise(rgba, w);
     }
@@ -113,8 +118,8 @@ pub fn cover(picture: &ImageRef, width: u32, height: u32, panel: Color) -> Optio
         }
         p[3] = 255;
     }
-    let amount = darkening(&rgba, panel, PICTURE_TINT, PICTURE_CEILING);
-    tint(&mut rgba, panel, amount);
+    tint(&mut rgba, panel, PICTURE_TINT);
+    dim(&mut rgba, PICTURE_CEILING);
     Some(rgba)
 }
 
@@ -126,27 +131,28 @@ fn panel_channel(panel: Color, c: usize) -> f32 {
     }
 }
 
-/// How much of `panel` to lay over `rgba`: `least`, or more if that leaves
-/// its average brightness above `ceiling` (Windows' acrylic has a
+/// Darkens `rgba` until its average brightness (luma) is at most
+/// `ceiling`, by scaling every pixel toward black: its colour is kept, so a
+/// light wallpaper doesn't turn the panel's colour (Windows' acrylic has a
 /// luminosity layer for the same reason).
-fn darkening(rgba: &[u8], panel: Color, least: f32, ceiling: f32) -> f32 {
-    let luma = |r: f32, g: f32, b: f32| 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    let pixels = rgba.as_chunks::<4>().0;
+fn dim(rgba: &mut [u8], ceiling: f32) {
+    let luma = |p: &[u8; 4]| {
+        0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])
+    };
+    let pixels = rgba.as_chunks_mut::<4>().0;
     if pixels.is_empty() {
-        return least;
+        return;
     }
-    let mean = pixels
-        .iter()
-        .map(|p| luma(f32::from(p[0]), f32::from(p[1]), f32::from(p[2])))
-        .sum::<f32>()
-        / pixels.len() as f32;
-    let under = luma(panel.red(), panel.green(), panel.blue()) * 255.0;
-    if mean <= ceiling || mean <= under {
-        return least;
+    let mean = pixels.iter().map(luma).sum::<f32>() / pixels.len() as f32;
+    if mean <= ceiling {
+        return;
     }
-    // mean × (1 − t) + under × t = ceiling
-    let needed = (mean - ceiling) / (mean - under);
-    needed.clamp(least, 0.95)
+    let keep = ceiling / mean;
+    for p in pixels {
+        for c in &mut p[..3] {
+            *c = (f32::from(*c) * keep).round() as u8;
+        }
+    }
 }
 
 /// Lays `amount` of `panel`'s colour over every pixel, and makes it opaque.
@@ -252,9 +258,9 @@ mod tests {
     fn the_materials_blur_the_wallpaper_and_mica_is_softer_and_lighter() {
         let (w, h) = (320, 48);
         let mut acrylic = stripes(w, h);
-        material(&mut acrylic, w, h, 1.0, panel(), Material::Acrylic);
+        material(&mut acrylic, w, h, 1.0, panel(), Material::Acrylic, false);
         let mut mica = stripes(w, h);
-        material(&mut mica, w, h, 1.0, panel(), Material::Mica);
+        material(&mut mica, w, h, 1.0, panel(), Material::Mica, false);
         // Stripes 255 apart before; a few levels after.
         let (a, m) = (spread(&acrylic, w as usize), spread(&mica, w as usize));
         assert!(a < 12, "{a}");
@@ -264,7 +270,7 @@ mod tests {
         assert!(acrylic.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
         // Made twice, the same: the noise is fixed, not random.
         let mut again = stripes(w, h);
-        material(&mut again, w, h, 1.0, panel(), Material::Acrylic);
+        material(&mut again, w, h, 1.0, panel(), Material::Acrylic, false);
         assert_eq!(again, acrylic);
     }
 
@@ -283,17 +289,55 @@ mod tests {
         let white = || vec![240u8; (w * h * 4) as usize];
         for (kind, ceiling) in [(Material::Acrylic, 48.0), (Material::Mica, 60.0)] {
             let mut px = white();
-            material(&mut px, w, h, 1.0, panel(), kind);
+            material(&mut px, w, h, 1.0, panel(), kind, false);
             let l = luma(&px);
             assert!(l <= ceiling + 3.0, "{kind:?}: {l}");
         }
         // A dark wallpaper keeps the lighter tint: Mica stays the lighter.
         let dark = |kind| {
             let mut px: Vec<u8> = (0..w * h).flat_map(|_| [40, 40, 60, 255]).collect();
-            material(&mut px, w, h, 1.0, panel(), kind);
+            material(&mut px, w, h, 1.0, panel(), kind, false);
             luma(&px)
         };
         assert!(dark(Material::Mica) > dark(Material::Acrylic));
+    }
+
+    /// Mean luma, as `dim` measures it.
+    fn luma(px: &[u8]) -> f32 {
+        let all = px.as_chunks::<4>().0;
+        all.iter()
+            .map(|p| 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]))
+            .sum::<f32>()
+            / all.len() as f32
+    }
+
+    #[test]
+    fn a_bright_backdrop_is_darkened_but_keeps_its_colour() {
+        // An orange wallpaper or picture: pulled toward the navy panel it
+        // turned brown-grey, and every panel looked the same (FEAT-0038).
+        let (w, h) = (64, 32);
+        for own in [false, true] {
+            let mut px: Vec<u8> = (0..w * h).flat_map(|_| [255, 140, 0, 255]).collect();
+            material(&mut px, w, h, 1.0, panel(), Material::Acrylic, own);
+            assert!(luma(&px) <= 48.0 + 3.0, "own {own}: {}", luma(&px));
+            let p = &px[(16 * w as usize + 32) * 4..][..3];
+            let (r, b) = (f32::from(p[0]), f32::from(p[2]));
+            assert!(b / r < 0.2, "own {own}: {p:?} is no longer orange");
+        }
+    }
+
+    #[test]
+    fn the_users_own_picture_shows_through_more_than_windows_wallpaper() {
+        let (w, h) = (64, 32);
+        for kind in [Material::Acrylic, Material::Mica] {
+            let blue = |own| {
+                let mut px: Vec<u8> = (0..w * h).flat_map(|_| [20, 40, 140, 255]).collect();
+                material(&mut px, w, h, 1.0, panel(), kind, own);
+                px[(16 * w as usize + 32) * 4 + 2]
+            };
+            // About 30 levels more blue for acrylic, 20 for Mica.
+            assert!(blue(true) > blue(false) + 15, "{kind:?}");
+        }
     }
 
     #[test]

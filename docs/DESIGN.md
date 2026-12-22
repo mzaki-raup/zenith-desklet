@@ -313,7 +313,9 @@ Each widget window keeps its own state (lock, click-through, z-order, shown or h
 | **Solid** | The renderer draws a rounded rectangle in the `bg` token | 10, 11 |
 | **Image** | The renderer draws a picture the user chose, `cover` fit and tinted with `bg` | 10, 11 |
 | **Acrylic** | The renderer draws a blurred, darkened crop of the wallpaper behind the widget, cached and rebuilt after a move or a wallpaper change (ADR-021). If the crop fails: a translucent solid, logged and shown in Settings. | 10, 11 |
-| **Mica** | As acrylic, with a stronger blur and a lighter tint (ADR-021). Both are darkened further over a light wallpaper, to a brightness ceiling, so text stays readable. | 10, 11 |
+| **Mica** | As acrylic, with a stronger blur and a lighter tint (ADR-021). Both are darkened further over a light wallpaper, to a brightness ceiling, so text stays readable; the darkening keeps the colours, and over the user's own backdrop picture the tint is lighter, so the picture can be recognised. | 10, 11 |
+
+What acrylic and Mica blur is the **backdrop**: Windows' own wallpaper, or a picture of the user's own (FEAT-0038), copied into `wallpapers/` and drawn filling each monitor as Windows' Fill does, over black. Windows' wallpaper itself is never changed. While the user's picture is the backdrop, a change of Windows' wallpaper makes no new crop.
 
 Acrylic, Mica and Image panels are made on the host's `backdrop` thread and reach the widget through the bus as an image, which becomes part of its cached static layer ([specs/settings-app.md](specs/settings-app.md) §4.3). Opacity (10–100 %) applies to every mode when the window is shown (`UpdateLayeredWindow`'s constant alpha), so changing it draws nothing again.
 
@@ -788,6 +790,7 @@ ZenithDeskletData/
 ├── packs/               # imported .zdpack originals
 ├── iconpacks/           # custom icon packs for docks (one folder of PNG/ICO/SVG per pack)
 ├── widgets/             # per-instance files, one folder per instance id (a Code Scroller's pasted text, §7.5)
+├── wallpapers/          # the backdrop picture acrylic and Mica blur (§5.1), one at a time: choosing another replaces it
 ├── logs/                # one folder of rolling files per category (see §12)
 ├── crash/               # crash reports (panic message, backtrace, last 200 log lines, optional minidump)
 └── update/              # staging for downloaded updates
@@ -816,6 +819,8 @@ harmony     = "nova"           # nova | complementary | split | triadic | analog
 secondary   = "#B44CFF"        # the secondary colour in custom mode
 theme       = "dark"           # dark | light | system: Zenith's menus and the settings window; widgets keep their skin's palette
 animations  = true             # false: meters jump to their values. Windows' "Animation effects" off does the same
+backdrop    = "windows"        # windows | picture: what acrylic and Mica blur (§5.1); Windows' wallpaper is never changed
+backdrop_picture = "wallpapers/dunes.jpg"   # the picture, relative to the data folder; only a file in wallpapers/ is read
 
 [behaviour]
 pause_fullscreen = true
