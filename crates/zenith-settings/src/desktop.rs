@@ -36,6 +36,8 @@ pub struct DesktopPage {
     settling: Option<(String, Rect, u64)>,
     /// The widget Remove is asking about.
     removing: Option<String>,
+    /// The backdrop behind each monitor, in the order of `State::monitors`.
+    backdrop: Vec<Option<TextureHandle>>,
 }
 
 struct Drag {
@@ -72,7 +74,26 @@ impl DesktopPage {
             drag: None,
             settling: None,
             removing: None,
+            backdrop: Vec::new(),
         }
+    }
+
+    /// Takes in the backdrop behind each monitor ([`crate::PreviewBackdrop`]).
+    pub fn set_backdrop(
+        &mut self,
+        ctx: &egui::Context,
+        pictures: Vec<Option<(u32, u32, Vec<u8>)>>,
+    ) {
+        self.backdrop = pictures
+            .into_iter()
+            .enumerate()
+            .map(|(n, picture)| {
+                let (w, h, rgba) = picture?;
+                let image =
+                    egui::ColorImage::from_rgba_premultiplied([w as usize, h as usize], &rgba);
+                Some(ctx.load_texture(format!("backdrop {n}"), image, TextureOptions::LINEAR))
+            })
+            .collect();
     }
 
     /// Takes in snapshots the pipe thread received.
@@ -139,6 +160,14 @@ impl DesktopPage {
         for (n, monitor) in state.monitors.iter().enumerate() {
             let r = view.screen(monitor.work);
             painter.rect_filled(r, 4.0, visuals.extreme_bg_color);
+            if let Some(Some(backdrop)) = self.backdrop.get(n) {
+                painter.image(
+                    backdrop.id(),
+                    r,
+                    egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+            }
             painter.rect_stroke(
                 r,
                 4.0,

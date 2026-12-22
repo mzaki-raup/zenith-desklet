@@ -37,7 +37,7 @@ use zenith_platform_win::widget::{
     ZOrder,
 };
 
-use crate::backdrop::{self, Backdrops, Job, Source};
+use crate::backdrop::{self, Backdrops, DesktopPicture, Job, Source};
 use crate::definition_widget::DefinitionWidget;
 use crate::settings_pipe::{Inbound, SettingsPipe};
 
@@ -269,6 +269,10 @@ struct HostApp {
     backdrop_picture: Option<String>,
     backdrop_note: Option<String>,
     imported: Arc<Mutex<Option<Result<String, String>>>>,
+    /// The desktop backdrop being made, and the number of the latest ask:
+    /// an older answer is dropped.
+    desktop: Arc<Mutex<Option<(u64, DesktopPicture)>>>,
+    desktop_asked: u64,
     /// The window's Desktop page wants the widgets' snapshots.
     subscribed: bool,
     instances: Instances,
@@ -335,6 +339,7 @@ impl App for HostApp {
             }
             Start::Done => {}
         }
+        self.show_desktop_backdrop();
         // The log line was written where the font was replaced; this is
         // the part the user sees (DESIGN §13.2), once however many widgets
         // ask.
@@ -481,7 +486,16 @@ impl App for HostApp {
                 if let Some(imported) = imported {
                     self.backdrop_imported(imported);
                 }
+                let desktop = self
+                    .desktop
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take();
+                if let Some((asked, picture)) = desktop {
+                    self.desktop_backdrop_made(asked, picture);
+                }
             }
+            AppEvent::DisplayChanged => self.show_desktop_backdrop(),
             // Windows' wallpaper is not what the panels show while the
             // user's own picture is.
             AppEvent::WallpaperChanged if self.backdrop_source().is_some() => {}
@@ -665,6 +679,47 @@ impl HostApp {
         }
     }
 
+    /// Puts the backdrop picture across the desktop, under the widgets,
+    /// while it is the backdrop; takes it away otherwise. The picture is
+    /// made on a thread of its own; [`Self::desktop_backdrop_made`] shows it.
+    fn show_desktop_backdrop(&mut self) {
+        self.desktop_asked += 1;
+        let Some(picture) = self.backdrop_source() else {
+            if let Err(e) = widget::set_desktop_backdrop(None) {
+                tracing::error!(target: "render", "the desktop backdrop could not be taken away: {e}");
+            }
+            return;
+        };
+        let asked = self.desktop_asked;
+        let answer = Arc::clone(&self.desktop);
+        let started = std::thread::Builder::new()
+            .name("desktop-backdrop".into())
+            .spawn(move || {
+                let made = backdrop::desktop(&picture, &widget::monitor_info());
+                *answer.lock().unwrap_or_else(|e| e.into_inner()) = Some((asked, made));
+                widget::notify_settings();
+            });
+        if let Err(e) = started {
+            self.desktop_backdrop_made(asked, Err(format!("its thread could not start: {e}")));
+        }
+    }
+
+    /// A desktop backdrop was made for the ask numbered `asked`: shown if
+    /// it is still the one wanted.
+    fn desktop_backdrop_made(&mut self, asked: u64, picture: DesktopPicture) {
+        if asked != self.desktop_asked || self.backdrop_source().is_none() {
+            return;
+        }
+        let shown = picture.and_then(|(rect, rgba)| {
+            widget::set_desktop_backdrop(Some((rect, &rgba))).map_err(|e| e.to_string())
+        });
+        if let Err(why) = shown {
+            tracing::warn!(target: "render", "the desktop backdrop could not be shown: {why}");
+            self.backdrop_note = Some(backdrop::BACKDROP_NOTE.to_string());
+            self.send_settings_state();
+        }
+    }
+
     /// A copy has ended: use the picture, or say why not.
     fn backdrop_imported(&mut self, imported: Result<String, String>) {
         match imported {
@@ -686,6 +741,7 @@ impl HostApp {
                 }
                 self.saver.save_appearance(self.appearance);
                 self.request_wallpaper_backdrops();
+                self.show_desktop_backdrop();
             }
             Err(why) => {
                 tracing::warn!(target: "error", "{why}");
@@ -986,6 +1042,7 @@ impl HostApp {
             AppearanceChange::Backdrop(backdrop) => {
                 self.appearance.backdrop = backdrop;
                 self.request_wallpaper_backdrops();
+                self.show_desktop_backdrop();
             }
             AppearanceChange::Theme(theme) => {
                 self.appearance.theme = theme;
@@ -1388,6 +1445,8 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         backdrop_picture: loaded.backdrop_picture,
         backdrop_note: None,
         imported: Arc::new(Mutex::new(None)),
+        desktop: Arc::new(Mutex::new(None)),
+        desktop_asked: 0,
         subscribed: false,
         instances: Instances::default(),
         widgets: BTreeMap::new(),

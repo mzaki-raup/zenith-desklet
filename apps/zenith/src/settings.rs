@@ -10,7 +10,8 @@ use zenith_core::config::{self, AppTheme};
 use zenith_core::fonts::UserFonts;
 use zenith_core::ipc;
 use zenith_platform_win::ipc::{Pipe, session_id};
-use zenith_platform_win::{fonts, instance};
+use zenith_platform_win::widget::PxRect;
+use zenith_platform_win::{fonts, instance, wallpaper};
 use zenith_settings::{Link, Options, WINDOW_TITLE};
 
 pub fn run(data: &Path) -> ExitCode {
@@ -69,6 +70,33 @@ pub fn run(data: &Path) -> ExitCode {
         pick_picture: Box::new(|answer| {
             zenith_platform_win::dialog::pick_picture(WINDOW_TITLE.to_string(), answer);
         }),
+        preview_backdrop: {
+            let data = data.to_path_buf();
+            Arc::new(move |works, picture| {
+                // Only a picture inside `wallpapers/`, as the host keeps it.
+                let picture = picture
+                    .filter(|p| config::is_backdrop_picture(p))
+                    .map(|p| data.join(p));
+                works
+                    .iter()
+                    .map(|work| {
+                        let rect = PxRect {
+                            left: work.left,
+                            top: work.top,
+                            right: work.right,
+                            bottom: work.bottom,
+                        };
+                        match wallpaper::behind(rect, picture.as_deref()) {
+                            Ok(crop) => Some(shrink(crop.width, crop.height, &crop.rgba, PREVIEW)),
+                            Err(e) => {
+                                tracing::warn!(target: "render", "settings: the backdrop preview: {e}");
+                                None
+                            }
+                        }
+                    })
+                    .collect()
+            })
+        },
     };
     tracing::info!(target: "activity", "settings: opened");
     match zenith_settings::run(options) {
@@ -81,6 +109,37 @@ pub fn run(data: &Path) -> ExitCode {
             crate::startup::refuse(&format!("the settings window could not open: {e}"))
         }
     }
+}
+
+/// The longest side of a monitor's backdrop in the Desktop page, in pixels:
+/// the page draws a monitor a few hundred pixels wide.
+const PREVIEW: u32 = 480;
+
+/// `rgba` (`width` × `height`, four bytes a pixel) made smaller by a whole
+/// factor until its longer side is at most `longest`, each pixel the
+/// average of the block it stands for.
+fn shrink(width: u32, height: u32, rgba: &[u8], longest: u32) -> (u32, u32, Vec<u8>) {
+    let factor = width.max(height).div_ceil(longest.max(1)).max(1);
+    let (w, h) = (width / factor, height / factor);
+    if factor == 1 || w == 0 || h == 0 {
+        return (width, height, rgba.to_vec());
+    }
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let mut sum = [0u32; 4];
+            for dy in 0..factor {
+                for dx in 0..factor {
+                    let i = (((y * factor + dy) * width + x * factor + dx) * 4) as usize;
+                    for (s, v) in sum.iter_mut().zip(&rgba[i..i + 4]) {
+                        *s += u32::from(*v);
+                    }
+                }
+            }
+            out.extend(sum.map(|s| (s / (factor * factor)) as u8));
+        }
+    }
+    (w, h, out)
 }
 
 /// One direction of a connection; both share the pipe.
@@ -99,5 +158,27 @@ impl Write for End {
 
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_backdrop_is_shrunk_to_fit_and_averaged() {
+        // 4 × 2: two white pixels then two black, twice.
+        let row = [[255u8; 4], [255; 4], [0, 0, 0, 255], [0, 0, 0, 255]].concat();
+        let rgba = [row.clone(), row].concat();
+        let (w, h, out) = shrink(4, 2, &rgba, 2);
+        assert_eq!((w, h), (2, 1));
+        assert_eq!(out, [255, 255, 255, 255, 0, 0, 0, 255]);
+        // Already small enough: kept as it is.
+        let (w, h, out) = shrink(4, 2, &rgba, 480);
+        assert_eq!((w, h, out.len()), (4, 2, 32));
+        // 1920 × 1080 fits in 480 by a factor of 4.
+        let big = vec![7u8; 1920 * 1080 * 4];
+        let (w, h, _) = shrink(1920, 1080, &big, PREVIEW);
+        assert_eq!((w, h), (480, 270));
     }
 }

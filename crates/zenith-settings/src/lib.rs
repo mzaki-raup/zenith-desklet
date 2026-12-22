@@ -18,8 +18,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui;
-use zenith_core::config::AppTheme;
+use zenith_core::config::{AppTheme, Backdrop};
 use zenith_core::ipc::{AppearanceChange, Change, Message};
+use zenith_core::snap::Rect;
 
 use desktop::{Ask, DesktopPage};
 use link::{Shared, Status};
@@ -54,6 +55,21 @@ pub type WindowCall = Box<dyn Fn() + Send>;
 /// calls the answer with the file chosen, or `None`, from another thread.
 pub type PickPicture = Box<dyn Fn(Box<dyn FnOnce(Option<PathBuf>) + Send>)>;
 
+/// The backdrop behind each of these work areas, in order, as a small
+/// picture for the Desktop page (width, height, premultiplied RGBA): the
+/// backdrop picture (relative to the data folder) when there is one, else
+/// Windows' wallpaper; `None` for one that can't be read. Blocks: called on
+/// a thread of its own.
+pub type PreviewBackdrop =
+    Arc<dyn Fn(&[Rect], Option<&str>) -> Vec<Option<(u32, u32, Vec<u8>)>> + Send + Sync>;
+
+/// What a preview backdrop was made for: the picture, if any, and the
+/// monitors' work areas.
+type BackdropFor = (Option<String>, Vec<Rect>);
+
+/// Each monitor's backdrop picture, as [`PreviewBackdrop`] makes them.
+type BackdropPictures = Vec<Option<(u32, u32, Vec<u8>)>>;
+
 /// What the binary gives the window.
 pub struct Options {
     /// This build's version, said to the host in `Hello`.
@@ -69,6 +85,8 @@ pub struct Options {
     pub close: WindowCall,
     /// Choose Picture… on the Desktop page's row and the Appearance page.
     pub pick_picture: PickPicture,
+    /// The backdrop under the Desktop page's monitors.
+    pub preview_backdrop: PreviewBackdrop,
 }
 
 /// What a picture is being chosen for.
@@ -92,6 +110,7 @@ pub fn run(options: Options) -> Result<(), String> {
         raise,
         close,
         pick_picture,
+        preview_backdrop,
     } = options;
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(WINDOW_TITLE)
@@ -122,8 +141,13 @@ pub fn run(options: Options) -> Result<(), String> {
             )
             .map_err(|e| format!("the settings pipe thread could not start: {e}"))?;
             let (picked_send, picked) = channel();
+            let (backdrop_send, backdrop_made) = channel();
             Ok(Box::new(SettingsApp {
                 pick_picture,
+                preview_backdrop,
+                backdrop_for: None,
+                backdrop_send,
+                backdrop_made,
                 picking: false,
                 picked_send,
                 picked,
@@ -160,6 +184,11 @@ struct SettingsApp {
     /// The dialog's answers: what it was for and the file chosen.
     picked_send: Sender<(Picking, Option<PathBuf>)>,
     picked: Receiver<(Picking, Option<PathBuf>)>,
+    preview_backdrop: PreviewBackdrop,
+    /// What the Desktop page's backdrop was last asked for, and the answers.
+    backdrop_for: Option<BackdropFor>,
+    backdrop_send: Sender<(BackdropFor, BackdropPictures)>,
+    backdrop_made: Receiver<(BackdropFor, BackdropPictures)>,
 }
 
 impl SettingsApp {
@@ -209,6 +238,14 @@ impl eframe::App for SettingsApp {
         }
         self.desktop.take(&ctx, snapshots);
         let connected = status == Status::Connected;
+        if let Some(state) = state.as_ref().filter(|_| connected) {
+            self.ask_backdrop(&ctx, state);
+        }
+        while let Ok((made_for, pictures)) = self.backdrop_made.try_recv() {
+            if self.backdrop_for.as_ref() == Some(&made_for) {
+                self.desktop.set_backdrop(&ctx, pictures);
+            }
+        }
         self.subscribe(&ctx, connected);
         let theme = theme.unwrap_or(self.start_theme);
         if self.theme != Some(theme) {
@@ -309,6 +346,36 @@ impl eframe::App for SettingsApp {
 }
 
 impl SettingsApp {
+    /// Makes the Desktop page's backdrop again, on a thread of its own,
+    /// when what it shows changed: the backdrop or the monitors.
+    fn ask_backdrop(&mut self, ctx: &egui::Context, state: &zenith_core::ipc::State) {
+        let picture = state
+            .backdrop_picture
+            .clone()
+            .filter(|_| state.backdrop == Backdrop::Picture);
+        let want: BackdropFor = (picture, state.monitors.iter().map(|m| m.work).collect());
+        if self.backdrop_for.as_ref() == Some(&want) {
+            return;
+        }
+        self.backdrop_for = Some(want.clone());
+        let (make, send, wake) = (
+            Arc::clone(&self.preview_backdrop),
+            self.backdrop_send.clone(),
+            ctx.clone(),
+        );
+        let started = std::thread::Builder::new()
+            .name("backdrop-preview".into())
+            .spawn(move || {
+                let pictures = make(&want.1, want.0.as_deref());
+                // The window is gone if this fails: nothing to tell.
+                let _ = send.send((want, pictures));
+                wake.request_repaint();
+            });
+        if let Err(e) = started {
+            tracing::error!(target: "error", "settings: the backdrop preview could not be made: {e}");
+        }
+    }
+
     /// Opens Windows' Open dialog for `target`; the answer comes back on
     /// `picked`.
     fn pick(&mut self, ctx: &egui::Context, target: Picking) {

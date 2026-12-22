@@ -210,6 +210,52 @@ pub fn import(data: &Path, source: &Path) -> Result<String, String> {
     Ok(format!("{WALLPAPERS}/{name}"))
 }
 
+/// The desktop backdrop ([`desktop`]): where it goes on the screen and its
+/// premultiplied RGBA pixels, or why it couldn't be made.
+pub type DesktopPicture = Result<(PxRect, Vec<u8>), String>;
+
+/// The backdrop `picture` across every monitor, filling each as Windows'
+/// Fill does, as one picture covering them all; where no monitor is, it is
+/// clear. Blocks: call it from a worker thread.
+pub fn desktop(picture: &Path, monitors: &[widget::Monitor]) -> DesktopPicture {
+    let mut pieces = Vec::with_capacity(monitors.len());
+    for monitor in monitors {
+        let crop = wallpaper::behind(monitor.full, Some(picture)).map_err(|e| e.to_string())?;
+        pieces.push((monitor.full, crop.rgba));
+    }
+    compose(&pieces).ok_or_else(|| "there is no monitor to show it on".to_string())
+}
+
+/// `pieces`, each the pixels of one rectangle, placed in one picture
+/// covering them all, clear where none is. `None` with no pieces.
+fn compose(pieces: &[(PxRect, Vec<u8>)]) -> Option<(PxRect, Vec<u8>)> {
+    let all = PxRect {
+        left: pieces.iter().map(|(r, _)| r.left).min()?,
+        top: pieces.iter().map(|(r, _)| r.top).min()?,
+        right: pieces.iter().map(|(r, _)| r.right).max()?,
+        bottom: pieces.iter().map(|(r, _)| r.bottom).max()?,
+    };
+    let width = (all.right - all.left).max(0) as usize;
+    let height = (all.bottom - all.top).max(0) as usize;
+    let mut rgba = vec![0u8; width * height * 4];
+    for (rect, pixels) in pieces {
+        let w = (rect.right - rect.left).max(0) as usize;
+        let h = (rect.bottom - rect.top).max(0) as usize;
+        if pixels.len() != w * h * 4 {
+            continue;
+        }
+        let (x, y) = (
+            (rect.left - all.left) as usize,
+            (rect.top - all.top) as usize,
+        );
+        for row in 0..h {
+            let to = ((y + row) * width + x) * 4;
+            rgba[to..to + w * 4].copy_from_slice(&pixels[row * w * 4..(row + 1) * w * 4]);
+        }
+    }
+    Some((all, rgba))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,6 +273,36 @@ mod tests {
             .join(format!("../../assets/icon/png/zenithdesklet-{px}.png"))
     }
 
+    #[test]
+    fn two_monitors_make_one_picture_clear_where_neither_is() {
+        let rect = |left, top, right, bottom| PxRect {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let fill = |r: PxRect, v: u8| {
+            let n = ((r.right - r.left) * (r.bottom - r.top)) as usize;
+            (r, [v, v, v, 255].repeat(n))
+        };
+        // A 4 × 2 monitor on the left, and a 2 × 3 one to its right, one
+        // pixel higher.
+        let left = rect(-4, 0, 0, 2);
+        let right = rect(0, -1, 2, 2);
+        let (all, rgba) = compose(&[fill(left, 10), fill(right, 20)]).unwrap();
+        assert_eq!(all, rect(-4, -1, 2, 2));
+        let at = |x: i32, y: i32| {
+            let i = (((y - all.top) * 6 + (x - all.left)) * 4) as usize;
+            &rgba[i..i + 4]
+        };
+        assert_eq!(at(-4, -1), [0, 0, 0, 0], "above the left monitor is clear");
+        assert_eq!(at(-4, 0), [10, 10, 10, 255]);
+        assert_eq!(at(-1, 1), [10, 10, 10, 255]);
+        assert_eq!(at(0, -1), [20, 20, 20, 255]);
+        assert_eq!(at(1, 1), [20, 20, 20, 255]);
+        assert_eq!(rgba.len(), 6 * 3 * 4);
+        assert!(compose(&[]).is_none());
+    }
     #[test]
     fn a_picture_lands_in_wallpapers_and_replaces_the_last_one() {
         let dir = scratch("import");

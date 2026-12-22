@@ -145,6 +145,8 @@ pub struct WidgetOptions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Monitor {
     pub work: PxRect,
+    /// The whole monitor, taskbar included.
+    pub full: PxRect,
     pub dpi: u32,
 }
 
@@ -236,6 +238,8 @@ pub enum AppEvent {
     EndSession,
     /// The wallpaper, or how it is placed, changed.
     WallpaperChanged,
+    /// A monitor was added, removed or changed its resolution.
+    DisplayChanged,
 }
 
 /// Who the windows answer to; supplied by the caller. Called on the UI
@@ -444,6 +448,9 @@ thread_local! {
     /// The supervisor's pipe, when there is a supervisor ([`set_heartbeat`]).
     static HEARTBEAT: RefCell<Option<heartbeat::Client>> = const { RefCell::new(None) };
     static PRESENT_FAILED: Cell<bool> = const { Cell::new(false) };
+    /// The desktop backdrop window ([`set_desktop_backdrop`]), while there
+    /// is one.
+    static BACKDROP: Cell<usize> = const { Cell::new(0) };
 }
 
 /// The window class a second launch looks for ([`crate::instance`]).
@@ -452,6 +459,7 @@ thread_local! {
 const BATTERY_PERCENTAGE_REMAINING: GUID = GUID::from_u128(0xa7ad8041_b45a_4cae_87a3_eecbb468a9e1);
 
 pub(crate) const CONTROL_CLASS: PCWSTR = w!("ZenithControl");
+const BACKDROP_CLASS: PCWSTR = w!("ZenithBackdrop");
 
 /// The widget whose window is `hwnd`, if it is one of ours and still open.
 fn find(hwnd: HWND) -> Option<Rc<Widget>> {
@@ -477,6 +485,12 @@ pub fn start(app: Box<dyn App>) -> Result<()> {
             hInstance: instance.into(),
             lpszClassName: w!("ZenithWidget"),
             hCursor: LoadCursorW(None, IDC_ARROW)?,
+            ..Default::default()
+        });
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(backdrop_proc),
+            hInstance: instance.into(),
+            lpszClassName: BACKDROP_CLASS,
             ..Default::default()
         });
         RegisterClassW(&WNDCLASSW {
@@ -565,6 +579,9 @@ fn close_all(control: HWND) {
     unsafe {
         for widget in widgets() {
             let _ = DestroyWindow(widget.hwnd);
+        }
+        if let Some(backdrop) = backdrop_window() {
+            let _ = DestroyWindow(backdrop);
         }
         let _ = DestroyWindow(control);
     }
@@ -665,24 +682,29 @@ pub fn monitor_info() -> Vec<Monitor> {
         // outlives the enumeration; the info struct has its size set.
         unsafe {
             if GetMonitorInfoW(monitor, &mut info).as_bool() {
-                let found = &mut *(found.0 as *mut Vec<(bool, RECT, u32)>);
+                let found = &mut *(found.0 as *mut Vec<(bool, RECT, RECT, u32)>);
                 found.push((
                     info.dwFlags & MONITORINFOF_PRIMARY != 0,
                     info.rcWork,
+                    info.rcMonitor,
                     monitor_dpi(monitor),
                 ));
             }
         }
         true.into()
     }
-    let mut found: Vec<(bool, RECT, u32)> = Vec::new();
+    let mut found: Vec<(bool, RECT, RECT, u32)> = Vec::new();
     // SAFETY: the callback is called before this returns, with the pointer
     // to `found` given here.
     let _ = unsafe { EnumDisplayMonitors(None, None, Some(each), LPARAM(&raw mut found as isize)) };
-    found.sort_by_key(|(primary, r, _)| (!primary, r.left, r.top));
+    found.sort_by_key(|(primary, r, _, _)| (!primary, r.left, r.top));
     found
         .into_iter()
-        .map(|(_, r, dpi)| Monitor { work: px(r), dpi })
+        .map(|(_, work, full, dpi)| Monitor {
+            work: px(work),
+            full: px(full),
+            dpi,
+        })
         .collect()
 }
 
@@ -1055,13 +1077,148 @@ fn bring_onto_a_monitor(widget: &Widget) {
     );
 }
 
+/// `Progman`, the desktop window, as an owner handle; 0 if Explorer isn't
+/// running.
+fn progman() -> isize {
+    // SAFETY: a window lookup by class.
+    unsafe { FindWindowW(w!("Progman"), None) }.map_or(0, |p| p.0 as isize)
+}
+
+/// The desktop backdrop window, if there is one.
+fn backdrop_window() -> Option<HWND> {
+    let hwnd = HWND(BACKDROP.get() as *mut _);
+    (!hwnd.is_invalid()).then_some(hwnd)
+}
+
+/// Shows `picture` — premultiplied RGBA pixels covering `rect`, in physical
+/// pixels — as the desktop's backdrop: one click-through window over the
+/// wallpaper, owned by `Progman` and kept at the bottom, under every widget
+/// that is on the desktop (they are owned by it while it is there). `None`
+/// takes it away. The pixels are copied to Windows and not kept.
+pub fn set_desktop_backdrop(picture: Option<(PxRect, &[u8])>) -> Result<()> {
+    let Some((rect, rgba)) = picture else {
+        if let Some(hwnd) = backdrop_window() {
+            BACKDROP.set(0);
+            // Owned windows close with their owner: the widgets go back to
+            // the desktop first.
+            for widget in widgets() {
+                if widget.z_order.get() == ZOrder::OnDesktop {
+                    apply_z_order(&widget);
+                }
+            }
+            // SAFETY: our own window, on its own thread.
+            unsafe { DestroyWindow(hwnd)? };
+        }
+        return Ok(());
+    };
+    let (width, height) = (
+        (rect.right - rect.left).max(1) as u32,
+        (rect.bottom - rect.top).max(1) as u32,
+    );
+    if rgba.len() != (width * height * 4) as usize {
+        return Err(windows::core::Error::from(
+            windows::Win32::Foundation::E_INVALIDARG,
+        ));
+    }
+    let created = backdrop_window().is_none();
+    let hwnd = match backdrop_window() {
+        Some(hwnd) => hwnd,
+        // SAFETY: created on the thread that called `start`, which drives
+        // and destroys it.
+        None => unsafe {
+            CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                BACKDROP_CLASS,
+                w!("Zenith Desklet backdrop"),
+                WS_POPUP,
+                rect.left,
+                rect.top,
+                1,
+                1,
+                None,
+                None,
+                Some(GetModuleHandleW(None)?.into()),
+                None,
+            )?
+        },
+    };
+    // SAFETY: owner, place and z-order of our own window.
+    unsafe {
+        SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, progman());
+        SetWindowPos(
+            hwnd,
+            Some(HWND_BOTTOM),
+            rect.left,
+            rect.top,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOACTIVATE,
+        )?;
+    }
+    let surface = Surface::new(width, height)
+        .ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_OUTOFMEMORY))?;
+    let frame = Frame {
+        width,
+        height,
+        rgba,
+    };
+    let shown = present(hwnd, &surface, &frame, 255);
+    drop(surface);
+    if created {
+        BACKDROP.set(hwnd.0 as usize);
+        // SAFETY: shows our own window without activating it.
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+        for widget in widgets() {
+            if widget.z_order.get() == ZOrder::OnDesktop {
+                apply_z_order(&widget);
+            }
+        }
+    }
+    shown
+}
+
+/// The desktop backdrop's window: kept at the bottom, and owned by the new
+/// `Progman` after Explorer restarts.
+extern "system" fn backdrop_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if msg != 0 && msg == TASKBAR_CREATED.get() {
+        // SAFETY: owner and z-order of our own window.
+        unsafe {
+            SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, progman());
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_BOTTOM),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+        return LRESULT(0);
+    }
+    if msg == WM_WINDOWPOSCHANGING {
+        // SAFETY: lParam is a WINDOWPOS for this message.
+        let pos = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
+        if !pos.flags.contains(SWP_NOZORDER) {
+            pos.hwndInsertAfter = HWND_BOTTOM;
+        }
+    }
+    // SAFETY: the default handler.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
 fn apply_z_order(widget: &Widget) {
     let (hwnd, mode) = (widget.hwnd, widget.z_order.get());
     // SAFETY: changes the owner and z-order of our own window; Progman is
     // only looked up.
     unsafe {
         let owner = match mode {
-            ZOrder::OnDesktop => FindWindowW(w!("Progman"), None).map_or(0, |p| p.0 as isize),
+            // Over the desktop backdrop, which Windows keeps it above as
+            // its owner; else over the desktop itself.
+            ZOrder::OnDesktop => match backdrop_window() {
+                Some(backdrop) => backdrop.0 as isize,
+                None => progman(),
+            },
             _ => 0,
         };
         SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner);
@@ -1381,6 +1538,10 @@ extern "system" fn control_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
         }
         WM_TIMECHANGE => {
             emit_app(AppEvent::ClockChanged);
+            LRESULT(0)
+        }
+        WM_DISPLAYCHANGE => {
+            emit_app(AppEvent::DisplayChanged);
             LRESULT(0)
         }
         WM_TIMER if wparam.0 == HEARTBEAT_TIMER => {

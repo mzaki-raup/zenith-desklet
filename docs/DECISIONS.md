@@ -690,6 +690,16 @@ pinning; "Topmost" uses `HWND_TOPMOST`.
 - Not checked: Windows 10 (ADR-018), a second monitor, a real full-screen
   game (a borderless monitor-sized window stood in for it).
 
+Amended 2026-12-22 (FEAT-0038, owner): the user's backdrop picture is shown
+across the desktop by one more window of this kind — layered, click-through,
+covering every monitor, owned by `Progman` and pinned to the bottom. While it
+exists an on-desktop widget is owned by it instead of `Progman`: two windows
+both pinned to the bottom would trade places, but Windows always keeps an
+owned window above its owner, so the widgets stay over the picture. Before
+the backdrop window is destroyed the widgets are given back to `Progman`, as
+owned windows close with their owner. It covers the desktop icons, which the
+owner accepted over the undocumented `WorkerW` route.
+
 ---
 
 ## ADR-023 · Click-through is `WS_EX_TRANSPARENT`, with a mouse hook only for Ctrl
