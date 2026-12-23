@@ -1332,6 +1332,60 @@ pub fn save_start_with_windows(path: &Path, on: bool) -> Result<(), ConfigError>
     save_value(path, "startup", "start_with_windows", Value::from(on))
 }
 
+/// Writes `[startup]` as the Startup & Recovery page left it — the start
+/// delay, Restore Last Session and Show Cached Values — into `path`, and
+/// leaves the rest of the file as it was. `start_with_windows` is not
+/// written here: it follows the `Run` value
+/// ([`save_start_with_windows`]).
+pub fn save_startup(path: &Path, startup: &Startup) -> Result<(), ConfigError> {
+    save_values(
+        path,
+        "startup",
+        vec![
+            (
+                "start_delay",
+                Value::from(duration_text(startup.start_delay)),
+            ),
+            ("restore_session", Value::from(startup.restore_session)),
+            (
+                "show_cached_values",
+                Value::from(startup.show_cached_values),
+            ),
+        ],
+    )
+}
+
+/// Writes `[recovery]` as the Startup & Recovery page left it — Auto-Restart,
+/// the restarts before giving up and the hang timeout — into `path`, and
+/// leaves the rest of the file as it was.
+pub fn save_recovery(path: &Path, recovery: &Recovery) -> Result<(), ConfigError> {
+    save_values(
+        path,
+        "recovery",
+        vec![
+            ("auto_restart", Value::from(recovery.auto_restart)),
+            (
+                "max_restarts",
+                Value::from(i64::from(recovery.max_restarts)),
+            ),
+            (
+                "hang_timeout",
+                Value::from(duration_text(recovery.hang_timeout)),
+            ),
+        ],
+    )
+}
+
+/// A time as `config.toml` holds it and [`parse_duration`] reads it back:
+/// whole seconds as `"30s"`, anything finer as `"500ms"`.
+fn duration_text(d: Duration) -> String {
+    if d.subsec_millis() == 0 {
+        format!("{}s", d.as_secs())
+    } else {
+        format!("{}ms", d.as_millis())
+    }
+}
+
 /// Sets `[section] key` in `path` to `new`, keeping everything else.
 fn save_value(path: &Path, section: &str, key: &str, new: Value) -> Result<(), ConfigError> {
     save_values(path, section, vec![(key, new)])
@@ -2025,6 +2079,51 @@ pause_fullscreen = true
         assert_eq!(ACCENT_PRESETS[0].1, Appearance::default().accent);
         assert_eq!(AccentMode::parse("windows"), Some(AccentMode::Windows));
         assert_eq!(AccentMode::parse("gradient"), None);
+    }
+
+    #[test]
+    fn startup_and_recovery_are_saved_keeping_the_rest_and_read_back() {
+        let (_dir, file) = scratch("startup-recovery");
+        let before = "[startup]\nstart_with_windows = true # Run value\nstart_delay = \"5s\"\n\n[recovery]\ncrash_window = \"3m\"\n";
+        fs::write(&file, before).unwrap();
+        let startup = Startup {
+            start_with_windows: false,
+            start_delay: Duration::from_millis(1500),
+            restore_session: false,
+            show_cached_values: false,
+        };
+        save_startup(&file, &startup).unwrap();
+        let recovery = Recovery {
+            auto_restart: false,
+            max_restarts: 7,
+            hang_timeout: Duration::from_secs(90),
+            ..Recovery::default()
+        };
+        save_recovery(&file, &recovery).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        // Start with Windows follows the Run value: not this save's to write.
+        assert!(
+            text.contains("start_with_windows = true # Run value"),
+            "{text}"
+        );
+        assert!(text.contains("start_delay = \"1500ms\""), "{text}");
+        assert!(text.contains("hang_timeout = \"90s\""), "{text}");
+        let loaded = load(&file).unwrap();
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        assert_eq!(
+            loaded.startup,
+            Startup {
+                start_with_windows: true,
+                ..startup
+            }
+        );
+        assert_eq!(
+            loaded.recovery,
+            Recovery {
+                crash_window: Duration::from_secs(180),
+                ..recovery
+            }
+        );
     }
 
     #[test]

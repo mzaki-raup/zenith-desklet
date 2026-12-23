@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: the Startup & Recovery page in Settings — Start with Windows (the same switch as the tray's, with Windows' own "disabled" state and the reason when it can't be set), Start Delay, Restore Last Session, Show Cached Values at Start, Auto-Restart After a Crash, Restarts Before Giving Up, Hang Timeout, and the crash reports newest first with Open Report and Open Folder (FEAT-0036)
+- Fixed: `[startup] show_cached_values = false` now starts the widgets without their last values; it was read and never acted on (FEAT-0036)
 - Added: the Widgets page in Settings — a gallery of the widget types with a picture of each and Add, your widgets listed under their types with Rename, Duplicate, Remove and, for a closed one, Show, and the selected widget's settings beside them; Volume gets Beep When the Wheel Changes the Volume, saved per widget as `beep` in `layout.toml` (FEAT-0035)
 - Changed: the selected widget's settings on the Settings window's Desktop page sit in a pane on the right of the desktop drawing, grouped under Behaviour, Colours and Fonts, instead of in a box under it (FEAT-0034)
 - Added: font pickers — a font for each role (Settings, Widget Text, Widget Display, Widget Mono, Dock Labels), the emoji style and Use My Fonts in Every Skin on the Appearance page, and a widget's own Text, Display and Mono fonts in its panel on the Desktop page; each list has Default, the bundled fonts and every installed family drawn in its own face, with a search box; changes show on the desktop at once and are saved to `[fonts]` in `config.toml` and `font_text`, `font_display`, `font_mono` in `layout.toml` (FEAT-0034)

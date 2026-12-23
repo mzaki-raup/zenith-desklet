@@ -33,6 +33,9 @@ pub struct Shared {
     pub connection: u64,
     /// The newest snapshot of each widget not yet taken by the page.
     pub snapshots: BTreeMap<String, Snapshot>,
+    /// Why Zenith refused the last change it refused, for the page that
+    /// asked to show; cleared by the page when it asks again.
+    pub refused: Option<String>,
     /// Where to send a message while connected.
     outbox: Option<SyncSender<Message>>,
 }
@@ -207,8 +210,8 @@ fn read_until_gone(
             Message::Focus => (calls.raise)(),
             Message::Exit => return true,
             Message::Refused { reason } => {
-                // Shown beside its control once there are controls (FEAT-0031 on).
                 tracing::warn!(target: "activity", "settings: Zenith refused a change: {reason}");
+                window.set(|s| s.refused = Some(reason));
             }
             Message::Hello { .. }
             | Message::Subscribe
@@ -217,6 +220,8 @@ fn read_until_gone(
             | Message::Change { .. }
             | Message::SetAppearance(_)
             | Message::SetFonts(_)
+            | Message::SetStartup(_)
+            | Message::SetRecovery(_)
             | Message::Add { .. }
             | Message::Gallery
             | Message::ImportBackdrop { .. } => {
@@ -251,6 +256,32 @@ mod tests {
         Box::new(move || {
             count.fetch_add(1, Ordering::SeqCst);
         })
+    }
+
+    #[test]
+    fn a_refusal_is_kept_with_its_reason_for_the_page_to_show() {
+        let reason = "Start with Windows couldn't be turned on: Access is denied.";
+        let said = [
+            Message::Welcome {
+                version: "1".into(),
+            },
+            Message::Refused {
+                reason: reason.into(),
+            },
+            Message::Exit,
+        ];
+        let connect: Connect = Box::new(move || Ok(host_saying(&said)));
+        let none = Arc::new(AtomicUsize::new(0));
+        let calls = Calls {
+            raise: counter(&none),
+            close: counter(&none),
+        };
+        let shared = Mutex::new(Shared::default());
+        serve(&connect, &calls, "1", &shared, &egui::Context::default());
+        assert_eq!(
+            shared.lock().expect("lock").refused.as_deref(),
+            Some(reason)
+        );
     }
 
     #[test]

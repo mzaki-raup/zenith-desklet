@@ -1,0 +1,426 @@
+//! The Startup & Recovery page (docs/specs/settings-app.md §4.7): Start
+//! with Windows, the start delay, the session, what the supervisor does
+//! about a crash, and the crash reports. Each change goes to Zenith at
+//! once; a number goes when its drag or its typing ends.
+
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use eframe::egui::{self, RichText};
+use zenith_core::ipc::{
+    HANG_TIMEOUT, MAX_RESTARTS, Message, RecoveryChange, START_DELAY_MAX, StartupChange, State,
+};
+
+/// The longest start delay the slider offers; a longer one from
+/// `config.toml` is shown as it is.
+const DELAY_SLIDER: u32 = 60;
+
+/// The width of the names beside the page's sliders and numbers.
+const NAMES: f32 = 190.0;
+
+/// One crash report, as the page lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Report {
+    /// The file's name in the crash folder.
+    pub name: String,
+    /// When it was written, ready to show.
+    pub time: String,
+    /// What happened, one line.
+    pub what: String,
+}
+
+/// The crash reports, newest first, or why they can't be read. Reads
+/// files: called on a thread of its own.
+pub type ListCrashes = Arc<dyn Fn() -> Result<Vec<Report>, String> + Send + Sync>;
+
+/// Opens the report with this file name in the program Windows uses for
+/// it, or the crash folder for `None`; why not, if it couldn't.
+pub type OpenCrash = Box<dyn Fn(Option<&str>) -> Result<(), String>>;
+
+/// The crash list as the page has it.
+#[derive(Debug, PartialEq)]
+enum History {
+    Reading,
+    Listed(Vec<Report>),
+    Failed(String),
+}
+
+impl History {
+    /// What the page says in place of a list, if there is none to show.
+    fn says(&self) -> Option<String> {
+        match self {
+            Self::Reading => Some("Reading the crash reports…".into()),
+            Self::Listed(reports) if reports.is_empty() => Some("No crashes recorded.".into()),
+            Self::Listed(_) => None,
+            Self::Failed(why) => Some(format!("The crash reports couldn't be read: {why}.")),
+        }
+    }
+}
+
+/// A number being dragged or typed: sent once, when the editing ends, and
+/// shown until Zenith's answer agrees.
+#[derive(Default)]
+struct Number {
+    editing: Option<u32>,
+    sent: Option<u32>,
+}
+
+impl Number {
+    /// What the control shows while Zenith has `current`.
+    fn shown(&mut self, current: u32) -> u32 {
+        if self.sent == Some(current) {
+            self.sent = None;
+        }
+        self.editing.or(self.sent).unwrap_or(current)
+    }
+
+    /// The control showed `value` this frame; `changed` if the user moved
+    /// it, `resting` once no drag or typing is going on. The value to send,
+    /// when there is one.
+    fn settle(&mut self, value: u32, changed: bool, resting: bool, current: u32) -> Option<u32> {
+        if changed {
+            self.editing = Some(value);
+        }
+        if !resting {
+            return None;
+        }
+        let ended = self.editing.take()?;
+        if ended == current {
+            return None;
+        }
+        self.sent = Some(ended);
+        Some(ended)
+    }
+}
+
+pub struct StartupPage {
+    list: ListCrashes,
+    open: OpenCrash,
+    history: History,
+    done_send: Sender<Result<Vec<Report>, String>>,
+    done: Receiver<Result<Vec<Report>, String>>,
+    /// The frame the page was last drawn in: one that isn't the frame
+    /// before this one means the page was just opened.
+    drawn: Option<u64>,
+    /// Why a report or the folder did not open.
+    open_note: Option<String>,
+    delay: Number,
+    restarts: Number,
+    hang: Number,
+}
+
+impl StartupPage {
+    pub fn new(list: ListCrashes, open: OpenCrash) -> Self {
+        let (done_send, done) = channel();
+        Self {
+            list,
+            open,
+            history: History::Reading,
+            done_send,
+            done,
+            drawn: None,
+            open_note: None,
+            delay: Number::default(),
+            restarts: Number::default(),
+            hang: Number::default(),
+        }
+    }
+
+    /// Reads the crash folder again, on a thread of its own.
+    fn read(&mut self, ctx: &egui::Context) {
+        let (list, send, wake) = (Arc::clone(&self.list), self.done_send.clone(), ctx.clone());
+        let started = std::thread::Builder::new()
+            .name("crash-list".into())
+            .spawn(move || {
+                // The window is gone if this fails: nothing to tell.
+                let _ = send.send(list());
+                wake.request_repaint();
+            });
+        if let Err(e) = started {
+            self.history = History::Failed(format!("the reading thread could not start: {e}"));
+        }
+    }
+
+    /// Draws the page. `state` is Zenith's, `None` while it isn't there:
+    /// the settings are then left out, and the crash reports, which are
+    /// files, still listed. `refused` is why Zenith last refused Start
+    /// with Windows. What the user changed goes in `asks`.
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        state: Option<&State>,
+        refused: Option<&str>,
+        asks: &mut Vec<Message>,
+    ) {
+        let frame = ui.ctx().cumulative_frame_nr();
+        if self.drawn.is_none_or(|last| last + 1 != frame) {
+            self.read(ui.ctx());
+        }
+        self.drawn = Some(frame);
+        // Only the newest answer matters.
+        while let Ok(answer) = self.done.try_recv() {
+            self.history = match answer {
+                Ok(reports) => History::Listed(reports),
+                Err(why) => History::Failed(why),
+            };
+        }
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                match state {
+                    Some(state) => self.settings(ui, state, refused, asks),
+                    None => {
+                        ui.label(
+                            "Not connected to Zenith — startup and recovery can be changed once it is.",
+                        );
+                    }
+                }
+                self.crashes(ui);
+            });
+    }
+
+    fn settings(
+        &mut self,
+        ui: &mut egui::Ui,
+        state: &State,
+        refused: Option<&str>,
+        asks: &mut Vec<Message>,
+    ) {
+        let warn = ui.visuals().warn_fg_color;
+        section(ui, "Startup");
+        let mut on = state.startup.start_with_windows;
+        if ui.checkbox(&mut on, "Start with Windows").changed() {
+            asks.push(Message::SetStartup(StartupChange::StartWithWindows(on)));
+        }
+        if state.start_disabled_by_windows {
+            ui.colored_label(
+                warn,
+                "Disabled by Windows Startup settings. Turn Zenith back on in Task Manager's Startup apps; Zenith won't do it itself.",
+            );
+        }
+        if let Some(reason) = refused {
+            ui.colored_label(warn, reason);
+        }
+        let seconds = u32::try_from(state.startup.start_delay.as_secs()).unwrap_or(u32::MAX);
+        let mut delay = self.delay.shown(seconds);
+        let response = row(ui, "Start Delay", |ui| {
+            let most = DELAY_SLIDER.max(delay).min(START_DELAY_MAX);
+            ui.add(egui::Slider::new(&mut delay, 0..=most).suffix(" s"))
+        });
+        if let Some(to) = self
+            .delay
+            .settle(delay, response.changed(), resting(&response), seconds)
+        {
+            asks.push(Message::SetStartup(StartupChange::StartDelay(to)));
+        }
+        hint(
+            ui,
+            "How long Zenith waits after Windows starts it at sign-in.",
+        );
+        let mut restore = state.startup.restore_session;
+        if ui.checkbox(&mut restore, "Restore Last Session").changed() {
+            asks.push(Message::SetStartup(StartupChange::RestoreSession(restore)));
+        }
+        hint(
+            ui,
+            "When off, Zenith starts with the default widgets each time and keeps no changes to the layout.",
+        );
+        let mut cached = state.startup.show_cached_values;
+        if ui
+            .checkbox(&mut cached, "Show Cached Values at Start")
+            .changed()
+        {
+            asks.push(Message::SetStartup(StartupChange::ShowCachedValues(cached)));
+        }
+        hint(
+            ui,
+            "Widgets show their last values, dimmed, until fresh ones arrive.",
+        );
+        ui.add_space(4.0);
+        ui.weak("The delay, the session and the cached values apply the next time Zenith starts.");
+
+        section(ui, "Recovery");
+        let mut restart = state.recovery.auto_restart;
+        if ui
+            .checkbox(&mut restart, "Auto-Restart After a Crash")
+            .changed()
+        {
+            asks.push(Message::SetRecovery(RecoveryChange::AutoRestart(restart)));
+        }
+        let current = state.recovery.max_restarts;
+        let mut restarts = self.restarts.shown(current);
+        let response = row(ui, "Restarts Before Giving Up", |ui| {
+            ui.add_enabled(
+                state.recovery.auto_restart,
+                egui::DragValue::new(&mut restarts).range(MAX_RESTARTS),
+            )
+        });
+        if let Some(to) =
+            self.restarts
+                .settle(restarts, response.changed(), resting(&response), current)
+        {
+            asks.push(Message::SetRecovery(RecoveryChange::MaxRestarts(to)));
+        }
+        let current = u32::try_from(state.recovery.hang_timeout.as_secs()).unwrap_or(u32::MAX);
+        let mut hang = self.hang.shown(current);
+        let response = row(ui, "Hang Timeout", |ui| {
+            ui.add(
+                egui::DragValue::new(&mut hang)
+                    .range(HANG_TIMEOUT)
+                    .suffix(" s"),
+            )
+        });
+        if let Some(to) = self
+            .hang
+            .settle(hang, response.changed(), resting(&response), current)
+        {
+            asks.push(Message::SetRecovery(RecoveryChange::HangTimeout(to)));
+        }
+        hint(
+            ui,
+            "Zenith is taken to have hung, and is restarted, after this long without a sign of life.",
+        );
+        ui.add_space(4.0);
+        ui.weak("The supervisor reads these when Zenith next starts.");
+    }
+
+    fn crashes(&mut self, ui: &mut egui::Ui) {
+        section(ui, "Crash History");
+        let mut open: Option<Option<String>> = None;
+        ui.horizontal(|ui| {
+            ui.set_min_height(ui.spacing().interact_size.y);
+            if ui.button("Open Folder").clicked() {
+                open = Some(None);
+            }
+            if ui
+                .button("Refresh")
+                .on_hover_text("Read the crash folder again")
+                .clicked()
+            {
+                self.read(ui.ctx());
+            }
+        });
+        if let Some(note) = &self.open_note {
+            ui.colored_label(ui.visuals().warn_fg_color, note);
+        }
+        ui.add_space(4.0);
+        if let Some(says) = self.history.says() {
+            ui.weak(says);
+        }
+        if let History::Listed(reports) = &self.history {
+            let height = ui.spacing().interact_size.y;
+            for report in reports {
+                let width = ui.available_width();
+                ui.allocate_ui_with_layout(
+                    egui::vec2(width, height),
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| {
+                        ui.set_width(width);
+                        // The button first, from the right, so the line
+                        // before it truncates and never pushes it away.
+                        ui.add_space(14.0);
+                        if ui.button("Open Report").clicked() {
+                            open = Some(Some(report.name.clone()));
+                        }
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.label(RichText::new(&report.time).monospace());
+                            ui.add(egui::Label::new(&report.what).truncate());
+                        });
+                    },
+                );
+            }
+        }
+        if let Some(target) = open {
+            self.open_note = (self.open)(target.as_deref()).err();
+        }
+    }
+}
+
+/// True once nothing is being dragged or typed in the control.
+fn resting(response: &egui::Response) -> bool {
+    !response.dragged() && !response.has_focus()
+}
+
+fn section(ui: &mut egui::Ui, title: &str) {
+    ui.add_space(12.0);
+    ui.label(RichText::new(title).strong());
+    ui.add_space(4.0);
+}
+
+/// A line under a control saying what it does.
+fn hint(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).weak().small());
+    ui.add_space(4.0);
+}
+
+/// A name and its control on one middle line.
+fn row(
+    ui: &mut egui::Ui,
+    name: &str,
+    control: impl FnOnce(&mut egui::Ui) -> egui::Response,
+) -> egui::Response {
+    ui.horizontal(|ui| {
+        ui.set_min_height(ui.spacing().interact_size.y);
+        let height = ui.spacing().interact_size.y;
+        // A column of names, each from the left edge like the checkboxes.
+        ui.allocate_ui_with_layout(
+            egui::vec2(NAMES, height),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_width(NAMES);
+                ui.label(name);
+            },
+        );
+        control(ui)
+    })
+    .inner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_crash_list_says_so_when_it_is_empty_being_read_or_unreadable() {
+        assert_eq!(
+            History::Listed(Vec::new()).says().as_deref(),
+            Some("No crashes recorded.")
+        );
+        assert_eq!(
+            History::Reading.says().as_deref(),
+            Some("Reading the crash reports…")
+        );
+        assert_eq!(
+            History::Failed("Access is denied".into()).says().as_deref(),
+            Some("The crash reports couldn't be read: Access is denied.")
+        );
+        let one = History::Listed(vec![Report {
+            name: "2026-12-20-183737.txt".into(),
+            time: "2026-12-20 18:37:37".into(),
+            what: "Panic: index out of bounds".into(),
+        }]);
+        assert_eq!(one.says(), None);
+    }
+
+    #[test]
+    fn a_number_is_sent_once_when_its_editing_ends_and_shown_until_zenith_agrees() {
+        let mut n = Number::default();
+        assert_eq!(n.shown(5), 5);
+        // Dragged through 6 and 7: nothing sent while it moves.
+        assert_eq!(n.settle(6, true, false, 5), None);
+        assert_eq!(n.settle(7, true, false, 5), None);
+        assert_eq!(n.shown(5), 7);
+        // Let go: sent once.
+        assert_eq!(n.settle(7, false, true, 5), Some(7));
+        assert_eq!(n.settle(7, false, true, 5), None);
+        // Zenith still says 5: the control keeps 7, then follows Zenith.
+        assert_eq!(n.shown(5), 7);
+        assert_eq!(n.shown(7), 7);
+        assert_eq!(n.shown(9), 9);
+        // Dragged away and back to where it was: nothing to send.
+        assert_eq!(n.settle(8, true, false, 9), None);
+        assert_eq!(n.settle(9, true, false, 9), None);
+        assert_eq!(n.settle(9, false, true, 9), None);
+        assert_eq!(n.shown(9), 9);
+    }
+}

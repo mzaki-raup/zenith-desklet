@@ -14,6 +14,7 @@ pub mod instance;
 pub mod ipc;
 pub mod metrics;
 pub mod process;
+pub mod shell;
 pub mod system;
 pub mod tray;
 pub mod wallpaper;

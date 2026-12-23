@@ -340,15 +340,34 @@ default on the Appearance page and per instance:
 
 - **Start with Windows**, with "Disabled by Windows Startup settings" when
   `StartupApproved` says so (DESIGN §11.1) — the same code path as the tray
-  item, so the Run value is written or deleted first and the setting saved
-  only if that worked.
-- **Start delay** (0–60 s), **Restore last session**, **Show cached values at
-  start**.
-- **Auto-restart after a crash**, **Restarts before giving up** and **Hang
-  timeout**; the supervisor reads them at its next start, and the page says so.
-- **Crash history:** the reports in `crash/`, newest first, with their time
-  and first line; **Open report** opens one with the program Windows uses
-  for `.txt`; **Open folder**. Empty state: "No crashes recorded."
+  item (`switch_start_with_windows` in the host), so the Run value is written
+  or deleted first and the setting saved only if that worked. A write that
+  fails comes back as `Refused` with the reason, shown under the checkbox
+  until the next try; the tray's tick follows the page and the page the
+  tray's.
+- **Start Delay** (a slider, 0–60 s; a longer one from `config.toml`, up to
+  10 minutes, is shown as it is), **Restore Last Session**, **Show Cached
+  Values at Start**. They act the next time Zenith starts, and the page says
+  so. With Restore Last Session off the layout is neither read nor written.
+- **Auto-Restart After a Crash**, **Restarts Before Giving Up** (1–20) and
+  **Hang Timeout** (5 s to 10 minutes); the supervisor reads them at its next
+  start, and the page says so.
+- A number is sent once, when its drag or its typing ends, not at every
+  step; a checkbox at once (`SetStartup`, `SetRecovery`). The host keeps
+  `[startup]` and `[recovery]` in `State` and saves them through the
+  `config-save` thread (`config::save_startup`, `save_recovery`), leaving
+  `start_with_windows` to the Run value's own save.
+- **Crash History:** the reports in `crash/`, newest first, each with its
+  time and the line that says what happened (the panic's message, or what
+  the supervisor saw: `zenith_log::list_reports`, which reads the first
+  4 KiB of each). The window reads the folder itself, on a `crash-list`
+  thread, each time the page opens and on **Refresh**, so the list is there
+  while Zenith is not. **Open Report** opens one with the program Windows
+  uses for `.txt`, and **Open Folder** the folder, through
+  `zenith-platform-win::shell::open` (`ShellExecute`, verb `open`, no
+  arguments); only a plain `.txt` file name inside `crash/` is ever passed.
+  States: "Reading the crash reports…", "No crashes recorded.", and why the
+  folder could not be read or a report not opened.
   Safe mode's buttons arrive with safe mode (M3).
 
 ### 4.8 Logs page
@@ -464,6 +483,11 @@ later milestones are listed with a note; image, acrylic and Mica backgrounds
 are built in M2; the M2 exit criteria in ROADMAP.md.
 
 ## What is implemented (2026-12-21)
+
+- FEAT-0036: §4.7 — `SetStartup`, `SetRecovery`, `State`'s `startup`
+  (with `disabled_by_windows`) and `recovery`, `Refused` shown on the page,
+  and the crash history. `show_cached_values` is honoured from here on: it
+  was read from `config.toml` since M1 and never acted on.
 
 - FEAT-0038 (in progress): §4.4's Backdrop — `ImportBackdrop`,
   `SetAppearance` `backdrop`, `State`'s `backdrop`, `backdrop_picture` and

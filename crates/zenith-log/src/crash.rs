@@ -8,7 +8,7 @@
 use std::backtrace::Backtrace;
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -175,6 +175,91 @@ pub fn keep_newest_reports(dir: &Path, keep: usize) -> io::Result<()> {
     Ok(())
 }
 
+/// One report in `crash/`, as the Startup & Recovery page lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReportInfo {
+    /// The file's name in the crash folder.
+    pub name: String,
+    /// When it was written: `2026-12-20 18:37:37`, from the report itself,
+    /// or the file's name without `.txt` if the report doesn't say.
+    pub time: String,
+    /// What happened, one line: the panic's message, or what the supervisor
+    /// saw.
+    pub what: String,
+}
+
+/// How much of a report is read to list it: its header is a few lines.
+const REPORT_HEAD: u64 = 4096;
+
+/// The reports in `dir`, newest first. A folder that isn't there has none.
+/// Reads the head of each file: call it off the UI thread.
+pub fn list_reports(dir: &Path) -> io::Result<Vec<ReportInfo>> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.path().extension().is_some_and(|x| x == "txt"))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    names.sort_by(|a, b| report_order(b).cmp(&report_order(a)));
+    Ok(names
+        .into_iter()
+        .map(|name| {
+            let mut head = Vec::new();
+            // A report that can't be read is still listed, by its name.
+            let _ = fs::File::open(dir.join(&name))
+                .and_then(|file| file.take(REPORT_HEAD).read_to_end(&mut head));
+            let (time, what) = report_summary(&String::from_utf8_lossy(&head));
+            ReportInfo {
+                time: time.unwrap_or_else(|| name.trim_end_matches(".txt").to_string()),
+                what,
+                name,
+            }
+        })
+        .collect())
+}
+
+/// What a report's file name sorts by: its stamp (`2026-12-20-183737`),
+/// then the number [`write_new`] gave a second report in the same second.
+fn report_order(name: &str) -> (&str, u32) {
+    let stem = name.trim_end_matches(".txt");
+    match stem.char_indices().nth(17) {
+        Some((at, '-')) => (&stem[..at], stem[at + 1..].parse().unwrap_or(u32::MAX)),
+        _ => (stem, 1),
+    }
+}
+
+/// A report's time, if it says, and the line that says what happened.
+fn report_summary(head: &str) -> (Option<String>, String) {
+    const HEADER: [&str; 6] = [
+        "Version:",
+        "Windows:",
+        "Time:",
+        "Uptime:",
+        "Host uptime:",
+        "Thread:",
+    ];
+    let time = head
+        .lines()
+        .find_map(|line| line.strip_prefix("Time: "))
+        .and_then(|stamp| stamp.get(..19))
+        .map(|stamp| stamp.replace('T', " "));
+    let what = head
+        .lines()
+        .skip(1)
+        .map(str::trim)
+        .take_while(|line| !line.is_empty())
+        .find(|line| !HEADER.iter().any(|h| line.starts_with(h)))
+        .map_or_else(
+            || "The report doesn't say what happened".to_string(),
+            str::to_string,
+        );
+    (time, what)
+}
+
 /// The last `n` lines of a text file; none if it can't be read.
 fn last_lines(path: &Path, n: usize) -> Vec<String> {
     let text = fs::read(path)
@@ -333,6 +418,42 @@ mod tests {
         assert_eq!(a, dir.join("2026-12-14-100000.txt"));
         assert_eq!(b, dir.join("2026-12-14-100000-2.txt"));
         assert_eq!(fs::read_to_string(a).unwrap(), "one");
+    }
+
+    #[test]
+    fn reports_are_listed_newest_first_with_their_time_and_what_happened() {
+        let dir = scratch("list-reports");
+        let panic = "Zenith Desklet crash report\nVersion: 0.0.0\nWindows: Windows 10\nTime: 2026-12-20T18:37:37.133+08:00\nUptime: 3.0 s\nThread: main\nPanic: index out of bounds\nLocation: src/a.rs:1:1\n\nBacktrace:\n";
+        let hang = "Zenith Desklet crash report (from the supervisor)\nVersion: 0.0.0\nWindows: Windows 10\nTime: 2026-12-19T20:00:48.001+08:00\nHost uptime: 18.8 s\nHost: hung for 30 s and was ended\n\nLast 0 lines of error.log:\n";
+        fs::write(dir.join("2026-12-19-200048.txt"), hang).unwrap();
+        fs::write(dir.join("2026-12-19-200048-2.txt"), hang).unwrap();
+        fs::write(dir.join("2026-12-20-183737.txt"), panic).unwrap();
+        fs::write(dir.join("2026-12-18-090000.txt"), "not a report at all").unwrap();
+        fs::write(dir.join("notes.md"), "not listed").unwrap();
+        let reports = list_reports(&dir).unwrap();
+        let names: Vec<&str> = reports.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "2026-12-20-183737.txt",
+                "2026-12-19-200048-2.txt",
+                "2026-12-19-200048.txt",
+                "2026-12-18-090000.txt",
+            ]
+        );
+        assert_eq!(reports[0].time, "2026-12-20 18:37:37");
+        assert_eq!(reports[0].what, "Panic: index out of bounds");
+        assert_eq!(reports[1].what, "Host: hung for 30 s and was ended");
+        // One that isn't a report is still listed, by its name.
+        assert_eq!(reports[3].time, "2026-12-18-090000");
+        assert_eq!(reports[3].what, "The report doesn't say what happened");
+    }
+
+    #[test]
+    fn no_crash_folder_or_an_empty_one_lists_nothing() {
+        let dir = scratch("list-none");
+        assert_eq!(list_reports(&dir).unwrap(), []);
+        assert_eq!(list_reports(&dir.join("not-there")).unwrap(), []);
     }
 
     fn scratch(name: &str) -> PathBuf {

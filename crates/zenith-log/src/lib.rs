@@ -29,8 +29,8 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 use tracing_subscriber::registry::LookupSpan;
 
 pub use crash::{
-    CrashContext, KEEP_REPORTS, SupervisorReport, install_panic_hook, keep_newest_reports, redact,
-    write_supervisor_report,
+    CrashContext, KEEP_REPORTS, ReportInfo, SupervisorReport, install_panic_hook,
+    keep_newest_reports, list_reports, redact, write_supervisor_report,
 };
 pub use time::LocalTime;
 

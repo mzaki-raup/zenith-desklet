@@ -158,6 +158,8 @@ OmniToaster file or id, that is where it was learned.
 - **A named pipe's default security lets Everyone read it.** On an inbound pipe nothing can be read, but on a duplex one another user could connect first and take its one instance. Give a duplex pipe an explicit DACL (this user and SYSTEM) and check the image at the other end (ADR-031).
 - **A hidden window may still be "visible".** A window parked off-screen at -32000 reads true from `IsWindowVisible`; check its rect.
 
+- **A setting read from `config.toml` is not a setting that does anything.** `[startup] show_cached_values` was parsed, defaulted and round-trip tested from M1 on, and nothing read it: the cached values were restored whenever `restore_session` was on. It surfaced only when the Startup & Recovery page was about to offer it as a switch (FEAT-0036). Before a page exposes a key, grep for where the key *acts*, not where it is parsed.
+
 ## Logging
 - **A log file's size and time in a folder listing stand still while the app has it open.** `perf.log` showed an hour-old time with fresh lines in it. Read the file, don't judge by `LastWriteTime` (FEAT-0022).
 - **Dropping a `tracing-appender` guard is not a flush you can rely on.** It waits about 1.1 s and returns silently; a self-test that read the log right after failed 4 runs in 20 under load. Wait for the line with a bounded loop.

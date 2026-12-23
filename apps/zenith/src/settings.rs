@@ -44,7 +44,26 @@ pub fn run(data: &Path) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let crash = data.join("crash");
     let options = Options {
+        list_crashes: {
+            let crash = crash.clone();
+            Arc::new(move || {
+                zenith_log::list_reports(&crash)
+                    .map(|reports| {
+                        reports
+                            .into_iter()
+                            .map(|r| zenith_settings::Report {
+                                name: r.name,
+                                time: r.time,
+                                what: r.what,
+                            })
+                            .collect()
+                    })
+                    .map_err(|e| e.to_string())
+            })
+        },
+        open_crash: Box::new(move |report| open_crash(&crash, report)),
         version: crate::VERSION.to_string(),
         theme,
         font: zenith_settings::settings_font(&user_fonts.settings, &fonts::family_files),
@@ -114,6 +133,32 @@ pub fn run(data: &Path) -> ExitCode {
     }
 }
 
+/// Opens the report named `report` in the crash folder with the program
+/// Windows uses for it, or the folder itself for `None`. Only a plain
+/// `.txt` file name is taken: nothing outside the crash folder is opened.
+fn open_crash(crash: &Path, report: Option<&str>) -> Result<(), String> {
+    let path = match report {
+        None if !crash.is_dir() => {
+            return Err("There is no crash folder yet: no crash has been recorded.".into());
+        }
+        None => crash.to_path_buf(),
+        Some(name) if is_report_name(name) => crash.join(name),
+        Some(name) => return Err(format!("\"{name}\" is not a crash report's name.")),
+    };
+    zenith_platform_win::shell::open(&path).map_err(|e| {
+        tracing::warn!(target: "error", "settings: a crash report or its folder did not open: {e}");
+        format!("It could not be opened: {e}.")
+    })
+}
+
+/// A crash report's file name and nothing more: no folder, no drive, no
+/// `..`, ending in `.txt`.
+fn is_report_name(name: &str) -> bool {
+    name.ends_with(".txt")
+        && Path::new(name).file_name().and_then(|n| n.to_str()) == Some(name)
+        && !name.contains([':', '/', '\\'])
+}
+
 /// The longest side of a monitor's backdrop in the Desktop page, in pixels:
 /// the page draws a monitor a few hundred pixels wide.
 const PREVIEW: u32 = 480;
@@ -167,6 +212,24 @@ impl Write for End {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_plain_report_name_is_opened() {
+        assert!(is_report_name("2026-12-20-183737.txt"));
+        assert!(is_report_name("2026-12-19-200048-2.txt"));
+        for bad in [
+            r"..\config.toml",
+            "../layout.toml",
+            r"C:\Windows\notepad.exe",
+            r"sub\report.txt",
+            "sub/report.txt",
+            "report.exe",
+            "C:report.txt",
+            "",
+        ] {
+            assert!(!is_report_name(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn a_backdrop_is_shrunk_to_fit_and_averaged() {

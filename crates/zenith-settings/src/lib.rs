@@ -12,6 +12,7 @@ mod link;
 mod look;
 mod pages;
 mod place;
+mod startup;
 mod widgets;
 
 use std::io::{self, Read, Write};
@@ -22,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use eframe::egui;
 use zenith_core::config::{AppTheme, Backdrop, BackdropArea};
 use zenith_core::fonts::FontId;
-use zenith_core::ipc::{AppearanceChange, Change, FontsChange, Message};
+use zenith_core::ipc::{AppearanceChange, Change, FontsChange, Message, StartupChange};
 use zenith_core::snap::Rect;
 
 use desktop::{Ask, DesktopPage};
@@ -32,6 +33,8 @@ use pages::Page;
 
 pub use fonts::{ListFonts, LocateFonts};
 pub use look::settings_font;
+use startup::StartupPage;
+pub use startup::{ListCrashes, OpenCrash, Report};
 
 /// The window's title; a second `--settings` finds the first by it.
 pub const WINDOW_TITLE: &str = "Zenith Desklet — Settings";
@@ -98,6 +101,10 @@ pub struct Options {
     pub pick_picture: PickPicture,
     /// The backdrop under the Desktop page's monitors.
     pub preview_backdrop: PreviewBackdrop,
+    /// The crash reports, and opening one or their folder, for the
+    /// Startup & Recovery page.
+    pub list_crashes: ListCrashes,
+    pub open_crash: OpenCrash,
 }
 
 /// What a picture is being chosen for.
@@ -125,6 +132,8 @@ pub fn run(options: Options) -> Result<(), String> {
         close,
         pick_picture,
         preview_backdrop,
+        list_crashes,
+        open_crash,
     } = options;
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(WINDOW_TITLE)
@@ -171,6 +180,7 @@ pub fn run(options: Options) -> Result<(), String> {
                 theme: None,
                 start_theme: theme,
                 desktop: DesktopPage::new(),
+                startup: StartupPage::new(list_crashes, open_crash),
                 subscribed: None,
                 gallery_for: None,
                 connection: 0,
@@ -190,6 +200,7 @@ struct SettingsApp {
     theme: Option<AppTheme>,
     start_theme: AppTheme,
     desktop: DesktopPage,
+    startup: StartupPage,
     /// The connection the Desktop page subscribed on, while it is.
     subscribed: Option<u64>,
     /// The connection the Widgets page asked for its gallery on, while it
@@ -255,7 +266,7 @@ fn first_page() -> Page {
 
 impl eframe::App for SettingsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let (status, state, states, connection, snapshots) = {
+        let (status, state, states, connection, snapshots, refused) = {
             let mut shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
             let snapshots = std::mem::take(&mut shared.snapshots);
             (
@@ -264,6 +275,7 @@ impl eframe::App for SettingsApp {
                 shared.states,
                 shared.connection,
                 snapshots,
+                shared.refused.clone(),
             )
         };
         let theme = state.as_ref().map(|s| s.theme);
@@ -357,6 +369,7 @@ impl eframe::App for SettingsApp {
         let mut asks = Vec::new();
         let mut appearance: Vec<AppearanceChange> = Vec::new();
         let mut fonts: Vec<FontsChange> = Vec::new();
+        let mut startup: Vec<Message> = Vec::new();
         egui::CentralPanel::default_margins().show(ui, |ui| {
             ui.heading(self.page.title());
             ui.add_space(8.0);
@@ -403,10 +416,30 @@ impl eframe::App for SettingsApp {
                         );
                     }
                 }
+            } else if self.page == Page::StartupRecovery {
+                self.startup.ui(
+                    ui,
+                    state.as_ref().filter(|_| connected),
+                    refused.as_deref(),
+                    &mut startup,
+                );
             } else {
                 ui.label(self.page.note());
             }
         });
+        for message in startup {
+            // A new try at Start with Windows: the last refusal is stale.
+            if matches!(
+                message,
+                Message::SetStartup(StartupChange::StartWithWindows(_))
+            ) {
+                self.shared
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .refused = None;
+            }
+            self.send(message);
+        }
         for change in appearance {
             self.send(Message::SetAppearance(change));
         }

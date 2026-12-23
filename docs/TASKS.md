@@ -829,17 +829,31 @@ Branch for every item: `feat/m2-settings-app`.
   open for the CHECKLIST row.
 
 ### FEAT-0036 · Startup & Recovery page
-- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.7; docs/DESIGN.md §11 · **Milestone:** M2
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.7; docs/DESIGN.md §11 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Depends on:** FEAT-0030
-- [ ] Start with Windows through the tray's code path, with "Disabled by Windows Startup settings"
-- [ ] Start delay, Restore last session, Show cached values, Auto-restart, Restarts before giving up, Hang timeout
-- [ ] Crash history from `crash/`, newest first; Open report and Open folder through `zenith-platform-win`
-- [ ] Test: a refused Run write leaves the setting unsaved and shows the reason; the crash list's order and its empty state
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Start with Windows through the tray's code path, with "Disabled by Windows Startup settings"
+- [x] Start delay, Restore last session, Show cached values, Auto-restart, Restarts before giving up, Hang timeout
+- [x] Crash history from `crash/`, newest first; Open report and Open folder through `zenith-platform-win`
+- [x] Test: a refused Run write leaves the setting unsaved and shows the reason; the crash list's order and its empty state
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — Start with Windows on and off from the page with the registry checked and the tray agreeing; a report from a forced crash listed and opened
 - [ ] Docs: DESIGN §11 · spec · CHANGELOG · CHECKLIST
 - **Notes:** Exit criterion 6. Safe mode's buttons come with safe mode (M3).
+  Built 2026-12-23 with these choices of mine, for the owner to change: the
+  window reads `crash/` itself (so the list shows while Zenith is down)
+  rather than asking the host; "first line" is the line that says what
+  happened, since every report's first line is the same title; a number is
+  sent when its drag or typing ends; the delay slider stops at 60 s as the
+  spec says though `config.toml` takes 10 minutes. `show_cached_values` was
+  read and never acted on; it is now (GOTCHAS). The refusal test uses a
+  missing exe path, the one refusal that needs no registry. Seen in a debug
+  build opened with `ZENITH_DEBUG_PAGE`: the page with the scratch folder's
+  nine reports listed. The owner tried the release build and said it works
+  (2026-12-23), but the logs of that run show no change made from the page —
+  no Start with Windows, delay or recovery edit — so the App box stays open:
+  **not checked** are Start with Windows on and off with the registry and the
+  tray, the numbers saved, and a report from a forced crash listed and opened.
 
 ### FEAT-0037 · Logs page and Export logs
 - **State:** Pending · **Spec:** docs/specs/settings-app.md §4.8; docs/DESIGN.md §12 · **Milestone:** M2

@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
 use crate::config::{
-    AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, OPACITY, Rgb,
-    SecondaryMode, TextMode,
+    AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, OPACITY,
+    Recovery, Rgb, SecondaryMode, Startup, TextMode,
 };
 use crate::fonts::{EmojiStyle, FontId, InstanceFonts, Role, UserFonts};
 use crate::layout::ZOrder;
@@ -76,6 +76,10 @@ pub enum Message {
     SetAppearance(AppearanceChange),
     /// One edit to `[fonts]`, for every widget and the settings window.
     SetFonts(FontsChange),
+    /// One edit to `[startup]` on the Startup & Recovery page.
+    SetStartup(StartupChange),
+    /// One edit to `[recovery]` on the Startup & Recovery page.
+    SetRecovery(RecoveryChange),
     /// Copy the picture at `path` (the user chose it in Windows' Open
     /// dialog) into `wallpapers/` as the backdrop acrylic and Mica blur,
     /// replacing the one before, and use it.
@@ -127,6 +131,33 @@ pub enum Change {
     Show,
     /// One of its type's on/off settings (`SwitchInfo::setting`).
     Switch(String, bool),
+}
+
+/// The longest start delay, hang timeout and restart count a message may
+/// ask for, and the shortest and fewest: what `config.toml` takes.
+pub const START_DELAY_MAX: u32 = 600;
+pub const HANG_TIMEOUT: std::ops::RangeInclusive<u32> = 5..=600;
+pub const MAX_RESTARTS: std::ops::RangeInclusive<u32> = 1..=20;
+
+/// An edit to `[startup]` (docs/specs/settings-app.md §4.7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartupChange {
+    /// Written to the `Run` value first, as the tray's item does it.
+    StartWithWindows(bool),
+    /// Seconds to wait after logon, up to [`START_DELAY_MAX`].
+    StartDelay(u32),
+    RestoreSession(bool),
+    ShowCachedValues(bool),
+}
+
+/// An edit to `[recovery]` (docs/specs/settings-app.md §4.7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecoveryChange {
+    AutoRestart(bool),
+    /// In [`MAX_RESTARTS`].
+    MaxRestarts(u32),
+    /// Seconds, in [`HANG_TIMEOUT`].
+    HangTimeout(u32),
 }
 
 /// An edit to the fonts on the Appearance page
@@ -197,6 +228,13 @@ pub struct State {
     pub backdrop_note: Option<String>,
     /// `[fonts]`.
     pub fonts: UserFonts,
+    /// `[startup]`; `start_with_windows` is what the `Run` value says now.
+    pub startup: Startup,
+    /// Start with Windows is on, but Windows' startup apps have Zenith
+    /// turned off.
+    pub start_disabled_by_windows: bool,
+    /// `[recovery]`.
+    pub recovery: Recovery,
     /// `[snap]`, so a drag on the Desktop page lands where one on the
     /// desktop would.
     pub snap: SnapSettings,
@@ -522,6 +560,27 @@ fn encode(message: &Message) -> String {
             doc["to"] = value(to);
             "set-fonts"
         }
+        Message::SetStartup(change) => {
+            let (name, to) = match change {
+                StartupChange::StartWithWindows(on) => ("start_with_windows", Value::from(*on)),
+                StartupChange::StartDelay(s) => ("start_delay", Value::from(i64::from(*s))),
+                StartupChange::RestoreSession(on) => ("restore_session", Value::from(*on)),
+                StartupChange::ShowCachedValues(on) => ("show_cached_values", Value::from(*on)),
+            };
+            doc["set"] = value(name);
+            doc["to"] = value(to);
+            "set-startup"
+        }
+        Message::SetRecovery(change) => {
+            let (name, to) = match change {
+                RecoveryChange::AutoRestart(on) => ("auto_restart", Value::from(*on)),
+                RecoveryChange::MaxRestarts(n) => ("max_restarts", Value::from(i64::from(*n))),
+                RecoveryChange::HangTimeout(s) => ("hang_timeout", Value::from(i64::from(*s))),
+            };
+            doc["set"] = value(name);
+            doc["to"] = value(to);
+            "set-recovery"
+        }
         Message::ImportBackdrop { path } => {
             doc["path"] = value(path.as_str());
             "import-backdrop"
@@ -558,6 +617,20 @@ fn encode(message: &Message) -> String {
             fonts["emoji"] = value(state.fonts.emoji.as_str());
             fonts["use_my_fonts_in_every_skin"] = value(state.fonts.use_my_fonts_in_every_skin);
             doc["fonts"] = Item::Table(fonts);
+            let mut startup = Table::new();
+            startup["start_with_windows"] = value(state.startup.start_with_windows);
+            startup["disabled_by_windows"] = value(state.start_disabled_by_windows);
+            startup["start_delay_ms"] = value(millis(state.startup.start_delay));
+            startup["restore_session"] = value(state.startup.restore_session);
+            startup["show_cached_values"] = value(state.startup.show_cached_values);
+            doc["startup"] = Item::Table(startup);
+            let mut recovery = Table::new();
+            recovery["auto_restart"] = value(state.recovery.auto_restart);
+            recovery["max_restarts"] = value(i64::from(state.recovery.max_restarts));
+            recovery["crash_window_ms"] = value(millis(state.recovery.crash_window));
+            recovery["hang_timeout_ms"] = value(millis(state.recovery.hang_timeout));
+            recovery["write_minidump"] = value(state.recovery.write_minidump);
+            doc["recovery"] = Item::Table(recovery);
             let snap = &state.snap;
             let mut table = Table::new();
             table["grid"] = value(snap.grid);
@@ -675,6 +748,59 @@ fn font_id(item: Option<&Item>) -> Result<FontId, IpcError> {
 
 fn missing(key: &str) -> IpcError {
     IpcError::Bad(format!("`{key}` is missing or not what it should be"))
+}
+
+/// A time in whole milliseconds, as a message holds it.
+fn millis(d: Duration) -> i64 {
+    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// The time `key` holds in milliseconds.
+fn duration_of(table: &Table, key: &str) -> Result<Duration, IpcError> {
+    whole(table.get(key), 0..=u32::MAX)
+        .map(|ms| Duration::from_millis(u64::from(ms)))
+        .ok_or_else(|| missing(key))
+}
+
+/// A whole number in `range`, if `item` is one.
+fn whole(item: Option<&Item>, range: std::ops::RangeInclusive<u32>) -> Option<u32> {
+    item.and_then(Item::as_integer)
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| range.contains(n))
+}
+
+/// The `[startup]` table of a `State`, and whether Windows has Zenith's
+/// start turned off.
+fn startup_of(root: &Table) -> Result<(Startup, bool), IpcError> {
+    let table = root
+        .get("startup")
+        .and_then(Item::as_table)
+        .ok_or_else(|| missing("startup"))?;
+    Ok((
+        Startup {
+            start_with_windows: boolean(table, "start_with_windows")?,
+            start_delay: duration_of(table, "start_delay_ms")?,
+            restore_session: boolean(table, "restore_session")?,
+            show_cached_values: boolean(table, "show_cached_values")?,
+        },
+        boolean(table, "disabled_by_windows")?,
+    ))
+}
+
+/// The `[recovery]` table of a `State`.
+fn recovery_of(root: &Table) -> Result<Recovery, IpcError> {
+    let table = root
+        .get("recovery")
+        .and_then(Item::as_table)
+        .ok_or_else(|| missing("recovery"))?;
+    Ok(Recovery {
+        auto_restart: boolean(table, "auto_restart")?,
+        max_restarts: whole(table.get("max_restarts"), 0..=u32::MAX)
+            .ok_or_else(|| missing("max_restarts"))?,
+        crash_window: duration_of(table, "crash_window_ms")?,
+        hang_timeout: duration_of(table, "hang_timeout_ms")?,
+        write_minidump: boolean(table, "write_minidump")?,
+    })
 }
 
 fn boolean(table: &Table, key: &str) -> Result<bool, IpcError> {
@@ -1139,6 +1265,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                         .ok_or_else(|| missing(key)),
                 }
             };
+            let startup = startup_of(root)?;
             Message::State(Box::new(State {
                 theme,
                 accent_mode: AccentMode::parse(&string(root, "accent_mode")?)
@@ -1181,6 +1308,9 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                         boolean(table, "use_my_fonts_in_every_skin")?;
                     fonts
                 },
+                startup: startup.0,
+                start_disabled_by_windows: startup.1,
+                recovery: recovery_of(root)?,
                 snap: snap_of(root)?,
                 monitors,
                 types,
@@ -1204,6 +1334,40 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                         .ok_or_else(|| IpcError::Bad(format!("unknown font setting `{role}`")))?,
                     font_id(to)?,
                 ),
+            })
+        }
+        "set-startup" => {
+            let to = root.get("to");
+            let on = || to.and_then(Item::as_bool).ok_or_else(|| missing("to"));
+            let set = string(root, "set")?;
+            Message::SetStartup(match set.as_str() {
+                "start_with_windows" => StartupChange::StartWithWindows(on()?),
+                "start_delay" => StartupChange::StartDelay(
+                    whole(to, 0..=START_DELAY_MAX).ok_or_else(|| missing("to"))?,
+                ),
+                "restore_session" => StartupChange::RestoreSession(on()?),
+                "show_cached_values" => StartupChange::ShowCachedValues(on()?),
+                other => {
+                    return Err(IpcError::Bad(format!("unknown startup setting `{other}`")));
+                }
+            })
+        }
+        "set-recovery" => {
+            let to = root.get("to");
+            let set = string(root, "set")?;
+            Message::SetRecovery(match set.as_str() {
+                "auto_restart" => RecoveryChange::AutoRestart(
+                    to.and_then(Item::as_bool).ok_or_else(|| missing("to"))?,
+                ),
+                "max_restarts" => RecoveryChange::MaxRestarts(
+                    whole(to, MAX_RESTARTS).ok_or_else(|| missing("to"))?,
+                ),
+                "hang_timeout" => RecoveryChange::HangTimeout(
+                    whole(to, HANG_TIMEOUT).ok_or_else(|| missing("to"))?,
+                ),
+                other => {
+                    return Err(IpcError::Bad(format!("unknown recovery setting `{other}`")));
+                }
             })
         }
         "add" => Message::Add {
@@ -1347,6 +1511,14 @@ pub fn samples() -> Vec<Message> {
         Message::SetFonts(FontsChange::Role(Role::Settings, FontId::Default)),
         Message::SetFonts(FontsChange::Emoji(EmojiStyle::Plain)),
         Message::SetFonts(FontsChange::UseMyFontsInEverySkin(true)),
+        Message::SetStartup(StartupChange::StartWithWindows(true)),
+        Message::SetStartup(StartupChange::StartDelay(0)),
+        Message::SetStartup(StartupChange::StartDelay(START_DELAY_MAX)),
+        Message::SetStartup(StartupChange::RestoreSession(false)),
+        Message::SetStartup(StartupChange::ShowCachedValues(false)),
+        Message::SetRecovery(RecoveryChange::AutoRestart(false)),
+        Message::SetRecovery(RecoveryChange::MaxRestarts(20)),
+        Message::SetRecovery(RecoveryChange::HangTimeout(5)),
         Message::Change {
             id: "clock#1".into(),
             change: Change::Font(
@@ -1400,6 +1572,20 @@ pub fn samples() -> Vec<Message> {
                 dock_labels: FontId::Default,
                 emoji: EmojiStyle::Twemoji,
                 use_my_fonts_in_every_skin: true,
+            },
+            startup: Startup {
+                start_with_windows: true,
+                start_delay: Duration::from_millis(1500),
+                restore_session: false,
+                show_cached_values: false,
+            },
+            start_disabled_by_windows: true,
+            recovery: Recovery {
+                auto_restart: false,
+                max_restarts: 7,
+                crash_window: Duration::from_secs(300),
+                hang_timeout: Duration::from_secs(45),
+                write_minidump: true,
             },
             snap: SnapSettings {
                 grid: false,
@@ -1519,6 +1705,9 @@ pub fn samples() -> Vec<Message> {
             backdrop_picture: None,
             backdrop_note: None,
             fonts: UserFonts::default(),
+            startup: Startup::default(),
+            start_disabled_by_windows: false,
+            recovery: Recovery::default(),
             snap: SnapSettings::default(),
             monitors: Vec::new(),
             types: Vec::new(),

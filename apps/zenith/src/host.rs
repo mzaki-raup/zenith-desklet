@@ -15,7 +15,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use zenith_core::bus::{Bus, WidgetId};
 use zenith_core::config::{
-    self, AppTheme, Appearance, Backdrop, BackdropArea, Background, OPACITY, Rgb,
+    self, AppTheme, Appearance, Backdrop, BackdropArea, Background, OPACITY, Recovery, Rgb, Startup,
 };
 use zenith_core::fonts::{FontId, InstanceFonts, Role, UserFonts};
 use zenith_core::ipc::{self, AppearanceChange, InstanceInfo, Message, Snapshot, State};
@@ -104,6 +104,10 @@ enum Save {
     BackdropPicture(String),
     /// `[fonts]`, as it is now.
     Fonts(UserFonts),
+    /// `[startup]` but for Start with Windows, as the page left it.
+    Startup(Startup),
+    /// `[recovery]`, as the page left it.
+    Recovery(Recovery),
 }
 
 /// The layout on its way to `layout.toml`. Only the newest matters, so
@@ -243,6 +247,36 @@ impl StartWithWindows {
     }
 }
 
+/// Turns Start with Windows `on` or off, from the tray or the Startup &
+/// Recovery page alike: the `Run` value written or deleted first, and the
+/// option sent to be saved only if that worked (DESIGN §11.1). A refusal
+/// comes back as the sentence the user is shown, and nothing is saved.
+fn switch_start_with_windows(
+    start: &mut StartWithWindows,
+    on: bool,
+    save: &SyncSender<Save>,
+) -> Result<(), String> {
+    let word = if on { "on" } else { "off" };
+    match start.apply(on) {
+        Ok(_) => {
+            tracing::info!(target: "activity", "Start with Windows turned {word}");
+            if save.try_send(Save::StartWithWindows(on)).is_err() {
+                tracing::error!(
+                    target: "error",
+                    "Start with Windows was not saved: earlier changes are still being written"
+                );
+            }
+            Ok(())
+        }
+        Err(e) => {
+            tracing::error!(target: "error", "Start with Windows was not turned {word}: {e}");
+            Err(format!(
+                "Start with Windows couldn't be turned {word}: {e}."
+            ))
+        }
+    }
+}
+
 /// What the windows report to (DESIGN §3): it puts the widgets on the
 /// desktop, hands the bus's dirty marks to them, and keeps the scheduler,
 /// the tray, `layout.toml` and the saved theme in step with what happens
@@ -261,6 +295,12 @@ struct HostApp {
     /// `user_fonts`, as every widget reads it when it draws.
     shared_fonts: Shared<UserFonts>,
     snap: SnapSettings,
+    /// `[startup]` and `[recovery]` as the Startup & Recovery page shows
+    /// and changes them. They are read where they act: the start delay,
+    /// the session and its values when Zenith starts, `[recovery]` by the
+    /// supervisor when it does.
+    startup: Startup,
+    recovery: Recovery,
     start_with_windows: StartWithWindows,
     /// `session/state.toml`.
     state_file: PathBuf,
@@ -1005,6 +1045,8 @@ impl HostApp {
                 Inbound::Message(Message::Gallery) => self.send_gallery(),
                 Inbound::Message(Message::SetAppearance(change)) => self.set_appearance(change),
                 Inbound::Message(Message::SetFonts(change)) => self.set_fonts(change),
+                Inbound::Message(Message::SetStartup(change)) => self.set_startup(change),
+                Inbound::Message(Message::SetRecovery(change)) => self.set_recovery(change),
                 Inbound::Message(Message::ImportBackdrop { path }) => self.import_backdrop(path),
                 Inbound::Message(other) => tracing::warn!(
                     target: "error",
@@ -1470,6 +1512,13 @@ impl HostApp {
             backdrop_picture: self.backdrop_picture.clone(),
             backdrop_note: self.backdrop_note.clone(),
             fonts: self.user_fonts.clone(),
+            startup: Startup {
+                start_with_windows: self.start_with_windows.on,
+                ..self.startup
+            },
+            start_disabled_by_windows: self.start_with_windows.on
+                && self.start_with_windows.disabled_by_windows,
+            recovery: self.recovery,
             snap: self.snap,
             monitors,
             types,
@@ -1494,33 +1543,78 @@ impl HostApp {
     /// or deleted, then `config.toml` (DESIGN §11.1).
     fn switch_start_with_windows(&mut self) {
         let on = !self.start_with_windows.on;
-        let word = if on { "on" } else { "off" };
-        match self.start_with_windows.apply(on) {
-            Ok(_) => {
-                tracing::info!(target: "activity", "Start with Windows turned {word}");
-                if self
-                    .saver
-                    .send
-                    .try_send(Save::StartWithWindows(on))
-                    .is_err()
-                {
-                    tracing::error!(
-                        target: "error",
-                        "Start with Windows was not saved: earlier changes are still being written"
-                    );
-                }
+        match switch_start_with_windows(&mut self.start_with_windows, on, &self.saver.send) {
+            Ok(()) => {
                 if on && self.start_with_windows.disabled_by_windows {
                     self.notify(DISABLED_BY_WINDOWS);
                 }
             }
-            Err(e) => {
-                tracing::error!(target: "error", "Start with Windows was not turned {word}: {e}");
-                self.notify(&format!(
-                    "Start with Windows couldn't be turned {word}: {e}."
-                ));
-            }
+            Err(reason) => self.notify(&reason),
         }
         self.update_tray();
+        self.send_settings_state();
+    }
+
+    /// An edit to `[startup]` on the Startup & Recovery page. Start with
+    /// Windows goes the tray item's way, and a `Run` value that could not
+    /// be written is refused with the reason; the rest are saved, and act
+    /// the next time Zenith starts.
+    fn set_startup(&mut self, change: ipc::StartupChange) {
+        tracing::info!(target: "activity", "settings: {change:?}");
+        match change {
+            ipc::StartupChange::StartWithWindows(on) => {
+                if let Err(reason) =
+                    switch_start_with_windows(&mut self.start_with_windows, on, &self.saver.send)
+                {
+                    self.settings.send(Message::Refused { reason });
+                }
+                self.update_tray();
+                self.send_settings_state();
+                return;
+            }
+            ipc::StartupChange::StartDelay(seconds) => {
+                self.startup.start_delay = Duration::from_secs(u64::from(seconds));
+            }
+            ipc::StartupChange::RestoreSession(on) => self.startup.restore_session = on,
+            ipc::StartupChange::ShowCachedValues(on) => self.startup.show_cached_values = on,
+        }
+        if self
+            .saver
+            .send
+            .try_send(Save::Startup(self.startup))
+            .is_err()
+        {
+            tracing::error!(
+                target: "error",
+                "[startup] was not saved: earlier changes are still being written"
+            );
+        }
+        self.send_settings_state();
+    }
+
+    /// An edit to `[recovery]` on the Startup & Recovery page: saved, for
+    /// the supervisor to read when it next starts.
+    fn set_recovery(&mut self, change: ipc::RecoveryChange) {
+        tracing::info!(target: "activity", "settings: {change:?}");
+        match change {
+            ipc::RecoveryChange::AutoRestart(on) => self.recovery.auto_restart = on,
+            ipc::RecoveryChange::MaxRestarts(n) => self.recovery.max_restarts = n,
+            ipc::RecoveryChange::HangTimeout(seconds) => {
+                self.recovery.hang_timeout = Duration::from_secs(u64::from(seconds));
+            }
+        }
+        if self
+            .saver
+            .send
+            .try_send(Save::Recovery(self.recovery))
+            .is_err()
+        {
+            tracing::error!(
+                target: "error",
+                "[recovery] was not saved: earlier changes are still being written"
+            );
+        }
+        self.send_settings_state();
     }
 
     /// Something the user has to see, as a notification from the tray
@@ -1746,7 +1840,12 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
     };
     let bus = Arc::new(Bus::new(Box::new(widget::notify_dirty)));
     let values_file = restore.then(|| session.join(session::VALUES_FILE));
-    if let Some(file) = &values_file {
+    // Still saved while Show Cached Values is off, so turning it on shows
+    // them at the very next start.
+    if let Some(file) = values_file
+        .as_ref()
+        .filter(|_| loaded.startup.show_cached_values)
+    {
         restore_values(&bus, file);
     }
     // What is copied to last-good once the host has stayed up: only a
@@ -1815,6 +1914,8 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         shared_fonts: Rc::new(RefCell::new((0, loaded.fonts.clone()))),
         user_fonts: loaded.fonts,
         snap: loaded.snap,
+        startup: loaded.startup,
+        recovery: loaded.recovery,
         start_with_windows,
         state_file: state_file.clone(),
         volume: audio::Control::default(),
@@ -2121,6 +2222,22 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                             }
                         }
                     }
+                    Ok(Save::Startup(startup)) => {
+                        match config::save_startup(&files.config, &startup) {
+                            Ok(()) => tracing::info!(target: "config", "saved [startup]"),
+                            Err(e) => {
+                                tracing::error!(target: "error", "[startup] was not saved: {e}");
+                            }
+                        }
+                    }
+                    Ok(Save::Recovery(recovery)) => {
+                        match config::save_recovery(&files.config, &recovery) {
+                            Ok(()) => tracing::info!(target: "config", "saved [recovery]"),
+                            Err(e) => {
+                                tracing::error!(target: "error", "[recovery] was not saved: {e}");
+                            }
+                        }
+                    }
                     Ok(Save::Fonts(fonts)) => match config::save_fonts(&files.config, &fonts) {
                         Ok(()) => tracing::info!(target: "config", "saved [fonts]"),
                         Err(e) => tracing::error!(target: "error", "the fonts were not saved: {e}"),
@@ -2248,6 +2365,26 @@ fn start_position() -> (i32, i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_run_write_saves_nothing_and_says_why() {
+        // No exe path: the Run value can't be written, as when the
+        // registry refuses.
+        let mut start = StartWithWindows {
+            on: false,
+            disabled_by_windows: false,
+            exe: None,
+            data_dir: None,
+        };
+        let (send, saves) = sync_channel(4);
+        let refused = switch_start_with_windows(&mut start, true, &send).unwrap_err();
+        assert_eq!(
+            refused,
+            "Start with Windows couldn't be turned on: ZenithDesklet.exe's own path is unknown."
+        );
+        assert!(!start.on);
+        assert!(saves.try_recv().is_err(), "nothing was sent to be saved");
+    }
 
     #[test]
     fn volume_beeps_unless_its_own_setting_says_no() {
