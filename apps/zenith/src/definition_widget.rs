@@ -303,6 +303,43 @@ fn global_accent(appearance: &Appearance) -> Rgb {
     }
 }
 
+/// `definition` drawn once with made-up values, in the app's colours and
+/// fonts, for the Widgets page's gallery: width, height and premultiplied
+/// BGRA, as a snapshot carries them.
+pub fn thumbnail(
+    definition: &Definition,
+    fonts: &mut Fonts,
+    user_fonts: &UserFonts,
+    appearance: &Appearance,
+    scale: f32,
+) -> Option<(u32, u32, Vec<u8>)> {
+    let theme = instance_theme(appearance, None, None, None, None);
+    let mut scene = Scene::new(definition.root.clone(), fonts, user_fonts);
+    let values = |key: &str| zenith_render::widgets::sample("normal", key);
+    let (width, height) = definition.size;
+    let drawn = scene.render(
+        fonts,
+        &zenith_render::Frame {
+            theme: &theme,
+            locale: &windows_locale(),
+            values: &values,
+            scale,
+            background: theme.color(Token::Bg),
+            radius: definition.radius,
+            now: Duration::ZERO,
+            animations: false,
+            picture: None,
+        },
+        (width * scale).round() as u32,
+        (height * scale).round() as u32,
+    )?;
+    let mut bgra = drawn.pixmap.data().to_vec();
+    for pixel in bgra.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    Some((drawn.pixmap.width(), drawn.pixmap.height(), bgra))
+}
+
 /// The theme one instance is drawn in (DESIGN §4.4, widget override): its
 /// own accent, else the global one; its own secondary colour, else the
 /// global custom one or, on Auto, the harmony of the accent it is drawn in;

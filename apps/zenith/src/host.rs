@@ -26,7 +26,7 @@ use zenith_core::snap::{Rect, SnapSettings};
 use zenith_core::value::Value;
 use zenith_core::widget::{Instances, Setting, Settings, TypeId, resolve};
 use zenith_providers::audio;
-use zenith_render::{Action, Definition, Fonts, Theme, Token, widgets};
+use zenith_render::{Action, Definition, Fonts, Switch, Theme, Token, widgets};
 
 use zenith_platform_win::appearance::{self, MenuTheme};
 use zenith_platform_win::autostart::{self, RunKey};
@@ -40,7 +40,7 @@ use zenith_platform_win::widget::{
 };
 
 use crate::backdrop::{self, Backdrops, DesktopPicture, Job, Source};
-use crate::definition_widget::{DefinitionWidget, Shared};
+use crate::definition_widget::{self, DefinitionWidget, Shared};
 use crate::settings_pipe::{Inbound, SettingsPipe};
 
 /// The app icon's resource id (`zenith.rc`).
@@ -381,7 +381,13 @@ impl App for HostApp {
             }
             WidgetEvent::Scrolled(delta) => {
                 if shown.definition.on_scroll == Some(Action::ChangeVolume) {
-                    self.volume.scroll(delta);
+                    // Sounded once the wheel rests, unless this one's beep
+                    // is switched off.
+                    if switch_on(&widgets::BEEP, &shown.placed.settings) {
+                        self.volume.scroll(delta);
+                    } else {
+                        self.volume.scroll_quietly(delta);
+                    }
                     self.scheduler.poke("audio");
                 }
                 return;
@@ -995,6 +1001,8 @@ impl HostApp {
                         self.change(key, change);
                     }
                 }
+                Inbound::Message(Message::Add { type_id }) => self.add_new(&type_id),
+                Inbound::Message(Message::Gallery) => self.send_gallery(),
                 Inbound::Message(Message::SetAppearance(change)) => self.set_appearance(change),
                 Inbound::Message(Message::SetFonts(change)) => self.set_fonts(change),
                 Inbound::Message(Message::ImportBackdrop { path }) => self.import_backdrop(path),
@@ -1040,6 +1048,47 @@ impl HostApp {
                 self.save_layout();
             }
             ipc::Change::Remove => widget::change(key, Change::Remove),
+            // The widget reports itself shown, which saves it.
+            ipc::Change::Show => widget::change(key, Change::Show),
+            ipc::Change::Rename(name) => {
+                let Some(name) = layout::valid_name(&name) else {
+                    return;
+                };
+                if let Some(shown) = self.widgets.get_mut(&key) {
+                    shown.placed.name = Some(name.clone());
+                }
+                if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
+                    instance.name = Some(name.clone());
+                }
+                widget::change(key, Change::Name(name));
+                self.save_layout();
+            }
+            ipc::Change::Switch(setting, on) => {
+                let Some(shown) = self.widgets.get_mut(&key) else {
+                    return;
+                };
+                if !shown
+                    .definition
+                    .switches
+                    .iter()
+                    .any(|s| s.setting == setting)
+                {
+                    tracing::warn!(
+                        target: "activity",
+                        "settings: {} has no setting {setting}",
+                        shown.placed.type_id
+                    );
+                    return;
+                }
+                shown
+                    .placed
+                    .settings
+                    .insert(setting.clone(), Setting::Bool(on));
+                if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
+                    instance.settings.insert(setting, Setting::Bool(on));
+                }
+                self.save_layout();
+            }
             ipc::Change::Duplicate => {
                 self.duplicate(key);
                 self.update_tray();
@@ -1122,6 +1171,69 @@ impl HostApp {
                 }
                 widget::change(key, Change::Opacity(opacity));
                 self.save_layout();
+            }
+        }
+    }
+
+    /// A new widget of the type `type_id`, from the Widgets page: always
+    /// another instance, unlocked, where the start layout would put the
+    /// next one.
+    fn add_new(&mut self, type_id: &str) {
+        tracing::info!(target: "activity", "settings: add a {type_id}");
+        let found = new_desktop()
+            .into_iter()
+            .find(|id| id.as_str() == type_id)
+            .and_then(|id| Some((definition_of(&id, &Settings::new())?.size, id)));
+        let Some((size, type_id)) = found else {
+            tracing::warn!(target: "activity", "settings: there is no widget type {type_id}");
+            self.settings.send(Message::Refused {
+                reason: format!("There is no widget type {type_id}"),
+            });
+            return;
+        };
+        let sizes: Vec<(f32, f32)> = self.widgets.values().map(|s| s.definition.size).collect();
+        let at = next_position(&sizes, size, start_position(), system::system_dpi());
+        let instance = self.instances.add(&type_id);
+        let placed = Placed::new(instance.id.clone(), type_id);
+        let widget = instance.widget;
+        self.add(placed, widget, at);
+        if let Some(shown) = self.widgets.get_mut(&widget.0) {
+            locate(widget.0, &mut shown.placed, &work_areas());
+        }
+        self.update_tray();
+        self.save_layout();
+    }
+
+    /// Each widget type drawn once with made-up values, for the Widgets
+    /// page's gallery.
+    fn send_gallery(&self) {
+        let scale = system::system_dpi() as f32 / 96.0;
+        for type_id in new_desktop() {
+            let Some(definition) = definition_of(&type_id, &Settings::new()) else {
+                continue;
+            };
+            // Disk Space with two drives, as its made-up values have.
+            let definition = match definition.shape {
+                Some(shape) => (shape.build)("C D"),
+                None => definition,
+            };
+            let drawn = definition_widget::thumbnail(
+                &definition,
+                &mut self.fonts.borrow_mut(),
+                &self.user_fonts,
+                &self.appearance,
+                scale,
+            );
+            match drawn {
+                Some((width, height, bgra)) => self.settings.send_snapshot(Snapshot {
+                    id: ipc::gallery_id(type_id.as_str()),
+                    width,
+                    height,
+                    bgra,
+                }),
+                None => {
+                    tracing::warn!(target: "render", "the gallery picture of {type_id} could not be drawn");
+                }
             }
         }
     }
@@ -1310,6 +1422,25 @@ impl HostApp {
                         .collect(),
                     current: looks.current as u8,
                 }),
+                switches: shown
+                    .definition
+                    .switches
+                    .iter()
+                    .map(|switch| ipc::SwitchInfo {
+                        setting: switch.setting.into(),
+                        title: switch.title.into(),
+                        on: switch_on(switch, &shown.placed.settings),
+                    })
+                    .collect(),
+            })
+            .collect();
+        let types = new_desktop()
+            .into_iter()
+            .filter_map(|id| definition_of(&id, &Settings::new()))
+            .map(|definition| ipc::TypeInfo {
+                id: definition.widget.id.as_str().to_string(),
+                title: definition.widget.title,
+                description: definition.description.into(),
             })
             .collect();
         let monitors = widget::monitor_info()
@@ -1341,6 +1472,7 @@ impl HostApp {
             fonts: self.user_fonts.clone(),
             snap: self.snap,
             monitors,
+            types,
             instances,
         })));
     }
@@ -1405,6 +1537,28 @@ impl HostApp {
 /// will have.
 /// Whether a change to `[fonts]` changes what a widget is drawn in. The
 /// settings window's font and the dock's labels are not on a widget.
+/// Whether `switch` is on for an instance with `settings`: what its
+/// `[instance.settings]` says, else the type's default.
+fn switch_on(switch: &Switch, settings: &Settings) -> bool {
+    match settings.get(switch.setting) {
+        Some(Setting::Bool(on)) => *on,
+        _ => switch.default,
+    }
+}
+
+/// Where a widget of `size` added after ones of `sizes` goes: where the
+/// start layout would put the next one.
+fn next_position(
+    sizes: &[(f32, f32)],
+    size: (f32, f32),
+    origin: (i32, i32),
+    dpi: u32,
+) -> (i32, i32) {
+    let mut all = sizes.to_vec();
+    all.push(size);
+    start_positions(&all, origin, dpi).pop().unwrap_or(origin)
+}
+
 fn fonts_draw_again(change: &ipc::FontsChange) -> bool {
     match change {
         ipc::FontsChange::Role(Role::Settings | Role::DockLabels, _) => false,
@@ -2094,6 +2248,40 @@ fn start_position() -> (i32, i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volume_beeps_unless_its_own_setting_says_no() {
+        let volume = widgets::volume();
+        assert_eq!(volume.switches, &[widgets::BEEP]);
+        assert_eq!(
+            volume.widget.defaults.get("beep"),
+            Some(&Setting::Bool(true))
+        );
+        let mut settings = Settings::new();
+        assert!(switch_on(&widgets::BEEP, &settings));
+        settings.insert("beep".into(), Setting::Bool(false));
+        assert!(!switch_on(&widgets::BEEP, &settings));
+        settings.insert("beep".into(), Setting::Bool(true));
+        assert!(switch_on(&widgets::BEEP, &settings));
+        // Something that isn't on or off is the default.
+        settings.insert("beep".into(), Setting::Text("no".into()));
+        assert!(switch_on(&widgets::BEEP, &settings));
+    }
+
+    #[test]
+    fn a_widget_added_later_goes_where_the_start_layout_puts_the_next_one() {
+        let sizes = [(272.0, 88.0), (272.0, 236.0)];
+        let all = [(272.0, 88.0), (272.0, 236.0), (240.0, 84.0)];
+        assert_eq!(
+            next_position(&sizes, (240.0, 84.0), (120, 120), 144),
+            start_positions(&all, (120, 120), 144)[2]
+        );
+        // The first widget of all starts the layout.
+        assert_eq!(
+            next_position(&[], (240.0, 84.0), (120, 120), 96),
+            (120, 120)
+        );
+    }
 
     #[test]
     fn only_a_font_widgets_draw_in_draws_them_again() {

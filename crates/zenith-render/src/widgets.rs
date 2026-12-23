@@ -5,10 +5,11 @@
 //! thing from a `.widget.toml`. A definition names keys and tokens only: it
 //! never reads a provider and never makes a colour.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use zenith_core::fonts::Role;
-use zenith_core::value::Key;
+use zenith_core::value::{Key, Time, Value};
 use zenith_core::widget::{Setting, Settings, TypeId, WidgetType};
 
 use crate::element::{
@@ -60,6 +61,18 @@ pub struct Looks {
     pub build: fn(usize) -> Definition,
 }
 
+/// An on/off setting of a widget type, kept per instance in
+/// `[instance.settings]`: Volume's beep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Switch {
+    /// The instance setting that holds it.
+    pub setting: &'static str,
+    /// Its name in Settings.
+    pub title: &'static str,
+    /// What an instance that doesn't set it has.
+    pub default: bool,
+}
+
 /// A widget type, ready to be drawn.
 #[derive(Clone, Debug)]
 pub struct Definition {
@@ -77,6 +90,10 @@ pub struct Definition {
     pub on_scroll: Option<Action>,
     pub shape: Option<Shape>,
     pub looks: Option<Looks>,
+    /// One line on what it shows, for the Widgets page's gallery.
+    pub description: &'static str,
+    /// Its on/off settings.
+    pub switches: &'static [Switch],
 }
 
 impl Definition {
@@ -149,6 +166,17 @@ fn definition(name: &str, title: &str, size: (f32, f32), root: Element) -> Defin
         on_scroll: None,
         shape: None,
         looks: None,
+        description: match name {
+            "clock" => "The time and date, as digits, a dial or a ring of seconds",
+            "calendar" => "This month, with today marked",
+            "volume" => "The volume and what is playing; the wheel changes it, a click mutes",
+            "battery" => "The charge left and the time it will last",
+            "system-monitor" => "Processor, memory and graphics load, with a history",
+            "disk-space" => "How full each drive is, and how fast they read and write",
+            "network" => "Download and upload speed, and the totals since Windows started",
+            _ => "",
+        },
+        switches: &[],
     }
 }
 
@@ -768,7 +796,103 @@ pub fn volume() -> Definition {
     definition.sources = vec![source("audio", Duration::from_millis(66))];
     definition.on_click = Some(Action::ToggleMute);
     definition.on_scroll = Some(Action::ChangeVolume);
+    definition.switches = &[BEEP];
     definition
+        .widget
+        .defaults
+        .insert(BEEP.setting.into(), Setting::Bool(BEEP.default));
+    definition
+}
+
+/// Whether Volume sounds the new volume once the wheel has rested
+/// (docs/specs/widgets.md).
+pub const BEEP: Switch = Switch {
+    setting: "beep",
+    title: "Beep When the Wheel Changes the Volume",
+    default: true,
+};
+
+/// Made-up values to draw a widget with when no provider is asked: the
+/// Widgets page's gallery (`normal`) and the golden images. In `state`: `normal`, `warn`,
+/// `crit` (a load, a full disk, a low battery, a loud sound) or
+/// `unavailable` (every provider faulted or its hardware absent).
+pub fn sample(state: &str, key: &str) -> Option<Value> {
+    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+    if state == "unavailable" {
+        return Some(Value::Unavailable(Arc::from("unavailable")));
+    }
+    let (load, full, charge, loud) = match state {
+        "warn" => (0.8, 0.9, 0.15, 0.85),
+        "crit" => (0.95, 0.97, 0.05, 0.97),
+        _ => (0.32, 0.47, 0.76, 0.25),
+    };
+    let series = |scale: f32, speed: f32| {
+        let history: Vec<f32> = (0..60)
+            .map(|i| {
+                let i = i as f32;
+                scale * (0.5 + 0.45 * (i * speed).sin() * (i * 0.11).cos())
+            })
+            .collect();
+        Value::Series(Arc::from(history))
+    };
+    let text = |text: &str| Value::Text(Arc::from(text));
+    // The calendar: December 2026, which starts on a Tuesday, weeks from
+    // Monday, today the 19th.
+    if let Some(n) = key.strip_prefix("calendar.weekday.") {
+        let n: usize = n.parse().ok()?;
+        return Some(text(["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"][n]));
+    }
+    if let Some(n) = key.strip_prefix("calendar.day.") {
+        let n: u32 = n.parse().ok()?;
+        let shown = (1..=31).contains(&n) && n != 19;
+        return Some(text(&if shown { n.to_string() } else { String::new() }));
+    }
+    if let Some(n) = key.strip_prefix("calendar.today.") {
+        return Some(text(if n == "19" { "19" } else { "" }));
+    }
+    Some(match key {
+        // 2026-12-19 14:05:09 at UTC+8.
+        "time.now" => Value::Time(Time {
+            unix_ms: 1_797_660_309_000,
+            offset_minutes: 480,
+        }),
+        "time.second" => Value::Number(9.0),
+        "calendar.title" => text("December 2026"),
+        "cpu.total" => Value::Percent(load),
+        "memory.percent" => Value::Percent(load + 0.03),
+        "gpu.percent" => Value::Percent(load - 0.2),
+        "cpu.history" => series(load.min(0.9), 0.37),
+        "memory.used" => Value::Number(f64::from(load + 0.03) * 32.0 * GB),
+        "memory.total" => Value::Number(32.0 * GB),
+        "gpu.memory.used" => Value::Number(3.4 * GB),
+        "gpu.memory.total" => Value::Number(12.0 * GB),
+        "disks.c.label" => text("Windows"),
+        "disks.d.label" => text("A long label for a data volume"),
+        "disks.c.percent" => Value::Percent(full),
+        "disks.d.percent" => Value::Percent(0.2),
+        "disks.c.free" => Value::Number(f64::from(1.0 - full) * 1862.0 * GB),
+        "disks.d.free" => Value::Number(0.8 * 931.0 * GB),
+        "disks.c.total" => Value::Number(1862.0 * GB),
+        "disks.d.total" => Value::Number(931.0 * GB),
+        "diskio.read" => Value::Number(42.5 * 1024.0 * 1024.0),
+        "diskio.write" => Value::Number(3.2 * 1024.0 * 1024.0),
+        "diskio.read.history" => series(60e6, 0.41),
+        "diskio.write.history" => series(20e6, 0.23),
+        "network.down" => Value::Number(12.3 * 1024.0 * 1024.0),
+        "network.up" => Value::Number(640.0 * 1024.0),
+        "network.down.history" => series(15e6, 0.31),
+        "network.up.history" => series(4e6, 0.47),
+        "network.received" => Value::Number(18.4 * GB),
+        "network.sent" => Value::Number(2.1 * GB),
+        "network.adapters" => text("Ethernet, Intel(R) Wi-Fi 6E AX211 160MHz Network Adapter"),
+        "battery.percent" => Value::Percent(charge),
+        "battery.state" => text("on battery"),
+        "battery.seconds" => Value::Number(f64::from(charge) * 4.0 * 3600.0),
+        "audio.volume" => Value::Percent(0.4),
+        "audio.peak" => Value::Percent(loud),
+        "audio.state" => text(if state == "crit" { "muted" } else { "" }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

@@ -22,8 +22,8 @@ use crate::place::{self, Edges};
 const EDGE: f32 = 6.0;
 /// The width of the selected widget's pane, right of the drawing, and the
 /// gap between the two.
-const PANE: f32 = 330.0;
-const PANE_GAP: f32 = 12.0;
+pub(crate) const PANE: f32 = 330.0;
+pub(crate) const PANE_GAP: f32 = 12.0;
 /// The pane's label column, the gap after it, and its dropdowns' width.
 const LABEL_WIDTH: f32 = 84.0;
 const LABEL_GAP: f32 = 16.0;
@@ -31,15 +31,20 @@ const CONTROL_WIDTH: f32 = 160.0;
 
 pub struct DesktopPage {
     /// Each built-in type's title, by type id.
-    titles: BTreeMap<String, String>,
+    pub(crate) titles: BTreeMap<String, String>,
     textures: BTreeMap<String, TextureHandle>,
-    selected: Option<String>,
+    /// Each type's picture for the Widgets page's gallery, by the id it
+    /// was sent under (`ipc::gallery_id`).
+    pub(crate) gallery: BTreeMap<String, TextureHandle>,
+    pub(crate) selected: Option<String>,
+    /// The widget being renamed on the Widgets page, and what is typed.
+    pub(crate) renaming: Option<(String, String)>,
     drag: Option<Drag>,
     /// A drag that ended, shown where it was dropped until the host's next
     /// `State` says where the widget is.
     settling: Option<(String, Rect, u64)>,
     /// The widget Remove is asking about.
-    removing: Option<String>,
+    pub(crate) removing: Option<String>,
     /// The backdrop behind each monitor, in the order of `State::monitors`.
     backdrop: Vec<Option<TextureHandle>>,
 }
@@ -58,8 +63,7 @@ struct Drag {
 /// What the page asks of the window.
 pub enum Ask {
     Send(Message),
-    /// Edit Widget…: the Widgets page, which selects it once it is built
-    /// (FEAT-0035).
+    /// Edit Widget…: the Widgets page, with the same widget selected.
     Edit,
     /// Choose Picture… for the widget with this id.
     PickPicture(String),
@@ -74,7 +78,9 @@ impl DesktopPage {
         Self {
             titles,
             textures: BTreeMap::new(),
+            gallery: BTreeMap::new(),
             selected: None,
+            renaming: None,
             drag: None,
             settling: None,
             removing: None,
@@ -104,12 +110,18 @@ impl DesktopPage {
     pub fn take(&mut self, ctx: &egui::Context, snapshots: BTreeMap<String, Snapshot>) {
         for (id, snapshot) in snapshots {
             let image = color_image(&snapshot);
-            match self.textures.get_mut(&id) {
+            // A type's picture for the gallery, not a widget's.
+            let textures = if id.starts_with("type:") {
+                &mut self.gallery
+            } else {
+                &mut self.textures
+            };
+            match textures.get_mut(&id) {
                 Some(texture) => texture.set(image, TextureOptions::LINEAR),
                 None => {
                     let texture =
                         ctx.load_texture(format!("widget {id}"), image, TextureOptions::LINEAR);
-                    self.textures.insert(id, texture);
+                    textures.insert(id, texture);
                 }
             }
         }
@@ -118,6 +130,8 @@ impl DesktopPage {
     /// Forgets the pictures: the host went, and its widgets may differ.
     pub fn forget(&mut self) {
         self.textures.clear();
+        self.gallery.clear();
+        self.renaming = None;
         self.drag = None;
         self.settling = None;
         self.removing = None;
@@ -245,6 +259,23 @@ impl DesktopPage {
             self.selected = None;
         }
 
+        self.pane(ui, pane, state, picking, picker, asks, true);
+        self.confirm_remove(ui.ctx(), state, asks);
+    }
+
+    /// The selected widget's pane in `rect`, the same on the Desktop and
+    /// the Widgets page; `edit` adds Edit Widget…, which goes to the latter.
+    #[allow(clippy::too_many_arguments, reason = "one call from each page")]
+    pub(crate) fn pane(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        state: &State,
+        picking: bool,
+        picker: &mut FontPicker,
+        asks: &mut Vec<Ask>,
+        edit: bool,
+    ) {
         let selected = self
             .selected
             .as_ref()
@@ -252,7 +283,7 @@ impl DesktopPage {
         // One framed pane, the same size selected or not, so the page
         // doesn't jump.
         let visuals = ui.visuals().clone();
-        ui.scope_builder(egui::UiBuilder::new().max_rect(pane), |ui| {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
             egui::Frame::group(ui.style())
                 .fill(visuals.faint_bg_color)
                 .corner_radius(6.0)
@@ -265,7 +296,7 @@ impl DesktopPage {
                             egui::ScrollArea::vertical()
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
-                                    self.row(ui, instance, state, picking, picker, asks);
+                                    self.row(ui, instance, state, picking, picker, asks, edit);
                                 });
                         }
                         None => {
@@ -278,7 +309,6 @@ impl DesktopPage {
                     }
                 });
         });
-        self.confirm_remove(ui.ctx(), state, asks);
     }
 
     /// Where `instance` is drawn: where it is being dragged or was dropped,
@@ -298,12 +328,18 @@ impl DesktopPage {
         })
     }
 
-    fn name(&self, instance: &InstanceInfo) -> String {
+    /// What the user calls it, or its type's name and its number until
+    /// they name it: "Clock 2".
+    pub(crate) fn name(&self, instance: &InstanceInfo) -> String {
         instance.name.clone().unwrap_or_else(|| {
-            self.titles
+            let title = self
+                .titles
                 .get(&instance.type_id)
-                .cloned()
-                .unwrap_or_else(|| instance.type_id.clone())
+                .map_or(instance.type_id.as_str(), String::as_str);
+            match instance.id.rsplit_once('#') {
+                Some((_, n)) => format!("{title} {n}"),
+                None => title.to_string(),
+            }
         })
     }
 
@@ -384,6 +420,10 @@ impl DesktopPage {
 
     /// The selected widget's pane (DESIGN §9): its name and actions on
     /// top, its settings below in sections, a label and a control a row.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "what the pane is handed, passed on"
+    )]
     fn row(
         &mut self,
         ui: &mut egui::Ui,
@@ -392,6 +432,7 @@ impl DesktopPage {
         picking: bool,
         picker: &mut FontPicker,
         asks: &mut Vec<Ask>,
+        edit: bool,
     ) {
         let change = |asks: &mut Vec<Ask>, change| {
             asks.push(Ask::Send(Message::Change {
@@ -415,7 +456,12 @@ impl DesktopPage {
             {
                 change(asks, Change::Identify);
             }
-            if ui.button("Edit Widget…").clicked() {
+            if edit
+                && ui
+                    .button("Edit Widget…")
+                    .on_hover_text("Its place in the list on the Widgets page")
+                    .clicked()
+            {
                 asks.push(Ask::Edit);
             }
             if ui.button("Duplicate").clicked() {
@@ -437,7 +483,7 @@ impl DesktopPage {
         section(ui, "Behaviour");
         {
             grid("place").show(ui, |ui| {
-                ui.weak("Behaviour");
+                ui.weak("Interaction");
                 ui.horizontal(|ui| {
                     let mut locked = instance.locked;
                     if ui.checkbox(&mut locked, "Lock").changed() {
@@ -506,6 +552,13 @@ impl DesktopPage {
                     ui.end_row();
                 }
             });
+            // Its type's own on/off settings: Volume's beep.
+            for switch in &instance.switches {
+                let mut on = switch.on;
+                if ui.checkbox(&mut on, switch.title.as_str()).changed() {
+                    change(asks, Change::Switch(switch.setting.clone(), on));
+                }
+            }
             if let Some(note) = &instance.background_note {
                 ui.colored_label(ui.visuals().warn_fg_color, note);
             }
@@ -670,7 +723,12 @@ impl DesktopPage {
     }
 
     /// Asks before Remove; No is the default, as in the widget's menu.
-    fn confirm_remove(&mut self, ctx: &egui::Context, state: &State, asks: &mut Vec<Ask>) {
+    pub(crate) fn confirm_remove(
+        &mut self,
+        ctx: &egui::Context,
+        state: &State,
+        asks: &mut Vec<Ask>,
+    ) {
         let Some(id) = self.removing.clone() else {
             return;
         };

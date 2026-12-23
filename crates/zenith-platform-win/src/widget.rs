@@ -178,7 +178,7 @@ pub struct Monitor {
 
 /// An edit to one widget from outside it (the settings window), done as
 /// its menu does it and reported the same way.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
     Lock(bool),
     ClickThrough(bool),
@@ -199,6 +199,10 @@ pub enum Change {
     /// Something the content draws from changed outside it (its
     /// background): it draws again.
     Redraw,
+    /// What the user calls it now, for its Remove question.
+    Name(String),
+    /// Bring it back after Close.
+    Show,
 }
 
 /// The caller's name for a widget, given to [`add`] and handed back with
@@ -453,7 +457,7 @@ impl Drop for Surface {
 /// `WM_WINDOWPOSCHANGING` at once) is in cells outside `inner`.
 struct Widget {
     key: WidgetKey,
-    label: String,
+    label: RefCell<String>,
     hwnd: HWND,
     z_order: Cell<ZOrder>,
     locked: Cell<bool>,
@@ -653,7 +657,7 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
     };
     let widget = Rc::new(Widget {
         key,
-        label: options.label,
+        label: RefCell::new(options.label),
         hwnd,
         z_order: Cell::new(options.z_order),
         locked: Cell::new(options.locked),
@@ -894,6 +898,8 @@ pub fn change(key: WidgetKey, change: Change) {
             redraw(&widget, true);
         }
         Change::Redraw => redraw(&widget, true),
+        Change::Name(name) => *widget.label.borrow_mut() = name,
+        Change::Show => set_visible(&widget, true),
         Change::Opacity(opacity) => {
             widget.alpha.set(alpha_of(opacity));
             let inner = widget.inner.borrow();
@@ -1587,7 +1593,9 @@ fn run_command(widget: &Widget, cmd: usize) {
             WidgetEvent::Closed
         }
         CMD_REMOVE => {
-            if confirm_remove(&widget.label) {
+            // Copied out: the question runs a message loop of its own.
+            let label = widget.label.borrow().clone();
+            if confirm_remove(&label) {
                 remove(widget);
             }
             return;

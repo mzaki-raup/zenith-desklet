@@ -689,9 +689,36 @@ pub fn place(monitor: u32, pos: (f32, f32), work_areas: &[Rect]) -> (i32, i32) {
     )
 }
 
+/// The most characters a widget's name may have.
+pub const NAME_MAX: usize = 40;
+
+/// `name` as a widget may be called: trimmed, 1 to [`NAME_MAX`] characters
+/// of any script, none of them a control character. `None` otherwise.
+pub fn valid_name(name: &str) -> Option<String> {
+    let name = name.trim();
+    let count = name.chars().count();
+    ((1..=NAME_MAX).contains(&count) && !name.chars().any(char::is_control))
+        .then(|| name.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_is_one_to_forty_characters_of_any_script() {
+        assert_eq!(valid_name("Clock"), Some("Clock".into()));
+        assert_eq!(valid_name("  Game server  "), Some("Game server".into()));
+        assert_eq!(valid_name("ساعة 時計 🕐"), Some("ساعة 時計 🕐".into()));
+        assert_eq!(valid_name("x"), Some("x".into()));
+        // Characters are counted, not bytes.
+        let forty = "時".repeat(40);
+        assert_eq!(valid_name(&forty), Some(forty.clone()));
+        assert_eq!(valid_name(&format!("{forty}時")), None);
+        assert_eq!(valid_name(""), None);
+        assert_eq!(valid_name("   "), None);
+        assert_eq!(valid_name("two\nlines"), None);
+    }
     use std::fs;
     use std::path::PathBuf;
 

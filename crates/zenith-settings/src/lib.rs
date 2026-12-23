@@ -12,6 +12,7 @@ mod link;
 mod look;
 mod pages;
 mod place;
+mod widgets;
 
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
@@ -165,12 +166,13 @@ pub fn run(options: Options) -> Result<(), String> {
                 picking: false,
                 picked_send,
                 picked,
-                page: Page::Desktop,
+                page: first_page(),
                 shared,
                 theme: None,
                 start_theme: theme,
                 desktop: DesktopPage::new(),
                 subscribed: None,
+                gallery_for: None,
                 connection: 0,
                 focused: true,
             }))
@@ -190,6 +192,9 @@ struct SettingsApp {
     desktop: DesktopPage,
     /// The connection the Desktop page subscribed on, while it is.
     subscribed: Option<u64>,
+    /// The connection the Widgets page asked for its gallery on, while it
+    /// shows.
+    gallery_for: Option<u64>,
     /// The connection the page last saw.
     connection: u64,
     /// The window had the focus last frame.
@@ -232,6 +237,22 @@ impl SettingsApp {
     }
 }
 
+/// The page the window opens on: Desktop. A debug build opens on the one
+/// `ZENITH_DEBUG_PAGE` names by its title ("Widgets"), so a page can be
+/// looked at without a click.
+fn first_page() -> Page {
+    #[cfg(debug_assertions)]
+    if let Ok(wanted) = std::env::var("ZENITH_DEBUG_PAGE")
+        && let Some(page) = Page::ALL
+            .into_iter()
+            .find(|page| page.title().eq_ignore_ascii_case(wanted.trim()))
+    {
+        tracing::warn!(target: "activity", "debug: opening on the {} page", page.title());
+        return page;
+    }
+    Page::Desktop
+}
+
 impl eframe::App for SettingsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let (status, state, states, connection, snapshots) = {
@@ -269,6 +290,15 @@ impl eframe::App for SettingsApp {
             }
         }
         self.subscribe(&ctx, connected);
+        // After any Unsubscribe, which drops the pictures not yet sent. Asked
+        // again each time the page opens, so the pictures have the colours
+        // and fonts of now.
+        if self.page != Page::Widgets || !connected {
+            self.gallery_for = None;
+        } else if self.gallery_for != Some(self.connection) {
+            self.gallery_for = Some(self.connection);
+            self.send(Message::Gallery);
+        }
         let theme = theme.unwrap_or(self.start_theme);
         if self.theme != Some(theme) {
             look::apply_theme(&ctx, theme);
@@ -339,6 +369,17 @@ impl eframe::App for SettingsApp {
                         ui,
                         live,
                         states,
+                        self.picking,
+                        &mut self.font_picker,
+                        &mut asks,
+                    );
+                });
+            } else if self.page == Page::Widgets {
+                let live = state.as_ref().filter(|_| connected);
+                ui.add_enabled_ui(connected, |ui| {
+                    self.desktop.widgets_ui(
+                        ui,
+                        live,
                         self.picking,
                         &mut self.font_picker,
                         &mut asks,

@@ -800,17 +800,33 @@ Branch for every item: `feat/m2-settings-app`.
   and the choices kept over a restart.
 
 ### FEAT-0035 · Widgets page: gallery, instances and their settings
-- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.6 · **Milestone:** M2
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.6 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Depends on:** FEAT-0031
-- [ ] Gallery of the built-in types with thumbnails rendered by the host from sample values; Add places a new instance
-- [ ] Instances under their type, hidden ones too: Duplicate, Rename (1–40 characters), Remove (asks, No by default), Show
-- [ ] The instance panel: name, Lock, Click-Through, Z-Order, Background, Opacity, Accent, fonts, and the type's own settings; Volume's beep switch
-- [ ] Test: Add always makes a new id; Rename's limits; Remove of the last instance of a type; the beep setting read by the Volume widget
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — add, duplicate, rename and remove each built-in type and watch the desktop and `layout.toml`; turn the beep off and turn the wheel over Volume
+- [x] Gallery of the built-in types with thumbnails rendered by the host from sample values; Add places a new instance
+- [x] Instances under their type, hidden ones too: Duplicate, Rename (1–40 characters), Remove (asks, No by default), Show
+- [x] The instance panel: name, Lock, Click-Through, Z-Order, Background, Opacity, Accent, fonts, and the type's own settings; Volume's beep switch
+- [x] Test: Add always makes a new id; Rename's limits; Remove of the last instance of a type; the beep setting read by the Volume widget
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — add, duplicate, rename and remove each built-in type and watch the desktop and `layout.toml`; turn the beep off and turn the wheel over Volume
 - [ ] Docs: DESIGN §4.5, §9 · spec · widgets.md · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 5.
+- **Notes:** Exit criterion 5. Built 2026-12-23 with these choices of mine, for the owner to
+  change: the page has the gallery and list on the left and the Desktop page's
+  pane on the right, with one selection for both pages; Rename is inline in the
+  list; the type's on/off settings are a general list on the definition
+  (`switches`), of which Volume's beep is the only one; an unnamed widget is
+  listed as its type and number ("Clock 2"), on the Desktop page too.
+  "Add always makes a new id" is the existing
+  `ids_count_from_one_per_type_name_and_are_never_given_twice`. Not built:
+  the widget menu's Edit in Settings does not select the widget on this page.
+  The owner found the first layout not following the window's width and untidy
+  (2026-12-23): the gallery became a grid of equal cards that fills the width,
+  the list one framed box. Seen in a debug build opened on the page with
+  `ZENITH_DEBUG_PAGE=Widgets` at one window width: six cards three a row,
+  the list's first rows with their buttons in view. The owner then tried the
+  release build and said it works (2026-12-23); which of the clicks and window
+  widths they tried is not recorded, and I made none of them myself. Docs is
+  open for the CHECKLIST row.
 
 ### FEAT-0036 · Startup & Recovery page
 - **State:** Pending · **Spec:** docs/specs/settings-app.md §4.7; docs/DESIGN.md §11 · **Milestone:** M2

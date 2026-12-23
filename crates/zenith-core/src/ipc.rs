@@ -65,6 +65,12 @@ pub enum Message {
     Place { id: String, rect: Rect, done: bool },
     /// One edit to the instance `id`.
     Change { id: String, change: Change },
+    /// A new instance of the type `type_id`, from the Widgets page's
+    /// gallery: always another one, whatever is there already.
+    Add { type_id: String },
+    /// The Widgets page opened: send each type's picture, drawn with made-up
+    /// values, as a snapshot named `type:<type id>`.
+    Gallery,
     /// One edit on the Appearance page, for every widget that doesn't set
     /// its own.
     SetAppearance(AppearanceChange),
@@ -115,6 +121,12 @@ pub enum Change {
     Duplicate,
     /// Already confirmed by the user.
     Remove,
+    /// Its name: one [`crate::layout::valid_name`] passes.
+    Rename(String),
+    /// Bring back one that was closed from its menu.
+    Show,
+    /// One of its type's on/off settings (`SwitchInfo::setting`).
+    Switch(String, bool),
 }
 
 /// An edit to the fonts on the Appearance page
@@ -190,7 +202,23 @@ pub struct State {
     pub snap: SnapSettings,
     /// Every monitor, the primary first, as the layout counts them.
     pub monitors: Vec<Monitor>,
+    /// Every widget type that can be added, in the gallery's order.
+    pub types: Vec<TypeInfo>,
     pub instances: Vec<InstanceInfo>,
+}
+
+/// A widget type as the Widgets page's gallery lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypeInfo {
+    pub id: String,
+    pub title: String,
+    /// One line on what it shows.
+    pub description: String,
+}
+
+/// The id a type's gallery picture is sent under.
+pub fn gallery_id(type_id: &str) -> String {
+    format!("type:{type_id}")
 }
 
 /// One monitor as the Desktop page draws it.
@@ -236,6 +264,17 @@ pub struct InstanceInfo {
     pub fonts: InstanceFonts,
     /// The looks it can take, if its type has more than one.
     pub choice: Option<ChoiceInfo>,
+    /// Its type's on/off settings, as this instance has them.
+    pub switches: Vec<SwitchInfo>,
+}
+
+/// An on/off setting of a widget's type: Volume's beep.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SwitchInfo {
+    /// Its key in `[instance.settings]`.
+    pub setting: String,
+    pub title: String,
+    pub on: bool,
 }
 
 /// A few looks a widget can take, one at a time: a clock's faces.
@@ -429,6 +468,12 @@ fn encode(message: &Message) -> String {
                 Change::Opacity(n) => ("opacity", Some(Value::from(i64::from(*n)))),
                 Change::Duplicate => ("duplicate", None),
                 Change::Remove => ("remove", None),
+                Change::Rename(name) => ("rename", Some(Value::from(name.as_str()))),
+                Change::Show => ("show", None),
+                Change::Switch(setting, on) => {
+                    doc["setting"] = value(setting.as_str());
+                    ("switch", Some(Value::from(*on)))
+                }
             };
             doc["change"] = value(name);
             if let Some(to) = to {
@@ -436,6 +481,11 @@ fn encode(message: &Message) -> String {
             }
             "change"
         }
+        Message::Add { type_id } => {
+            doc["type"] = value(type_id.as_str());
+            "add"
+        }
+        Message::Gallery => "gallery",
         Message::SetAppearance(change) => {
             let (name, to) = match change {
                 AppearanceChange::AccentMode(m) => ("accent-mode", Value::from(m.as_str())),
@@ -526,6 +576,15 @@ fn encode(message: &Message) -> String {
                 monitors.push(table);
             }
             doc["monitor"] = Item::ArrayOfTables(monitors);
+            let mut types = ArrayOfTables::new();
+            for kind in &state.types {
+                let mut table = Table::new();
+                table["id"] = value(kind.id.as_str());
+                table["title"] = value(kind.title.as_str());
+                table["description"] = value(kind.description.as_str());
+                types.push(table);
+            }
+            doc["type"] = Item::ArrayOfTables(types);
             let mut list = ArrayOfTables::new();
             for instance in &state.instances {
                 let mut table = Table::new();
@@ -575,6 +634,15 @@ fn encode(message: &Message) -> String {
                     table["choice_options"] =
                         value(Array::from_iter(choice.options.iter().map(String::as_str)));
                     table["choice"] = value(i64::from(choice.current));
+                }
+                if !instance.switches.is_empty() {
+                    let of = |text: fn(&SwitchInfo) -> &str| {
+                        value(Array::from_iter(instance.switches.iter().map(text)))
+                    };
+                    table["switch_settings"] = of(|s| &s.setting);
+                    table["switch_titles"] = of(|s| &s.title);
+                    table["switch_on"] =
+                        value(Array::from_iter(instance.switches.iter().map(|s| s.on)));
                 }
                 list.push(table);
             }
@@ -852,6 +920,15 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 "opacity" => Change::Opacity(opacity(to).ok_or_else(|| missing("to"))?),
                 "duplicate" => Change::Duplicate,
                 "remove" => Change::Remove,
+                "rename" => Change::Rename(
+                    to.and_then(Item::as_str)
+                        .and_then(crate::layout::valid_name)
+                        .ok_or_else(|| {
+                            IpcError::Bad("a name that isn't 1 to 40 characters".into())
+                        })?,
+                ),
+                "show" => Change::Show,
+                "switch" => Change::Switch(string(root, "setting")?, flag()?),
                 other => return Err(IpcError::Bad(format!("unknown change `{other}`"))),
             };
             Message::Change {
@@ -927,6 +1004,14 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 monitors.push(Monitor {
                     work: rect_of(table, "work")?.ok_or_else(|| missing("work"))?,
                     dpi,
+                });
+            }
+            let mut types = Vec::new();
+            for table in tables(root, "type")? {
+                types.push(TypeInfo {
+                    id: string(table, "id")?,
+                    title: string(table, "title")?,
+                    description: string(table, "description")?,
                 });
             }
             let mut instances = Vec::new();
@@ -1017,6 +1102,31 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                             })
                         }
                     },
+                    switches: {
+                        let texts = |key: &str| -> Vec<String> {
+                            table
+                                .get(key)
+                                .and_then(Item::as_array)
+                                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)))
+                                .map(Iterator::collect)
+                                .unwrap_or_default()
+                        };
+                        let on: Vec<bool> = table
+                            .get("switch_on")
+                            .and_then(Item::as_array)
+                            .map(|a| a.iter().filter_map(Value::as_bool).collect())
+                            .unwrap_or_default();
+                        let (settings, titles) = (texts("switch_settings"), texts("switch_titles"));
+                        if settings.len() != titles.len() || settings.len() != on.len() {
+                            return Err(missing("switch_on"));
+                        }
+                        settings
+                            .into_iter()
+                            .zip(titles)
+                            .zip(on)
+                            .map(|((setting, title), on)| SwitchInfo { setting, title, on })
+                            .collect()
+                    },
                 });
             }
             let colour = |key: &str| -> Result<Option<Rgb>, IpcError> {
@@ -1073,6 +1183,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 },
                 snap: snap_of(root)?,
                 monitors,
+                types,
                 instances,
             }))
         }
@@ -1095,6 +1206,10 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 ),
             })
         }
+        "add" => Message::Add {
+            type_id: string(root, "type")?,
+        },
+        "gallery" => Message::Gallery,
         "import-backdrop" => Message::ImportBackdrop {
             path: string(root, "path")?,
         },
@@ -1242,6 +1357,22 @@ pub fn samples() -> Vec<Message> {
         Message::ImportBackdrop {
             path: r"D:\Pictures\dunes 砂丘.jpg".into(),
         },
+        Message::Add {
+            type_id: "zenith-nova/clock".into(),
+        },
+        Message::Gallery,
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Rename("Kuala Lumpur ساعة".into()),
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Show,
+        },
+        Message::Change {
+            id: "volume#1".into(),
+            change: Change::Switch("beep".into(), false),
+        },
         Message::State(Box::new(State {
             theme: AppTheme::Light,
             accent_mode: AccentMode::Windows,
@@ -1299,6 +1430,11 @@ pub fn samples() -> Vec<Message> {
                     dpi: 96,
                 },
             ],
+            types: vec![TypeInfo {
+                id: "zenith-nova/clock".into(),
+                title: "Clock".into(),
+                description: "The time and date".into(),
+            }],
             instances: vec![
                 InstanceInfo {
                     id: "clock#1".into(),
@@ -1333,6 +1469,7 @@ pub fn samples() -> Vec<Message> {
                         options: vec!["Digital".into(), "Analog".into(), "Neon Ring".into()],
                         current: 2,
                     }),
+                    switches: Vec::new(),
                 },
                 InstanceInfo {
                     id: "volume#1".into(),
@@ -1354,6 +1491,11 @@ pub fn samples() -> Vec<Message> {
                     opacity: 100,
                     fonts: InstanceFonts::default(),
                     choice: None,
+                    switches: vec![SwitchInfo {
+                        setting: "beep".into(),
+                        title: "Beep When the Wheel Changes the Volume".into(),
+                        on: false,
+                    }],
                 },
             ],
         })),
@@ -1379,6 +1521,7 @@ pub fn samples() -> Vec<Message> {
             fonts: UserFonts::default(),
             snap: SnapSettings::default(),
             monitors: Vec::new(),
+            types: Vec::new(),
             instances: Vec::new(),
         })),
         Message::Refused {

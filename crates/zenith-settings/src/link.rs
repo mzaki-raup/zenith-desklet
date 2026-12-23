@@ -217,6 +217,8 @@ fn read_until_gone(
             | Message::Change { .. }
             | Message::SetAppearance(_)
             | Message::SetFonts(_)
+            | Message::Add { .. }
+            | Message::Gallery
             | Message::ImportBackdrop { .. } => {
                 tracing::warn!(target: "error", "settings: the host sent {message:?}; ignored");
             }

@@ -38,13 +38,22 @@ pub type Level = (f32, bool, f32);
 /// What the user asked of the volume and has not been done yet. The UI
 /// thread adds to it; the provider takes it at its next sample, on the
 /// thread that holds the audio device. Wheel turns add up and two mute
-/// clicks cancel, so it never grows.
+/// clicks cancel, so it never grows. The last part: a turn that is to be
+/// sounded once the wheel rests.
 #[derive(Clone, Default)]
-pub struct Control(Arc<Mutex<(i32, bool)>>);
+pub struct Control(Arc<Mutex<(i32, bool, bool)>>);
 
 impl Control {
     /// The wheel turned by `delta`, 120 to a notch, up being louder.
     pub fn scroll(&self, delta: i32) {
+        let mut pending = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        pending.0 = pending.0.saturating_add(delta);
+        pending.2 = true;
+    }
+
+    /// [`Control::scroll`] from a widget whose beep is switched off: the
+    /// new volume is not sounded.
+    pub fn scroll_quietly(&self, delta: i32) {
         let mut pending = self.0.lock().unwrap_or_else(|e| e.into_inner());
         pending.0 = pending.0.saturating_add(delta);
     }
@@ -54,7 +63,7 @@ impl Control {
         pending.1 = !pending.1;
     }
 
-    fn take(&self) -> (i32, bool) {
+    fn take(&self) -> (i32, bool, bool) {
         std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()))
     }
 }
@@ -107,12 +116,13 @@ impl Provider for AudioProvider {
 
     fn sample(&mut self, ctx: &mut SampleCtx) -> Result<Vec<(Key, Value)>, ProviderError> {
         if let Some((control, apply, sound)) = &self.control {
-            let (delta, toggle_mute) = control.take();
+            let (delta, toggle_mute, sounded) = control.take();
             if delta != 0 || toggle_mute {
                 apply(delta, toggle_mute).map_err(ProviderError)?;
             }
             if delta != 0 {
-                self.turned = Some(ctx.now);
+                // A quiet turn also drops a sound still waiting.
+                self.turned = sounded.then_some(ctx.now);
             } else if let Some(turned) = self.turned {
                 // A clock set back counts as rested.
                 let rested = ctx.now.duration_since(turned).map_or(true, |d| d >= SETTLE);
@@ -273,6 +283,41 @@ mod tests {
         assert_eq!(sounds(), 1);
         at(2000);
         assert_eq!(sounds(), 1);
+    }
+
+    #[test]
+    fn a_wheel_turned_quietly_changes_the_volume_without_a_sound() {
+        use std::sync::atomic::{AtomicI32, Ordering};
+        static SOUNDS: AtomicI32 = AtomicI32::new(0);
+        static TURNED: AtomicI32 = AtomicI32::new(0);
+        let control = Control::default();
+        let mut provider = AudioProvider::new(|| Ok(Some((0.4, false, 0.0)))).with_control(
+            control.clone(),
+            |delta, _| {
+                TURNED.fetch_add(delta, Ordering::SeqCst);
+                Ok(())
+            },
+            || {
+                SOUNDS.fetch_add(1, Ordering::SeqCst);
+            },
+        );
+        let start = SystemTime::UNIX_EPOCH;
+        let mut at = |ms: u64| {
+            let now = start + Duration::from_millis(ms);
+            provider.sample(&mut SampleCtx { now }).unwrap();
+        };
+        // The beep switched off: the volume moves, and nothing sounds.
+        control.scroll_quietly(120);
+        at(0);
+        at(1000);
+        assert_eq!(TURNED.load(Ordering::SeqCst), 120);
+        assert_eq!(SOUNDS.load(Ordering::SeqCst), 0);
+        // Another widget with it on still sounds its own turn.
+        control.scroll(120);
+        at(2000);
+        at(3000);
+        assert_eq!(TURNED.load(Ordering::SeqCst), 240);
+        assert_eq!(SOUNDS.load(Ordering::SeqCst), 1);
     }
 
     #[test]

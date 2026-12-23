@@ -17,7 +17,7 @@ use std::time::Duration;
 use tiny_skia::Pixmap;
 use zenith_core::fonts::{Role, UserFonts};
 use zenith_core::format::Locale;
-use zenith_core::value::{ImageRef, Key, Time, Value};
+use zenith_core::value::{ImageRef, Key, Value};
 use zenith_render::{
     Align, ArcMeter, Area, Bar, Definition, Direction, Element, Fit, Fonts, Frame, Graph,
     GraphStyle, Group, Histogram, Image, Kind, Layout, Length, Scene, Text, Theme, Thresholds,
@@ -338,7 +338,7 @@ fn check_definition(name: &str, definition: &Definition, state: &str) {
             scale,
             definition.size,
             definition.radius,
-            &|key| widget_value(state, key),
+            &|key| widgets::sample(state, key),
         )
     });
 }
@@ -431,88 +431,6 @@ fn group_layouts() {
     check("group", group_scene());
 }
 
-/// The fixed values a widget is drawn with in `state`: `normal`, `warn`,
-/// `crit` (a load, a full disk, a low battery, a loud sound) or
-/// `unavailable` (every provider faulted or its hardware absent).
-fn widget_value(state: &str, key: &str) -> Option<Value> {
-    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
-    if state == "unavailable" {
-        return Some(Value::Unavailable(Arc::from("unavailable")));
-    }
-    let (load, full, charge, loud) = match state {
-        "warn" => (0.8, 0.9, 0.15, 0.85),
-        "crit" => (0.95, 0.97, 0.05, 0.97),
-        _ => (0.32, 0.47, 0.76, 0.25),
-    };
-    let series = |scale: f32, speed: f32| {
-        let history: Vec<f32> = (0..60)
-            .map(|i| {
-                let i = i as f32;
-                scale * (0.5 + 0.45 * (i * speed).sin() * (i * 0.11).cos())
-            })
-            .collect();
-        Value::Series(Arc::from(history))
-    };
-    let text = |text: &str| Value::Text(Arc::from(text));
-    // The calendar: December 2026, which starts on a Tuesday, weeks from
-    // Monday, today the 19th.
-    if let Some(n) = key.strip_prefix("calendar.weekday.") {
-        let n: usize = n.parse().ok()?;
-        return Some(text(["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"][n]));
-    }
-    if let Some(n) = key.strip_prefix("calendar.day.") {
-        let n: u32 = n.parse().ok()?;
-        let shown = (1..=31).contains(&n) && n != 19;
-        return Some(text(&if shown { n.to_string() } else { String::new() }));
-    }
-    if let Some(n) = key.strip_prefix("calendar.today.") {
-        return Some(text(if n == "19" { "19" } else { "" }));
-    }
-    Some(match key {
-        // 2026-12-19 14:05:09 at UTC+8.
-        "time.now" => Value::Time(Time {
-            unix_ms: 1_797_660_309_000,
-            offset_minutes: 480,
-        }),
-        "time.second" => Value::Number(9.0),
-        "calendar.title" => text("December 2026"),
-        "cpu.total" => Value::Percent(load),
-        "memory.percent" => Value::Percent(load + 0.03),
-        "gpu.percent" => Value::Percent(load - 0.2),
-        "cpu.history" => series(load.min(0.9), 0.37),
-        "memory.used" => Value::Number(f64::from(load + 0.03) * 32.0 * GB),
-        "memory.total" => Value::Number(32.0 * GB),
-        "gpu.memory.used" => Value::Number(3.4 * GB),
-        "gpu.memory.total" => Value::Number(12.0 * GB),
-        "disks.c.label" => text("Windows"),
-        "disks.d.label" => text("A long label for a data volume"),
-        "disks.c.percent" => Value::Percent(full),
-        "disks.d.percent" => Value::Percent(0.2),
-        "disks.c.free" => Value::Number(f64::from(1.0 - full) * 1862.0 * GB),
-        "disks.d.free" => Value::Number(0.8 * 931.0 * GB),
-        "disks.c.total" => Value::Number(1862.0 * GB),
-        "disks.d.total" => Value::Number(931.0 * GB),
-        "diskio.read" => Value::Number(42.5 * 1024.0 * 1024.0),
-        "diskio.write" => Value::Number(3.2 * 1024.0 * 1024.0),
-        "diskio.read.history" => series(60e6, 0.41),
-        "diskio.write.history" => series(20e6, 0.23),
-        "network.down" => Value::Number(12.3 * 1024.0 * 1024.0),
-        "network.up" => Value::Number(640.0 * 1024.0),
-        "network.down.history" => series(15e6, 0.31),
-        "network.up.history" => series(4e6, 0.47),
-        "network.received" => Value::Number(18.4 * GB),
-        "network.sent" => Value::Number(2.1 * GB),
-        "network.adapters" => text("Ethernet, Intel(R) Wi-Fi 6E AX211 160MHz Network Adapter"),
-        "battery.percent" => Value::Percent(charge),
-        "battery.state" => text("on battery"),
-        "battery.seconds" => Value::Number(f64::from(charge) * 4.0 * 3600.0),
-        "audio.volume" => Value::Percent(0.4),
-        "audio.peak" => Value::Percent(loud),
-        "audio.state" => text(if state == "crit" { "muted" } else { "" }),
-        _ => return None,
-    })
-}
-
 /// The seven built-in widgets, Disk Space with two volumes.
 fn built_in() -> Vec<Definition> {
     widgets::built_in()
@@ -558,7 +476,7 @@ fn every_value_a_widget_shows_is_one_of_the_fixed_ones() {
     for definition in every_definition() {
         for key in definition.root.keys() {
             assert!(
-                widget_value("normal", &key).is_some(),
+                widgets::sample("normal", &key).is_some(),
                 "{}: no fixed value for {key}",
                 definition.widget.id
             );
@@ -650,7 +568,7 @@ fn layout_problems(definition: &Definition, size: (f32, f32), scale: f32) -> Vec
     let mut scene = Scene::new(definition.root.clone(), &mut fonts, &UserFonts::default());
     let theme = Theme::nova();
     let locale = Locale::fallback();
-    let values = |key: &str| widget_value("normal", key);
+    let values = |key: &str| widgets::sample("normal", key);
     scene
         .render(
             &mut fonts,

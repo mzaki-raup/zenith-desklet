@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: the Widgets page in Settings — a gallery of the widget types with a picture of each and Add, your widgets listed under their types with Rename, Duplicate, Remove and, for a closed one, Show, and the selected widget's settings beside them; Volume gets Beep When the Wheel Changes the Volume, saved per widget as `beep` in `layout.toml` (FEAT-0035)
 - Changed: the selected widget's settings on the Settings window's Desktop page sit in a pane on the right of the desktop drawing, grouped under Behaviour, Colours and Fonts, instead of in a box under it (FEAT-0034)
 - Added: font pickers — a font for each role (Settings, Widget Text, Widget Display, Widget Mono, Dock Labels), the emoji style and Use My Fonts in Every Skin on the Appearance page, and a widget's own Text, Display and Mono fonts in its panel on the Desktop page; each list has Default, the bundled fonts and every installed family drawn in its own face, with a search box; changes show on the desktop at once and are saved to `[fonts]` in `config.toml` and `font_text`, `font_display`, `font_mono` in `layout.toml` (FEAT-0034)
 - Added: clock faces — a clock can be Digital, Analog (a dial with hour marks and three hands, the date under it) or Neon Ring (the time inside a ring of seconds); choose from Face in the clock's right-click menu or its panel on the Settings window's Desktop page; each clock keeps its own, saved as `face` in `layout.toml` (FEAT-0040)

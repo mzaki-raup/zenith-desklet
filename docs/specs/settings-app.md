@@ -305,19 +305,36 @@ default on the Appearance page and per instance:
 
 ### 4.6 Widgets page
 
-- **Gallery:** the built-in widget types with a thumbnail (the host renders
-  each once with sample values when the page opens), name and one-line
-  description. **Add** always places a new instance, unlocked, on the primary
-  monitor below the last one placed (the start layout's rule).
-- **Instances:** listed under their type by name (the type's name and a number
-  until renamed), each with Duplicate, Rename (inline, 1–40 characters, any
-  script) and Remove (asks; No is the default). Hidden (closed) instances are
-  listed too, with **Show**.
-- **Instance panel:** selecting one opens its settings — name, Lock,
-  Click-Through, Z-Order, Background, Opacity, Accent, a font override per
-  role — and below them the type's own settings: Volume's **Beep when the
-  wheel changes the volume** (on by default, FEAT-0024), and the others' as
-  their definitions list them.
+- **Layout:** the gallery and the list on the left, scrolling together; on
+  the right the same pane the Desktop page has (§4.2), for the same selected
+  widget — one selection for both pages, so **Edit Widget…** on the Desktop
+  page opens this one with that widget selected.
+- **Gallery:** the widget types this PC can add (`State`'s `type` list) as
+  cards with a thumbnail, name and one-line description. The host draws each
+  once with made-up values (`widgets::sample`) in the app's colours and fonts
+  when the page opens (`Gallery`), and sends it as a snapshot named
+  `type:<type id>`; until it arrives the card says "Drawing…". The cards
+  follow the page's width: as many a row as fit at 170 points or more, each
+  stretched so the row is full, all one height. A debug build opens on the
+  page `ZENITH_DEBUG_PAGE` names ("Widgets"), to look at one without a
+  click. **Add**
+  (`Add`) always places a new instance, unlocked, where the start layout
+  would put the next one.
+- **Instances:** listed under their type by name (the type's name and its
+  number until renamed: "Clock 2"), each with Rename (inline, 1–40
+  characters, any script, `layout::valid_name`; Enter or Save keeps it,
+  Escape or Cancel doesn't), Duplicate and Remove (asks; No is the default).
+  Hidden (closed) instances are listed too, with **Show** (`Change` `show`).
+  A type with no instance has no heading; with none at all the list says so.
+  The list is one framed box as wide as the page, a line between types, the
+  name on the left of a row and its buttons on the right.
+- **Instance pane:** selecting one shows its settings — Lock, Click-Through,
+  Layer, Opacity, Background, the colours, a font per role — and with them
+  the type's own: a clock's Face, and each on/off setting its definition
+  lists (`Definition::switches`, `Change` `switch`), which today is Volume's
+  **Beep When the Wheel Changes the Volume** (on by default, FEAT-0024).
+- Not built here: the widget's own **Edit in Settings** menu item opens
+  Settings without selecting that widget on this page.
 
 ### 4.7 Startup & Recovery page
 

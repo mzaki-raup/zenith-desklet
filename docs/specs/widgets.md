@@ -100,8 +100,10 @@ anything else, so a skin never reaches a Windows call of its own.
 - Once the wheel has rested for 250 ms after a change, Windows' "Default
   Beep" is played once, so the new volume is heard, as Windows' own slider
   does (owner, 2026-12-19). A click makes no sound. A sound scheme without
-  that sound stays silent. There is no switch for it until the settings app
-  (M2).
+  that sound stays silent. **Beep When the Wheel Changes the Volume** in the
+  widget's pane in Settings switches it off for that Volume widget
+  (`[instance.settings] beep`, `true` by default; FEAT-0035): its turns go
+  through `Control::scroll_quietly`, and another Volume widget keeps its own.
 
 ## 7. Threads and idle cost
 
