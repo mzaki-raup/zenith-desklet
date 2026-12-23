@@ -35,6 +35,10 @@ pub struct Theme {
     pub text_dim: Color,
     pub warn: Color,
     pub crit: Color,
+    /// A widget's own frame line: its colour, with how much of it shows
+    /// as the alpha, and how thick it is in DIPs. `None` is the theme's
+    /// hairline in `panel_line`. Not a token: no element draws with it.
+    pub outline: Option<(Color, f32)>,
 }
 
 /// The tokens one level sets: an element's style, a widget's overrides or a
@@ -64,6 +68,7 @@ impl Theme {
             text_dim: rgb(0x7A8BA8, 1.0),
             warn: rgb(0xFFB020, 1.0),
             crit: rgb(0xFF4D4D, 1.0),
+            outline: None,
         }
     }
 
@@ -80,6 +85,7 @@ impl Theme {
             text_dim: rgb(0x56637A, 1.0),
             warn: rgb(0xB86E00, 1.0),
             crit: rgb(0xD12C2C, 1.0),
+            outline: None,
         }
     }
 
@@ -104,6 +110,14 @@ impl Theme {
     /// This theme with the user's label text colour (`text_dim`).
     pub fn with_text_dim(mut self, r: u8, g: u8, b: u8) -> Self {
         self.text_dim = Color::from_rgba8(r, g, b, 255);
+        self
+    }
+
+    /// This theme with a widget's own frame line: its colour, how much of
+    /// it shows (0 to 1) and how thick it is in DIPs.
+    pub fn with_outline(mut self, r: u8, g: u8, b: u8, opacity: f32, width: f32) -> Self {
+        let alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+        self.outline = Some((Color::from_rgba8(r, g, b, alpha), width.max(0.0)));
         self
     }
 
@@ -143,6 +157,7 @@ impl Theme {
             text_dim: o.text_dim.unwrap_or(self.text_dim),
             warn: o.warn.unwrap_or(self.warn),
             crit: o.crit.unwrap_or(self.crit),
+            outline: self.outline,
         }
     }
 }

@@ -94,6 +94,10 @@ pub struct Definition {
     pub description: &'static str,
     /// Its on/off settings.
     pub switches: &'static [Switch],
+    /// The definition an instance with these settings is drawn from, for a
+    /// type whose settings change what it is made of: a clock's face and
+    /// its switches. `None` is this definition for every instance.
+    pub configure: Option<fn(&Settings) -> Definition>,
 }
 
 impl Definition {
@@ -177,6 +181,7 @@ fn definition(name: &str, title: &str, size: (f32, f32), root: Element) -> Defin
             _ => "",
         },
         switches: &[],
+        configure: None,
     }
 }
 
@@ -319,6 +324,53 @@ impl ClockFace {
     }
 }
 
+/// A clock's on/off settings (DESIGN §7): the date under every face, and
+/// the analog face's hour numbers, hour marks and second hand.
+pub const CLOCK_DATE: Switch = Switch {
+    setting: "date",
+    title: "Show the Date",
+    default: true,
+};
+pub const CLOCK_NUMBERS: Switch = Switch {
+    setting: "numbers",
+    title: "Hour Numbers",
+    default: false,
+};
+pub const CLOCK_MARKS: Switch = Switch {
+    setting: "marks",
+    title: "Hour Marks",
+    default: true,
+};
+pub const CLOCK_SECOND_HAND: Switch = Switch {
+    setting: "second_hand",
+    title: "Second Hand",
+    default: true,
+};
+
+/// What one clock shows besides its face.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClockOptions {
+    pub date: bool,
+    pub numbers: bool,
+    pub marks: bool,
+    pub second_hand: bool,
+}
+
+impl Default for ClockOptions {
+    fn default() -> Self {
+        Self {
+            date: CLOCK_DATE.default,
+            numbers: CLOCK_NUMBERS.default,
+            marks: CLOCK_MARKS.default,
+            second_hand: CLOCK_SECOND_HAND.default,
+        }
+    }
+}
+
+/// How much shorter a clock is without its date, in DIPs: the date's
+/// line and the gap over it.
+const CLOCK_DATE_HIGH: f32 = 24.0;
+
 /// The digital clock: the time in the display font over Windows' short
 /// date.
 pub fn clock() -> Definition {
@@ -327,7 +379,42 @@ pub fn clock() -> Definition {
 
 /// The clock with `face`, each over Windows' short date.
 pub fn clock_face(face: ClockFace) -> Definition {
+    clock_with(face, ClockOptions::default())
+}
+
+/// The clock an instance's settings ask for: its `face`, Digital for none
+/// or one that isn't a face, and each switch it sets.
+pub fn clock_from(settings: &Settings) -> Definition {
+    let face = match settings.get(ClockFace::SETTING) {
+        Some(Setting::Text(name)) => ClockFace::parse(name).unwrap_or_default(),
+        _ => ClockFace::default(),
+    };
+    let on = |switch: Switch| match settings.get(switch.setting) {
+        Some(Setting::Bool(on)) => *on,
+        _ => switch.default,
+    };
+    clock_with(
+        face,
+        ClockOptions {
+            date: on(CLOCK_DATE),
+            numbers: on(CLOCK_NUMBERS),
+            marks: on(CLOCK_MARKS),
+            second_hand: on(CLOCK_SECOND_HAND),
+        },
+    )
+}
+
+/// The clock with `face` and `options`.
+pub fn clock_with(face: ClockFace, options: ClockOptions) -> Definition {
     let date = bound(centred(text("{:date}", 13.0, Token::TextDim)), "time.now");
+    // Under the face, or nothing.
+    let under = |face: Element| {
+        let mut rows = vec![face];
+        if options.date {
+            rows.push(el(date.clone()));
+        }
+        rows
+    };
     let (root, size, min_size) = match face {
         ClockFace::Digital => {
             let time = bound(
@@ -335,7 +422,7 @@ pub fn clock_face(face: ClockFace) -> Definition {
                 "time.now",
             );
             (
-                column(PAD, 4.0, vec![high(el(time), 36.0), el(date)]),
+                column(PAD, 4.0, under(high(el(time), 36.0))),
                 (272.0, 88.0),
                 (170.0, 84.0),
             )
@@ -343,10 +430,13 @@ pub fn clock_face(face: ClockFace) -> Definition {
         ClockFace::Analog => {
             let dial = Element::new(Kind::Dial(Dial {
                 bind: key("time.now"),
+                seconds: options.second_hand,
+                numbers: options.numbers,
+                marks: options.marks,
                 ..Dial::default()
             }));
             (
-                column(PAD, 6.0, vec![dial, el(date)]),
+                column(PAD, 6.0, under(dial)),
                 (200.0, 216.0),
                 (120.0, 136.0),
             )
@@ -372,14 +462,21 @@ pub fn clock_face(face: ClockFace) -> Definition {
             );
             let ring = layers(vec![seconds, el(time).at(whole())]);
             (
-                column(PAD, 6.0, vec![ring, el(date)]),
+                column(PAD, 6.0, under(ring)),
                 (200.0, 216.0),
                 (170.0, 186.0),
             )
         }
     };
-    let mut definition = definition("clock", "Clock", size, root);
-    definition.min_size = min_size;
+    // Without the date it is that much shorter, at every size.
+    let less = if options.date { 0.0 } else { CLOCK_DATE_HIGH };
+    let mut definition = definition("clock", "Clock", (size.0, size.1 - less), root);
+    definition.min_size = (min_size.0, min_size.1 - less);
+    definition.switches = match face {
+        ClockFace::Analog => &[CLOCK_DATE, CLOCK_NUMBERS, CLOCK_MARKS, CLOCK_SECOND_HAND],
+        ClockFace::Digital | ClockFace::Ring => &[CLOCK_DATE],
+    };
+    definition.configure = Some(clock_from);
     definition.widget.defaults.insert(
         ClockFace::SETTING.into(),
         Setting::Text(face.as_str().into()),
@@ -947,6 +1044,73 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_clocks_settings_choose_its_date_its_numbers_and_its_second_hand() {
+        fn find(element: &Element, wanted: &dyn Fn(&Kind) -> bool) -> bool {
+            wanted(&element.kind)
+                || matches!(&element.kind, Kind::Group(g) if g.children.iter().any(|c| find(c, wanted)))
+        }
+        let dated = |d: &Definition| {
+            find(&d.root, &|k| {
+                // The date is the one text in label colour at its size.
+                matches!(k, Kind::Text(t) if t.size == 13.0 && t.color == Token::TextDim)
+            })
+        };
+        let dial = |d: &Definition, wanted: fn(&Dial) -> bool| {
+            find(&d.root, &|k| matches!(k, Kind::Dial(dial) if wanted(dial)))
+        };
+        // Nothing set is the clock as it always was, whatever the face.
+        for face in ClockFace::ALL {
+            let settings = Settings::from([(
+                ClockFace::SETTING.to_owned(),
+                Setting::Text(face.as_str().into()),
+            )]);
+            let plain = clock_from(&settings);
+            assert_eq!(plain.root, clock_face(face).root, "{face:?}");
+            assert_eq!(plain.size, clock_face(face).size);
+            assert!(dated(&plain));
+            // Only the dial has numbers and a second hand to switch.
+            let names: Vec<_> = plain.switches.iter().map(|s| s.setting).collect();
+            match face {
+                ClockFace::Analog => {
+                    assert_eq!(names, ["date", "numbers", "marks", "second_hand"]);
+                }
+                _ => assert_eq!(names, ["date"]),
+            }
+            // Without the date it is shorter by the date's line, at its
+            // minimum too, and the date is gone.
+            let mut off = settings.clone();
+            off.insert("date".into(), Setting::Bool(false));
+            let bare = clock_from(&off);
+            assert!(!dated(&bare), "{face:?}");
+            assert_eq!(bare.size, (plain.size.0, plain.size.1 - CLOCK_DATE_HIGH));
+            assert_eq!(
+                bare.min_size,
+                (plain.min_size.0, plain.min_size.1 - CLOCK_DATE_HIGH)
+            );
+            assert!(bare.configure.is_some());
+        }
+        let analog = |pairs: &[(&str, bool)]| {
+            let mut settings =
+                Settings::from([("face".to_owned(), Setting::Text("analog".into()))]);
+            for (name, on) in pairs {
+                settings.insert((*name).to_owned(), Setting::Bool(*on));
+            }
+            clock_from(&settings)
+        };
+        assert!(dial(&analog(&[]), |d| !d.numbers && d.seconds && d.marks));
+        assert!(dial(&analog(&[("marks", false)]), |d| !d.marks));
+        assert!(dial(&analog(&[("numbers", true)]), |d| d.numbers && d.seconds));
+        assert!(dial(&analog(&[("second_hand", false)]), |d| !d.seconds));
+        // A face that isn't one, and a switch that isn't on or off, are
+        // the defaults.
+        let odd = Settings::from([
+            ("face".to_owned(), Setting::Text("sundial".into())),
+            ("date".to_owned(), Setting::Text("no".into())),
+        ]);
+        assert_eq!(clock_from(&odd).root, clock().root);
     }
 
     #[test]

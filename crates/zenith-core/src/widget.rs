@@ -111,6 +111,46 @@ pub struct WidgetType {
     pub defaults: Settings,
 }
 
+/// The widest an instance's own outline may be, in DIPs. 0 is no line.
+pub const OUTLINE_WIDTH_MAX: f32 = 8.0;
+
+/// An instance's own frame line (DESIGN §4.5): its colour, how thick it is
+/// in DIPs (0 to [`OUTLINE_WIDTH_MAX`]) and how much of it shows, in
+/// percent (0 to 100).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Outline {
+    pub color: Rgb,
+    pub width: f32,
+    pub opacity: u8,
+}
+
+impl Outline {
+    /// A line of `color` as thick as the theme's, fully shown: where an
+    /// own outline starts.
+    pub fn new(color: Rgb) -> Self {
+        Self {
+            color,
+            width: 1.0,
+            opacity: 100,
+        }
+    }
+
+    /// This outline with its width and opacity brought inside their ranges
+    /// and the width to the half DIP a file holds.
+    pub fn clamped(self) -> Self {
+        let width = if self.width.is_finite() {
+            (self.width.clamp(0.0, OUTLINE_WIDTH_MAX) * 2.0).round() / 2.0
+        } else {
+            1.0
+        };
+        Self {
+            color: self.color,
+            width,
+            opacity: self.opacity.min(100),
+        }
+    }
+}
+
 /// What an instance changes about its type's look. `None` follows the
 /// skin and the global theme (DESIGN §4.4).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -120,6 +160,8 @@ pub struct Overrides {
     /// Main and label text.
     pub text: Option<Rgb>,
     pub label: Option<Rgb>,
+    /// Its own frame line.
+    pub outline: Option<Outline>,
 }
 
 /// One widget on the desktop.
@@ -148,6 +190,7 @@ pub struct Resolved {
     pub text: Option<Rgb>,
     /// Its own label text colour (not its name: that is `label`).
     pub label_colour: Option<Rgb>,
+    pub outline: Option<Outline>,
     pub settings: Settings,
 }
 
@@ -171,6 +214,7 @@ pub fn resolve(widget_type: &WidgetType, instance: &Instance) -> Resolved {
         secondary: instance.overrides.secondary,
         text: instance.overrides.text,
         label_colour: instance.overrides.label,
+        outline: instance.overrides.outline,
         settings,
     }
 }
@@ -330,6 +374,38 @@ mod tests {
             let e = bad.parse::<InstanceId>().unwrap_err();
             assert!(e.to_string().contains(bad), "{bad}: {e}");
         }
+    }
+
+    #[test]
+    fn an_outline_is_brought_inside_its_ranges() {
+        let outline = Outline {
+            color: Rgb(1, 2, 3),
+            width: 2.3,
+            opacity: 250,
+        };
+        assert_eq!(
+            outline.clamped(),
+            Outline {
+                width: 2.5,
+                opacity: 100,
+                ..outline
+            }
+        );
+        let wide = Outline {
+            width: 40.0,
+            ..outline
+        };
+        assert_eq!(wide.clamped().width, OUTLINE_WIDTH_MAX);
+        let none = Outline {
+            width: -1.0,
+            ..outline
+        };
+        assert_eq!(none.clamped().width, 0.0);
+        let nan = Outline {
+            width: f32::NAN,
+            ..outline
+        };
+        assert_eq!(nan.clamped().width, 1.0);
     }
 
     #[test]

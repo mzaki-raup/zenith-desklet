@@ -268,6 +268,9 @@ accent   = "#2EF2A0"          # per-instance accent override
 secondary = "#FFB020"         # per-instance secondary colour override
 text     = "#FFE9C2"          # per-instance main text colour override
 label    = "#9C8A6B"          # per-instance label text colour override
+outline  = "#FF4D9A"          # per-instance frame line: its colour,
+outline_width = 2.5           # its thickness in DIPs (0 to 8; 0 is no line)
+outline_opacity = 60          # and how much of it shows, in percent (0 to 100)
 font_text = "system:Georgia"  # per-instance fonts, one per role it draws in:
 font_mono = "bundled:fira-code-nf"  # font_text, font_display, font_mono (§13.2)
 
@@ -290,6 +293,9 @@ What an `[[instance]]` holds (FEAT-0025):
 | `visible` | `false` once closed from its menu, until it is shown again | `true` |
 | `z_order` | `desktop`, `normal` or `topmost` | `desktop` |
 | `accent` | Its own accent, `#RRGGBB` | the theme's |
+| `outline` | Its own frame line's colour, `#RRGGBB` (FEAT-0042). Without it the widget has the theme's one-pixel line, and the two keys below are not read. A widget with a Transparent background has no line of the theme's, and shows its own outline around nothing | the theme's line |
+| `outline_width` | That line's thickness in DIPs, 0 to 8 in half steps; 0 is no line. Drawn wholly inside the panel's edge, following its corners | 1 |
+| `outline_opacity` | How much of that line shows, in percent, 0 to 100; the panel shows through the rest | 100 |
 | `[instance.settings]` | What it changes about its type's settings | nothing |
 
 The file is edited in place: comments, keys this build doesn't know and tables it can't read as an instance (no `id`, no `type`) stay where they were. A value that can't be used is its default with a warning under `config` naming the file and the line; so is an unknown key. A file that isn't TOML is reported in a tray notification with the file and the line; Zenith then shows the default widgets and **does not write the file** until it parses again, so a hand edit gone wrong is never replaced.
@@ -533,7 +539,7 @@ Every widget is a **live, multi-source, interactive card** (the idea taken from 
 | **Prayer Times** 🌐 | `prayer`: inside Malaysia, **JAKIM e-Solat** times for the zone, with OmniToaster's fallback order; elsewhere, or when JAKIM can't be had, **computed locally** with the standard astronomical algorithm (§7.4). Methods: JAKIM (default), MWL, ISNA, Egypt, Umm al-Qura, Karachi, Kemenag, etc. Asr: **Shafi'i (default)** or Hanafi. High-latitude rules. | Next prayer countdown and a list of today's times, with the source shown | **No audio alert** (owner's decision); the prayer whose time has come is highlighted. The Hijri date is JAKIM's when JAKIM is the source, otherwise computed locally. |
 | **Disk Space** | `disks` (`GetDiskFreeSpaceExW`) plus `diskio` (PDH) | Bar per volume and read/write graph | Hot-plug aware. |
 | **News / Feed Ticker** 🌐 | `feed` (`feed-rs`; RSS and Atom URLs chosen by the user) | Horizontal ticker or card list | Click opens the link in the browser (confirmed once per domain). Respects caching headers. |
-| **Clock** | `time` (ticks aligned to the second or minute boundary) | Digital, analog or neon-ring seconds | A minute-only clock wakes once a minute. |
+| **Clock** | `time` (ticks aligned to the second or minute boundary) | Digital, analog or neon-ring seconds; per clock, the date under it on or off, and for the analog face hour numbers, hour marks and the second hand (FEAT-0043) | A minute-only clock wakes once a minute. |
 | **Calendar** | `calendar` (the month grid, due again just past local midnight) plus optional local `.ics` file | Month grid with today highlighted | Hijri and Gregorian dual display. |
 | **Battery** | `battery` (`GetSystemPowerStatus` plus `RegisterPowerSettingNotification`) | Arc, time remaining, charging glyph | Event-driven. Hidden automatically on desktops. |
 | **Volume** | `audio` (Core Audio `IAudioEndpointVolume` plus `IAudioMeterInformation` for peaks) | Volume level and live VU meter | Scroll to change volume, click to mute. The VU meter animates only while audio plays. |

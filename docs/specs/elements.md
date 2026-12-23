@@ -209,10 +209,13 @@ marks alone.
 | `hands` | The token of the hour and minute hands | `text` |
 | `second` | The token of the second hand and the pin at the centre | `accent_alt` (the secondary colour) |
 | `ticks` | The token of the twelve hour marks, the quarters longer and thicker | `text_dim` |
+| `marks` | Whether it has its hour marks (FEAT-0043) | `true` |
+| `numbers` | Whether the hours are numbered, 1 to 12, inside the marks (FEAT-0043). In the Widget text font, a fifth of the radius tall; left out when that is under five pixels | `false` |
+| `numerals` | The token of the hour numbers | `text` |
 
 The hour hand moves with the minutes (half way to four at 3:30); the minute
-hand stands on its minute and the second hand on its second. The marks are in
-the static layer; the hands are the dynamic layer, drawn again when the time
+hand stands on its minute and the second hand on its second. The marks and
+the numbers are in the static layer; the hands are the dynamic layer, drawn again when the time
 is another and at no other time. A dial never starts the frame clock: its
 hands step once a second with the `time` provider.
 
@@ -288,7 +291,13 @@ this area does not choose files. Nothing is sent anywhere.
 FEAT-0020: §4.1–§4.9. FEAT-0021: §4.10 and §4.11. FEAT-0024 (2026-12-19):
 falling thresholds, day and month names, and `Frame.radius`: a frame drawn
 with a radius has a rounded panel with a `panel_line` frame line instead of
-a filled rectangle.
+a filled rectangle. FEAT-0042 (2026-12-23): `Theme.outline`, set by
+`Theme::with_outline`, is a widget's own frame line — a colour with the
+line's opacity as its alpha, and a thickness in DIPs; it is not the
+`panel_line` token, which a meter's track also draws with. The panel is then
+filled to its edge and the line drawn over it wholly inside, so a partly
+clear line shows the panel through it evenly; a thickness of 0 draws none.
+Without it the hairline is drawn exactly as before.
 
 - FEAT-0021, tested: a value change does not draw the static layer again
   and a new scale, theme, background or size does; only the changed

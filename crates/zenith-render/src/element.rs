@@ -247,6 +247,12 @@ pub struct Dial {
     pub second: Token,
     /// The hour marks.
     pub ticks: Token,
+    /// Whether it has its hour marks.
+    pub marks: bool,
+    /// Whether the hours are numbered, 1 to 12, inside the marks.
+    pub numbers: bool,
+    /// The hour numbers.
+    pub numerals: Token,
 }
 
 impl Default for Dial {
@@ -257,6 +263,9 @@ impl Default for Dial {
             hands: Token::Text,
             second: Token::AccentAlt,
             ticks: Token::TextDim,
+            marks: true,
+            numbers: false,
+            numerals: Token::Text,
         }
     }
 }
@@ -437,6 +446,8 @@ struct Node {
     rect: Px,
     text: Option<TextState>,
     tinted: Option<Tinted>,
+    /// The font a dial's hour numbers are drawn in, if it has them.
+    numerals: Option<Face>,
     children: Vec<Node>,
     /// Where and how it was last painted: what a change is told by.
     painted: Option<(Px, Shown)>,
@@ -764,6 +775,11 @@ fn build(
                 .map(|child| build(child, fonts, user_fonts, own))
                 .collect();
         }
+        Kind::Dial(dial) if dial.numbers => {
+            let role = Role::WidgetText;
+            let id = user_fonts.resolve(role, None, own.for_role(role), None);
+            node.numerals = Some(fonts.face(&id, role));
+        }
         _ => {}
     }
     node
@@ -801,6 +817,10 @@ fn paint_background(statics: &mut Pixmap, frame: &Frame<'_>) {
         return;
     }
     statics.fill(tiny_skia::Color::TRANSPARENT);
+    if let Some((color, width)) = frame.theme.outline {
+        paint_outlined(statics, frame, shader, color, width * frame.scale);
+        return;
+    }
     let line = frame.scale.max(1.0);
     let inset = line / 2.0;
     let Some(path) = rounded_rect(
@@ -828,6 +848,58 @@ fn paint_background(statics: &mut Pixmap, frame: &Frame<'_>) {
         None,
     );
     paint.set_color(frame.theme.color(Token::PanelLine));
+    let stroke = Stroke {
+        width: line,
+        ..Stroke::default()
+    };
+    statics.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+}
+
+/// The panel with a widget's own frame line, `line` pixels thick, in
+/// `color`. The panel is filled to its edge and the line drawn
+/// over it wholly inside, so a line that is partly clear shows the panel
+/// through it evenly; no line at all for 0.
+fn paint_outlined(
+    statics: &mut Pixmap,
+    frame: &Frame<'_>,
+    shader: Option<tiny_skia::Shader<'_>>,
+    color: tiny_skia::Color,
+    line: f32,
+) {
+    let (w, h) = (statics.width() as f32, statics.height() as f32);
+    let radius = frame.radius * frame.scale;
+    let mut paint = Paint {
+        anti_alias: true,
+        ..Paint::default()
+    };
+    match shader {
+        Some(shader) => paint.shader = shader,
+        None => paint.set_color(frame.background),
+    }
+    if let Some(panel) = rounded_rect(0.0, 0.0, w, h, radius) {
+        statics.fill_path(
+            &panel,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+    }
+    // Never thicker than half the panel: the line would cross itself.
+    let line = line.min(w / 2.0).min(h / 2.0);
+    if line <= 0.0 {
+        return;
+    }
+    let inset = line / 2.0;
+    let Some(path) = rounded_rect(inset, inset, w - line, h - line, (radius - inset).max(0.0))
+    else {
+        return;
+    };
+    let mut paint = Paint {
+        anti_alias: true,
+        ..Paint::default()
+    };
+    paint.set_color(color);
     let stroke = Stroke {
         width: line,
         ..Stroke::default()
@@ -1127,8 +1199,14 @@ fn paint_static(
         Kind::Dial(dial) => {
             node.static_rect = Some(rect);
             if room {
-                let color = frame.theme.color(dial.ticks);
-                paint_dial_marks(rect, frame.scale, color, pixmap);
+                if dial.marks {
+                    let color = frame.theme.color(dial.ticks);
+                    paint_dial_marks(rect, frame.scale, color, pixmap);
+                }
+                if let Some(face) = &node.numerals {
+                    let color = frame.theme.color(dial.numerals);
+                    paint_dial_numbers(rect, frame.scale, face, fonts, color, pixmap);
+                }
             }
         }
         _ => {}
@@ -1746,6 +1824,56 @@ fn paint_dial_marks(rect: Px, scale: f32, color: tiny_skia::Color, pixmap: &mut 
         };
         let turn = f32::from(hour) / 12.0;
         dial_line(circle, turn, (from, 1.0), width * scale, color, pixmap);
+    }
+}
+
+/// How far from a dial's centre its hour numbers are, of its radius, and
+/// how tall they are, of its radius.
+const DIAL_NUMBERS_AT: f32 = 0.68;
+const DIAL_NUMBERS_SIZE: f32 = 0.2;
+
+/// A dial's hours, 1 to 12, inside its marks. Drawn with the static
+/// layer, so the twelve lines are made on a new size, theme or scale only.
+fn paint_dial_numbers(
+    rect: Px,
+    scale: f32,
+    face: &Face,
+    fonts: &mut Fonts,
+    color: tiny_skia::Color,
+    pixmap: &mut Pixmap,
+) {
+    let Some((cx, cy, r)) = dial_circle(rect, scale) else {
+        return;
+    };
+    let size = r * DIAL_NUMBERS_SIZE;
+    // Under five pixels a number is a smudge: the marks alone say more.
+    if size < 5.0 {
+        return;
+    }
+    let clip = (
+        rect.x.floor() as i32,
+        rect.y.floor() as i32,
+        (rect.x + rect.w).ceil() as i32,
+        (rect.y + rect.h).ceil() as i32,
+    );
+    let mut number = String::with_capacity(2);
+    for hour in 1..=12u8 {
+        number.clear();
+        // Infallible for a `String`.
+        let _ = std::fmt::Write::write_fmt(&mut number, format_args!("{hour}"));
+        let mut line = fonts.line(face, &number, size, false);
+        let (w, h) = fonts.measure(&mut line);
+        let (sin, cos) = (f32::from(hour) / 12.0 * std::f32::consts::TAU).sin_cos();
+        let x = cx + r * DIAL_NUMBERS_AT * sin - w / 2.0;
+        let y = cy - r * DIAL_NUMBERS_AT * cos - h / 2.0;
+        fonts.draw_within(
+            &mut line,
+            pixmap,
+            x.round() as i32,
+            y.round() as i32,
+            color,
+            clip,
+        );
     }
 }
 
@@ -2469,6 +2597,45 @@ mod tests {
     }
 
     #[test]
+    fn a_dial_numbers_its_hours_only_when_asked_and_with_the_static_layer() {
+        let numbered = || {
+            Element::new(Kind::Dial(Dial {
+                bind: key("t"),
+                numbers: true,
+                ..Dial::default()
+            }))
+        };
+        // With no time there are no hands: what is in the main text colour
+        // is the numbers, twelve's under its mark and none at the centre.
+        let bare = draw(numbered(), &[]);
+        assert!(ink(&bare, Token::Text, (0, 0, W, H)) >= 12);
+        assert!(ink(&bare, Token::Text, (52, 4, 68, 18)) >= 1, "twelve");
+        assert_eq!(ink(&bare, Token::Text, (54, 24, 66, 36)), 0);
+        // The marks are still there, and a dial not asked has no numbers.
+        assert!(ink(&bare, Token::TextDim, (59, 1, 61, 6)) >= 6);
+        // Without its marks the numbers are all there is.
+        let unmarked = draw(
+            Element::new(Kind::Dial(Dial {
+                bind: key("t"),
+                numbers: true,
+                marks: false,
+                ..Dial::default()
+            })),
+            &[],
+        );
+        assert_eq!(ink(&unmarked, Token::TextDim, (0, 0, W, H)), 0);
+        assert!(ink(&unmarked, Token::Text, (0, 0, W, H)) >= 12);
+        assert_eq!(ink(&draw(dial(true), &[]), Token::Text, (0, 0, W, H)), 0);
+        // They belong to the static layer: a new second leaves it alone.
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(numbered(), &mut fonts, &UserFonts::default());
+        show(&mut scene, &mut fonts, &[("t", time_of(3, 0, 30))], 0, true);
+        let built = scene.static_builds();
+        show(&mut scene, &mut fonts, &[("t", time_of(3, 0, 31))], 0, true);
+        assert_eq!(scene.static_builds(), built);
+    }
+
+    #[test]
     fn a_new_second_draws_the_dial_again_and_the_same_one_draws_nothing() {
         let mut fonts = Fonts::bundled();
         let mut scene = Scene::new(dial(true), &mut fonts, &UserFonts::default());
@@ -2947,6 +3114,64 @@ mod tests {
         // At scale 2 the bar is at (20, 40), 200 by 20, cut by the pixmap.
         assert_eq!(drawn.pixmap.pixel(5, 5).unwrap().red(), 255);
         assert_eq!(count(drawn.pixmap, Token::PanelLine), 100 * 20);
+    }
+
+    /// The middle of the top edge, `first` pixels in and six pixels in, of
+    /// a white rounded panel drawn in `theme`.
+    fn top_edge(theme: &Theme, first: u32) -> ([u8; 3], [u8; 3]) {
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(bar(Direction::Right), &mut fonts, &UserFonts::default());
+        let locale = Locale::fallback();
+        let drawn = scene
+            .render(
+                &mut fonts,
+                &Frame {
+                    theme,
+                    locale: &locale,
+                    values: &|_| None,
+                    scale: 1.0,
+                    background: Color::WHITE,
+                    radius: 12.0,
+                    now: Duration::ZERO,
+                    animations: true,
+                    picture: None,
+                },
+                W,
+                H,
+            )
+            .unwrap();
+        let at = |y| {
+            let p = drawn.pixmap.pixel(W / 2, y).unwrap();
+            [p.red(), p.green(), p.blue()]
+        };
+        (at(first), at(6))
+    }
+
+    #[test]
+    fn a_widgets_own_outline_is_drawn_in_its_colour_width_and_opacity() {
+        // Four DIPs of red: the edge is red and the panel inside is not.
+        let thick = Theme::nova().with_outline(255, 0, 0, 1.0, 4.0);
+        // The outline is not the `panel_line` token: a meter's track,
+        // drawn with that, keeps the theme's colour.
+        assert_eq!(thick.panel_line, Theme::nova().panel_line);
+        assert_eq!(top_edge(&thick, 1), ([255, 0, 0], [255, 255, 255]));
+        // Half shown, the white panel comes through it evenly.
+        let ([r, g, b], inside) = top_edge(&Theme::nova().with_outline(255, 0, 0, 0.5, 4.0), 1);
+        assert_eq!((r, inside), (255, [255, 255, 255]));
+        assert!((126..=129).contains(&g) && g == b, "{g} {b}");
+        // No width and no opacity are both no line at all.
+        for none in [
+            Theme::nova().with_outline(255, 0, 0, 1.0, 0.0),
+            Theme::nova().with_outline(255, 0, 0, 0.0, 4.0),
+        ] {
+            assert_eq!(top_edge(&none, 0), ([255, 255, 255], [255, 255, 255]));
+        }
+        // Without one the theme's hairline is all there is: the one pixel
+        // at the edge, and the panel from the next.
+        let hairline = Theme::nova().panel_line.to_color_u8();
+        let line = [hairline.red(), hairline.green(), hairline.blue()];
+        assert_eq!(top_edge(&Theme::nova(), 0), (line, [255, 255, 255]));
+        assert_eq!(top_edge(&Theme::nova(), 1).0, [255, 255, 255]);
     }
 
     /// A label and two bars, bound to `a` and `b`.

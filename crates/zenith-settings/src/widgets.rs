@@ -365,6 +365,7 @@ mod tests {
             secondary: None,
             text: None,
             label: None,
+            outline: None,
             background: Background::Solid,
             background_image: None,
             background_note: None,

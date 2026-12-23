@@ -461,6 +461,33 @@ fn every_definition() -> Vec<Definition> {
     all
 }
 
+/// A clock with its switches the other way: no date under each face, and
+/// the dial numbered without its second hand.
+fn clocks_with_other_switches() -> Vec<Definition> {
+    let mut all = Vec::new();
+    for face in ClockFace::ALL {
+        for numbers in [false, true] {
+            all.push(widgets::clock_with(
+                face,
+                widgets::ClockOptions {
+                    date: false,
+                    numbers,
+                    marks: !numbers,
+                    second_hand: !numbers,
+                },
+            ));
+        }
+    }
+    all.push(widgets::clock_with(
+        ClockFace::Analog,
+        widgets::ClockOptions {
+            numbers: true,
+            ..Default::default()
+        },
+    ));
+    all
+}
+
 #[test]
 fn the_clocks_other_faces() {
     for (face, definition) in other_clock_faces() {
@@ -557,6 +584,20 @@ fn widgets_reflow_at_their_minimum_default_and_twice_default_size() {
             "{}",
             definition.widget.id
         );
+    }
+    // A clock's switches leave it room at the same three sizes. Not asked
+    // to be cramped at half its minimum: a dial alone has no text to cut.
+    for definition in clocks_with_other_switches() {
+        let (w, h) = definition.size;
+        for size in [definition.min_size, (w, h), (2.0 * w, 2.0 * h)] {
+            for scale in [1.0_f32, 2.0] {
+                problems.extend(
+                    layout_problems(&definition, size, scale)
+                        .into_iter()
+                        .map(|p| format!("clock {:?} at {size:?} x{scale}: {p}", definition.size)),
+                );
+            }
+        }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

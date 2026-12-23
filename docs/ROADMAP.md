@@ -87,6 +87,7 @@ The spec is [specs/settings-app.md](specs/settings-app.md).
 - [ ] Fuzzing of the importer and the loader.
 - [ ] **Safe mode**: crash-loop detection, suspect skin/widget named, Disable it / Restore last good / Try again.
 - [ ] `skin` log category: validation warnings, script output and errors.
+- [ ] **Skins hold the look** (CR-0003; owner, 2026-12-23): one skin is current and changes to the look save to it; skins are made from scratch or duplicated, and deleted, except the built-in one; a Skins page. A skin holds the layout too (question 18, answered 2026-12-23). Waits on question 19.
 
 ### M4 — Network and location widgets + updater (≈ 3 weeks)
 - [ ] Weather (Open-Meteo, with geocoding search), Feed ticker, Local and Public IP, World Map with pin and day/night terminator.
@@ -124,8 +125,8 @@ Get **one** value flowing end to end (CPU % shown as text) before adding any mor
 
 ## Open questions
 
-All are answered (1–11 on 2026-12-13, 12–16 on 2026-12-16, 17 on 2026-12-20). Each answer is recorded in the document
-it changes; nothing here is waiting on the owner.
+1–17 are answered (1–11 on 2026-12-13, 12–16 on 2026-12-16, 17 on 2026-12-20), each answer recorded in the document
+it changes; 18 was answered on 2026-12-23. **19 is waiting on the owner** (asked 2026-12-23, for CR-0003).
 
 1. ~~**SitDeck.**~~ Answered: every widget is a live, multi-source, interactive card ([PROPOSAL §8](PROPOSAL.md#8-inspiration-notes), [DESIGN §7](DESIGN.md#7-widget-catalogue)). No SitDeck widget, layout or style is copied.
 2. ~~**Neon Space.**~~ Answered: an original neon/HUD skin, Zenith Nova; nothing of *Neon Space* is reused.
@@ -144,3 +145,5 @@ it changes; nothing here is waiting on the owner.
 15. ~~**Perf-smoke in CI.**~~ Answered 2026-12-16: probe first whether CI can present a window on both forges, then run perf-smoke windowed in CI or headless there with the windowed run a local gate step (FEAT-0015).
 16. ~~**App theme.**~~ Answered 2026-12-16: Dark / Light / System, dark by default, chosen from a Theme submenu in the tray from M1 (Settings → Appearance in M2). It themes Zenith's own menus now and the settings window in M2; widgets keep the dark Zenith Nova palette. Built with FEAT-0018.
 17. ~~**M2 scope and exit criteria.**~~ Answered 2026-12-20: the eight criteria under M2; image, acrylic and Mica widget backgrounds are built in M2; resizing a widget sets its width and height separately and the widget reflows; the Logs page tails the log files; the settings pages of later milestones are listed with a note saying when they come ([specs/settings-app.md](specs/settings-app.md)).
+18. ~~**Does a skin hold the layout?**~~ Answered 2026-12-23: yes — a skin holds which widgets are placed and where as well as the look, so switching skins rearranges the desktop, with a "Keep My Layout" choice when switching (CR-0003).
+19. **Is an imported skin read-only like the built-in one?** (CR-0003, asked 2026-12-23.) Either an imported pack is edited in place, or it stays as imported and is edited through a copy, so its update and its permission approvals stay tied to what was imported. Proposed: read-only, edited through a copy. With it: whether the built-in skin is edited through a copy too (proposed) or in place.

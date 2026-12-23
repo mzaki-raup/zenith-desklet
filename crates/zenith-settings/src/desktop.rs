@@ -13,6 +13,7 @@ use zenith_core::fonts::Role;
 use zenith_core::ipc::{Change, InstanceInfo, Message, Snapshot, State};
 use zenith_core::layout::ZOrder;
 use zenith_core::snap::Rect;
+use zenith_core::widget::{OUTLINE_WIDTH_MAX, Outline};
 
 use crate::appearance::drawn_accent;
 use crate::fonts::FontPicker;
@@ -80,7 +81,7 @@ impl DesktopPage {
             titles,
             textures: BTreeMap::new(),
             gallery: BTreeMap::new(),
-            selected: None,
+            selected: first_selected(),
             renaming: None,
             drag: None,
             settling: None,
@@ -706,6 +707,53 @@ impl DesktopPage {
                 ui.end_row();
             });
         });
+        // Its own frame line; off follows the theme's hairline.
+        card(ui, "Outline", |ui| {
+            grid("outline").show(ui, |ui| {
+                ui.weak("Colour");
+                ui.horizontal(|ui| {
+                    let mut own = instance.outline.is_some();
+                    if ui
+                        .checkbox(&mut own, "Own Outline")
+                        .on_hover_text("Off draws the theme's thin frame line")
+                        .changed()
+                    {
+                        // Starts in the accent it is drawn in now.
+                        let accent = instance.accent.unwrap_or_else(|| drawn_accent(state));
+                        change(asks, Change::Outline(own.then(|| Outline::new(accent))));
+                    }
+                    if let Some(outline) = instance.outline
+                        && let Some(color) =
+                            crate::color::button(ui, ("outline", &instance.id), outline.color)
+                    {
+                        change(asks, Change::Outline(Some(Outline { color, ..outline })));
+                    }
+                });
+                ui.end_row();
+                if let Some(outline) = instance.outline {
+                    ui.weak("Thickness");
+                    let mut width = outline.width;
+                    let slider = ui.add(
+                        egui::Slider::new(&mut width, 0.0..=OUTLINE_WIDTH_MAX)
+                            .step_by(0.5)
+                            .fixed_decimals(1)
+                            .suffix(" px"),
+                    );
+                    if slider.changed() && width != outline.width {
+                        change(asks, Change::Outline(Some(Outline { width, ..outline })));
+                    }
+                    ui.end_row();
+
+                    ui.weak("Opacity");
+                    let mut opacity = outline.opacity;
+                    let slider = ui.add(egui::Slider::new(&mut opacity, 0..=100).suffix(" %"));
+                    if slider.changed() && opacity != outline.opacity {
+                        change(asks, Change::Outline(Some(Outline { opacity, ..outline })));
+                    }
+                    ui.end_row();
+                }
+            });
+        });
         // Its own font for each role a widget draws in; Default follows
         // the Appearance page's.
         card(ui, "Fonts", |ui| {
@@ -811,6 +859,18 @@ fn drawn_text(state: &State, instance: &InstanceInfo) -> (Rgb, Rgb) {
         text.unwrap_or(config::NOVA_TEXT),
         label.unwrap_or(config::NOVA_LABEL),
     )
+}
+
+/// The widget selected when the window opens: none. A debug build selects
+/// the one `ZENITH_DEBUG_SELECT` names by its id ("clock#1"), so its pane
+/// can be looked at without a click.
+fn first_selected() -> Option<String> {
+    #[cfg(debug_assertions)]
+    if let Ok(id) = std::env::var("ZENITH_DEBUG_SELECT") {
+        tracing::warn!(target: "activity", "debug: {id} is selected");
+        return Some(id);
+    }
+    None
 }
 
 fn z_order_title(z: ZOrder) -> &'static str {

@@ -75,10 +75,10 @@ Last updated: 2026-12-20
 | Settings process and IPC | In-Progress | FEAT-0030 |
 | Desktop preview page | In-Progress | FEAT-0031 |
 | Widget backgrounds | In-Progress | FEAT-0032 (added by the owner, 2026-12-20) — the five modes, opacity and the Desktop row built; seen in the running app (2026-12-20) over a plain black background, a light picture and a dark picture (set with the owner's go-ahead and put back): Transparent, Picture, Acrylic and Mica in the Settings preview, the crops following a wallpaper change while running, a mislabelled picture refused with one `render` line, and `layout.toml` keeping the fields. The row's controls clicked, a drag with acrylic, opacity on the desktop, perf-smoke and Windows 10 not yet made |
-| Appearance page and font pickers | Pending | FEAT-0033, FEAT-0034 |
-| Widgets gallery and instances | Pending | FEAT-0035 |
-| Startup & Recovery page | Pending | FEAT-0036 |
-| Logs page | Pending | FEAT-0037 |
+| Appearance page and font pickers | In-Progress | FEAT-0033, FEAT-0034; also the backdrop picture (FEAT-0038) and text colours (FEAT-0039). Built and used by the owner; open in the ledger: Background, Opacity and Theme from the page, the font list's scrolling and a missing font's label, choices kept over a restart, and FEAT-0038's checks with Explorer and the wallpaper |
+| Widgets gallery and instances | In-Progress | FEAT-0035; also clock faces (FEAT-0040), the five-per-type limit (CR-0002), a widget's own outline (FEAT-0042) and clock options (FEAT-0043). Seen in a debug build on 2026-12-23 from pictures: Add and Duplicate greyed out at five clocks, three clocks each with its own face, outlines over Solid, Transparent and Acrylic, and the clock's date, hour numbers and second hand. Open: every check that needs a click (the ledger lists them), "Edit in Settings" selecting the widget, idle CPU |
+| Startup & Recovery page | In-Progress | FEAT-0036; the page is built and the owner called it working (2026-12-23). Open: Start with Windows on and off with the registry and tray agreeing, the numbers saved to `config.toml`, a report from a forced crash listed and opened |
+| Logs page | In-Progress | FEAT-0037; the page is built and showed the newest lines with coloured levels in a debug build (2026-12-23). Open: lines arriving while it stays open, each filter by hand, a level change reaching the host's log, Export Logs and its zip opened |
 
 ## M3 — Skin format, scripting, import/export, dock
 > **Exit criteria:** to be confirmed when M3 starts.

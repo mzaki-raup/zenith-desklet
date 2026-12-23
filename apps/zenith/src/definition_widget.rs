@@ -17,6 +17,7 @@ use zenith_core::fonts::{InstanceFonts, UserFonts};
 use zenith_core::format::Locale;
 use zenith_core::snap::{Rect, SnapSettings, snap};
 use zenith_core::value::{Key, Value};
+use zenith_core::widget::{Outline, Setting, Settings};
 use zenith_platform_win::appearance;
 use zenith_platform_win::system;
 use zenith_platform_win::widget::{Choice, Frame, PxRect, Tick, WidgetContent};
@@ -47,6 +48,9 @@ pub struct DefinitionWidget {
     /// The counts of those two the scene was built at.
     fonts_seen: (u64, u64),
     definition: Definition,
+    /// The instance's settings, for a definition made from them (a
+    /// clock's face and switches).
+    settings: Settings,
     /// The text the definition was last shaped by, if it follows one.
     shaped: Option<Arc<str>>,
     scene: Scene,
@@ -58,6 +62,8 @@ pub struct DefinitionWidget {
     /// Its own main and label text colours, if it has them.
     text: Option<Rgb>,
     label: Option<Rgb>,
+    /// Its own frame line, if it has one.
+    outline: Option<Outline>,
     theme: Theme,
     locale: Locale,
     /// The user's setting and Windows' "Animation effects", both on.
@@ -141,6 +147,7 @@ impl DefinitionWidget {
             own_fonts: Rc::default(),
             fonts_seen: (0, 0),
             definition,
+            settings: Settings::new(),
             shaped: None,
             scene,
             appearance,
@@ -148,6 +155,7 @@ impl DefinitionWidget {
             secondary: None,
             text: None,
             label: None,
+            outline: None,
             theme: instance_theme(&appearance, accent, None, None, None),
             locale: windows_locale(),
             animations: appearance.animations && system::animations_enabled(),
@@ -187,15 +195,35 @@ impl DefinitionWidget {
         self
     }
 
+    /// Keeps the instance's settings, which `definition` was made from.
+    pub fn with_settings(mut self, settings: Settings) -> Self {
+        self.settings = settings;
+        self
+    }
+
+    /// Draws its own frame line, if it has one.
+    pub fn with_outline(mut self, outline: Option<Outline>) -> Self {
+        self.outline = outline;
+        self.theme = self.own_theme();
+        self
+    }
+
     /// The theme this instance is drawn in now.
     fn own_theme(&self) -> Theme {
-        instance_theme(
+        let theme = instance_theme(
             &self.appearance,
             self.accent,
             self.secondary,
             self.text,
             self.label,
-        )
+        );
+        match self.outline {
+            Some(outline) => {
+                let Rgb(r, g, b) = outline.color;
+                theme.with_outline(r, g, b, f32::from(outline.opacity) / 100.0, outline.width)
+            }
+            None => theme,
+        }
     }
 
     /// Follows `app` for `[fonts]` and `own` for this instance's fonts:
@@ -463,7 +491,11 @@ impl WidgetContent for DefinitionWidget {
         match (mode, &made) {
             (Background::Transparent, _) => {
                 panel = tiny_skia::Color::TRANSPARENT;
-                radius = 0.0;
+                // No panel and no frame line, unless it has its own
+                // outline: that is drawn around nothing.
+                if self.outline.is_none() {
+                    radius = 0.0;
+                }
             }
             (_, Some(Value::Unavailable(note))) if !note.is_empty() => {
                 panel.apply_opacity(FALLBACK_ALPHA);
@@ -595,9 +627,31 @@ impl WidgetContent for DefinitionWidget {
         if option == looks.current || option >= looks.options.len() {
             return;
         }
-        self.rebuild((looks.build)(option));
+        self.settings.insert(
+            looks.setting.into(),
+            Setting::Text(looks.options[option].0.into()),
+        );
+        // With its switches as they are, where it is made from them.
+        let definition = match self.definition.configure {
+            Some(configure) => configure(&self.settings),
+            None => (looks.build)(option),
+        };
+        self.rebuild(definition);
         // Another look has another shape: it starts at its own size.
         self.size = None;
+    }
+
+    fn set_switch(&mut self, setting: &str, on: bool) {
+        self.settings.insert(setting.into(), Setting::Bool(on));
+        let Some(configure) = self.definition.configure else {
+            return;
+        };
+        let definition = configure(&self.settings);
+        // A clock without its date is another shape: its own size again.
+        if definition.size != self.definition.size {
+            self.size = None;
+        }
+        self.rebuild(definition);
     }
 
     fn set_accent(&mut self, accent: Option<(u8, u8, u8)>) {
@@ -617,6 +671,15 @@ impl WidgetContent for DefinitionWidget {
 
     fn set_label(&mut self, label: Option<(u8, u8, u8)>) {
         self.label = label.map(|(r, g, b)| Rgb(r, g, b));
+        self.theme = self.own_theme();
+    }
+
+    fn set_outline(&mut self, outline: Option<((u8, u8, u8), u8, u8)>) {
+        self.outline = outline.map(|((r, g, b), halves, opacity)| Outline {
+            color: Rgb(r, g, b),
+            width: f32::from(halves) / 2.0,
+            opacity,
+        });
         self.theme = self.own_theme();
     }
 

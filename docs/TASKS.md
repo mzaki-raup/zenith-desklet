@@ -125,9 +125,9 @@ Refs: FEAT-0005
 
 ```
 Version : v0.0.3
-Features : FEAT-0039
-Bugs : BUG-0001
-Change Request : CR-0002
+Features : FEAT-0043
+Bugs : BUG-0002
+Change Request : CR-0003
 ```
 
 ---
@@ -942,6 +942,8 @@ Branch for every item: `feat/m2-settings-app`.
   - Built 2026-12-22: `Kind::Dial`; `ClockFace`, `clock_face` and `Definition.looks` (`Looks`); `time.second`; `WidgetContent::choice`/`choose`, the menu's submenu, `WidgetEvent::Chose`, `Change::Choose`; IPC `choose` and `InstanceInfo.choice`; the host's `definition_of(type, settings)` and `chose`; the Desktop panel's row. Gate: 368 tests passed, clippy, deny and the self-test clean. The twelve new golden images were looked at (2.0 scale): hands at 14:05:09, nine segments lit. Not yet seen in the app: the owner's copy of Zenith was running and locks the release exe, so no release build was made. Known gap: a face chosen from Settings for a clock that is hidden keeps the old face's saved size until it is shown and moved.
   - App, release build, 2026-12-22 (100 %, one monitor): with `face = "analog"` written into the scratch `layout.toml` the clock started as the dial at 200 × 216, hands at the time, second hand in the secondary colour, date in label text, with the custom text colours of the scratch config; the Desktop page's preview showed the same dial. Not checked: the Face submenu and the panel's Face row (they need real clicks, which the owner makes), Neon Ring on the desktop, the face kept after a change and a restart, two clocks with different faces, idle CPU.
   - Owner's check, 2026-12-22: "Works" — Face from the clock's right-click menu and from the Desktop panel, and the face kept over a restart, as asked. The App box stays open for what was not confirmed: a second clock with its own face, and idle CPU.
+  - App, debug build, 2026-12-23: three clocks side by side from one layout file, one Digital, one Analog and one Neon Ring, each with its own face on the desktop and in the Desktop page's preview, and each pane's Face row naming its own. Idle CPU is still to be measured on a release build.
+  - Idle cost, release build on `tmp-data` (six widgets, a clock and the System Monitor among them, Settings closed), 2026-12-23: 672 ms of processor time in 60 s, 1.1 % of one core and 0.035 % of the 32-thread machine, with 17.7 MB private memory. Read from the host process's counters, not from perf-smoke.
 
 ### CR-0002 · At most five widgets of one type
 - **State:** In-Progress · **Spec:** docs/DESIGN.md §4.5; docs/specs/settings-app.md (What is implemented); docs/PROPOSAL.md §8 · **Milestone:** M2
@@ -955,6 +957,45 @@ Branch for every item: `feat/m2-settings-app`.
 - [ ] App (`--data-dir ./tmp-data`): add Clocks to five and see Add and Duplicate grey out; Duplicate from a fifth clock's menu shows the notice and makes nothing; remove one and they come back
 - [ ] Docs: DESIGN · PROPOSAL · README · spec · CHANGELOG · CHECKLIST not needed
 - **Notes:** A layout that already holds more than five of a type is loaded as it is; no more can be added. The widget menu's Duplicate stays enabled and answers with the notice. The host's own check has no unit test (it needs the running host); the rule it shares with Settings is tested.
+  - App, debug build on a scratch layout with five clocks, one of them hidden, 2026-12-23, from pictures of the Settings window: Add on the Clock card and Duplicate on every clock were greyed out on the Widgets page, and Duplicate in a clock's pane on the Desktop page; the other types' Add and Duplicate were not. Not checked, they need real clicks: Duplicate from a fifth clock's own menu and its notice, and Add and Duplicate coming back after one is removed.
+
+### FEAT-0042 · A widget's own outline: colour, thickness and opacity
+- **State:** Completed · **Spec:** docs/DESIGN.md §4.5; docs/specs/settings-app.md (Desktop page, the widget's pane); docs/specs/elements.md (What is implemented) · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- **Depends on:** FEAT-0031, FEAT-0039
+- **Source:** the owner, 2026-12-23: "Add option for each widget can set outline border color, thick and opacity"
+- [x] Spec first: DESIGN §4.5's three keys, the pane's Outline section, the renderer's own frame line
+- [x] `Outline` (colour, width in DIPs 0–8, opacity 0–100 %) on an instance: read from and written to `layout.toml`, carried over IPC (`change = "outline"`, `InstanceInfo.outline`), copied by Duplicate
+- [x] The renderer draws it in the static layer: the panel filled to its edge, the line wholly inside over it; without one the hairline is drawn exactly as before (the golden images do not change)
+- [x] The Desktop page's widget pane has an **Outline** card: Own Outline with a swatch, then Thickness and Opacity
+- [x] Test: the line's colour, width and opacity in the drawn panel, none for 0 width or 0 opacity, the hairline without one; the layout file's read, round trip and warnings; the IPC round trip and refusals; clamping
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — select a widget on the Desktop page → Outline → Own Outline; change the colour, Thickness and Opacity and see the widget and the preview follow; restart and see it kept; turn it off and see the thin line back; over Transparent, Acrylic and a picture background
+- [x] Docs: DESIGN §4.5 · specs · CHANGELOG · CHECKLIST · README not needed
+- **Notes:** Filed under M2 because it is one more section of the widget pane the milestone builds. My choices, the owner may change them: thickness 0 to 8 DIPs in half steps (the built-in widgets pad their content by more than that); the line is drawn inside the panel's edge, so a widget never grows; an own outline starts as 1 px of the accent the widget is drawn in; no app-wide outline setting on the Appearance page — the request was per widget. A panel with no radius (none of the built-in ones) has no frame line and so no outline.
+  - Gate, 2026-12-23: 412 tests passed, clippy, deny and the self-test clean.
+  - App, debug build on a scratch layout (`tmp-data/checks`, 100 %, one monitor), 2026-12-23, from pictures of the widget windows and of the Settings window: a clock with `outline = "#FF4D9A"`, 4 px, 100 % drew the pink line on the desktop and in the Desktop page's preview; a Neon Ring clock with width 0 drew no line; a System Monitor on Acrylic drew 2 px of white at 80 %; an Analog clock on Transparent drew 8 px of cyan at 50 %; the pane's **Outline** card showed each one's switch, swatch, Thickness and Opacity as the file had them. The first look found two defects, fixed before the second (GOTCHAS, Widget Windows and Rendering): the outline's colour reached every meter's track through the `panel_line` token, and a Transparent widget drew no outline. Not checked, they need real clicks: turning Own Outline on and off, the swatch and the two sliders changing the widget live, the values kept after a change and a restart, a picture background. A debug build selects the widget `ZENITH_DEBUG_SELECT` names, which is how the pane was seen.
+  - App, release build on `tmp-data`, 2026-12-23: the owner clicked through it and reported "Works" — the checks that need a click are on the owner's word, not seen by the agent.
+
+### FEAT-0043 · Clock options: the date, hour numbers and the second hand
+- **State:** Completed · **Spec:** docs/specs/widgets.md §5 (Clock options); docs/specs/elements.md §4.12; docs/DESIGN.md §7 · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- **Depends on:** FEAT-0040, FEAT-0035
+- **Source:** the owner, 2026-12-23: "make clock can be customize also like for all clock enable/disable date below, for analog clok with/without clock number, etc"
+- [x] Spec first: widgets.md §5, elements.md §4.12, the settings table
+- [x] **Show the Date** for every face (`date`, on): off, the clock has no date and is 24 DIPs shorter, at its minimum too
+- [x] **Hour Numbers** for the Analog face (`numbers`, off): 1 to 12 inside the marks, drawn with the static layer
+- [x] **Second Hand** for the Analog face (`second_hand`, on)
+- [x] **Hour Marks** for the Analog face (`marks`, on): the marks beside the numbers, off for numbers alone or a bare dial (owner, 2026-12-23: "the indicator beside number also can be enable/disable")
+- [x] They are the clock's switches in its pane on the Desktop and Widgets pages; a switch redraws the clock at once, is saved in `[instance.settings]` and is kept when the face changes
+- [x] Test: the numbers drawn only when asked, under their marks, and not again on a new second; each switch in the definition made from an instance's settings, the size without the date, the switches each face lists, a bad value as the default; every face with its switches the other way reflows at its minimum, default and twice default size; the host makes a clock with its switches whatever its face setting
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — select a clock on the Desktop page; untick Show the Date and see it go and the clock shrink, on each face; on the Analog face tick Hour Numbers and untick Second Hand; change the face and see the switches kept; restart and see them kept
+- [x] Docs: specs · DESIGN §7 · CHANGELOG · CHECKLIST · README not needed
+- **Notes:** The owner's "etc" was not spelled out; I built the two named and added Second Hand, which the dial already had as a field. Not built, to be asked for if wanted: seconds on or off in the digital time, 12 or 24 hours (both follow Windows' time format today), Roman numerals, numbers in place of the marks, the options in the clock's right-click menu. Hour numbers are left out when the dial is so small they would be under five pixels tall.
+  - Gate, 2026-12-23, run again with Hour Marks: 415 tests passed, clippy, deny and the self-test clean. The clocks with their switches the other way are checked for reflow at the three sizes but not for the test's "cramped at half its minimum" proof: a dial alone has no text to cut, so that proof cannot hold for it.
+  - App, debug build on a scratch layout (`tmp-data/checks`, 100 %, one monitor), 2026-12-23, from pictures of the widget windows and the Settings window: a Digital clock with `date = false` was 272 × 64 with no date; a Neon Ring clock without its date 200 × 192; an Analog clock with `numbers = true` and `second_hand = false` showed 1 to 12 inside the marks, two hands and the date; another with numbers and no date showed its second hand and no date; the pane listed Show the Date alone for Digital and all three for Analog, ticked as the file had them. Not checked, they need real clicks: a checkbox changing the clock live and its size, the switches kept over a face change, and kept after a change and a restart.
+  - App, release build on `tmp-data`, 2026-12-23: the owner clicked through it and reported "Works" — the checks that need a click are on the owner's word, not seen by the agent.
 
 ### BUG-0001 · A test fails when the processor is boosted: the raw CPU counter is over 100
 - **State:** Completed · **Spec:** docs/GOTCHAS.md (Providers: `% Processor Utility` can read past 100) · **Milestone:** M2
@@ -982,6 +1023,23 @@ filed again.
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] Docs: DESIGN §12.4 · GOTCHAS · CHANGELOG
 - **Notes:** Nothing built so far logs an address, a coordinate or a URL, so nothing has leaked; it must be fixed before M4's network and location providers log any. Export Logs already redacts on the way into the zip. The milestone is a proposal: the owner places it.
+
+### CR-0003 · The look lives in skins: one is current, edits save to it, and skins are made, duplicated and deleted
+- **State:** Pending · **Spec:** to be written with M3's skin format: docs/DESIGN.md §6 (skins), §8.2–§8.3 (what `config.toml` and `layout.toml` hold), §9 (a Skins page; the Appearance page edits the current skin), §10 (built-in skin updates); docs/specs/settings-app.md · **Milestone:** M3
+- **Source:** the owner, 2026-12-23: widgets and appearance (backdrop, colours, fonts and so on) belong under skins; the default skin is what is built now; a new skin is made from scratch or by duplicating one; one skin is current and changes save to it automatically; any skin can be deleted except the one that comes with the app. Filed for M3 on the owner's word the same day
+- **Depends on:** FEAT-0033, FEAT-0034, FEAT-0038, FEAT-0039, FEAT-0042; ROADMAP question 19
+- [ ] Spec first: which settings are the skin's (the look: accent, secondary and text colours, fonts, backdrop, default background and opacity, glow, widget definitions, each widget's own style) and which stay the app's (Start with Windows, recovery, logging, privacy switches, snapping, the Settings window's own theme); DESIGN §6, §8 and §9 changed to say so; an ADR for the storage change
+- [ ] One skin is current, named in `config.toml`; a change to the look made in Settings is saved to that skin's files, through the save thread, newest only
+- [ ] A skin holds the layout too — which widgets are placed, where, and each one's settings — so making a skin current rearranges the desktop; switching offers **Keep My Layout**, which takes the new skin's look and leaves the widgets where they are (owner, 2026-12-23)
+- [ ] A Skins page: the skins listed with the current one marked; New (from scratch), Duplicate, Rename, Make Current, Delete (asked first; never offered for the built-in skin)
+- [ ] The built-in skin is read-only: the first change to the look while it is current makes "Zenith Nova (Custom)" and switches to it, so an update can replace Zenith Nova and "back to default" is always there (proposed; the owner's request has every skin edited in place — to be confirmed with the spec)
+- [ ] The first run of this version moves today's `[appearance]` and `[fonts]` and each widget's own style into a first custom skin, once, with the old files kept in `session/last-good/`
+- [ ] Export of an edited skin drops or asks about what is personal: the backdrop picture, a log file's path, dock items (DESIGN §6.6)
+- [ ] Test: the split of settings between skin and app; the move from today's files, run twice; a change saved to the current skin and to no other; Delete refused for the built-in skin; a skin folder that fails to read falls back to the built-in one with a message
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — duplicate Zenith Nova, change its accent, font and backdrop, switch back and forth and see each look whole; restart and see the current skin kept; delete the copy; see Delete missing for Zenith Nova
+- [ ] Docs: DESIGN §6, §8, §9, §10 · specs · PROPOSAL · README · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** Today the look is spread over `config.toml` (`[appearance]`, `[fonts]`) and `layout.toml` (each widget's own colours, fonts, face, outline), and the widget definitions are compiled in; M3 already makes skins folders under `skins/`, so this changes where M2's settings are kept, not what they do. The owner answered ROADMAP question 18 on 2026-12-23: a skin holds the layout too. Question 19 is still the owner's to decide before the spec is written: whether an imported skin, and the built-in one, is read-only and edited through a copy. My view, given to the owner on 2026-12-23: a skin holds the look and not the app's behaviour; the built-in skin is edited through a copy; a skin holds the layout too, with a "Keep My Layout" choice when switching.
 
 ### FEAT-0041 · Widget shapes: more than a rounded rectangle
 - **State:** Pending · **Spec:** to be written before the work starts: docs/specs/elements.md (the panel), docs/DESIGN.md §4.5, §5.1, §13 · **Milestone:** M3 (proposed; the owner has not placed it)

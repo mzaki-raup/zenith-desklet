@@ -610,6 +610,7 @@ impl HostApp {
         instance.overrides.secondary = placed.secondary;
         instance.overrides.text = placed.text;
         instance.overrides.label = placed.label;
+        instance.overrides.outline = placed.outline;
         instance.settings.clone_from(&placed.settings);
         let resolved = resolve(&definition.widget, instance);
         tracing::info!(
@@ -644,6 +645,8 @@ impl HostApp {
             .with_background(Rc::clone(&background), backdrop_key.clone())
             .with_secondary(resolved.secondary)
             .with_text(resolved.text, resolved.label_colour)
+            .with_outline(resolved.outline)
+            .with_settings(placed.settings.clone())
             .with_fonts(Rc::clone(&self.shared_fonts), Rc::clone(&own_fonts))
             .with_global(Rc::clone(&self.global)),
         );
@@ -983,7 +986,10 @@ impl HostApp {
             .settings
             .insert(looks.setting.into(), Setting::Text((*value).into()));
         shown.placed.size = None;
-        shown.definition = (looks.build)(option);
+        shown.definition = match shown.definition.configure {
+            Some(configure) => configure(&shown.placed.settings),
+            None => (looks.build)(option),
+        };
         if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
             instance.settings.clone_from(&shown.placed.settings);
         }
@@ -1164,6 +1170,17 @@ impl HostApp {
                     .placed
                     .settings
                     .insert(setting.clone(), Setting::Bool(on));
+                // A setting its definition is made from (a clock's date):
+                // the widget is drawn from the new one, at its own size if
+                // that is another.
+                if let Some(configure) = shown.definition.configure {
+                    let definition = configure(&shown.placed.settings);
+                    if definition.size != shown.definition.size {
+                        shown.placed.size = None;
+                    }
+                    shown.definition = definition;
+                    widget::change(key, Change::Switch(setting.clone(), on));
+                }
                 if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
                     instance.settings.insert(setting, Setting::Bool(on));
                 }
@@ -1214,6 +1231,23 @@ impl HostApp {
                 }
                 if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
                     instance.overrides.label = label;
+                }
+                self.save_layout();
+            }
+            ipc::Change::Outline(outline) => {
+                let outline = outline.map(zenith_core::widget::Outline::clamped);
+                widget::change(
+                    key,
+                    Change::Outline(outline.map(|o| {
+                        let Rgb(r, g, b) = o.color;
+                        ((r, g, b), (o.width * 2.0).round() as u8, o.opacity)
+                    })),
+                );
+                if let Some(shown) = self.widgets.get_mut(&key) {
+                    shown.placed.outline = outline;
+                }
+                if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
+                    instance.overrides.outline = outline;
                 }
                 self.save_layout();
             }
@@ -1488,6 +1522,7 @@ impl HostApp {
                 secondary: shown.placed.secondary,
                 text: shown.placed.text,
                 label: shown.placed.label,
+                outline: shown.placed.outline,
                 background: shown.background.get(),
                 background_image: shown.placed.background_image.clone(),
                 background_note: match self.bus.get(&backdrop::key(&shown.placed.id.to_string())) {
@@ -1746,14 +1781,21 @@ fn definition_of(type_id: &TypeId, settings: &Settings) -> Option<Definition> {
         }
         // A clock with the face its settings name.
         (_, Some(looks)) => match settings.get(looks.setting) {
-            None => definition,
+            None => match definition.configure {
+                Some(configure) => configure(settings),
+                None => definition,
+            },
             Some(named) => {
                 let option = match named {
                     Setting::Text(name) => looks.options.iter().position(|(v, _)| v == name),
                     _ => None,
                 };
                 match option {
-                    Some(option) => (looks.build)(option),
+                    // With its switches too, where it is made from them.
+                    Some(option) => match definition.configure {
+                        Some(configure) => configure(settings),
+                        None => (looks.build)(option),
+                    },
                     None => {
                         tracing::warn!(
                             target: "config",
@@ -1762,7 +1804,10 @@ fn definition_of(type_id: &TypeId, settings: &Settings) -> Option<Definition> {
                             looks.setting,
                             looks.options[looks.current].0
                         );
-                        definition
+                        match definition.configure {
+                            Some(configure) => configure(settings),
+                            None => definition,
+                        }
                     }
                 }
             }
@@ -2552,6 +2597,23 @@ mod tests {
         assert_eq!(face(&settings), "digital");
         settings.insert("face".into(), Setting::Integer(2));
         assert_eq!(face(&settings), "digital");
+    }
+
+    #[test]
+    fn a_clock_is_made_with_its_switches_whatever_its_face_setting() {
+        let clock = TypeId::new("zenith-nova/clock");
+        let high = |settings: &Settings| definition_of(&clock, settings).expect("a clock").size.1;
+        // No face named, a face named, and one that isn't a face: each
+        // without its date is shorter than with it.
+        for face in [None, Some("analog"), Some("sundial")] {
+            let mut settings = Settings::new();
+            if let Some(face) = face {
+                settings.insert("face".into(), Setting::Text(face.into()));
+            }
+            let dated = high(&settings);
+            settings.insert("date".into(), Setting::Bool(false));
+            assert!(high(&settings) < dated, "{face:?}");
+        }
     }
 
     #[test]

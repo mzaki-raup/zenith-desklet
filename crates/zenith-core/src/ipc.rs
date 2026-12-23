@@ -20,6 +20,7 @@ use crate::config::{
 use crate::fonts::{EmojiStyle, FontId, InstanceFonts, Role, UserFonts};
 use crate::layout::ZOrder;
 use crate::snap::{Rect, SnapSettings};
+use crate::widget::{OUTLINE_WIDTH_MAX, Outline};
 
 /// The most a frame's body may hold: a snapshot of a large widget.
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
@@ -114,6 +115,8 @@ pub enum Change {
     Text(Option<Rgb>),
     /// Its own label text colour, or `None` to follow the global one.
     Label(Option<Rgb>),
+    /// Its own frame line, or `None` to follow the theme's.
+    Outline(Option<Outline>),
     /// Flash its accent frame on the desktop.
     Identify,
     /// The option numbered so of its [`ChoiceInfo`]: a clock's face.
@@ -308,6 +311,8 @@ pub struct InstanceInfo {
     /// Its own main and label text colours, if it has them.
     pub text: Option<Rgb>,
     pub label: Option<Rgb>,
+    /// Its own frame line, if it has one.
+    pub outline: Option<Outline>,
     /// Its background, its own or the default.
     pub background: Background,
     pub background_image: Option<String>,
@@ -511,6 +516,13 @@ fn encode(message: &Message) -> String {
                 Change::Secondary(c) => ("secondary", c.map(|c| Value::from(hex(c)))),
                 Change::Text(c) => ("text", c.map(|c| Value::from(hex(c)))),
                 Change::Label(c) => ("label", c.map(|c| Value::from(hex(c)))),
+                Change::Outline(outline) => {
+                    if let Some(outline) = outline {
+                        doc["outline_width"] = value(f64::from(outline.width));
+                        doc["outline_opacity"] = value(i64::from(outline.opacity));
+                    }
+                    ("outline", outline.map(|o| Value::from(hex(o.color))))
+                }
                 Change::Identify => ("identify", None),
                 Change::Choose(n) => ("choose", Some(Value::from(i64::from(*n)))),
                 Change::Font(role, id) => {
@@ -724,6 +736,11 @@ fn encode(message: &Message) -> String {
                 if let Some(label) = instance.label {
                     table["label"] = value(hex(label));
                 }
+                if let Some(outline) = instance.outline {
+                    table["outline"] = value(hex(outline.color));
+                    table["outline_width"] = value(f64::from(outline.width));
+                    table["outline_opacity"] = value(i64::from(outline.opacity));
+                }
                 table["background"] = value(instance.background.as_str());
                 if let Some(path) = &instance.background_image {
                     table["background_image"] = value(path.as_str());
@@ -917,6 +934,35 @@ fn opacity(item: Option<&Item>) -> Option<u8> {
         .filter(|n| OPACITY.contains(n))
 }
 
+/// The frame line whose colour is at `key`, if that is there, with its
+/// `outline_width` and `outline_opacity` beside it.
+fn outline_of(table: &Table, key: &str) -> Result<Option<Outline>, IpcError> {
+    let Some(item) = table.get(key) else {
+        return Ok(None);
+    };
+    let color = item
+        .as_str()
+        .and_then(Rgb::parse)
+        .ok_or_else(|| IpcError::Bad("an outline colour that isn't #RRGGBB".into()))?;
+    let width = table
+        .get("outline_width")
+        .and_then(|i| i.as_float().or_else(|| i.as_integer().map(|n| n as f64)))
+        .map(|n| n as f32)
+        .filter(|n| (0.0..=OUTLINE_WIDTH_MAX).contains(n))
+        .ok_or_else(|| missing("outline_width"))?;
+    let opacity = table
+        .get("outline_opacity")
+        .and_then(Item::as_integer)
+        .and_then(|n| u8::try_from(n).ok())
+        .filter(|n| *n <= 100)
+        .ok_or_else(|| missing("outline_opacity"))?;
+    Ok(Some(Outline {
+        color,
+        width,
+        opacity,
+    }))
+}
+
 /// The text of `key`, if it is there.
 fn text_of(table: &Table, key: &str) -> Option<String> {
     table.get(key).and_then(Item::as_str).map(str::to_string)
@@ -1084,6 +1130,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                         IpcError::Bad("a label colour that isn't #RRGGBB".into())
                     })?),
                 }),
+                "outline" => Change::Outline(outline_of(root, "to")?),
                 "identify" => Change::Identify,
                 "font" => Change::Font(
                     Role::parse(&string(root, "role")?).ok_or_else(|| missing("role"))?,
@@ -1253,6 +1300,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                                 .ok_or_else(|| missing("label"))?,
                         ),
                     },
+                    outline: outline_of(table, "outline")?,
                     background: Background::parse(&string(table, "background")?)
                         .ok_or_else(|| missing("background"))?,
                     background_image: text_of(table, "background_image"),
@@ -1530,6 +1578,18 @@ pub fn samples() -> Vec<Message> {
         },
         Message::Change {
             id: "clock#1".into(),
+            change: Change::Outline(Some(Outline {
+                color: Rgb(0xFF, 0x4D, 0x9A),
+                width: 2.5,
+                opacity: 60,
+            })),
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Outline(None),
+        },
+        Message::Change {
+            id: "clock#1".into(),
             change: Change::Identify,
         },
         Message::Change {
@@ -1717,6 +1777,11 @@ pub fn samples() -> Vec<Message> {
                     secondary: Some(Rgb(0x00, 0xFF, 0x80)),
                     text: Some(Rgb(0xFF, 0xE9, 0xC2)),
                     label: Some(Rgb(0x9C, 0x8A, 0x6B)),
+                    outline: Some(Outline {
+                        color: Rgb(0xFF, 0x4D, 0x9A),
+                        width: 0.0,
+                        opacity: 100,
+                    }),
                     background: Background::Image,
                     background_image: Some(r"C:\Users\me\Pictures\a.png".into()),
                     background_note: Some("The picture could not be read".into()),
@@ -1747,6 +1812,7 @@ pub fn samples() -> Vec<Message> {
                     secondary: None,
                     text: None,
                     label: None,
+                    outline: None,
                     background: Background::Solid,
                     background_image: None,
                     background_note: None,
@@ -1909,6 +1975,11 @@ mod tests {
             "kind = \"change\"\nid = \"a\"\nchange = \"secondary\"\nto = \"#12\"",
             "kind = \"change\"\nid = \"a\"\nchange = \"text\"\nto = \"white\"",
             "kind = \"change\"\nid = \"a\"\nchange = \"label\"\nto = 7",
+            // An outline needs a colour, a width within 8 and a percentage.
+            "kind = \"change\"\nid = \"a\"\nchange = \"outline\"\nto = \"pink\"\noutline_width = 1.0\noutline_opacity = 50",
+            "kind = \"change\"\nid = \"a\"\nchange = \"outline\"\nto = \"#FF4D9A\"\noutline_width = 8.5\noutline_opacity = 50",
+            "kind = \"change\"\nid = \"a\"\nchange = \"outline\"\nto = \"#FF4D9A\"\noutline_width = 1.0\noutline_opacity = 101",
+            "kind = \"change\"\nid = \"a\"\nchange = \"outline\"\nto = \"#FF4D9A\"",
             "kind = \"set-appearance\"\nset = \"text\"\nto = \"#FFF\"",
             "kind = \"set-appearance\"\nset = \"text-mode\"\nto = \"auto\"",
             "kind = \"set-appearance\"\nset = \"label-mode\"\nto = \"dim\"",

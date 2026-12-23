@@ -15,7 +15,7 @@ use toml_edit::{
 use crate::config::{Background, ConfigError, OPACITY, Rgb, file_name, line_of, malformed, read};
 use crate::fonts::{FontId, InstanceFonts};
 use crate::snap::Rect;
-use crate::widget::{InstanceId, Setting, Settings, TypeId};
+use crate::widget::{InstanceId, OUTLINE_WIDTH_MAX, Outline, Setting, Settings, TypeId};
 
 /// The file's name inside the data folder.
 pub const LAYOUT_FILE: &str = "layout.toml";
@@ -76,6 +76,9 @@ pub struct Placed {
     /// Its own main and label text colours, else `[appearance]`'s.
     pub text: Option<Rgb>,
     pub label: Option<Rgb>,
+    /// Its own frame line (`outline`, `outline_width`, `outline_opacity`),
+    /// else the theme's.
+    pub outline: Option<Outline>,
     /// Its own background, else `[appearance] background`.
     pub background: Option<Background>,
     /// The picture of an `image` background: an absolute path the user
@@ -108,6 +111,7 @@ impl Placed {
             secondary: None,
             text: None,
             label: None,
+            outline: None,
             background: None,
             background_image: None,
             opacity: None,
@@ -125,7 +129,7 @@ pub struct Loaded {
     pub warnings: Vec<String>,
 }
 
-const KEYS: [&str; 21] = [
+const KEYS: [&str; 24] = [
     "id",
     "type",
     "name",
@@ -140,6 +144,9 @@ const KEYS: [&str; 21] = [
     "secondary",
     "text",
     "label",
+    "outline",
+    "outline_width",
+    "outline_opacity",
     "settings",
     "background",
     "background_image",
@@ -318,6 +325,45 @@ fn read_instance(
             None => warn(
                 item,
                 "label is not a colour like \"#7A8BA8\"; using the theme's".into(),
+            ),
+        }
+    }
+    if let Some(item) = table.get("outline") {
+        match item.as_str().and_then(Rgb::parse) {
+            Some(rgb) => placed.outline = Some(Outline::new(rgb)),
+            None => warn(
+                item,
+                "outline is not a colour like \"#00E5FF\"; using the theme's".into(),
+            ),
+        }
+    }
+    // Only an instance with an outline colour has a width and an opacity.
+    if let Some(item) = table.get("outline_width") {
+        let width = item
+            .as_float()
+            .or_else(|| item.as_integer().map(|n| n as f64))
+            .map(|n| n as f32)
+            .filter(|n| (0.0..=OUTLINE_WIDTH_MAX).contains(n));
+        match (width, placed.outline.as_mut()) {
+            (Some(width), Some(outline)) => outline.width = width,
+            (Some(_), None) => {}
+            (None, _) => warn(
+                item,
+                format!("outline_width is not a number from 0 to {OUTLINE_WIDTH_MAX}; using 1"),
+            ),
+        }
+    }
+    if let Some(item) = table.get("outline_opacity") {
+        let opacity = item
+            .as_integer()
+            .and_then(|n| u8::try_from(n).ok())
+            .filter(|n| *n <= 100);
+        match (opacity, placed.outline.as_mut()) {
+            (Some(opacity), Some(outline)) => outline.opacity = opacity,
+            (Some(_), None) => {}
+            (None, _) => warn(
+                item,
+                "outline_opacity is not a percentage from 0 to 100; using 100".into(),
             ),
         }
     }
@@ -583,6 +629,22 @@ fn write_instance(table: &mut Table, placed: &Placed) {
         "label",
         placed.label.map(|rgb| Value::from(rgb.hex())),
     );
+    let outline = placed.outline.map(Outline::clamped);
+    put(
+        table,
+        "outline",
+        outline.map(|o| Value::from(o.color.hex())),
+    );
+    put(
+        table,
+        "outline_width",
+        outline.map(|o| Value::from(f64::from(o.width))),
+    );
+    put(
+        table,
+        "outline_opacity",
+        outline.map(|o| Value::from(i64::from(o.opacity))),
+    );
     put(
         table,
         "background",
@@ -776,6 +838,9 @@ accent   = "#2EF2A0"          # per-instance accent override
 secondary = "#FFB020"
 text     = "#FFE9C2"
 label    = "#9C8A6B"
+outline  = "#FF4D9A"
+outline_width = 2.5
+outline_opacity = 60
 font_text = "system:Georgia"
 font_mono = "bundled:fira-code-nf"
 background = "image"
@@ -830,6 +895,11 @@ opacity  = 70
                     secondary: Some(Rgb(0xFF, 0xB0, 0x20)),
                     text: Some(Rgb(0xFF, 0xE9, 0xC2)),
                     label: Some(Rgb(0x9C, 0x8A, 0x6B)),
+                    outline: Some(Outline {
+                        color: Rgb(0xFF, 0x4D, 0x9A),
+                        width: 2.5,
+                        opacity: 60,
+                    }),
                     background: Some(Background::Image),
                     background_image: Some(r"D:\Pictures\nebula.png".into()),
                     opacity: Some(70),
@@ -949,6 +1019,44 @@ opacity  = 70
                 "layout.toml, line 13: a second clock#1; left out",
                 "layout.toml, line 16: an instance whose id is wrong (\"clock\" is not a widget id: expected a name, \"#\" and a number from 1, like clock#1); left out",
                 "layout.toml, line 19: an instance (clock#3) without a type like \"zenith-nova/clock\"; left out",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_outline_needs_a_colour_and_keeps_its_defaults_for_what_cannot_be_used() {
+        let loaded = load_text(
+            "outline",
+            "[[instance]]\nid = \"clock#1\"\ntype = \"zenith-nova/clock\"\noutline = \"#FF4D9A\"\noutline_width = 9\noutline_opacity = 101\n[[instance]]\nid = \"clock#2\"\ntype = \"zenith-nova/clock\"\noutline = \"pink\"\noutline_width = 3\n[[instance]]\nid = \"clock#3\"\ntype = \"zenith-nova/clock\"\noutline = \"#FF4D9A\"\noutline_width = 3\n",
+        )
+        .unwrap()
+        .unwrap();
+        let outline = Outline::new(Rgb(0xFF, 0x4D, 0x9A));
+        assert_eq!(
+            loaded.instances,
+            [
+                Placed {
+                    outline: Some(outline),
+                    ..placed("clock#1", "zenith-nova/clock")
+                },
+                // A width alone is no outline.
+                placed("clock#2", "zenith-nova/clock"),
+                // A whole number is a width too.
+                Placed {
+                    outline: Some(Outline {
+                        width: 3.0,
+                        ..outline
+                    }),
+                    ..placed("clock#3", "zenith-nova/clock")
+                },
+            ]
+        );
+        assert_eq!(
+            loaded.warnings,
+            [
+                "layout.toml, line 5: clock#1: outline_width is not a number from 0 to 8; using 1",
+                "layout.toml, line 6: clock#1: outline_opacity is not a percentage from 0 to 100; using 100",
+                "layout.toml, line 10: clock#2: outline is not a colour like \"#00E5FF\"; using the theme's",
             ]
         );
     }

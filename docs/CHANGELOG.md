@@ -10,6 +10,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: clock options, per clock, as checkboxes in its pane in Settings — **Show the Date** for every face, and **Hour Numbers**, **Hour Marks** and **Second Hand** for the Analog face; saved as `date`, `numbers`, `marks` and `second_hand` in `layout.toml` (FEAT-0043)
+- Docs: filed CR-0003 for M3 — the look lives in skins, one of them current, made, duplicated and deleted from a Skins page — with the owner's answer that a skin holds the layout too (roadmap question 18) and one question still open (19)
+- Added: a widget's own outline — colour, thickness (0 to 8 px) and opacity — from an **Outline** section in its pane on the Settings window's Desktop page; saved per widget as `outline`, `outline_width` and `outline_opacity` in `layout.toml` (FEAT-0042)
 - Changed: at most five widgets of one type; Add and Duplicate are greyed out in Settings at the limit, and Duplicate in a widget's menu says why it made nothing (CR-0002)
 - Docs: the README says what the Weather widget will show
 - Changed: every section of the settings pages is a titled card — Appearance, Startup & Recovery, the Logs filters and the selected widget's pane on the Desktop page (FEAT-0037)

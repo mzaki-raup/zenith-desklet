@@ -33,7 +33,7 @@ produce, so the host that draws them does not change when skins arrive.
 | `widget` | The widget type (id, name, default settings), as `resolve` takes it |
 | `size` | Width and height in DIPs: what a new instance is made at |
 | `min_size` | The smallest an instance may be resized to, in DIPs (FEAT-0031): at it, and at the default and twice the default, at 100 % and 200 %, nothing overlaps or leaves its group and no label or figure is cut short; only user data of any length (an adapter's or a volume's name) may end in an ellipsis. Disk Space's minimum height is its height for the drives it has |
-| `radius` | Corner radius of the panel in DIPs; the panel has a `panel_line` frame line |
+| `radius` | Corner radius of the panel in DIPs; the panel has a `panel_line` frame line, or the instance's own outline (DESIGN §4.5) |
 | `sources` | Each provider it needs, by kind, with the interval it asks for |
 | `root` | The element tree ([elements.md](elements.md)) |
 | `on_click`, `on_scroll` | An `Action`, or nothing |
@@ -81,6 +81,19 @@ anything else, so a skin never reaches a Windows call of its own.
   setting, the options and how to build each); the host, the menu and
   Settings read that and know nothing of clocks. Every face ticks once a
   second and none moves between seconds.
+- **Clock options** (FEAT-0043; owner, 2026-12-23). Per clock, as on/off
+  settings in its `[instance.settings]`, shown as checkboxes in its pane in
+  Settings: **Show the Date** (`date`, on) for every face; and for the
+  Analog face **Hour Numbers** (`numbers`, off), 1 to 12 inside the marks in
+  main text, **Hour Marks** (`marks`, on), the twelve marks beside them, and
+  **Second Hand** (`second_hand`, on). A clock without its
+  date is 24 DIPs shorter, at its minimum too, and takes that size when the
+  switch changes. A value that is not `true` or `false` is the default. A
+  definition made from its instance's settings says so in
+  `Definition.configure`; the host and the widget build it again when a
+  switch or the face changes, and know nothing of clocks. A face lists only
+  the switches it has, so Hour Numbers, Hour Marks and Second Hand are offered for the
+  Analog face alone.
 - Deferred by the owner (2026-12-16; the analog face was brought forward on
   2026-12-22): the analog clock face (M3), the Hijri
   date (M4), `.ics` events (M5).

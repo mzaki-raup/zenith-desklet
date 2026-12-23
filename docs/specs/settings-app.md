@@ -169,7 +169,10 @@ the colour picker (wheel, hex, the presets, "follow Windows"), the font picker
   Edit Widget…, Duplicate and Remove, then a label and a control a row in
   sections — **Behaviour** (Lock, Click-Through, Layer, Opacity),
   **Colours** (Background, and Picture for an image; Accent, Secondary,
-  Main Text, Label Text) and **Fonts** (Text, Display, Mono; §4.5). A
+  Main Text, Label Text), **Outline** (Own Outline with a colour swatch,
+  then Thickness, 0 to 8 px in half steps, and Opacity, 0 to 100 %, while it
+  is on; an own outline starts as one pixel of the accent the widget is
+  drawn in; FEAT-0042) and **Fonts** (Text, Display, Mono; §4.5). A
   widget's later settings join as rows or sections (owner, 2026-12-21,
   2026-12-22 and 2026-12-23). A widget whose type has several looks gets one more row
   under Opacity, named by the type — a clock's **Face**: Digital, Analog or
@@ -317,7 +320,8 @@ default on the Appearance page and per instance:
   follow the page's width: as many a row as fit at 170 points or more, each
   stretched so the row is full, all one height. A debug build opens on the
   page `ZENITH_DEBUG_PAGE` names ("Widgets"), to look at one without a
-  click. **Add**
+  click, with the widget `ZENITH_DEBUG_SELECT` names ("clock#1") selected
+  on the Desktop page. **Add**
   (`Add`) always places a new instance, unlocked, where the start layout
   would put the next one.
 - **Instances:** listed under their type by name (the type's name and its
@@ -450,6 +454,7 @@ As built (FEAT-0037):
 | `background`, `background_image`, `opacity`, `[instance.fonts]` | `layout.toml`, per instance | unset (follow the defaults) | `background_image` is a path the user chose: absolute, dropped from exports unless included (DESIGN §6.6) |
 | `size` | `layout.toml`, per instance | the definition's size | Already read and written; M2 makes the host honour it |
 | `[instance.settings] beep` | `layout.toml`, Volume | `true` | |
+| `[instance.settings] date`, `numbers`, `marks`, `second_hand` | `layout.toml`, Clock | `true`, `false`, `true`, `true` | FEAT-0043; all but `date` are the Analog face's ([widgets.md](widgets.md) §5) |
 
 The format numbers don't change: every key is new and optional, and an older
 build ignores it with the unknown-key warning.

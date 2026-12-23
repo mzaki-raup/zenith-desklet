@@ -118,6 +118,10 @@ pub trait WidgetContent {
     /// Draw labels in this colour from the next tick; `None` is the global
     /// one.
     fn set_label(&mut self, _label: Option<(u8, u8, u8)>) {}
+    /// Draw its frame line in this colour, this many half DIPs thick and
+    /// this much shown in percent, from the next tick; `None` is the
+    /// theme's.
+    fn set_outline(&mut self, _outline: Option<((u8, u8, u8), u8, u8)>) {}
     /// A choice of look this content offers in its menu (a clock's face),
     /// if it has one.
     fn choice(&self) -> Option<Choice> {
@@ -126,6 +130,9 @@ pub trait WidgetContent {
     /// Be the option numbered `option` of [`Self::choice`] from the next
     /// tick, at that look's own size.
     fn choose(&mut self, _option: usize) {}
+    /// One of its on/off settings is now `on`: be drawn from it from the
+    /// next tick, if it changes what is drawn.
+    fn set_switch(&mut self, _setting: &str, _on: bool) {}
 }
 
 /// One look out of a few that a widget's content can take: a submenu of
@@ -192,8 +199,12 @@ pub enum Change {
     Text(Option<(u8, u8, u8)>),
     /// Labels, units and captions.
     Label(Option<(u8, u8, u8)>),
+    /// The frame line: its colour, half DIPs and percent.
+    Outline(Option<((u8, u8, u8), u8, u8)>),
     /// An option of its content's [`Choice`].
     Choose(usize),
+    /// One of its content's on/off settings.
+    Switch(String, bool),
     /// Percent; the picture is shown again as it is, not drawn again.
     Opacity(u8),
     /// Something the content draws from changed outside it (its
@@ -881,6 +892,10 @@ pub fn change(key: WidgetKey, change: Change) {
             widget.inner.borrow_mut().content.choose(option);
             redraw(&widget, true);
         }
+        Change::Switch(setting, on) => {
+            widget.inner.borrow_mut().content.set_switch(&setting, on);
+            redraw(&widget, true);
+        }
         Change::Accent(accent) => {
             widget.inner.borrow_mut().content.set_accent(accent);
             redraw(&widget, true);
@@ -895,6 +910,10 @@ pub fn change(key: WidgetKey, change: Change) {
         }
         Change::Label(label) => {
             widget.inner.borrow_mut().content.set_label(label);
+            redraw(&widget, true);
+        }
+        Change::Outline(outline) => {
+            widget.inner.borrow_mut().content.set_outline(outline);
             redraw(&widget, true);
         }
         Change::Redraw => redraw(&widget, true),
