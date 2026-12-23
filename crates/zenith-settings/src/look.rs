@@ -115,6 +115,21 @@ fn visuals(theme: &zenith_render::Theme, dark: bool) -> egui::Visuals {
     v
 }
 
+/// The colour of a log level's word: an error in the error colour, a
+/// warning in the warning colour, info in a blue, and debug and trace
+/// muted. The blue is one for each background, as HyperStack's log views
+/// have it: the accent can be any colour, so it would not always read as
+/// "info".
+pub(crate) fn level_color(visuals: &egui::Visuals, level: tracing::Level) -> Color32 {
+    match level {
+        tracing::Level::ERROR => visuals.error_fg_color,
+        tracing::Level::WARN => visuals.warn_fg_color,
+        tracing::Level::INFO if visuals.dark_mode => Color32::from_rgb(0x4F, 0xA3, 0xF7),
+        tracing::Level::INFO => Color32::from_rgb(0x1A, 0x66, 0xC2),
+        _ => visuals.weak_text_color(),
+    }
+}
+
 fn color(c: tiny_skia::Color) -> Color32 {
     let c = c.to_color_u8();
     Color32::from_rgba_unmultiplied(c.red(), c.green(), c.blue(), c.alpha())
@@ -153,6 +168,23 @@ mod tests {
     fn a_bundled_choice_is_used_as_it_is() {
         let (name, _) = settings_font(&FontId::Bundled(Bundled::Orbitron), &nothing_installed);
         assert_eq!(name, "Orbitron");
+    }
+
+    #[test]
+    fn each_log_level_has_its_colour_and_info_is_a_blue_in_both_themes() {
+        use tracing::Level;
+        for (theme, dark) in [
+            (zenith_render::Theme::nova(), true),
+            (zenith_render::Theme::nova_light(), false),
+        ] {
+            let v = visuals(&theme, dark);
+            assert_eq!(level_color(&v, Level::ERROR), color(theme.crit));
+            assert_eq!(level_color(&v, Level::WARN), color(theme.warn));
+            assert_eq!(level_color(&v, Level::DEBUG), color(theme.text_dim));
+            assert_eq!(level_color(&v, Level::TRACE), color(theme.text_dim));
+            let info = level_color(&v, Level::INFO);
+            assert!(info.b() > info.r() && info.b() > info.g(), "{info:?}");
+        }
     }
 
     #[test]

@@ -108,7 +108,8 @@ impl DesktopPage {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = GAP;
                 for kind in row {
-                    self.card(ui, kind, width, asks);
+                    let full = ipc::type_is_full(&state.instances, &kind.id);
+                    self.card(ui, kind, width, full, asks);
                 }
             });
             ui.add_space(GAP - ui.spacing().item_spacing.y);
@@ -117,7 +118,14 @@ impl DesktopPage {
 
     /// One gallery card, `width` wide and [`CARD_HEIGHT`] high whatever it
     /// says, so the cards line up.
-    fn card(&self, ui: &mut egui::Ui, kind: &TypeInfo, width: f32, asks: &mut Vec<Ask>) {
+    fn card(
+        &self,
+        ui: &mut egui::Ui,
+        kind: &TypeInfo,
+        width: f32,
+        full: bool,
+        asks: &mut Vec<Ask>,
+    ) {
         let (rect, _) = ui.allocate_exact_size(vec2(width, CARD_HEIGHT), Sense::hover());
         let visuals = ui.visuals().clone();
         ui.painter().rect(
@@ -166,8 +174,9 @@ impl DesktopPage {
             ui.label(RichText::new(&kind.title).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .button("Add")
+                    .add_enabled(!full, egui::Button::new("Add"))
                     .on_hover_text("Put another one on the desktop")
+                    .on_disabled_hover_text(ipc::FULL_HINT)
                     .clicked()
                 {
                     asks.push(Ask::Send(Message::Add {
@@ -212,7 +221,8 @@ impl DesktopPage {
                             egui::Layout::left_to_right(egui::Align::Center),
                             |ui| {
                                 ui.set_width(row);
-                                self.instance_row(ui, instance, asks);
+                                let full = ipc::type_is_full(&state.instances, type_id);
+                                self.instance_row(ui, instance, full, asks);
                             },
                         );
                     }
@@ -230,7 +240,13 @@ impl DesktopPage {
 
     /// One instance: its name (or the box it is being renamed in), Show if
     /// it is hidden, then Rename, Duplicate and Remove.
-    fn instance_row(&mut self, ui: &mut egui::Ui, instance: &InstanceInfo, asks: &mut Vec<Ask>) {
+    fn instance_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        instance: &InstanceInfo,
+        full: bool,
+        asks: &mut Vec<Ask>,
+    ) {
         let change = |asks: &mut Vec<Ask>, change| {
             asks.push(Ask::Send(Message::Change {
                 id: instance.id.clone(),
@@ -297,7 +313,11 @@ impl DesktopPage {
             if ui.button(remove).clicked() {
                 self.removing = Some(instance.id.clone());
             }
-            if ui.button("Duplicate").clicked() {
+            if ui
+                .add_enabled(!full, egui::Button::new("Duplicate"))
+                .on_disabled_hover_text(ipc::FULL_HINT)
+                .clicked()
+            {
                 change(asks, Change::Duplicate);
             }
             if ui.button("Rename").clicked() {
@@ -353,6 +373,22 @@ mod tests {
             choice: None,
             switches: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_type_is_full_at_five_hidden_ones_counted_and_others_are_not() {
+        let mut all: Vec<InstanceInfo> = (1..ipc::MAX_PER_TYPE)
+            .map(|n| instance(&format!("clock#{n}"), "clock"))
+            .collect();
+        all.push(instance("volume#1", "volume"));
+        assert!(!ipc::type_is_full(&all, "clock"));
+        let mut hidden = instance("clock#9", "clock");
+        hidden.visible = false;
+        all.push(hidden);
+        assert!(ipc::type_is_full(&all, "clock"));
+        assert!(!ipc::type_is_full(&all, "volume"));
+        assert!(!ipc::type_is_full(&all, "calendar"));
+        assert!(ipc::FULL_HINT.contains(&ipc::MAX_PER_TYPE.to_string()));
     }
 
     fn ids<'a>(groups: &'a [(&'a str, Vec<&'a InstanceInfo>)]) -> Vec<(&'a str, Vec<&'a str>)> {

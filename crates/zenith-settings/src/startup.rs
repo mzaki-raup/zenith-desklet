@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::egui::{self, RichText};
+
+use crate::form::card;
 use zenith_core::ipc::{
     HANG_TIMEOUT, MAX_RESTARTS, Message, RecoveryChange, START_DELAY_MAX, StartupChange, State,
 };
@@ -187,149 +189,156 @@ impl StartupPage {
         asks: &mut Vec<Message>,
     ) {
         let warn = ui.visuals().warn_fg_color;
-        section(ui, "Startup");
-        let mut on = state.startup.start_with_windows;
-        if ui.checkbox(&mut on, "Start with Windows").changed() {
-            asks.push(Message::SetStartup(StartupChange::StartWithWindows(on)));
-        }
-        if state.start_disabled_by_windows {
-            ui.colored_label(
+        card(ui, "Startup", |ui| {
+            let mut on = state.startup.start_with_windows;
+            if ui.checkbox(&mut on, "Start with Windows").changed() {
+                asks.push(Message::SetStartup(StartupChange::StartWithWindows(on)));
+            }
+            if state.start_disabled_by_windows {
+                ui.colored_label(
                 warn,
                 "Disabled by Windows Startup settings. Turn Zenith back on in Task Manager's Startup apps; Zenith won't do it itself.",
             );
-        }
-        if let Some(reason) = refused {
-            ui.colored_label(warn, reason);
-        }
-        let seconds = u32::try_from(state.startup.start_delay.as_secs()).unwrap_or(u32::MAX);
-        let mut delay = self.delay.shown(seconds);
-        let response = row(ui, "Start Delay", |ui| {
-            let most = DELAY_SLIDER.max(delay).min(START_DELAY_MAX);
-            ui.add(egui::Slider::new(&mut delay, 0..=most).suffix(" s"))
+            }
+            if let Some(reason) = refused {
+                ui.colored_label(warn, reason);
+            }
+            let seconds = u32::try_from(state.startup.start_delay.as_secs()).unwrap_or(u32::MAX);
+            let mut delay = self.delay.shown(seconds);
+            let response = row(ui, "Start Delay", |ui| {
+                let most = DELAY_SLIDER.max(delay).min(START_DELAY_MAX);
+                ui.add(egui::Slider::new(&mut delay, 0..=most).suffix(" s"))
+            });
+            if let Some(to) =
+                self.delay
+                    .settle(delay, response.changed(), resting(&response), seconds)
+            {
+                asks.push(Message::SetStartup(StartupChange::StartDelay(to)));
+            }
+            hint(
+                ui,
+                "How long Zenith waits after Windows starts it at sign-in.",
+            );
+            let mut restore = state.startup.restore_session;
+            if ui.checkbox(&mut restore, "Restore Last Session").changed() {
+                asks.push(Message::SetStartup(StartupChange::RestoreSession(restore)));
+            }
+            hint(
+                ui,
+                "When off, Zenith starts with the default widgets each time and keeps no changes to the layout.",
+            );
+            let mut cached = state.startup.show_cached_values;
+            if ui
+                .checkbox(&mut cached, "Show Cached Values at Start")
+                .changed()
+            {
+                asks.push(Message::SetStartup(StartupChange::ShowCachedValues(cached)));
+            }
+            hint(
+                ui,
+                "Widgets show their last values, dimmed, until fresh ones arrive.",
+            );
+            ui.add_space(4.0);
+            ui.weak(
+                "The delay, the session and the cached values apply the next time Zenith starts.",
+            );
         });
-        if let Some(to) = self
-            .delay
-            .settle(delay, response.changed(), resting(&response), seconds)
-        {
-            asks.push(Message::SetStartup(StartupChange::StartDelay(to)));
-        }
-        hint(
-            ui,
-            "How long Zenith waits after Windows starts it at sign-in.",
-        );
-        let mut restore = state.startup.restore_session;
-        if ui.checkbox(&mut restore, "Restore Last Session").changed() {
-            asks.push(Message::SetStartup(StartupChange::RestoreSession(restore)));
-        }
-        hint(
-            ui,
-            "When off, Zenith starts with the default widgets each time and keeps no changes to the layout.",
-        );
-        let mut cached = state.startup.show_cached_values;
-        if ui
-            .checkbox(&mut cached, "Show Cached Values at Start")
-            .changed()
-        {
-            asks.push(Message::SetStartup(StartupChange::ShowCachedValues(cached)));
-        }
-        hint(
-            ui,
-            "Widgets show their last values, dimmed, until fresh ones arrive.",
-        );
-        ui.add_space(4.0);
-        ui.weak("The delay, the session and the cached values apply the next time Zenith starts.");
-
-        section(ui, "Recovery");
-        let mut restart = state.recovery.auto_restart;
-        if ui
-            .checkbox(&mut restart, "Auto-Restart After a Crash")
-            .changed()
-        {
-            asks.push(Message::SetRecovery(RecoveryChange::AutoRestart(restart)));
-        }
-        let current = state.recovery.max_restarts;
-        let mut restarts = self.restarts.shown(current);
-        let response = row(ui, "Restarts Before Giving Up", |ui| {
-            ui.add_enabled(
-                state.recovery.auto_restart,
-                egui::DragValue::new(&mut restarts).range(MAX_RESTARTS),
-            )
+        card(ui, "Recovery", |ui| {
+            let mut restart = state.recovery.auto_restart;
+            if ui
+                .checkbox(&mut restart, "Auto-Restart After a Crash")
+                .changed()
+            {
+                asks.push(Message::SetRecovery(RecoveryChange::AutoRestart(restart)));
+            }
+            let current = state.recovery.max_restarts;
+            let mut restarts = self.restarts.shown(current);
+            let response = row(ui, "Restarts Before Giving Up", |ui| {
+                ui.add_enabled(
+                    state.recovery.auto_restart,
+                    egui::DragValue::new(&mut restarts).range(MAX_RESTARTS),
+                )
+            });
+            if let Some(to) =
+                self.restarts
+                    .settle(restarts, response.changed(), resting(&response), current)
+            {
+                asks.push(Message::SetRecovery(RecoveryChange::MaxRestarts(to)));
+            }
+            let current = u32::try_from(state.recovery.hang_timeout.as_secs()).unwrap_or(u32::MAX);
+            let mut hang = self.hang.shown(current);
+            let response = row(ui, "Hang Timeout", |ui| {
+                ui.add(
+                    egui::DragValue::new(&mut hang)
+                        .range(HANG_TIMEOUT)
+                        .suffix(" s"),
+                )
+            });
+            if let Some(to) =
+                self.hang
+                    .settle(hang, response.changed(), resting(&response), current)
+            {
+                asks.push(Message::SetRecovery(RecoveryChange::HangTimeout(to)));
+            }
+            hint(
+                ui,
+                "Zenith is taken to have hung, and is restarted, after this long without a sign of life.",
+            );
+            ui.add_space(4.0);
+            ui.weak("The supervisor reads these when Zenith next starts.");
         });
-        if let Some(to) =
-            self.restarts
-                .settle(restarts, response.changed(), resting(&response), current)
-        {
-            asks.push(Message::SetRecovery(RecoveryChange::MaxRestarts(to)));
-        }
-        let current = u32::try_from(state.recovery.hang_timeout.as_secs()).unwrap_or(u32::MAX);
-        let mut hang = self.hang.shown(current);
-        let response = row(ui, "Hang Timeout", |ui| {
-            ui.add(
-                egui::DragValue::new(&mut hang)
-                    .range(HANG_TIMEOUT)
-                    .suffix(" s"),
-            )
-        });
-        if let Some(to) = self
-            .hang
-            .settle(hang, response.changed(), resting(&response), current)
-        {
-            asks.push(Message::SetRecovery(RecoveryChange::HangTimeout(to)));
-        }
-        hint(
-            ui,
-            "Zenith is taken to have hung, and is restarted, after this long without a sign of life.",
-        );
-        ui.add_space(4.0);
-        ui.weak("The supervisor reads these when Zenith next starts.");
     }
 
     fn crashes(&mut self, ui: &mut egui::Ui) {
-        section(ui, "Crash History");
         let mut open: Option<Option<String>> = None;
-        ui.horizontal(|ui| {
-            ui.set_min_height(ui.spacing().interact_size.y);
-            if ui.button("Open Folder").clicked() {
-                open = Some(None);
+        card(ui, "Crash History", |ui| {
+            ui.horizontal(|ui| {
+                ui.set_min_height(ui.spacing().interact_size.y);
+                if ui.button("Open Folder").clicked() {
+                    open = Some(None);
+                }
+                if ui
+                    .button("Refresh")
+                    .on_hover_text("Read the crash folder again")
+                    .clicked()
+                {
+                    self.read(ui.ctx());
+                }
+            });
+            if let Some(note) = &self.open_note {
+                ui.colored_label(ui.visuals().warn_fg_color, note);
             }
-            if ui
-                .button("Refresh")
-                .on_hover_text("Read the crash folder again")
-                .clicked()
-            {
-                self.read(ui.ctx());
+            ui.add_space(4.0);
+            if let Some(says) = self.history.says() {
+                ui.weak(says);
+            }
+            if let History::Listed(reports) = &self.history {
+                let height = ui.spacing().interact_size.y;
+                for report in reports {
+                    let width = ui.available_width();
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(width, height),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            ui.set_width(width);
+                            // The button first, from the right, so the line
+                            // before it truncates and never pushes it away.
+                            ui.add_space(14.0);
+                            if ui.button("Open Report").clicked() {
+                                open = Some(Some(report.name.clone()));
+                            }
+                            ui.with_layout(
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.label(RichText::new(&report.time).monospace());
+                                    ui.add(egui::Label::new(&report.what).truncate());
+                                },
+                            );
+                        },
+                    );
+                }
             }
         });
-        if let Some(note) = &self.open_note {
-            ui.colored_label(ui.visuals().warn_fg_color, note);
-        }
-        ui.add_space(4.0);
-        if let Some(says) = self.history.says() {
-            ui.weak(says);
-        }
-        if let History::Listed(reports) = &self.history {
-            let height = ui.spacing().interact_size.y;
-            for report in reports {
-                let width = ui.available_width();
-                ui.allocate_ui_with_layout(
-                    egui::vec2(width, height),
-                    egui::Layout::right_to_left(egui::Align::Center),
-                    |ui| {
-                        ui.set_width(width);
-                        // The button first, from the right, so the line
-                        // before it truncates and never pushes it away.
-                        ui.add_space(14.0);
-                        if ui.button("Open Report").clicked() {
-                            open = Some(Some(report.name.clone()));
-                        }
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.label(RichText::new(&report.time).monospace());
-                            ui.add(egui::Label::new(&report.what).truncate());
-                        });
-                    },
-                );
-            }
-        }
         if let Some(target) = open {
             self.open_note = (self.open)(target.as_deref()).err();
         }
@@ -339,12 +348,6 @@ impl StartupPage {
 /// True once nothing is being dragged or typed in the control.
 fn resting(response: &egui::Response) -> bool {
     !response.dragged() && !response.has_focus()
-}
-
-fn section(ui: &mut egui::Ui, title: &str) {
-    ui.add_space(12.0);
-    ui.label(RichText::new(title).strong());
-    ui.add_space(4.0);
 }
 
 /// A line under a control saying what it does.

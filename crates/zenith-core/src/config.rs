@@ -579,7 +579,29 @@ pub enum LogLevel {
 }
 
 impl LogLevel {
-    fn parse(text: &str) -> Option<Self> {
+    /// Every level, quietest first, as a dropdown lists them.
+    pub const ALL: [Self; 6] = [
+        Self::Off,
+        Self::Error,
+        Self::Warn,
+        Self::Info,
+        Self::Debug,
+        Self::Trace,
+    ];
+
+    /// As `config.toml` holds it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Error => "error",
+            Self::Warn => "warn",
+            Self::Info => "info",
+            Self::Debug => "debug",
+            Self::Trace => "trace",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
         Some(match text {
             "off" => Self::Off,
             "error" => Self::Error,
@@ -1386,6 +1408,34 @@ fn duration_text(d: Duration) -> String {
     }
 }
 
+/// Writes `[logging.categories] <category> = "<level>"` into `path` and
+/// leaves the rest of the file as it was.
+pub fn save_log_level(path: &Path, category: &str, level: LogLevel) -> Result<(), ConfigError> {
+    let file = file_name(path);
+    let text = read(path)?.unwrap_or_default();
+    let mut doc: DocumentMut = text.parse().map_err(|e| malformed(&file, &text, &e))?;
+    let not_a_table = |what: &str| ConfigError::Malformed {
+        file: file.clone(),
+        line: 1,
+        message: format!("{what} is not a table"),
+    };
+    let logging = doc
+        .entry("logging")
+        .or_insert_with(|| Item::Table(Table::new()))
+        .as_table_like_mut()
+        .ok_or_else(|| not_a_table("logging"))?;
+    let categories = logging
+        .entry("categories")
+        .or_insert_with(|| Item::Table(Table::new()))
+        .as_table_like_mut()
+        .ok_or_else(|| not_a_table("logging.categories"))?;
+    set_value(categories, category, Value::from(level.as_str()));
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, doc.to_string())
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .map_err(|source| ConfigError::Write { file, source })
+}
+
 /// Sets `[section] key` in `path` to `new`, keeping everything else.
 fn save_value(path: &Path, section: &str, key: &str, new: Value) -> Result<(), ConfigError> {
     save_values(path, section, vec![(key, new)])
@@ -2079,6 +2129,37 @@ pause_fullscreen = true
         assert_eq!(ACCENT_PRESETS[0].1, Appearance::default().accent);
         assert_eq!(AccentMode::parse("windows"), Some(AccentMode::Windows));
         assert_eq!(AccentMode::parse("gradient"), None);
+    }
+
+    #[test]
+    fn a_log_level_is_saved_keeping_the_rest_and_read_back() {
+        // No [logging] at all, then one with a level of its own and a
+        // comment.
+        let (_dir, file) = scratch("log-level");
+        fs::write(&file, "[startup]\nstart_delay = \"5s\"\n").unwrap();
+        save_log_level(&file, "animation", LogLevel::Debug).unwrap();
+        save_log_level(&file, "render", LogLevel::Info).unwrap();
+        save_log_level(&file, "animation", LogLevel::Off).unwrap();
+        let loaded = load(&file).unwrap();
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        assert_eq!(
+            loaded.logging.categories,
+            BTreeMap::from([
+                ("animation".to_string(), LogLevel::Off),
+                ("render".to_string(), LogLevel::Info),
+            ])
+        );
+        assert_eq!(loaded.startup.start_delay, Duration::from_secs(5));
+
+        let before = "[logging]\nlevel = \"warn\" # quiet\n\n[logging.categories]\nperf = \"off\" # too chatty\n";
+        fs::write(&file, before).unwrap();
+        save_log_level(&file, "perf", LogLevel::Trace).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("level = \"warn\" # quiet"), "{text}");
+        assert!(text.contains("perf = \"trace\" # too chatty"), "{text}");
+        for level in LogLevel::ALL {
+            assert_eq!(LogLevel::parse(level.as_str()), Some(level));
+        }
     }
 
     #[test]

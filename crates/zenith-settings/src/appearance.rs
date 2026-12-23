@@ -16,6 +16,7 @@ use zenith_core::ipc::{AppearanceChange, FontsChange, State};
 use crate::color;
 use crate::desktop::background_title;
 use crate::fonts::{FontPicker, default_name};
+use crate::form::card;
 
 /// Draws the page from `state`; what the user changed goes in `asks`.
 /// `picking`: the Open dialog is up. True when the user asked to choose a
@@ -34,7 +35,7 @@ pub fn ui(
     egui::ScrollArea::vertical()
         .auto_shrink([false, true])
         .show(ui, |ui| {
-            section(ui, "Accent");
+            card(ui, "Accent", |ui| {
             let mut mode = state.accent_mode;
             ui.horizontal(|ui| {
                 ui.set_min_height(ui.spacing().interact_size.y);
@@ -66,9 +67,10 @@ pub fn ui(
                 }
             });
 
-            section(ui, "Secondary");
-            ui.weak("The second colour of charts and figures, beside the accent.");
+            });
             let height = ui.spacing().interact_size.y;
+            card(ui, "Secondary", |ui| {
+            ui.weak("The second colour of charts and figures, beside the accent.");
             let mut mode = state.secondary_mode;
             let auto = config::secondary(
                 SecondaryMode::Auto,
@@ -109,7 +111,8 @@ pub fn ui(
                 asks.push(AppearanceChange::SecondaryMode(mode));
             }
 
-            section(ui, "Text");
+            });
+            card(ui, "Text", |ui| {
             ui.weak(
                 "Main text is values and figures; label text is units, captions and names. Text drawn in the accent keeps it.",
             );
@@ -153,7 +156,8 @@ pub fn ui(
                 asks.push(AppearanceChange::LabelMode(label_mode));
             }
 
-            section(ui, "Widgets");
+            });
+            card(ui, "Widgets", |ui| {
             ui.weak("For every widget that doesn't set its own on the Desktop page.");
             ui.horizontal(|ui| {
                 ui.set_min_height(ui.spacing().interact_size.y);
@@ -178,7 +182,8 @@ pub fn ui(
                 }
             });
 
-            section(ui, "Backdrop");
+            });
+            card(ui, "Backdrop", |ui| {
             ui.weak(
                 "What acrylic and Mica blur. My Picture also fills the desktop; Windows' own wallpaper is never changed.",
             );
@@ -243,7 +248,8 @@ pub fn ui(
                 }
             }
 
-            section(ui, "App Theme");
+            });
+            card(ui, "App Theme", |ui| {
             let mut theme = state.theme;
             ui.horizontal(|ui| {
                 ui.set_min_height(ui.spacing().interact_size.y);
@@ -256,7 +262,8 @@ pub fn ui(
                 asks.push(AppearanceChange::Theme(theme));
             }
 
-            section(ui, "Fonts");
+            });
+            card(ui, "Fonts", |ui| {
             egui::Grid::new("fonts")
                 .num_columns(3)
                 .spacing([12.0, 6.0])
@@ -296,6 +303,7 @@ pub fn ui(
             {
                 font_asks.push(FontsChange::UseMyFontsInEverySkin(mine));
             }
+            });
         });
     pick
 }
@@ -366,10 +374,4 @@ fn swatch(ui: &mut egui::Ui, Rgb(r, g, b): Rgb) -> egui::Response {
     ui.painter()
         .rect_filled(rect, 3.0, Color32::from_rgb(r, g, b));
     response
-}
-
-fn section(ui: &mut egui::Ui, title: &str) {
-    ui.add_space(12.0);
-    ui.label(RichText::new(title).strong());
-    ui.add_space(4.0);
 }

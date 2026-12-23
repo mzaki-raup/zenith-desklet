@@ -10,6 +10,9 @@ publish.workspace = true
 thiserror = "2.0.21"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
+# Export Logs writes a zip (ADR-032). Deflate through the flate2 already in
+# the tree; none of the other formats, encryption or time crates.
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [lints]
 workspace = true

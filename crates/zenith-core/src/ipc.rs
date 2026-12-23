@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
 use crate::config::{
-    AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, OPACITY,
-    Recovery, Rgb, SecondaryMode, Startup, TextMode,
+    AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, LogLevel,
+    OPACITY, Recovery, Rgb, SecondaryMode, Startup, TextMode,
 };
 use crate::fonts::{EmojiStyle, FontId, InstanceFonts, Role, UserFonts};
 use crate::layout::ZOrder;
@@ -80,6 +80,9 @@ pub enum Message {
     SetStartup(StartupChange),
     /// One edit to `[recovery]` on the Startup & Recovery page.
     SetRecovery(RecoveryChange),
+    /// Write the log `category` at `level` from now on, and save it
+    /// (docs/specs/settings-app.md §4.8).
+    SetLogLevels { category: String, level: LogLevel },
     /// Copy the picture at `path` (the user chose it in Windows' Open
     /// dialog) into `wallpapers/` as the backdrop acrylic and Mica blur,
     /// replacing the one before, and use it.
@@ -235,6 +238,9 @@ pub struct State {
     pub start_disabled_by_windows: bool,
     /// `[recovery]`.
     pub recovery: Recovery,
+    /// Every log category there is and the level it is written at now, in
+    /// the order the Logs page lists them.
+    pub log_levels: Vec<(String, LogLevel)>,
     /// `[snap]`, so a drag on the Desktop page lands where one on the
     /// desktop would.
     pub snap: SnapSettings,
@@ -253,6 +259,18 @@ pub struct TypeInfo {
     /// One line on what it shows.
     pub description: String,
 }
+
+/// The most widgets of one type there can be, hidden ones included
+/// (owner, 2026-12-23): Add and Duplicate stop here.
+pub const MAX_PER_TYPE: usize = 5;
+
+/// True when no more widgets of `type_id` can be added or duplicated.
+pub fn type_is_full(instances: &[InstanceInfo], type_id: &str) -> bool {
+    instances.iter().filter(|i| i.type_id == type_id).count() >= MAX_PER_TYPE
+}
+
+/// What a control that can't add another widget says.
+pub const FULL_HINT: &str = "There are already 5 of this widget, the most there can be";
 
 /// The id a type's gallery picture is sent under.
 pub fn gallery_id(type_id: &str) -> String {
@@ -581,6 +599,11 @@ fn encode(message: &Message) -> String {
             doc["to"] = value(to);
             "set-recovery"
         }
+        Message::SetLogLevels { category, level } => {
+            doc["category"] = value(category.as_str());
+            doc["level"] = value(level.as_str());
+            "set-log-levels"
+        }
         Message::ImportBackdrop { path } => {
             doc["path"] = value(path.as_str());
             "import-backdrop"
@@ -631,6 +654,20 @@ fn encode(message: &Message) -> String {
             recovery["hang_timeout_ms"] = value(millis(state.recovery.hang_timeout));
             recovery["write_minidump"] = value(state.recovery.write_minidump);
             doc["recovery"] = Item::Table(recovery);
+            doc["log_categories"] = value(
+                state
+                    .log_levels
+                    .iter()
+                    .map(|(name, _)| name.as_str())
+                    .collect::<Array>(),
+            );
+            doc["log_levels"] = value(
+                state
+                    .log_levels
+                    .iter()
+                    .map(|(_, level)| level.as_str())
+                    .collect::<Array>(),
+            );
             let snap = &state.snap;
             let mut table = Table::new();
             table["grid"] = value(snap.grid);
@@ -801,6 +838,31 @@ fn recovery_of(root: &Table) -> Result<Recovery, IpcError> {
         hang_timeout: duration_of(table, "hang_timeout_ms")?,
         write_minidump: boolean(table, "write_minidump")?,
     })
+}
+
+/// The log categories of a `State` and their levels.
+fn log_levels_of(root: &Table) -> Result<Vec<(String, LogLevel)>, IpcError> {
+    let strings = |key: &str| {
+        root.get(key)
+            .and_then(Item::as_array)
+            .ok_or_else(|| missing(key))?
+            .iter()
+            .map(|v| v.as_str().ok_or_else(|| missing(key)))
+            .collect::<Result<Vec<&str>, IpcError>>()
+    };
+    let (names, levels) = (strings("log_categories")?, strings("log_levels")?);
+    if names.len() != levels.len() {
+        return Err(missing("log_levels"));
+    }
+    names
+        .into_iter()
+        .zip(levels)
+        .map(|(name, level)| {
+            LogLevel::parse(level)
+                .map(|level| (name.to_string(), level))
+                .ok_or_else(|| missing("log_levels"))
+        })
+        .collect()
 }
 
 fn boolean(table: &Table, key: &str) -> Result<bool, IpcError> {
@@ -1311,6 +1373,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 startup: startup.0,
                 start_disabled_by_windows: startup.1,
                 recovery: recovery_of(root)?,
+                log_levels: log_levels_of(root)?,
                 snap: snap_of(root)?,
                 monitors,
                 types,
@@ -1370,6 +1433,10 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 }
             })
         }
+        "set-log-levels" => Message::SetLogLevels {
+            category: string(root, "category")?,
+            level: LogLevel::parse(&string(root, "level")?).ok_or_else(|| missing("level"))?,
+        },
         "add" => Message::Add {
             type_id: string(root, "type")?,
         },
@@ -1519,6 +1586,10 @@ pub fn samples() -> Vec<Message> {
         Message::SetRecovery(RecoveryChange::AutoRestart(false)),
         Message::SetRecovery(RecoveryChange::MaxRestarts(20)),
         Message::SetRecovery(RecoveryChange::HangTimeout(5)),
+        Message::SetLogLevels {
+            category: "animation".into(),
+            level: LogLevel::Debug,
+        },
         Message::Change {
             id: "clock#1".into(),
             change: Change::Font(
@@ -1587,6 +1658,11 @@ pub fn samples() -> Vec<Message> {
                 hang_timeout: Duration::from_secs(45),
                 write_minidump: true,
             },
+            log_levels: vec![
+                ("activity".into(), LogLevel::Info),
+                ("animation".into(), LogLevel::Off),
+                ("render".into(), LogLevel::Trace),
+            ],
             snap: SnapSettings {
                 grid: false,
                 grid_size: 16,
@@ -1708,6 +1784,7 @@ pub fn samples() -> Vec<Message> {
             startup: Startup::default(),
             start_disabled_by_windows: false,
             recovery: Recovery::default(),
+            log_levels: Vec::new(),
             snap: SnapSettings::default(),
             monitors: Vec::new(),
             types: Vec::new(),

@@ -110,6 +110,25 @@ pub fn apply_log_levels(log: &LogHandle, logging: &Logging, report: bool) {
     }
 }
 
+/// Every log category and the level it is written at now, for the Logs
+/// page.
+pub fn log_levels(log: &LogHandle) -> Vec<(String, LogLevel)> {
+    Category::ALL
+        .into_iter()
+        .map(|c| {
+            let level = match log.level(c).into_level() {
+                None => LogLevel::Off,
+                Some(tracing::Level::ERROR) => LogLevel::Error,
+                Some(tracing::Level::WARN) => LogLevel::Warn,
+                Some(tracing::Level::INFO) => LogLevel::Info,
+                Some(tracing::Level::DEBUG) => LogLevel::Debug,
+                Some(tracing::Level::TRACE) => LogLevel::Trace,
+            };
+            (c.name().to_string(), level)
+        })
+        .collect()
+}
+
 /// Tells the user why Zenith can't start, then exits non-zero. A release
 /// build has no console, so this is a dialog; a debug build also prints it.
 pub fn refuse(message: &str) -> ExitCode {

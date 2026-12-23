@@ -856,19 +856,31 @@ Branch for every item: `feat/m2-settings-app`.
   tray, the numbers saved, and a report from a forced crash listed and opened.
 
 ### FEAT-0037 · Logs page and Export logs
-- **State:** Pending · **Spec:** docs/specs/settings-app.md §4.8; docs/DESIGN.md §12 · **Milestone:** M2
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.8; docs/DESIGN.md §12 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Depends on:** FEAT-0030
 - [ ] The `log-tail` thread: the last 500 lines, following new ones and rotations, read-only and shared, only while the page is open
 - [ ] Filters by category, lowest level, widget and text; Pause; at most 10,000 lines held
 - [ ] A level dropdown per category, applied to the running host at once and saved
 - [ ] Export logs: a zip of `logs/` and `crash/` in `exports/`, redacted on the way in, `<data>`, `<app>`, `<home>`, no half-written file on failure; Open folder
-- [ ] An ADR for the zip writer
-- [ ] Test: the line parser; each filter; a rotation followed; the export redacts an IP, coordinates, a query string and the three folders, and lands in `exports/`
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] An ADR for the zip writer
+- [x] Test: the line parser; each filter; a rotation followed; the export redacts an IP, coordinates, a query string and the three folders, and lands in `exports/`
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — watch lines arrive while the host restarts; filter; change a level and see the host's log change without a restart; export and open the zip
 - [ ] Docs: DESIGN §12 · spec · ADR · CHANGELOG · CHECKLIST · GOTCHAS
 - **Notes:** Exit criterion 7. The view tails the files (owner, 2026-12-20).
+  Built 2026-12-23 with these choices of mine, for the owner to change: the
+  `zip` crate, as DESIGN §2 already names it, rather than a writer of our
+  own (ADR-032); Widget and Text are both looked for anywhere in the line;
+  each warning shows once though `error.log` repeats it; the levels sit in
+  a folded Log Levels section; after an export the `exports` folder opens
+  without the file selected; the lines are dropped when the page is left.
+  Found: `[logging] redact` is not applied to the log files (BUG-0002).
+  The owner tried the page on 2026-12-23 and asked for two changes, both
+  made: every settings section in a card (`form::card`, used by
+  Appearance, Startup & Recovery, the Logs filters and the Desktop pane),
+  and only the level's word coloured, info in blue, as HyperStack does.
+  Which clicks the owner tried is not recorded, so the App box stays open.
 
 ### FEAT-0038 · Your own backdrop picture for Acrylic and Mica
 - **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.4; docs/DESIGN.md §5.1, §8.2 · **Milestone:** M2
@@ -931,6 +943,19 @@ Branch for every item: `feat/m2-settings-app`.
   - App, release build, 2026-12-22 (100 %, one monitor): with `face = "analog"` written into the scratch `layout.toml` the clock started as the dial at 200 × 216, hands at the time, second hand in the secondary colour, date in label text, with the custom text colours of the scratch config; the Desktop page's preview showed the same dial. Not checked: the Face submenu and the panel's Face row (they need real clicks, which the owner makes), Neon Ring on the desktop, the face kept after a change and a restart, two clocks with different faces, idle CPU.
   - Owner's check, 2026-12-22: "Works" — Face from the clock's right-click menu and from the Desktop panel, and the face kept over a restart, as asked. The App box stays open for what was not confirmed: a second clock with its own face, and idle CPU.
 
+### CR-0002 · At most five widgets of one type
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §4.5; docs/specs/settings-app.md (What is implemented); docs/PROPOSAL.md §8 · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- **Source:** the owner, 2026-12-23: "make a limit for widget to duplicate, for example 3 or 5"; five per type, for Add and Duplicate alike, chosen the same day
+- [x] Spec first: DESIGN §4.5 and PROPOSAL no longer say "as many times as you like"
+- [x] The host refuses Add and Duplicate past five of a type, hidden ones counted, with a tray notice and `Refused`
+- [x] Settings greys out Add in the gallery and Duplicate on the Widgets and Desktop pages at the limit, with a hint
+- [x] Test: a type is full at five, hidden ones counted, and other types are not
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App (`--data-dir ./tmp-data`): add Clocks to five and see Add and Duplicate grey out; Duplicate from a fifth clock's menu shows the notice and makes nothing; remove one and they come back
+- [ ] Docs: DESIGN · PROPOSAL · README · spec · CHANGELOG · CHECKLIST not needed
+- **Notes:** A layout that already holds more than five of a type is loaded as it is; no more can be added. The widget menu's Duplicate stays enabled and answers with the notice. The host's own check has no unit test (it needs the running host); the rule it shares with Settings is tested.
+
 ### BUG-0001 · A test fails when the processor is boosted: the raw CPU counter is over 100
 - **State:** Completed · **Spec:** docs/GOTCHAS.md (Providers: `% Processor Utility` can read past 100) · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
@@ -947,6 +972,16 @@ Branch for every item: `feat/m2-settings-app`.
 Milestones M1–M5 are filed with `/milestone M<n> start` when they begin; an
 item already here moves under that milestone's task version instead of being
 filed again.
+
+### BUG-0002 · `[logging] redact` is read and never applied to the log files
+- **State:** Pending · **Spec:** docs/DESIGN.md §12.4; .claude/rules/security.md (Logs and crash reports) · **Milestone:** M4 (proposed)
+- **Source:** found while building Export Logs (FEAT-0037), 2026-12-23
+- [ ] Reproduce: a test that logs a public IP, coordinates and a URL with a query with `redact = true` and reads them unmasked from the file
+- [ ] Fix: the log thread masks each line with `zenith_log::redact_line` while `redact` is on, off the callers' threads; `redact = false` leaves lines as they are
+- [ ] The crash report's log tail is masked the same way
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] Docs: DESIGN §12.4 · GOTCHAS · CHANGELOG
+- **Notes:** Nothing built so far logs an address, a coordinate or a URL, so nothing has leaked; it must be fixed before M4's network and location providers log any. Export Logs already redacts on the way into the zip. The milestone is a proposal: the owner places it.
 
 ### FEAT-0041 · Widget shapes: more than a rounded rectangle
 - **State:** Pending · **Spec:** to be written before the work starts: docs/specs/elements.md (the panel), docs/DESIGN.md §4.5, §5.1, §13 · **Milestone:** M3 (proposed; the owner has not placed it)

@@ -82,7 +82,7 @@ From [Ideas.md](../Ideas.md), plus suggestions.
 
 **Built-in widgets** (catalogue and data sources in [DESIGN.md §7](DESIGN.md#7-widget-catalogue))
 
-Every widget type can be added **any number of times**, each copy with its own settings: for example several Log Scrollers watching different logs, or Weather for several cities ([DESIGN.md §4.5](DESIGN.md#45-widget-types-and-instances)).
+Every widget type can be added **up to five times** (owner, 2026-12-23), each copy with its own settings: for example several Log Scrollers watching different logs, or Weather for several cities ([DESIGN.md §4.5](DESIGN.md#45-widget-types-and-instances)).
 
 System Monitor · Log Scroller (Windows Event Log, Zenith's own logs or any log file; [DESIGN.md §7.3](DESIGN.md#73-log-scroller-multi-source)) · Code Scroller (any text, code or file, scrolled continuously or once at a speed you set; [DESIGN.md §7.5](DESIGN.md#75-code-scroller)) · Weather · Prayer Times · Disk Space · News/Feed Ticker · Clock · Calendar · Battery · Volume · Network Monitor · World Map Location · Local and Public IP
 

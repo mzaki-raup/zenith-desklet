@@ -222,6 +222,7 @@ fn read_until_gone(
             | Message::SetFonts(_)
             | Message::SetStartup(_)
             | Message::SetRecovery(_)
+            | Message::SetLogLevels { .. }
             | Message::Add { .. }
             | Message::Gallery
             | Message::ImportBackdrop { .. } => {

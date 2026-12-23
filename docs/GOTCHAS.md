@@ -161,6 +161,7 @@ OmniToaster file or id, that is where it was learned.
 - **A setting read from `config.toml` is not a setting that does anything.** `[startup] show_cached_values` was parsed, defaulted and round-trip tested from M1 on, and nothing read it: the cached values were restored whenever `restore_session` was on. It surfaced only when the Startup & Recovery page was about to offer it as a switch (FEAT-0036). Before a page exposes a key, grep for where the key *acts*, not where it is parsed.
 
 ## Logging
+- **`error.log` repeats every warning and error its category's file already has.** Anything that reads all the logs together — the Logs page, a count of errors — sees each twice unless it drops the second copy. The Logs page tells a copy by its time, category and text (FEAT-0037).
 - **A log file's size and time in a folder listing stand still while the app has it open.** `perf.log` showed an hour-old time with fresh lines in it. Read the file, don't judge by `LastWriteTime` (FEAT-0022).
 - **Dropping a `tracing-appender` guard is not a flush you can rely on.** It waits about 1.1 s and returns silently; a self-test that read the log right after failed 4 runs in 20 under load. Wait for the line with a bounded loop.
 - **`tracing` remembers each log call's yes or no.** A layer's `enabled()` is asked once per call site and cached, so changing a level only in the layer's own state leaves calls that were off still off. Call `tracing::callsite::rebuild_interest_cache()` after a level change (`LogHandle::set_levels`).

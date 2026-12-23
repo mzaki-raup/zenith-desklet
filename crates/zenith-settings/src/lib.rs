@@ -8,7 +8,9 @@ mod appearance;
 mod color;
 mod desktop;
 mod fonts;
+mod form;
 mod link;
+mod logs;
 mod look;
 mod pages;
 mod place;
@@ -32,6 +34,8 @@ use link::{Shared, Status};
 use pages::Page;
 
 pub use fonts::{ListFonts, LocateFonts};
+use logs::LogsPage;
+pub use logs::{ExportLogs, Folder, OpenFolder};
 pub use look::settings_font;
 use startup::StartupPage;
 pub use startup::{ListCrashes, OpenCrash, Report};
@@ -105,6 +109,11 @@ pub struct Options {
     /// Startup & Recovery page.
     pub list_crashes: ListCrashes,
     pub open_crash: OpenCrash,
+    /// `logs/` in the data folder, the export and the folders to open,
+    /// for the Logs page.
+    pub logs_dir: PathBuf,
+    pub export_logs: ExportLogs,
+    pub open_folder: OpenFolder,
 }
 
 /// What a picture is being chosen for.
@@ -134,6 +143,9 @@ pub fn run(options: Options) -> Result<(), String> {
         preview_backdrop,
         list_crashes,
         open_crash,
+        logs_dir,
+        export_logs,
+        open_folder,
     } = options;
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(WINDOW_TITLE)
@@ -181,6 +193,7 @@ pub fn run(options: Options) -> Result<(), String> {
                 start_theme: theme,
                 desktop: DesktopPage::new(),
                 startup: StartupPage::new(list_crashes, open_crash),
+                logs: LogsPage::new(logs_dir, export_logs, open_folder),
                 subscribed: None,
                 gallery_for: None,
                 connection: 0,
@@ -201,6 +214,7 @@ struct SettingsApp {
     start_theme: AppTheme,
     desktop: DesktopPage,
     startup: StartupPage,
+    logs: LogsPage,
     /// The connection the Desktop page subscribed on, while it is.
     subscribed: Option<u64>,
     /// The connection the Widgets page asked for its gallery on, while it
@@ -423,10 +437,16 @@ impl eframe::App for SettingsApp {
                     refused.as_deref(),
                     &mut startup,
                 );
+            } else if self.page == Page::Logs {
+                self.logs
+                    .ui(ui, state.as_ref().filter(|_| connected), &mut startup);
             } else {
                 ui.label(self.page.note());
             }
         });
+        if self.page != Page::Logs {
+            self.logs.closed();
+        }
         for message in startup {
             // A new try at Start with Windows: the last refusal is stale.
             if matches!(

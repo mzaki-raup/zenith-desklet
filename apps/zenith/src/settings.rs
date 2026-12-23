@@ -2,7 +2,7 @@
 //! data folder: a second one brings the first to the front and exits.
 
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -12,7 +12,7 @@ use zenith_core::ipc;
 use zenith_platform_win::ipc::{Pipe, session_id};
 use zenith_platform_win::widget::PxRect;
 use zenith_platform_win::{fonts, instance, wallpaper};
-use zenith_settings::{Link, Options, WINDOW_TITLE};
+use zenith_settings::{Folder, Link, Options, WINDOW_TITLE};
 
 pub fn run(data: &Path) -> ExitCode {
     let name = ipc::pipe_name(session_id(), data);
@@ -64,6 +64,24 @@ pub fn run(data: &Path) -> ExitCode {
             })
         },
         open_crash: Box::new(move |report| open_crash(&crash, report)),
+        logs_dir: data.join("logs"),
+        export_logs: {
+            let data = data.to_path_buf();
+            Arc::new(move || export_logs(&data))
+        },
+        open_folder: {
+            let data = data.to_path_buf();
+            Box::new(move |folder| {
+                let path = data.join(match folder {
+                    Folder::Logs => "logs",
+                    Folder::Exports => "exports",
+                });
+                zenith_platform_win::shell::open(&path).map_err(|e| {
+                    tracing::warn!(target: "error", "settings: a folder did not open: {e}");
+                    format!("The folder could not be opened: {e}.")
+                })
+            })
+        },
         version: crate::VERSION.to_string(),
         theme,
         font: zenith_settings::settings_font(&user_fonts.settings, &fonts::family_files),
@@ -131,6 +149,31 @@ pub fn run(data: &Path) -> ExitCode {
             crate::startup::refuse(&format!("the settings window could not open: {e}"))
         }
     }
+}
+
+/// Export Logs: the redacted zip in `exports/`, named for now.
+fn export_logs(data: &Path) -> Result<PathBuf, String> {
+    let app = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+        .ok_or("Zenith's own folder is unknown")?;
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    let now = zenith_log::LocalTime::new(
+        std::time::SystemTime::now(),
+        (crate::startup::offset_source())(),
+    );
+    let zip = zenith_log::export_logs(&zenith_log::ExportFrom {
+        data,
+        app: &app,
+        home: home.as_deref(),
+        stamp: &now.file_stamp(),
+    })
+    .map_err(|e| {
+        tracing::error!(target: "error", "settings: the logs were not exported: {e}");
+        e.to_string()
+    })?;
+    tracing::info!(target: "activity", "settings: logs exported to {}", zip.display());
+    Ok(zip)
 }
 
 /// Opens the report named `report` in the crash folder with the program

@@ -10,6 +10,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Changed: at most five widgets of one type; Add and Duplicate are greyed out in Settings at the limit, and Duplicate in a widget's menu says why it made nothing (CR-0002)
+- Docs: the README says what the Weather widget will show
+- Changed: every section of the settings pages is a titled card — Appearance, Startup & Recovery, the Logs filters and the selected widget's pane on the Desktop page (FEAT-0037)
+- Changed: in the Logs view only the level's word is coloured — error red, warning amber, info blue, debug and trace grey — and the line's text stays plain (FEAT-0037)
+- Docs: the README says what runs today, lists the milestones and shows four settings pages (`docs/screenshots/settings-*.png`)
+- Added: the Logs page in Settings — a live view of every log, with filters by category, lowest level, widget and text, Pause, a level per category applied at once and saved, Open Folder, and Export Logs: a zip of the logs and crash reports in `exports/` with public IP addresses, coordinates, URL query strings and your folders' names masked (FEAT-0037)
+- Added: the `zip` crate, deflate only, for Export Logs (ADR-032)
 - Added: the Startup & Recovery page in Settings — Start with Windows (the same switch as the tray's, with Windows' own "disabled" state and the reason when it can't be set), Start Delay, Restore Last Session, Show Cached Values at Start, Auto-Restart After a Crash, Restarts Before Giving Up, Hang Timeout, and the crash reports newest first with Open Report and Open Folder (FEAT-0036)
 - Fixed: `[startup] show_cached_values = false` now starts the widgets without their last values; it was read and never acted on (FEAT-0036)
 - Added: the Widgets page in Settings — a gallery of the widget types with a picture of each and Add, your widgets listed under their types with Rename, Duplicate, Remove and, for a closed one, Show, and the selected widget's settings beside them; Volume gets Beep When the Wheel Changes the Volume, saved per widget as `beep` in `layout.toml` (FEAT-0035)

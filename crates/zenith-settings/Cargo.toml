@@ -16,6 +16,7 @@ eframe = { version = "0.38.1", default-features = false, features = ["glow"] }
 tiny-skia = "0.12.0"
 tracing = "0.1.44"
 zenith-core = { path = "../zenith-core" }
+zenith-log = { path = "../zenith-log" }
 zenith-render = { path = "../zenith-render" }
 
 [lints]

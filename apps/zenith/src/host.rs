@@ -15,7 +15,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use zenith_core::bus::{Bus, WidgetId};
 use zenith_core::config::{
-    self, AppTheme, Appearance, Backdrop, BackdropArea, Background, OPACITY, Recovery, Rgb, Startup,
+    self, AppTheme, Appearance, Backdrop, BackdropArea, Background, LogLevel, Logging, OPACITY,
+    Recovery, Rgb, Startup,
 };
 use zenith_core::fonts::{FontId, InstanceFonts, Role, UserFonts};
 use zenith_core::ipc::{self, AppearanceChange, InstanceInfo, Message, Snapshot, State};
@@ -108,6 +109,8 @@ enum Save {
     Startup(Startup),
     /// `[recovery]`, as the page left it.
     Recovery(Recovery),
+    /// `[logging.categories]`: one category's level.
+    LogLevel(String, LogLevel),
 }
 
 /// The layout on its way to `layout.toml`. Only the newest matters, so
@@ -301,6 +304,9 @@ struct HostApp {
     /// supervisor when it does.
     startup: Startup,
     recovery: Recovery,
+    /// The running log, and `[logging]` as the Logs page changes it.
+    log: zenith_log::LogHandle,
+    logging: Logging,
     start_with_windows: StartWithWindows,
     /// `session/state.toml`.
     state_file: PathBuf,
@@ -899,6 +905,13 @@ impl HostApp {
         let (Some(original), Some(rect)) = (self.widgets.get(&key), widget::rect(key)) else {
             return;
         };
+        let type_id = original.placed.type_id.clone();
+        if !self.room_for(type_id.as_str()) {
+            return;
+        }
+        let Some(original) = self.widgets.get(&key) else {
+            return;
+        };
         let offset = (DUPLICATE_OFFSET * widget::dpi(key).unwrap_or(96) as f32 / 96.0) as i32;
         let instance = self.instances.add(&original.placed.type_id);
         let widget = instance.widget;
@@ -913,6 +926,28 @@ impl HostApp {
         if let Some(copy) = self.widgets.get_mut(&widget.0) {
             locate(widget.0, &mut copy.placed, &work_areas());
         }
+    }
+
+    /// True when another widget of `type_id` may be made. At the limit of
+    /// [`ipc::MAX_PER_TYPE`], hidden ones counted, it says so in a notice
+    /// and to the settings window, and makes nothing.
+    fn room_for(&mut self, type_id: &str) -> bool {
+        let have = self
+            .widgets
+            .values()
+            .filter(|shown| shown.placed.type_id.as_str() == type_id)
+            .count();
+        if have < ipc::MAX_PER_TYPE {
+            return true;
+        }
+        let reason = format!(
+            "There are already {} of this widget, the most there can be. Remove one to add another.",
+            ipc::MAX_PER_TYPE
+        );
+        tracing::info!(target: "activity", "no more {type_id} widgets: {have} is the limit");
+        self.notify(&reason);
+        self.settings.send(Message::Refused { reason });
+        false
     }
 
     /// Tells the user of each chosen font that had to be replaced since
@@ -1047,6 +1082,9 @@ impl HostApp {
                 Inbound::Message(Message::SetFonts(change)) => self.set_fonts(change),
                 Inbound::Message(Message::SetStartup(change)) => self.set_startup(change),
                 Inbound::Message(Message::SetRecovery(change)) => self.set_recovery(change),
+                Inbound::Message(Message::SetLogLevels { category, level }) => {
+                    self.set_log_level(category, level);
+                }
                 Inbound::Message(Message::ImportBackdrop { path }) => self.import_backdrop(path),
                 Inbound::Message(other) => tracing::warn!(
                     target: "error",
@@ -1233,6 +1271,9 @@ impl HostApp {
             });
             return;
         };
+        if !self.room_for(type_id.as_str()) {
+            return;
+        }
         let sizes: Vec<(f32, f32)> = self.widgets.values().map(|s| s.definition.size).collect();
         let at = next_position(&sizes, size, start_position(), system::system_dpi());
         let instance = self.instances.add(&type_id);
@@ -1519,6 +1560,7 @@ impl HostApp {
             start_disabled_by_windows: self.start_with_windows.on
                 && self.start_with_windows.disabled_by_windows,
             recovery: self.recovery,
+            log_levels: crate::startup::log_levels(&self.log),
             snap: self.snap,
             monitors,
             types,
@@ -1587,6 +1629,35 @@ impl HostApp {
             tracing::error!(
                 target: "error",
                 "[startup] was not saved: earlier changes are still being written"
+            );
+        }
+        self.send_settings_state();
+    }
+
+    /// A log category's level from the Logs page: written at it from now
+    /// on, through the call that applies `config.toml`'s at start, and
+    /// saved. The supervisor takes it when it next starts.
+    fn set_log_level(&mut self, category: String, level: LogLevel) {
+        if zenith_log::Category::from_target(&category).is_none() {
+            self.settings.send(Message::Refused {
+                reason: format!("There is no log called \"{category}\"."),
+            });
+            return;
+        }
+        self.logging.categories.insert(category.clone(), level);
+        crate::startup::apply_log_levels(&self.log, &self.logging, false);
+        // After the change, so turning the activity log off still says so
+        // nowhere, and turning it on does.
+        tracing::info!(target: "activity", "settings: the {category} log is now written at {}", level.as_str());
+        if self
+            .saver
+            .send
+            .try_send(Save::LogLevel(category, level))
+            .is_err()
+        {
+            tracing::error!(
+                target: "error",
+                "the log level was not saved: earlier changes are still being written"
             );
         }
         self.send_settings_state();
@@ -1916,6 +1987,8 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         snap: loaded.snap,
         startup: loaded.startup,
         recovery: loaded.recovery,
+        log: log.clone(),
+        logging: loaded.logging.clone(),
         start_with_windows,
         state_file: state_file.clone(),
         volume: audio::Control::default(),
@@ -2227,6 +2300,18 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                             Ok(()) => tracing::info!(target: "config", "saved [startup]"),
                             Err(e) => {
                                 tracing::error!(target: "error", "[startup] was not saved: {e}");
+                            }
+                        }
+                    }
+                    Ok(Save::LogLevel(category, level)) => {
+                        match config::save_log_level(&files.config, &category, level) {
+                            Ok(()) => tracing::info!(
+                                target: "config",
+                                "saved [logging.categories] {category} = \"{}\"",
+                                level.as_str()
+                            ),
+                            Err(e) => {
+                                tracing::error!(target: "error", "the log level was not saved: {e}");
                             }
                         }
                     }

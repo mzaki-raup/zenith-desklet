@@ -8,7 +8,9 @@
 //! a slow disk never slows a widget down.
 
 mod crash;
+mod export;
 mod time;
+mod view;
 mod writer;
 
 use std::collections::VecDeque;
@@ -32,7 +34,9 @@ pub use crash::{
     CrashContext, KEEP_REPORTS, ReportInfo, SupervisorReport, install_panic_hook,
     keep_newest_reports, list_reports, redact, write_supervisor_report,
 };
+pub use export::{ExportFrom, export_logs, redact_line};
 pub use time::LocalTime;
+pub use view::{Follower, Line, START_LINES, parse_line};
 
 /// The local time's offset from UTC in minutes, asked for each line. The
 /// platform layer supplies it, so this crate makes no Windows calls.

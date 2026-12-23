@@ -9,16 +9,50 @@ news ticker, log scrollers, a world map with your location, your IP addresses,
 and a macOS-style app dock — and keeps all of its data in a
 `ZenithDeskletData/` folder next to the executable.
 
-**Status: M0 done, M1 under way.** The Cargo workspace exists, and milestone M0
-(platform spikes and a first clock widget) is complete. Seven widgets run
-(`ZenithDesklet.exe`): Clock, Calendar, Volume, Battery (on a PC that has one),
-System Monitor, Disk Space and Network; they close from the tray icon. Their places
-are saved in `layout.toml` and come back at the next start, and the tray menu has
-Start with Windows. A supervisor starts them and starts them again after a crash
-or a hang.
+**Status (2026-12-23): M0 and M1 are built, and M2 — the settings app — is
+under way** on the branch `feat/m2-settings-app`. Nothing is released yet.
+
+| Milestone | What it brings | State |
+|---|---|---|
+| M0 | Platform spikes and a first clock widget | Done |
+| M1 | The engine, seven system widgets, session restore, Start with Windows, the supervisor | Built; its last checks are listed in [docs/CHECKLIST.md](docs/CHECKLIST.md) |
+| **M2** | **The settings app** | **In progress** |
+| M3 | Skin format, scripting, import and export, the dock | Planned |
+| M4 | Network and location widgets, the updater | Planned |
+| M5 | Polish to v1.0 | Planned |
+
+What runs today (`ZenithDesklet.exe`):
+
+- **Seven widgets** — Clock (digital, analog or a ring of seconds), Calendar,
+  Volume, Battery (on a PC that has one), System Monitor, Disk Space and
+  Network. Their places are saved in `layout.toml` and come back at the next
+  start.
+- **A supervisor** that starts them, and starts them again after a crash or a
+  hang.
+- **A tray icon** with Settings, Start with Windows and Exit.
+- **The settings app**, with these pages built so far:
+  - **Desktop** — a live preview of your monitors; drag a widget to move it,
+    its edges to resize it, and change its background, colours and fonts in
+    the pane beside it.
+  - **Widgets** — a gallery to add from, and your widgets listed to rename,
+    duplicate or remove; up to five of each.
+  - **Appearance** — the accent (your own or Windows'), a secondary colour,
+    text colours, the background and opacity of every widget, your own
+    backdrop picture, the app theme and a font for each role.
+  - **Startup & Recovery** — Start with Windows, the session, restarts after
+    a crash, and the crash reports.
+  - **Logs** — every log live, filtered by category, level, widget and text;
+    a level per category; and Export Logs, a zip with addresses, coordinates
+    and your folders' names masked.
 
 ![The built-in widgets, drawn with fixed values](docs/screenshots/widgets.png)
- What is planned, and how far it has got, is in
+
+| | |
+|---|---|
+| ![The Widgets page: a gallery of cards and your widgets listed](docs/screenshots/settings-widgets.png) | ![The Appearance page: the accent wheel, secondary and text colours](docs/screenshots/settings-appearance.png) |
+| ![The Logs page: filters and the live view](docs/screenshots/settings-logs.png) | ![The Startup & Recovery page](docs/screenshots/settings-startup.png) |
+
+What is planned, and how far it has got, is in
 [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/CHECKLIST.md](docs/CHECKLIST.md).
 
 ## What it will do
@@ -27,9 +61,13 @@ or a hang.
   them stays under about 40 MB of memory and half a percent of CPU (a widget
   you set to animate all the time, such as a scrolling Code Scroller, costs a
   little more while it moves).
-- **Any widget, as many times as you like**, each copy with its own settings:
-  several log scrollers watching different logs, weather for several cities,
-  a dock per monitor.
+- **Any widget, up to five times**, each copy with its own settings: several
+  log scrollers watching different logs, weather for several cities, a dock
+  per monitor.
+- **Weather, now and ahead:** the current conditions and temperature with a
+  five-day forecast strip, from Open-Meteo with no account or key. Pick a
+  city by name, or let Windows or your IP address place you if you switch
+  that on; the last forecast is kept for when you are offline.
 - **Modern Windows looks:** solid, transparent, acrylic, Mica or image
   backgrounds, one accent colour (or the Windows accent) for every line,
   graph, meter and outline, and an original neon/HUD built-in skin.

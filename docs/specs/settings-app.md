@@ -391,6 +391,55 @@ default on the Appearance page and per instance:
   `<home>`. Nothing is uploaded.
 - **Open folder** opens `logs/`.
 
+As built (FEAT-0037):
+
+- `zenith-log` has the reading side: `parse_line` (time, level, category,
+  the rest; a line that isn't one — the second line of a message with a
+  line break — takes the time and level of the line before it),
+  `Follower` (every category's file, the last 256 KiB of each at the start
+  and the newest 500 lines of them all in time order, then each look's new
+  whole lines; a half-written line waits for its end) and the export.
+  `zenith-settings` depends on `zenith-log` for them.
+- A rollover is followed through the handle still open on the renamed file:
+  it is read to its end, and when `<category>.log` is shorter than what was
+  read — or longer with nothing new on the handle — the new file is opened
+  from its start. Files are opened with Rust's `File::open`, which on
+  Windows shares reading, writing and deleting, so the writer can rename a
+  file being read.
+- `error.log` repeats every warning and error its category's file has. The
+  view shows each once: a warning or error whose time, category and text
+  were just seen is its second copy.
+- The `log-tail` thread starts when the page opens and ends when another
+  page is shown; the lines go with it, and opening the page again starts
+  from the newest. While paused the thread keeps reading and holds up to
+  10,000 lines for Resume.
+- The filters are checkboxes per category, **Lowest Level**, **Widget** and
+  **Text**; the last two are looked for anywhere in the line and its
+  category, whatever the case, and both must be there. Which lines show is
+  worked out when the lines or the filter change, not at every frame, and
+  only the rows in view are drawn.
+- **Log Levels** (folded until opened): `State`'s `log_categories` and
+  `log_levels` list every category built and its level now;
+  `SetLogLevels` (`category`, `level`) is refused for a name that is no
+  log. The host puts it in `[logging.categories]`, applies `[logging]`
+  through `apply_log_levels` and saves it with `config::save_log_level`.
+- In a line only the level's word is coloured (owner, 2026-12-23, as
+  HyperStack's log views do): error in `crit`, warning in `warn`, info in a
+  blue — one for the dark theme and one for the light, not the accent,
+  which can be any colour — and debug and trace in the dim text colour.
+  `look::level_color` is the one place that says so.
+- A section of any page is a card, `form::card`: a frame with its title, a
+  rule and its controls, at most 920 px wide (owner, 2026-12-23).
+- **Export Logs** runs on a `log-export` thread: `zenith_log::export_logs`
+  writes `exports/logs-<stamp>.zip.part` (the `zip` crate, deflate, ADR-032)
+  and renames it when whole; a second export in the same second is
+  `…-2.zip`. Every line goes through `redact_line` — a public IPv4 or IPv6
+  address becomes `<ip>` (private, loopback and link-local ones stay),
+  `lat=`/`lon=` values and `latitude, longitude` pairs with two decimals or
+  more are rounded to one, and a URL's `?query` becomes `?<redacted>` — and
+  then the three folders become `<data>`, `<app>` and `<home>`. The page
+  says where it went and opens `exports/`; it does not select the file.
+
 ## 5. Data
 
 | Key | File | Default | Notes |
@@ -483,6 +532,18 @@ later milestones are listed with a note; image, acrylic and Mica backgrounds
 are built in M2; the M2 exit criteria in ROADMAP.md.
 
 ## What is implemented (2026-12-21)
+
+- CR-0002: at most `ipc::MAX_PER_TYPE` (5) widgets of one type, hidden
+  ones counted. The gallery's **Add** and every **Duplicate** are disabled
+  at the limit, with a hint saying why; the host checks again
+  (`room_for`), and answers a request past the limit — the widget menu's
+  Duplicate, or a window with an old state — with a tray notice and
+  `Refused`, making nothing.
+
+- FEAT-0037: §4.8 — the `log-tail` and `log-export` threads, the filters,
+  `SetLogLevels`, `State`'s log levels and Export Logs. Found on the way:
+  `[logging] redact` masks nothing in the log files themselves (BUG-0002);
+  the export redacts whatever it is set to.
 
 - FEAT-0036: §4.7 — `SetStartup`, `SetRecovery`, `State`'s `startup`
   (with `disabled_by_windows`) and `recovery`, `Refused` shown on the page,

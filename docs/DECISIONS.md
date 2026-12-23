@@ -1126,3 +1126,41 @@ link; [specs/settings-app.md](specs/settings-app.md) §4.1 is the spec.
   its one instance; the same explicit DACL would close that. Not changed
   here: it is M1's code and a follow-up of its own.
 - `--self-test` round-trips every message over a real pipe without a window.
+
+## ADR-032 · The `zip` crate writes Export Logs' zip, deflate only
+
+**Status:** Accepted 2026-12-23 · **Milestone:** M2 · **Date:** 2026-12-23
+
+**Context.** Export Logs (FEAT-0037,
+[specs/settings-app.md](specs/settings-app.md) §4.8) writes a zip of
+`logs/` and `crash/` for the user to attach to a bug report. DESIGN §2
+already names `zip` as the packaging crate for `.zdpack` (M3); this is the
+first thing that needs it.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **The `zip` crate, `default-features = false`, `deflate-flate2-zlib-rs`** | The crate DESIGN §2 names, so M3's import and export use what is already vetted; `flate2` with `zlib-rs` is in the tree already (through `png`); MIT | Six new packages in `Cargo.lock`, most of them optional parts this build never compiles |
+| Our own writer over `flate2` and `crc32fast` | No new package; a write-only zip is about a hundred lines | A second zip implementation once M3 brings the crate in for reading; our own bugs in a file format other programs must open |
+| Stored (uncompressed) entries, our own writer | Trivial | Logs are text: 60 MB where 4 MB would do |
+
+**Decision.**
+
+- `zip = { version = "9.10.1", default-features = false, features =
+  ["deflate-flate2-zlib-rs"] }`, in `zenith-log` only, which owns the logs
+  and their redaction. No encryption, no other compression, no time crate:
+  entries carry the zip format's default date.
+- It is used to **write** here. Reading a zip someone else made — the
+  `.zdpack` import, with its size limits and zip-slip checks (DESIGN §6.5) —
+  is M3's, and gets its own review; the test here reads back only the zip
+  it has just written.
+- The zip is written as `logs-<stamp>.zip.part` beside its final name and
+  renamed when whole, so a failure leaves nothing behind.
+
+**Consequences.**
+
+- `cargo deny check` covers the new packages like any other; the gate ran
+  it when this landed.
+- `zenith-settings` now depends on `zenith-log` (a path dependency) for the
+  line parser and the follower. `zenith-log` stays free of Windows code.

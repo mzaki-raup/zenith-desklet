@@ -16,6 +16,7 @@ use zenith_core::snap::Rect;
 
 use crate::appearance::drawn_accent;
 use crate::fonts::FontPicker;
+use crate::form::card;
 use crate::place::{self, Edges};
 
 /// How near an edge, in screen points, a press takes that edge.
@@ -464,7 +465,14 @@ impl DesktopPage {
             {
                 asks.push(Ask::Edit);
             }
-            if ui.button("Duplicate").clicked() {
+            if ui
+                .add_enabled(
+                    !zenith_core::ipc::type_is_full(&state.instances, &instance.type_id),
+                    egui::Button::new("Duplicate"),
+                )
+                .on_disabled_hover_text(zenith_core::ipc::FULL_HINT)
+                .clicked()
+            {
                 change(asks, Change::Duplicate);
             }
             let remove = RichText::new("Remove").color(ui.visuals().error_fg_color);
@@ -480,8 +488,8 @@ impl DesktopPage {
                 .min_col_width(LABEL_WIDTH)
                 .min_row_height(height)
         };
-        section(ui, "Behaviour");
-        {
+        ui.add_space(8.0);
+        card(ui, "Behaviour", |ui| {
             grid("place").show(ui, |ui| {
                 ui.weak("Interaction");
                 ui.horizontal(|ui| {
@@ -562,7 +570,8 @@ impl DesktopPage {
             if let Some(note) = &instance.background_note {
                 ui.colored_label(ui.visuals().warn_fg_color, note);
             }
-            section(ui, "Colours");
+        });
+        card(ui, "Colours", |ui| {
             grid("look").show(ui, |ui| {
                 ui.weak("Background");
                 {
@@ -696,29 +705,30 @@ impl DesktopPage {
                 });
                 ui.end_row();
             });
-        }
+        });
         // Its own font for each role a widget draws in; Default follows
         // the Appearance page's.
-        section(ui, "Fonts");
-        grid("fonts").show(ui, |ui| {
-            for (role, title) in [
-                (Role::WidgetText, "Text"),
-                (Role::WidgetDisplay, "Display"),
-                (Role::WidgetMono, "Mono"),
-            ] {
-                ui.weak(title);
-                let current = instance.fonts.for_role(role).cloned().unwrap_or_default();
-                if let Some(font) = picker.button(
-                    ui,
-                    (role.as_str(), &instance.id),
-                    &current,
-                    "the app's font",
-                    CONTROL_WIDTH,
-                ) {
-                    change(asks, Change::Font(role, font));
+        card(ui, "Fonts", |ui| {
+            grid("fonts").show(ui, |ui| {
+                for (role, title) in [
+                    (Role::WidgetText, "Text"),
+                    (Role::WidgetDisplay, "Display"),
+                    (Role::WidgetMono, "Mono"),
+                ] {
+                    ui.weak(title);
+                    let current = instance.fonts.for_role(role).cloned().unwrap_or_default();
+                    if let Some(font) = picker.button(
+                        ui,
+                        (role.as_str(), &instance.id),
+                        &current,
+                        "the app's font",
+                        CONTROL_WIDTH,
+                    ) {
+                        change(asks, Change::Font(role, font));
+                    }
+                    ui.end_row();
                 }
-                ui.end_row();
-            }
+            });
         });
     }
 
@@ -801,13 +811,6 @@ fn drawn_text(state: &State, instance: &InstanceInfo) -> (Rgb, Rgb) {
         text.unwrap_or(config::NOVA_TEXT),
         label.unwrap_or(config::NOVA_LABEL),
     )
-}
-
-/// A section's title in the selected widget's pane.
-fn section(ui: &mut egui::Ui, title: &str) {
-    ui.add_space(10.0);
-    ui.label(RichText::new(title).strong());
-    ui.separator();
 }
 
 fn z_order_title(z: ZOrder) -> &'static str {
