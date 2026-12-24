@@ -412,6 +412,7 @@ mod tests {
             background: Background::Solid,
             background_image: None,
             background_note: None,
+            background_opacity: 55,
             opacity: 100,
             fonts: InstanceFonts::default(),
             choice: None,

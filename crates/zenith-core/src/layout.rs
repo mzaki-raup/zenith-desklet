@@ -84,6 +84,9 @@ pub struct Placed {
     /// The picture of an `image` background: an absolute path the user
     /// chose, outside the data folder by nature (security.md).
     pub background_image: Option<String>,
+    /// How much of a `solid` panel shows, in percent (0 to 100), under
+    /// text that stays whole; else the theme's `bg` token decides.
+    pub background_opacity: Option<u8>,
     /// Its own opacity in percent, else `[appearance] opacity`.
     pub opacity: Option<u8>,
     /// Its own font for each role a widget draws in (DESIGN §13.2).
@@ -114,6 +117,7 @@ impl Placed {
             outline: None,
             background: None,
             background_image: None,
+            background_opacity: None,
             opacity: None,
             fonts: InstanceFonts::default(),
             settings: Settings::new(),
@@ -129,7 +133,7 @@ pub struct Loaded {
     pub warnings: Vec<String>,
 }
 
-const KEYS: [&str; 24] = [
+const KEYS: [&str; 25] = [
     "id",
     "type",
     "name",
@@ -150,6 +154,7 @@ const KEYS: [&str; 24] = [
     "settings",
     "background",
     "background_image",
+    "background_opacity",
     "opacity",
     "font_text",
     "font_display",
@@ -398,6 +403,19 @@ fn read_instance(
             None => warn(
                 item,
                 "background_image is not a file's path; ignored".into(),
+            ),
+        }
+    }
+    if let Some(item) = table.get("background_opacity") {
+        match item
+            .as_integer()
+            .and_then(|n| u8::try_from(n).ok())
+            .filter(|n| *n <= 100)
+        {
+            Some(n) => placed.background_opacity = Some(n),
+            None => warn(
+                item,
+                "background_opacity is not a percentage from 0 to 100; using the theme's".into(),
             ),
         }
     }
@@ -657,6 +675,11 @@ fn write_instance(table: &mut Table, placed: &Placed) {
     );
     put(
         table,
+        "background_opacity",
+        placed.background_opacity.map(|n| Value::from(i64::from(n))),
+    );
+    put(
+        table,
         "opacity",
         placed.opacity.map(|n| Value::from(i64::from(n))),
     );
@@ -845,6 +868,7 @@ font_text = "system:Georgia"
 font_mono = "bundled:fira-code-nf"
 background = "image"
 background_image = 'D:\Pictures\nebula.png'
+background_opacity = 85
 opacity  = 70
 "##;
 
@@ -902,6 +926,7 @@ opacity  = 70
                     }),
                     background: Some(Background::Image),
                     background_image: Some(r"D:\Pictures\nebula.png".into()),
+                    background_opacity: Some(85),
                     opacity: Some(70),
                     fonts: InstanceFonts {
                         text: FontId::System("Georgia".into()),
@@ -1019,6 +1044,32 @@ opacity  = 70
                 "layout.toml, line 13: a second clock#1; left out",
                 "layout.toml, line 16: an instance whose id is wrong (\"clock\" is not a widget id: expected a name, \"#\" and a number from 1, like clock#1); left out",
                 "layout.toml, line 19: an instance (clock#3) without a type like \"zenith-nova/clock\"; left out",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_background_opacity_past_100_is_left_to_the_theme_with_a_warning() {
+        let loaded = load_text(
+            "fill",
+            "[[instance]]\nid = \"clock#1\"\ntype = \"zenith-nova/clock\"\nbackground_opacity = 0\n[[instance]]\nid = \"clock#2\"\ntype = \"zenith-nova/clock\"\nbackground_opacity = 101\n",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            loaded.instances,
+            [
+                Placed {
+                    background_opacity: Some(0),
+                    ..placed("clock#1", "zenith-nova/clock")
+                },
+                placed("clock#2", "zenith-nova/clock"),
+            ]
+        );
+        assert_eq!(
+            loaded.warnings,
+            [
+                "layout.toml, line 8: clock#2: background_opacity is not a percentage from 0 to 100; using the theme's",
             ]
         );
     }

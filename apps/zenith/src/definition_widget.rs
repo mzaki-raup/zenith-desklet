@@ -86,6 +86,9 @@ pub struct DefinitionWidget {
     identify: Option<Duration>,
     /// What its panel is made of; the host changes it.
     background: Rc<Cell<Background>>,
+    /// How much of a solid panel shows, in percent, if it has its own;
+    /// the host changes it.
+    panel_opacity: Rc<Cell<Option<u8>>>,
     /// Where the `backdrop` thread publishes its panel picture.
     backdrop: Key,
     /// `[appearance]` as the Appearance page sets it now; `appearance` is
@@ -138,6 +141,7 @@ impl DefinitionWidget {
             size: None,
             identify: None,
             background: Rc::new(Cell::new(appearance.background)),
+            panel_opacity: Rc::new(Cell::new(None)),
             backdrop: Key::from(""),
             global: Rc::new(Cell::new(appearance)),
             bus,
@@ -224,6 +228,13 @@ impl DefinitionWidget {
             }
             None => theme,
         }
+    }
+
+    /// Draws a solid panel as much as `opacity` says, the text over it
+    /// whole.
+    pub fn with_panel_opacity(mut self, opacity: Rc<Cell<Option<u8>>>) -> Self {
+        self.panel_opacity = opacity;
+        self
     }
 
     /// Follows `app` for `[fonts]` and `own` for this instance's fonts:
@@ -486,7 +497,7 @@ impl WidgetContent for DefinitionWidget {
             Some(Value::Image(picture)) => Some(picture),
             _ => None,
         };
-        let mut panel = self.theme.color(Token::Bg);
+        let mut panel = solid_panel(self.theme.color(Token::Bg), mode, self.panel_opacity.get());
         let mut radius = self.definition.radius;
         match (mode, &made) {
             (Background::Transparent, _) => {
@@ -695,8 +706,22 @@ impl WidgetContent for DefinitionWidget {
     }
 }
 
+/// The colour a panel is filled with: `bg`, and for a solid one with its
+/// own opacity that much of it in place of the token's strength. The other
+/// modes are pictures, or nothing, and keep `bg` as it is.
+fn solid_panel(bg: tiny_skia::Color, mode: Background, own: Option<u8>) -> tiny_skia::Color {
+    let mut panel = bg;
+    if mode == Background::Solid
+        && let Some(percent) = own
+    {
+        panel.set_alpha(f32::from(percent.min(100)) / 100.0);
+    }
+    panel
+}
+
 #[cfg(test)]
 mod tests {
+    use zenith_core::config::Background;
     use zenith_core::fonts::{EmojiStyle, FontId, Role};
     use zenith_render::Fonts;
 
@@ -705,6 +730,36 @@ mod tests {
         let mut out = vec![9; 3];
         super::dim(&[255, 100, 0, 255, 1, 2, 3, 4], &mut out);
         assert_eq!(out, [153, 60, 0, 153, 1, 1, 2, 2]);
+    }
+
+    /// FEAT-0044: a solid panel at 100 % hides what is behind it, whatever
+    /// the theme's own strength is.
+    #[test]
+    fn a_solid_panel_shows_as_much_as_its_own_opacity_says() {
+        let bg = tiny_skia::Color::from_rgba8(0x0A, 0x0E, 0x1A, 140);
+        let alpha = |mode, own| super::solid_panel(bg, mode, own).alpha();
+        assert_eq!(alpha(Background::Solid, Some(100)), 1.0);
+        assert_eq!(alpha(Background::Solid, Some(0)), 0.0);
+        assert_eq!(alpha(Background::Solid, Some(50)), 0.5);
+        // Past 100 is 100.
+        assert_eq!(alpha(Background::Solid, Some(250)), 1.0);
+        // Without its own, the theme's strength, as before.
+        assert_eq!(alpha(Background::Solid, None), bg.alpha());
+        // The other modes don't follow it.
+        for mode in [
+            Background::Transparent,
+            Background::Image,
+            Background::Acrylic,
+            Background::Mica,
+        ] {
+            assert_eq!(alpha(mode, Some(100)), bg.alpha());
+        }
+        // Only the alpha moves: the colour is the token's.
+        let full = super::solid_panel(bg, Background::Solid, Some(100));
+        assert_eq!(
+            (full.red(), full.green(), full.blue()),
+            (bg.red(), bg.green(), bg.blue())
+        );
     }
 
     #[test]

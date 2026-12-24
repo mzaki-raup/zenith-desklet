@@ -203,7 +203,7 @@ piece, and a page uses them instead of laying a row out by hand
   scrolling when the window is short: the name and size, then Identify,
   Edit Widget…, Duplicate and Remove, then a label and a control a row in
   sections — **Behaviour** (Lock, Click-Through, Layer, Opacity),
-  **Colours** (Background, and Picture for an image; Accent, Secondary,
+  **Colours** (Background, with Fill Opacity for a solid one and Picture for an image; Accent, Secondary,
   Main Text, Label Text), **Outline** (Own Outline with a colour swatch,
   then Thickness, 0 to 8 px in half steps, and Opacity, 0 to 100 %, while it
   is on; an own outline starts as one pixel of the accent the widget is
@@ -231,7 +231,7 @@ default on the Appearance page and per instance:
 
 | Mode | Drawn as |
 |---|---|
-| `solid` | Today's panel, the `panel` token (default) |
+| `solid` | The panel in the `bg` token's colour (default). How much of it shows is the widget's **Fill Opacity**, 0 to 100 %; without one it is the token's own strength (55 % in the dark theme, 100 % in the light) |
 | `transparent` | No panel; the elements on clear pixels |
 | `image` | A picture the user chooses, `cover` fit, under the elements; checked by magic bytes, size- and pixel-limited and decoded on a worker thread (security.md) |
 | `acrylic` | A crop of the wallpaper behind the widget, blurred, tinted with the `bg` token (the panel colour) and given a fine noise (ADR-021) |
@@ -263,6 +263,15 @@ default on the Appearance page and per instance:
   translucent panel").
 - **Opacity** (10–100 %, default 100 %) multiplies the whole widget at
   present, so it costs no redraw.
+- **Fill Opacity** (0–100 %) is a `solid` panel's own: it sets how much of
+  the panel's colour shows and leaves the text, the meters and the frame
+  line whole, so a panel can be fully opaque or barely there under text
+  that stays sharp (owner, 2026-12-24: "Solid for background only and have
+  their own opacity that not effect foreground text"). It is
+  `background_opacity` in `layout.toml`, per instance only; the row is
+  under Background while that is Solid, and shows the theme's strength
+  until the widget has its own. It is drawn in the static layer, so a
+  change draws the widget once. The other modes are pictures and ignore it.
 
 ### 4.4 Appearance page
 

@@ -129,6 +129,8 @@ pub enum Change {
     Background(Background),
     /// The picture of its `image` background: a path the user chose.
     BackgroundImage(String),
+    /// How much of its `solid` panel shows, in percent (0 to 100).
+    BackgroundOpacity(u8),
     /// Percent, within [`OPACITY`].
     Opacity(u8),
     Duplicate,
@@ -322,6 +324,9 @@ pub struct InstanceInfo {
     /// Why its background is not what was chosen (a wallpaper or picture
     /// that could not be read), for Settings to show beside it.
     pub background_note: Option<String>,
+    /// How much of its `solid` panel shows in percent, its own or the
+    /// theme's.
+    pub background_opacity: u8,
     /// Its opacity in percent, its own or the default.
     pub opacity: u8,
     /// Its own fonts, `default` where it follows the app's.
@@ -535,6 +540,9 @@ fn encode(message: &Message) -> String {
                 Change::Background(b) => ("background", Some(Value::from(b.as_str()))),
                 Change::BackgroundImage(path) => {
                     ("background-image", Some(Value::from(path.as_str())))
+                }
+                Change::BackgroundOpacity(n) => {
+                    ("background-opacity", Some(Value::from(i64::from(*n))))
                 }
                 Change::Opacity(n) => ("opacity", Some(Value::from(i64::from(*n)))),
                 Change::Duplicate => ("duplicate", None),
@@ -751,6 +759,7 @@ fn encode(message: &Message) -> String {
                 if let Some(note) = &instance.background_note {
                     table["background_note"] = value(note.as_str());
                 }
+                table["background_opacity"] = value(i64::from(instance.background_opacity));
                 table["opacity"] = value(i64::from(instance.opacity));
                 for (role, key) in InstanceFonts::ROLES {
                     if let Some(id) = instance.fonts.for_role(role)
@@ -931,6 +940,14 @@ fn snap_of(root: &Table) -> Result<SnapSettings, IpcError> {
         widget_gap: size("widget_gap")?,
         threshold: size("threshold")?,
     })
+}
+
+/// A percentage from 0 to 100, if `item` is one.
+fn percent(item: Option<&Item>) -> Option<u8> {
+    item?
+        .as_integer()
+        .and_then(|n| u8::try_from(n).ok())
+        .filter(|n| *n <= 100)
 }
 
 /// An opacity in percent, if `item` is one.
@@ -1159,6 +1176,9 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                         .ok_or_else(|| missing("to"))?
                         .to_string(),
                 ),
+                "background-opacity" => {
+                    Change::BackgroundOpacity(percent(to).ok_or_else(|| missing("to"))?)
+                }
                 "opacity" => Change::Opacity(opacity(to).ok_or_else(|| missing("to"))?),
                 "duplicate" => Change::Duplicate,
                 "remove" => Change::Remove,
@@ -1312,6 +1332,8 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                         .ok_or_else(|| missing("background"))?,
                     background_image: text_of(table, "background_image"),
                     background_note: text_of(table, "background_note"),
+                    background_opacity: percent(table.get("background_opacity"))
+                        .ok_or_else(|| missing("background_opacity"))?,
                     opacity: opacity(table.get("opacity")).ok_or_else(|| missing("opacity"))?,
                     fonts: {
                         let mut fonts = InstanceFonts::default();
@@ -1624,6 +1646,10 @@ pub fn samples() -> Vec<Message> {
         },
         Message::Change {
             id: "clock#1".into(),
+            change: Change::BackgroundOpacity(0),
+        },
+        Message::Change {
+            id: "clock#1".into(),
             change: Change::Opacity(55),
         },
         Message::SetAppearance(AppearanceChange::AccentMode(AccentMode::Windows)),
@@ -1795,6 +1821,7 @@ pub fn samples() -> Vec<Message> {
                     background: Background::Image,
                     background_image: Some(r"C:\Users\me\Pictures\a.png".into()),
                     background_note: Some("The picture could not be read".into()),
+                    background_opacity: 85,
                     opacity: 40,
                     fonts: InstanceFonts {
                         text: FontId::System("Georgia".into()),
@@ -1826,6 +1853,7 @@ pub fn samples() -> Vec<Message> {
                     background: Background::Solid,
                     background_image: None,
                     background_note: None,
+                    background_opacity: 85,
                     opacity: 100,
                     fonts: InstanceFonts::default(),
                     choice: None,
@@ -1971,6 +1999,8 @@ mod tests {
             "kind = \"change\"\nid = \"a\"\nchange = \"lock\"",
             "kind = \"change\"\nid = \"a\"\nchange = \"launch\"",
             "kind = \"change\"\nid = \"a\"\nchange = \"opacity\"\nto = 5",
+            "kind = \"change\"\nid = \"a\"\nchange = \"background-opacity\"\nto = 101",
+            "kind = \"change\"\nid = \"a\"\nchange = \"background-opacity\"",
             "kind = \"change\"\nid = \"a\"\nchange = \"background\"\nto = \"glass\"",
             "kind = \"change\"\nid = \"a\"\nchange = \"background-image\"\nto = \"\"",
             // A bad hex from the Appearance page is refused, not applied.

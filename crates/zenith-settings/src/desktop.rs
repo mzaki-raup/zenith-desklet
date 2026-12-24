@@ -597,6 +597,17 @@ impl DesktopPage {
                     }
                 }
                 ui.end_row();
+                if instance.background == Background::Solid {
+                    form::label(ui, "Fill Opacity");
+                    let mut percent = instance.background_opacity;
+                    let slider =
+                        form::slider(ui, egui::Slider::new(&mut percent, 0..=100).suffix(" %"))
+                            .on_hover_text("How much of the panel shows. The text stays whole.");
+                    if slider.changed() && percent != instance.background_opacity {
+                        change(asks, Change::BackgroundOpacity(percent));
+                    }
+                    ui.end_row();
+                }
                 if instance.background == Background::Image {
                     form::label(ui, "Picture");
                     form::centred_row(ui, |ui| {

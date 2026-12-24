@@ -89,6 +89,9 @@ struct Shown {
     visible: bool,
     /// What its panel is made of now; its content reads it.
     background: Rc<Cell<Background>>,
+    /// How much of its solid panel shows, if it has its own; its content
+    /// reads it.
+    panel_opacity: Rc<Cell<Option<u8>>>,
     /// Its own fonts as they are now; its content reads them.
     fonts: Shared<InstanceFonts>,
 }
@@ -634,6 +637,7 @@ impl HostApp {
             at.1
         );
         let key = widget.0;
+        let panel_opacity = Rc::new(Cell::new(placed.background_opacity));
         let background = Rc::new(Cell::new(
             placed.background.unwrap_or(self.appearance.background),
         ));
@@ -655,6 +659,7 @@ impl HostApp {
             )
             .named(placed.id.to_string())
             .with_background(Rc::clone(&background), backdrop_key.clone())
+            .with_panel_opacity(Rc::clone(&panel_opacity))
             .with_secondary(resolved.secondary)
             .with_text(resolved.text, resolved.label_colour)
             .with_outline(resolved.outline)
@@ -736,6 +741,7 @@ impl HostApp {
                 visible: placed.visible,
                 placed,
                 background,
+                panel_opacity,
                 fonts: own_fonts,
             },
         );
@@ -1294,6 +1300,15 @@ impl HostApp {
                 self.request_backdrop(key);
                 self.save_layout();
             }
+            ipc::Change::BackgroundOpacity(percent) => {
+                let percent = percent.min(100);
+                if let Some(shown) = self.widgets.get_mut(&key) {
+                    shown.placed.background_opacity = Some(percent);
+                    shown.panel_opacity.set(Some(percent));
+                }
+                widget::change(key, Change::Redraw);
+                self.save_layout();
+            }
             ipc::Change::Opacity(opacity) => {
                 let opacity = opacity.clamp(*OPACITY.start(), *OPACITY.end());
                 if let Some(shown) = self.widgets.get_mut(&key) {
@@ -1545,6 +1560,10 @@ impl HostApp {
                     Some(Value::Unavailable(note)) if !note.is_empty() => Some(note.to_string()),
                     _ => None,
                 },
+                background_opacity: shown.placed.background_opacity.unwrap_or_else(|| {
+                    let theme = definition_widget::global_theme(&self.appearance);
+                    (theme.color(Token::Bg).alpha() * 100.0).round() as u8
+                }),
                 opacity: shown.placed.opacity.unwrap_or(self.appearance.opacity),
                 fonts: shown.placed.fonts.clone(),
                 choice: shown.definition.looks.map(|looks| ipc::ChoiceInfo {

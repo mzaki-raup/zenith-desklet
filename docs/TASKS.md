@@ -125,7 +125,7 @@ Refs: FEAT-0005
 
 ```
 Version : v0.0.3
-Features : FEAT-0043
+Features : FEAT-0044
 Bugs : BUG-0002
 Change Request : CR-0004
 ```
@@ -707,9 +707,9 @@ Branch for every item: `feat/m2-settings-app`.
 - **Depends on:** FEAT-0030
 - [x] Monitors drawn to scale as Windows arranges them, each with its number and scale
 - [x] Snapshots: sent only while subscribed, at most 10 a second per widget, newest only; none while the page is closed or the window minimised
-- [ ] Drag moves the real widget (across monitors too); the end is saved as monitor + percentage
-- [ ] Resize by edge and corner, width and height apart; each built-in definition has a minimum size and reflows (zenith-render); the host honours `size`
-- [ ] The selected widget's row: size, Lock, Click-Through, Z-Order, Background, Opacity, Accent, Identify (three accent flashes), Edit widget…, Duplicate, Remove (asks)
+- [x] Drag moves the real widget (across monitors too); the end is saved as monitor + percentage
+- [x] Resize by edge and corner, width and height apart; each built-in definition has a minimum size and reflows (zenith-render); the host honours `size`
+- [x] The selected widget's row: size, Lock, Click-Through, Z-Order, Background, Opacity, Accent, Identify (three accent flashes), Edit widget…, Duplicate, Remove (asks)
 - [x] Test: snapshot coalescing; percent placement round trip across monitors; each built-in widget laid out at its minimum, its default and twice its default without overlap
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — drag and resize each built-in widget in the preview and watch the desktop; `layout.toml` written within 1 s; Identify; ui.md item 7 for every built-in widget; 150 % and 200 %, a second monitor if there is one; idle CPU with the page closed
@@ -720,6 +720,7 @@ Branch for every item: `feat/m2-settings-app`.
   - Seen in the running app (release, `tmp-data`, one monitor at 100 %): the monitor labelled "1 · 100%" with all seven widgets drawn from their snapshots, the clock ticking in the preview; minimised, the window used 0 ms of CPU in 30 s and the clock was current again on restore; memory steady at 172 MB over a minute. Host CPU per 30 s: 219 ms with Settings closed, 312 ms minimised, 391 ms with the page open.
   - Not checked yet, so Drag, Resize, the row and the App box stay open: every one needs a real drag or click, which I don't make; nor 150 %/200 % (changing the scale needs the owner's go-ahead), nor a second monitor (there is none). `layout.toml` written within 1 s of a drop: not seen.
   - Owner, 2026-12-21: a drag in the preview didn't snap. A move there now snaps with `[snap]` from `State` through the same `zenith_core::snap` (`place::snapped`), Alt for freeform; test `a_move_snaps_beside_another_widget_and_freeform_leaves_it`; gate 348 tests passed. The owner dragged in the preview on 2026-12-21 and reported it snapping.
+  - App, release build on `tmp-data`, 2026-12-24, one monitor at 100 %: the owner worked the Desktop page and reported "Done"; the agent then read the app's files. `activity.log` has moves of every widget, `Locked`, `ClickThrough`, `ZOrder` (Topmost, Normal, OnDesktop), Opacity, Background (Mica, Acrylic, Transparent, Image, Solid), Accent set and cleared, Identify, Duplicate and Remove; `config.log` has a `layout.toml` save in the same second as each; `layout.toml` holds positions as monitor + percentage and new sizes for Volume, System Monitor, Disk Space and Network. What the widgets looked like while this happened (the three flashes, the reflow, the preview against the desktop) is on the owner's word. Drag, Resize and the row are ticked on that. Across monitors was not made (one monitor), nor 150 % and 200 %, so the App box stays open.
   - A size in `layout.toml` now wins over the definition's default; Disk Space's height follows its drives only while no size is saved larger than it needs.
 
 ### FEAT-0032 · Widget backgrounds: solid, transparent, image, acrylic and Mica
@@ -730,7 +731,7 @@ Branch for every item: `feat/m2-settings-app`.
 - [x] Image: magic-byte check, size and pixel limits, decoded on a worker thread, `cover` fit
 - [ ] Acrylic and Mica: the wallpaper crop behind the widget as Windows shows it (fill, fit, stretch, tile, centre, span; a solid colour), blurred and tinted from the `panel` token (acrylic with noise), in the cached static layer; rebuilt on move, resize, wallpaper change and DPI change, never per frame
 - [ ] A crop that fails: translucent solid, one `render` log line, the note in Settings
-- [ ] Opacity applied at present, no redraw
+- [x] Opacity applied at present, no redraw
 - [x] Test: crop geometry for each wallpaper style and two monitors; a value change doesn't rebuild the static layer; an oversized or mislabelled image is refused with a message
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — every built-in widget in every mode over a light and a dark picture wallpaper (the owner's go-ahead is needed before the wallpaper is changed), then over the solid one; drag an acrylic widget and see the crop follow; perf-smoke with every widget on acrylic
@@ -741,6 +742,7 @@ Branch for every item: `feat/m2-settings-app`.
   - Tests: 7 placement tests in `zenith-core::wallpaper` (every style, two monitors, span); a real crop of this desk's wallpaper; blur, Mica lighter than acrylic, fixed noise; cover fit; `a_picture_panel_is_drawn_once_and_again_only_for_a_new_picture`; the refusal of a mislabelled, damaged, oversized or too-many-pixel image was already tested in `zenith-platform-win::image` and is the same `decode` the backdrop thread calls. Gate 2026-12-20: fmt, clippy, 342 tests, deny, self-test.
   - App, 2026-12-20, release build, this desk's wallpaper as it is (none: a black background colour): the Settings preview showed Volume transparent, Disk Space on a picture, the clock on acrylic and the calendar on Mica; `layout.toml` kept every field through the host's rewrite; no backdrop warnings in `render.log`. Over a very colourful picture Disk Space's small text is hard to read at the 45 % tint.
   - App, 2026-12-20, with the owner's go-ahead to change the wallpaper (put back to none afterwards, settings compared): over a light picture the crops showed its colours but the panels were mid-grey under white text — fixed with a brightness ceiling on the tint (`over_a_light_wallpaper_the_panel_is_darkened_to_its_ceiling`), then every widget read well over it; switched to a dark picture while running, `WallpaperChanged` arrived and every crop was made again; a text file named `.png` as a widget's picture gave one `render` line naming the widget and the file type, and the widget a translucent panel. Gate again after the fix: 343 tests.
+  - App, release build on `tmp-data`, 2026-12-24: the owner set Mica, Acrylic, Transparent, Image and Solid on a widget, moved widgets after it and ran Opacity from 100 down to 10 (all in `activity.log`); no backdrop warning in `render.log`. Opacity is ticked on the owner's word that the desktop widget followed. The Acrylic box stays open: a wallpaper change and a DPI change were not made, nor perf-smoke on acrylic. Owner, same day: "when set a widget background solid and opacity is 100%, why it not follow it?" — Solid draws the `bg` token, which Nova's dark theme sets to `#0A0E1A` at 55 % (`Theme::nova`, DESIGN §13), so a Solid panel is see-through at 100 % opacity; what Solid should mean is the owner's call, not decided here.
   - Still to check: the row's controls clicked (and the note seen under Background), a drag with acrylic, opacity on the desktop (the widgets were under a maximised window, and the preview doesn't carry opacity), perf-smoke with every widget on acrylic. The Acrylic, fallback and opacity boxes stay open until those are seen.
 
 ### FEAT-0033 · Appearance page
@@ -995,6 +997,7 @@ Branch for every item: `feat/m2-settings-app`.
 - [ ] Docs: DESIGN · PROPOSAL · README · spec · CHANGELOG · CHECKLIST not needed
 - **Notes:** A layout that already holds more than five of a type is loaded as it is; no more can be added. The widget menu's Duplicate stays enabled and answers with the notice. The host's own check has no unit test (it needs the running host); the rule it shares with Settings is tested.
   - App, debug build on a scratch layout with five clocks, one of them hidden, 2026-12-23, from pictures of the Settings window: Add on the Clock card and Duplicate on every clock were greyed out on the Widgets page, and Duplicate in a clock's pane on the Desktop page; the other types' Add and Duplicate were not. Not checked, they need real clicks: Duplicate from a fifth clock's own menu and its notice, and Add and Duplicate coming back after one is removed.
+  - App, release build on `tmp-data`, 2026-12-24: the owner duplicated clocks up to five (clock#2 to clock#6 in `activity.log`, ten instances in `config.log`) and removed them again, and reported "Done". No refusal is in the logs, so Duplicate from a fifth clock's own menu was either not tried or is not logged; the App box stays open for it.
 
 ### CR-0004 · The Settings window follows HyperStack's layout standard
 - **State:** In-Progress · **Spec:** docs/specs/settings-app.md §3 (The layout standard), §4.6; .claude/rules/ui.md (The settings layout standard) · **Milestone:** M2
@@ -1062,6 +1065,24 @@ Branch for every item: `feat/m2-settings-app`.
 - [x] CI green on the branch again
 - [x] Docs: GOTCHAS · CHANGELOG not needed (no behaviour a user sees)
 - **Notes:** The test was wrong, not the code: GOTCHAS already said the counter passes 100 and must be clamped by whoever shows it. The owner chose to fix the bound (2026-12-22). The failure depends on the processor's speed at the moment of the test, which is why earlier runs passed. Forgejo CI run 3129 on d05822f passed (2026-12-22).
+
+### FEAT-0044 · A Solid background's own opacity
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.2, §4.3 (Fill Opacity); docs/DESIGN.md §4.5, §5.1 · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- **Depends on:** FEAT-0032
+- **Source:** the owner, 2026-12-24: "when set a widget background solid and opacity is 100%, why it not follow it?", then "Solid for background only and have their own opacity that not effect foreground text"
+- [x] Spec first: settings-app.md §4.3 gains Fill Opacity; DESIGN §4.5 and §5.1 gain `background_opacity`
+- [x] `background_opacity` (0–100 %) on an instance: read from and written to `layout.toml`, carried over IPC (`change = "background-opacity"`, `InstanceInfo.background_opacity`), copied by Duplicate
+- [x] A Solid panel is drawn that much, in the static layer; the text, the meters and the frame line are whole; the other modes ignore it; without one the theme's strength, as before (the golden images do not change)
+- [x] The widget pane has **Fill Opacity** under Background while that is Solid
+- [x] Test: the layout file's read, round trip and warning; the IPC round trip and refusal; the panel's fill colour for each mode (`solid_panel`: only a Solid panel's alpha moves)
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App (`--data-dir ./tmp-data`): a Solid widget at Fill Opacity 100 % hides the wallpaper behind it and at 0 % shows only its text and line; the text does not fade; the preview matches the desktop; restart and see it kept; Duplicate keeps it
+- [x] Docs: DESIGN · spec · CHANGELOG · CHECKLIST · README not needed
+- **Notes:** The cause of the owner's question: Solid draws the `bg` token, which Nova's dark theme sets to `#0A0E1A` at 55 %, so a Solid panel was 45 % see-through with Opacity at 100 %. My choices, the owner may change them: per widget only (no app-wide default on the Appearance page); the whole-widget **Opacity** stays as it is, fading text and panel together; the default look does not change, a widget without its own value is drawn as before.
+  - Gate, 2026-12-24: 418 tests passed, fmt, clippy, deny and the self-test clean. The test is of the fill colour the widget hands the renderer, not of drawn pixels; that the text stays whole on screen is for the App box.
+  - Duplicate copies it because a copy is the original's `Placed` cloned; no test of its own.
+  - App, release build on `tmp-data`, 2026-12-24, one monitor at 100 %: the owner slid Fill Opacity on Disk Space from 0 to 100 %, switched it to Acrylic, Mica and back to Solid, and reported "Works"; `activity.log` has every step and `layout.toml` holds `background_opacity = 100`. That the text stayed whole and the preview matched is on the owner's word. Not in the logs, so the App box stays open: a restart with the value kept, and a Duplicate of that widget.
 
 ## Backlog
 

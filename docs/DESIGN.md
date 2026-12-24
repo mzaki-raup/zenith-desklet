@@ -271,6 +271,7 @@ label    = "#9C8A6B"          # per-instance label text colour override
 outline  = "#FF4D9A"          # per-instance frame line: its colour,
 outline_width = 2.5           # its thickness in DIPs (0 to 8; 0 is no line)
 outline_opacity = 60          # and how much of it shows, in percent (0 to 100)
+background_opacity = 85       # how much of a solid panel shows (0 to 100); the text stays whole
 font_text = "system:Georgia"  # per-instance fonts, one per role it draws in:
 font_mono = "bundled:fira-code-nf"  # font_text, font_display, font_mono (§13.2)
 
@@ -322,7 +323,7 @@ Each widget window keeps its own state (lock, click-through, z-order, shown or h
 | Mode | Implementation | OS |
 |---|---|---|
 | **Transparent** | Per-pixel alpha (see the present-path spike below) | 10, 11 |
-| **Solid** | The renderer draws a rounded rectangle in the `bg` token | 10, 11 |
+| **Solid** | The renderer draws a rounded rectangle in the `bg` token; an instance's `background_opacity` (0–100 %) sets how much of it shows in place of the token's own strength, under text that stays whole | 10, 11 |
 | **Image** | The renderer draws a picture the user chose, `cover` fit and tinted with `bg` | 10, 11 |
 | **Acrylic** | The renderer draws a blurred, darkened crop of the wallpaper behind the widget, cached and rebuilt after a move or a wallpaper change (ADR-021). If the crop fails: a translucent solid, logged and shown in Settings. | 10, 11 |
 | **Mica** | As acrylic, with a stronger blur and a lighter tint (ADR-021). Both are darkened further over a light wallpaper, to a brightness ceiling, so text stays readable; the darkening keeps the colours, and over the user's own backdrop picture the tint is lighter, so the picture can be recognised. | 10, 11 |
