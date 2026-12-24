@@ -670,7 +670,7 @@ Volume actions in M1 and a CI probe before perf-smoke is placed.
   - `level` in `config.toml` became optional: unwritten, every category keeps its DESIGN default, rather than all becoming `info`.
   - 2026-12-20, `tmp-data`: with `ZENITH_DEBUG_FAULT=error:4:cpu` (debug build), `provider.log` showed cpu faulted 1, 2 and 3 in a row with its 5 s, 30 s and 2 min retries; with the defaults no `animation.log` appeared. With `animation = "debug"` (release build, 15 s) it had 33 starts, 31 stops and 724 frame lines, each naming its widget (system monitor, disk space...), slowest draw 0.40 ms, none slower than a frame. `fetch` gave one `config` line, and `config.toml` was restored after.
 
-## v0.0.3 — In-Progress
+## v0.0.3 — Done 2026-12-24
 
 Milestone M2 — the settings app
 ([ROADMAP.md](ROADMAP.md#m2--settings-app--3-weeks)); spec

@@ -9,7 +9,7 @@ criteria under each heading are that milestone's own, and no row in a
 milestone may read `Completed` until they all hold. The work itself, by id, is
 in [TASKS.md](TASKS.md).
 
-Last updated: 2026-12-20
+Last updated: 2026-12-24
 
 ## Planning
 > **Done when:** the proposal, design and roadmap are written and reviewed by the owner, the open questions are answered, and the scaffolding points only at files that exist.
@@ -69,6 +69,8 @@ Last updated: 2026-12-20
 
 ## M2 — Settings app
 > **Exit criteria:** the eight in [ROADMAP.md](ROADMAP.md#m2--settings-app--3-weeks), confirmed by the owner on 2026-12-20. Started 2026-12-20 on `feat/m2-settings-app`, branched from M1's branch while M1 waits on GitHub CI; items FEAT-0030 to FEAT-0037 under task version v0.0.3; spec [specs/settings-app.md](specs/settings-app.md).
+
+> **Closed 2026-12-24** on `948caac`, by the owner's acceptance of the checks that were not made (each is named in its ledger item). Criterion by criterion: **1** Settings opened from the tray, a second request focused the window, 76.6 MB open, the host idle at 297 ms of CPU in 30 s — a tray double-click and a plain second launch not seen. **2** the pipe's refusals are tested; Settings reconnected through a forced host crash (FEAT-0036, FEAT-0037). **3** drag, resize, Identify and saves within the second read from the app's logs; preview against desktop on the owner's word — 150 % and 200 % and a second monitor not made. **4** accent (fixed and Follow Windows), default background and opacity and every font role set live and kept over a restart; the theme from the page and the tray. **5** Add, Duplicate, Rename and Remove worked by the owner; each widget's pane; Volume's beep switch. **6** the Run value written and removed, the session and restart settings saved, a crash report listed and opened. **7** filters, a live level change and a redacted export. **8** `--self-test` passed in the gate (418 tests), and CI is green on both forges for `948caac`: Forgejo in 6m4s, GitHub run 51614220197.
 
 | Item | State | Notes |
 |---|---|---|
