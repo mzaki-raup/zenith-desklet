@@ -47,6 +47,14 @@ What runs today (`ZenithDesklet.exe`):
 
 ![The built-in widgets, drawn with fixed values](docs/screenshots/widgets.png)
 
+The accent and the secondary colour are yours to pick, so the widgets can be
+made to suit the wallpaper — here over three, with Acrylic and Mica panels
+blurring what is behind them:
+
+![Amber and pink over a sunset wallpaper](docs/screenshots/desktop-sunset.png)
+![Cyan and blue over an ocean wallpaper](docs/screenshots/desktop-ocean.png)
+![Lime and gold over a forest wallpaper](docs/screenshots/desktop-forest.png)
+
 | | |
 |---|---|
 | ![The Widgets page: a gallery of cards and your widgets listed](docs/screenshots/settings-widgets.png) | ![The Appearance page: the accent wheel, secondary and text colours](docs/screenshots/settings-appearance.png) |

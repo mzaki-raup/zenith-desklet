@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Docs: the README shows the widgets on the desktop over three wallpapers, each with its own accent and secondary colour (`docs/screenshots/desktop-*.png`, captured from the release build on 2026-12-24)
 - Added: **Fill Opacity** for a widget with a Solid background, in its pane on the Settings window's Desktop page — how much of the panel shows, from 0 to 100 %, with the text left whole; before, a Solid panel was always 55 % in the dark theme and the only slider faded the text with it. Saved per widget as `background_opacity` in `layout.toml` (FEAT-0044)
 - Changed: the Settings window follows one layout standard, taken from HyperStack's — every input one height, the same gaps between rows and controls, settings as two columns with the label beside its control, every button with an icon, and tables with an accent header band for Crash History, Fonts and Your Widgets, whose row actions are icons with tooltips (CR-0004)
 - Changed: a widget's **Edit in Settings** now opens Settings on the Widgets page with that widget selected, whether the window was open or not (FEAT-0035)
