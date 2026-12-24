@@ -127,7 +127,7 @@ Refs: FEAT-0005
 Version : v0.0.3
 Features : FEAT-0043
 Bugs : BUG-0002
-Change Request : CR-0003
+Change Request : CR-0004
 ```
 
 ---
@@ -835,7 +835,7 @@ Branch for every item: `feat/m2-settings-app`.
   open for the CHECKLIST row.
 
 ### FEAT-0036 · Startup & Recovery page
-- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.7; docs/DESIGN.md §11 · **Milestone:** M2
+- **State:** Completed · **Spec:** docs/specs/settings-app.md §4.7; docs/DESIGN.md §11 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Depends on:** FEAT-0030
 - [x] Start with Windows through the tray's code path, with "Disabled by Windows Startup settings"
@@ -843,8 +843,8 @@ Branch for every item: `feat/m2-settings-app`.
 - [x] Crash history from `crash/`, newest first; Open report and Open folder through `zenith-platform-win`
 - [x] Test: a refused Run write leaves the setting unsaved and shows the reason; the crash list's order and its empty state
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — Start with Windows on and off from the page with the registry checked and the tray agreeing; a report from a forced crash listed and opened
-- [ ] Docs: DESIGN §11 · spec · CHANGELOG · CHECKLIST
+- [x] App: `--data-dir ./tmp-data` — Start with Windows on and off from the page with the registry checked and the tray agreeing; a report from a forced crash listed and opened
+- [x] Docs: DESIGN §11 · spec · CHANGELOG · CHECKLIST
 - **Notes:** Exit criterion 6. Safe mode's buttons come with safe mode (M3).
   Built 2026-12-23 with these choices of mine, for the owner to change: the
   window reads `crash/` itself (so the list shows while Zenith is down)
@@ -860,20 +860,34 @@ Branch for every item: `feat/m2-settings-app`.
   no Start with Windows, delay or recovery edit — so the App box stays open:
   **not checked** are Start with Windows on and off with the registry and the
   tray, the numbers saved, and a report from a forced crash listed and opened.
+  Checked 2026-12-24 on the release build, the owner clicking: ticking the
+  page wrote the HKCU `Run` value (`"…\ZenithDesklet.exe" --autostart
+  --data-dir "…\tmp-data"`) and `start_with_windows = true`, the tray's item
+  was ticked too (owner), and unticking deleted the value and saved `false`;
+  `activity.log` and `config.log` carry both changes. The host stopped by
+  its process id: the supervisor wrote `crash/2026-12-24-115408.txt`,
+  started a new host after 1000 ms with the six widgets where they were, and
+  the window reconnected; the report was listed first and opened (owner).
+  The number, the same day, by my own drag in the window with the owner's
+  leave: Start Delay dragged to 36 s was sent when the mouse was released
+  (`settings: StartDelay(36)`) and saved as `start_delay = "36s"`; 5 typed
+  and Enter put it back. The owner's own two tries before that reached
+  neither the window nor Zenith, cause unknown. Restarts Before Giving Up
+  and Hang Timeout were not changed by hand; they share the delay's code.
 
 ### FEAT-0037 · Logs page and Export logs
-- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.8; docs/DESIGN.md §12 · **Milestone:** M2
+- **State:** Completed · **Spec:** docs/specs/settings-app.md §4.8; docs/DESIGN.md §12 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Depends on:** FEAT-0030
-- [ ] The `log-tail` thread: the last 500 lines, following new ones and rotations, read-only and shared, only while the page is open
-- [ ] Filters by category, lowest level, widget and text; Pause; at most 10,000 lines held
-- [ ] A level dropdown per category, applied to the running host at once and saved
-- [ ] Export logs: a zip of `logs/` and `crash/` in `exports/`, redacted on the way in, `<data>`, `<app>`, `<home>`, no half-written file on failure; Open folder
+- [x] The `log-tail` thread: the last 500 lines, following new ones and rotations, read-only and shared, only while the page is open
+- [x] Filters by category, lowest level, widget and text; Pause; at most 10,000 lines held
+- [x] A level dropdown per category, applied to the running host at once and saved
+- [x] Export logs: a zip of `logs/` and `crash/` in `exports/`, redacted on the way in, `<data>`, `<app>`, `<home>`, no half-written file on failure; Open folder
 - [x] An ADR for the zip writer
 - [x] Test: the line parser; each filter; a rotation followed; the export redacts an IP, coordinates, a query string and the three folders, and lands in `exports/`
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — watch lines arrive while the host restarts; filter; change a level and see the host's log change without a restart; export and open the zip
-- [ ] Docs: DESIGN §12 · spec · ADR · CHANGELOG · CHECKLIST · GOTCHAS
+- [x] App: `--data-dir ./tmp-data` — watch lines arrive while the host restarts; filter; change a level and see the host's log change without a restart; export and open the zip
+- [x] Docs: DESIGN §12 · spec · ADR · CHANGELOG · CHECKLIST · GOTCHAS
 - **Notes:** Exit criterion 7. The view tails the files (owner, 2026-12-20).
   Built 2026-12-23 with these choices of mine, for the owner to change: the
   `zip` crate, as DESIGN §2 already names it, rather than a writer of our
@@ -887,6 +901,23 @@ Branch for every item: `feat/m2-settings-app`.
   Appearance, Startup & Recovery, the Logs filters and the Desktop pane),
   and only the level's word coloured, info in blue, as HyperStack does.
   Which clicks the owner tried is not recorded, so the App box stays open.
+  Checked 2026-12-24 on the release build, the owner clicking: Provider set
+  to Debug reached the host at once ("the provider log is now written at
+  debug", same process), was saved under `[logging.categories]`, and
+  `provider.log` took debug lines at the next subscription and after a
+  restart. Export Logs wrote `exports/logs-2026-12-24-115319.zip` with the
+  eight logs and ten crash reports; unpacked, no user name, drive path, IPv4
+  address or query string was found, and 382 lines carry `<data>`, `<app>`
+  or `<home>`. Lines arrived by themselves through a forced host restart
+  and a category with a text filter left only matching lines (owner).
+  **Seen once, not explained:** the owner's first Export Logs click left no
+  folder, no zip and no log line; the second worked. Two later changes of
+  the owner's (a level, the delay) also never showed in the window, which
+  was healthy and connected in a screenshot, so the likelier cause is a
+  click that did not land than a fault in Export Logs. Pause, by my own
+  clicks with the owner's leave: the view stopped at 500 lines while three
+  new ones were written, and Resume showed 503. **Not tried by hand:** the
+  10,000-line cap and a rotation (the rotation has its test).
 
 ### FEAT-0038 · Your own backdrop picture for Acrylic and Mica
 - **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.4; docs/DESIGN.md §5.1, §8.2 · **Milestone:** M2
@@ -964,6 +995,24 @@ Branch for every item: `feat/m2-settings-app`.
 - [ ] Docs: DESIGN · PROPOSAL · README · spec · CHANGELOG · CHECKLIST not needed
 - **Notes:** A layout that already holds more than five of a type is loaded as it is; no more can be added. The widget menu's Duplicate stays enabled and answers with the notice. The host's own check has no unit test (it needs the running host); the rule it shares with Settings is tested.
   - App, debug build on a scratch layout with five clocks, one of them hidden, 2026-12-23, from pictures of the Settings window: Add on the Clock card and Duplicate on every clock were greyed out on the Widgets page, and Duplicate in a clock's pane on the Desktop page; the other types' Add and Duplicate were not. Not checked, they need real clicks: Duplicate from a fifth clock's own menu and its notice, and Add and Duplicate coming back after one is removed.
+
+### CR-0004 · The Settings window follows HyperStack's layout standard
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §3 (The layout standard), §4.6; .claude/rules/ui.md (The settings layout standard) · **Milestone:** M2
+- **Branch:** feat/m2-settings-app
+- **Depends on:** FEAT-0037
+- **Source:** the owner, 2026-12-24: "Can you at least follow some of the rules in sibling project (hyperstack) for UI such as table, table header, input component, gap between component, gap between row settings, etc.", then "refer also button"
+- [x] Spec first: settings-app.md §3 gains the layout standard; ui.md gains the rules a page follows
+- [x] `form` holds the numbers and the pieces: one field height in the window's style, the gaps, `field_grid` with `label`, `sub_label`, `control_row` and `row_hint`, `options`, `line_edit`, `slider`, `button`, `danger_button`, `icon_button`, `subsection`, `table`
+- [x] Every page uses them: Startup & Recovery, Appearance, Logs, the widget pane on the Desktop and Widgets pages, the Widgets gallery and list, the font and colour pickers
+- [x] Tables with the accent header band: Crash History, Fonts, Your Widgets (row actions as icons with tooltips, disabled not hidden)
+- [x] Test: the window's style gives every input one height and no growth on hover
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App (`--data-dir ./tmp-data`): every page in the dark and the light theme, at 100 % and 150 %; each button, the table rows' icons and the inline rename clicked; the window at its minimum size
+- [ ] Docs: spec · ui.md · CHANGELOG · GOTCHAS · README's screenshots retaken
+- **Notes:** What was taken from HyperStack (`.claude/rules/ui.md` and `hs-ui`'s `form.rs` and `table.rs` there) and what was not, my choices and the owner may change them: taken — the field height (32), the gaps (row 10, button 8, option 18), the two-column form with a 170 label column, buttons with an icon and a label, the card's margins, the table's header band, striping and row heights, the slider's filled rail, no growth on hover. Not taken — sortable and resizable table columns, the toolbar and the dialogs' footer (Zenith has no such surface yet); `egui_extras` is not a dependency here, so the table is drawn by `form::table`. The widget pane keeps its own 84-wide label column: it is 330 wide. The gallery's Add became the plus alone, with a tooltip, so a type's name shows whole.
+  - Gate, 2026-12-24: 416 tests passed, fmt, clippy, deny and the self-test clean.
+  - App, release build on `tmp-data`, 2026-12-24: the owner clicked through the new layout and reported "Looks good" — on the owner's word, not seen by the agent, and without saying which of the buttons, the light theme or the minimum size were tried. 150 % was not made (it needs a Windows display change, left for the display scale checks), so the App box stays open.
+  - App, debug build on a scratch layout (`tmp-data/checks`, 100 %, one monitor, dark theme), 2026-12-24, from pictures of the Settings window made tall enough to show a whole page: Startup & Recovery (the two-column cards, the Crash History table with three reports), Appearance (every card, the Fonts table's header and first row), Logs, the Widgets page (gallery, the table of seven widgets, the pane) and the Desktop page's pane. Glyphs seen drawn: folder, refresh, report, pause, export, picture, identify, edit, duplicate, remove, add, show. Not seen: the resume, yes and no glyphs, the light theme, 150 %, the minimum window size, the inline rename, and no button was clicked.
 
 ### FEAT-0042 · A widget's own outline: colour, thickness and opacity
 - **State:** Completed · **Spec:** docs/DESIGN.md §4.5; docs/specs/settings-app.md (Desktop page, the widget's pane); docs/specs/elements.md (What is implemented) · **Milestone:** M2

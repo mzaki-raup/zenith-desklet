@@ -115,6 +115,38 @@ This rule keeps the settings preview honest.
 - Never parse, lay out, decode or compile a regex inside `ui()` without
   caching.
 
+### The settings layout standard
+
+Taken from HyperStack's UI rules (CR-0004). `zenith-settings/src/form.rs` is
+the one place that holds the numbers and the pieces; a page that lays out a
+row, a button or a table by hand, or writes one of these numbers itself, is a
+finding.
+
+- **Inputs are one height** (`form::FIELD_HEIGHT`, 32), set in the window's
+  style by `form::style`. A text box is `form::line_edit`, a slider
+  `form::slider`. Hover never grows a control.
+- **Gaps come from the constants:** `ROW_GAP` (10) between rows,
+  `BUTTON_GAP` (8) between controls on a row, `OPTION_GAP` (18) between
+  the options of one setting, `PANE_GAP` (8) between a block and the next,
+  `CARD_GAP` (12) between cards. No bare `add_space(6.0)`.
+- **A form is `form::field_grid`:** `form::label` then the control, then
+  `end_row`; `form::sub_label` for a setting that depends on the one above;
+  `form::control_row` for a checkbox; `form::row_hint` for the hint under a
+  row; `form::options` for a row of radios. A control taller than a field
+  (the colour wheel) is a `form::tall_row`.
+- **A section is `form::card`;** a section inside a pane or a card is
+  `form::subsection`, never a card inside a card.
+- **A button is `form::button(icon, label)`** — every one the same size with
+  a glyph from `form::icon` and a Title Case label; `form::danger_button`
+  for the one that removes or destroys. A table row's actions are
+  `form::icon_button`s with a tooltip, disabled rather than hidden.
+- **A list of things with the same fields is `form::table`:** the accent
+  header band, striped rows, cells on one middle line, one column that
+  takes the spare width, and the empty state as its last argument. A row
+  that holds a control is `INPUT_ROW_HEIGHT` high.
+- A log view's rows are a line of text high: set `interact_size.y` to the
+  row height inside it, because `ui.horizontal` opens at the field height.
+
 ## Icons and glyphs
 
 Verify a glyph by looking at it on screen. A codepoint being present in a font

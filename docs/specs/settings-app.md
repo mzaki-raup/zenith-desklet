@@ -63,6 +63,41 @@ the colour picker (wheel, hex, the presets, "follow Windows"), the font picker
 (§4.5), a labelled row that lines its controls up on one middle line
 (ui.md), and the empty / loading / error state for any list.
 
+**The layout standard** (CR-0004; owner, 2026-12-24: "follow some of the
+rules in sibling project (hyperstack) for UI such as table, table header,
+input component, gap between component, gap between row settings", and
+"refer also button"). One module, `form`, holds every number and every
+piece, and a page uses them instead of laying a row out by hand
+([ui.md](../../.claude/rules/ui.md) → "The settings layout standard"):
+
+- **One field height**, 32 points, for every input — text box, dropdown,
+  number, slider, checkbox and radio row, button — set once in the window's
+  style (`form::style`). Nothing grows on hover.
+- **Gaps:** 10 between the rows of a card, 8 between buttons and between a
+  control and what follows it, 18 between the options of one row, 12
+  between cards, 18 × 14 inside a card.
+- **A settings form is two columns** (`form::field_grid`): the label on the
+  left on its control's middle line, 170 points wide in a card and 84 in the
+  widget pane; the control on the right. A setting that only applies while
+  the one above it is on has its label a step in (`form::sub_label`). A
+  checkbox carries its own name and sits in the control column; a hint is a
+  row of its own under what it explains, in the dim colour at 12.5.
+- **Buttons** are one size and carry an icon and a label
+  (`form::button`); the one that destroys something has its label in the
+  `crit` colour (`form::danger_button`). The actions of a table's row are
+  icons alone with a tooltip (`form::icon_button`), in one column, each
+  drawn whether it can act or not, so the column lines up.
+- **A table** (`form::table`): one header band in the accent at 22 % with a
+  rule under it, 34 high, its titles 14.5 and strong; rows striped, 40
+  high when they hold a control, their cells on one middle line and 8 in
+  from the column's edge; one column takes the width the others leave, and
+  text that can be any length truncates with its whole self in a tooltip.
+  An empty table says so under its header.
+- **A slider** has a rail that shows, filled up to the handle, and its
+  number beside it (`form::slider`).
+- A page's scroll bar has its own 12 points beside the cards, so it never
+  lies over a card's edge.
+
 ## 4. Pages and the pieces under them
 
 ### 4.1 The process and the pipe
@@ -329,9 +364,11 @@ default on the Appearance page and per instance:
   characters, any script, `layout::valid_name`; Enter or Save keeps it,
   Escape or Cancel doesn't), Duplicate and Remove (asks; No is the default).
   Hidden (closed) instances are listed too, with **Show** (`Change` `show`).
-  A type with no instance has no heading; with none at all the list says so.
-  The list is one framed box as wide as the page, a line between types, the
-  name on the left of a row and its buttons on the right.
+  The list is one table as wide as the page (CR-0004), in the gallery's
+  order of types: **Name**, **Type**, **State** (Shown or Hidden) and the
+  row's actions as icons — Show (greyed while it is on the desktop),
+  Rename, Duplicate (greyed at the limit) and Remove. With no instance at
+  all the table says so.
 - **Instance pane:** selecting one shows its settings — Lock, Click-Through,
   Layer, Opacity, Background, the colours, a font per role — and with them
   the type's own: a clock's Face, and each on/off setting its definition
@@ -435,7 +472,9 @@ As built (FEAT-0037):
   which can be any colour — and debug and trace in the dim text colour.
   `look::level_color` is the one place that says so.
 - A section of any page is a card, `form::card`: a frame with its title, a
-  rule and its controls, at most 920 px wide (owner, 2026-12-23).
+  rule and its controls, at most 920 px wide (owner, 2026-12-23). The
+  selected widget's pane is one frame whose sections are headings
+  (`form::subsection`), not cards inside a card (CR-0004).
 - **Export Logs** runs on a `log-export` thread: `zenith_log::export_logs`
   writes `exports/logs-<stamp>.zip.part` (the `zip` crate, deflate, ADR-032)
   and renames it when whole; a second export in the same second is

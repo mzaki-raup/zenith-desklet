@@ -82,7 +82,7 @@ pub fn picker(ui: &mut egui::Ui, id: Id, current: Rgb) -> Option<Rgb> {
         ui.horizontal(|ui| {
             ui.set_min_height(ui.spacing().interact_size.y);
             ui.label("Hex");
-            let edit = ui.add(egui::TextEdit::singleline(&mut held.hex).desired_width(80.0));
+            let edit = ui.add(crate::form::line_edit(&mut held.hex).desired_width(80.0));
             // Read only when the text changes, not every frame.
             if edit.changed() {
                 match parse_hex(&held.hex) {

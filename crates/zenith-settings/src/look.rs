@@ -69,6 +69,8 @@ pub fn install(ctx: &egui::Context, font: (String, Vec<u8>)) {
         Theme::Light,
         visuals(&zenith_render::Theme::nova_light(), false),
     );
+    // After the palettes: part of the spacing lives in the visuals.
+    ctx.all_styles_mut(crate::form::style);
 }
 
 /// Switches the window to `theme`; System follows Windows' app mode, live.

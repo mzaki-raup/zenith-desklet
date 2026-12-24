@@ -16,7 +16,11 @@ use zenith_core::ipc::{AppearanceChange, FontsChange, State};
 use crate::color;
 use crate::desktop::background_title;
 use crate::fonts::{FontPicker, default_name};
-use crate::form::card;
+use crate::form::{self, Column, card, icon};
+
+/// How wide the page's dropdowns are, and its font pickers.
+const CONTROL_WIDTH: f32 = 200.0;
+const FONT_WIDTH: f32 = 230.0;
 
 /// Draws the page from `state`; what the user changed goes in `asks`.
 /// `picking`: the Open dialog is up. True when the user asked to choose a
@@ -36,95 +40,106 @@ pub fn ui(
         .auto_shrink([false, true])
         .show(ui, |ui| {
             card(ui, "Accent", |ui| {
-            let mut mode = state.accent_mode;
-            ui.horizontal(|ui| {
-                ui.set_min_height(ui.spacing().interact_size.y);
-                ui.radio_value(&mut mode, AccentMode::Fixed, "Fixed");
-                ui.radio_value(&mut mode, AccentMode::Windows, "Follow Windows");
-                if mode == AccentMode::Windows {
-                    match state.windows_accent {
-                        Some(Rgb(r, g, b)) => {
-                            let (rect, _) = ui.allocate_exact_size(
-                                Vec2::new(28.0, ui.spacing().interact_size.y - 4.0),
-                                egui::Sense::hover(),
-                            );
-                            ui.painter()
-                                .rect_filled(rect, 3.0, Color32::from_rgb(r, g, b));
-                        }
-                        None => {
-                            ui.weak("Windows gives no accent colour; the fixed one is used");
-                        }
-                    }
-                }
-            });
-            if mode != state.accent_mode {
-                asks.push(AppearanceChange::AccentMode(mode));
-            }
-            // The fixed colour is kept, and chosen here, whichever mode is on.
-            ui.add_enabled_ui(state.accent_mode == AccentMode::Fixed, |ui| {
-                if let Some(rgb) = color::picker(ui, ui.scope_id().with("accent"), state.accent) {
-                    asks.push(AppearanceChange::Accent(rgb));
-                }
-            });
-
-            });
-            let height = ui.spacing().interact_size.y;
-            card(ui, "Secondary", |ui| {
-            ui.weak("The second colour of charts and figures, beside the accent.");
-            let mut mode = state.secondary_mode;
-            let auto = config::secondary(
-                SecondaryMode::Auto,
-                state.harmony,
-                state.secondary,
-                drawn_accent(state),
-            );
-            ui.horizontal(|ui| {
-                ui.set_min_height(height);
-                ui.radio_value(&mut mode, SecondaryMode::Auto, "Auto");
-                ui.add_enabled_ui(state.secondary_mode == SecondaryMode::Auto, |ui| {
-                    let mut harmony = state.harmony;
-                    egui::ComboBox::from_id_salt("harmony")
-                        .width(170.0)
-                        .selected_text(harmony_title(harmony))
-                        .show_ui(ui, |ui| {
-                            for option in Harmony::ALL {
-                                ui.selectable_value(&mut harmony, option, harmony_title(option))
-                                    .on_hover_text(harmony_hint(option));
+                form::field_grid(ui, "accent", form::LABEL_WIDTH, |ui| {
+                    let mut mode = state.accent_mode;
+                    form::label(ui, "Colour From");
+                    form::options(ui, |ui| {
+                        ui.radio_value(&mut mode, AccentMode::Fixed, "Fixed");
+                        ui.radio_value(&mut mode, AccentMode::Windows, "Follow Windows");
+                        if mode == AccentMode::Windows {
+                            match state.windows_accent {
+                                Some(windows) => {
+                                    swatch(ui, windows).on_hover_text(windows.hex());
+                                }
+                                None => form::hint(
+                                    ui,
+                                    "Windows gives no accent colour; the fixed one is used",
+                                ),
                             }
+                        }
+                    });
+                    ui.end_row();
+                    if mode != state.accent_mode {
+                        asks.push(AppearanceChange::AccentMode(mode));
+                    }
+                });
+                // The fixed colour is kept, and chosen here, whichever mode
+                // is on.
+                form::tall_row(ui, "Fixed Colour", form::SUB_INDENT, |ui| {
+                    ui.add_enabled_ui(state.accent_mode == AccentMode::Fixed, |ui| {
+                        if let Some(rgb) =
+                            color::picker(ui, ui.scope_id().with("accent"), state.accent)
+                        {
+                            asks.push(AppearanceChange::Accent(rgb));
+                        }
+                    });
+                });
+            });
+            card(ui, "Secondary", |ui| {
+                form::hint(
+                    ui,
+                    "The second colour of charts and figures, beside the accent.",
+                );
+                let mut mode = state.secondary_mode;
+                let auto = config::secondary(
+                    SecondaryMode::Auto,
+                    state.harmony,
+                    state.secondary,
+                    drawn_accent(state),
+                );
+                form::field_grid(ui, "secondary", form::LABEL_WIDTH, |ui| {
+                    form::label(ui, "Colour From");
+                    form::options(ui, |ui| {
+                        ui.radio_value(&mut mode, SecondaryMode::Auto, "Auto");
+                        ui.radio_value(&mut mode, SecondaryMode::Custom, "Custom");
+                    });
+                    ui.end_row();
+                    form::sub_label(ui, "Harmony");
+                    ui.add_enabled_ui(state.secondary_mode == SecondaryMode::Auto, |ui| {
+                        form::centred_row(ui, |ui| {
+                            let mut harmony = state.harmony;
+                            egui::ComboBox::from_id_salt("harmony")
+                                .width(CONTROL_WIDTH)
+                                .selected_text(harmony_title(harmony))
+                                .show_ui(ui, |ui| {
+                                    for option in Harmony::ALL {
+                                        ui.selectable_value(
+                                            &mut harmony,
+                                            option,
+                                            harmony_title(option),
+                                        )
+                                        .on_hover_text(harmony_hint(option));
+                                    }
+                                });
+                            if harmony != state.harmony {
+                                asks.push(AppearanceChange::Harmony(harmony));
+                            }
+                            swatch(ui, auto).on_hover_text(auto.hex());
                         });
-                    if harmony != state.harmony {
-                        asks.push(AppearanceChange::Harmony(harmony));
-                    }
-                    swatch(ui, auto).on_hover_text(auto.hex());
+                    });
+                    ui.end_row();
+                    form::sub_label(ui, "Custom Colour");
+                    ui.add_enabled_ui(state.secondary_mode == SecondaryMode::Custom, |ui| {
+                        if let Some(rgb) = color::button(ui, "secondary", state.secondary) {
+                            asks.push(AppearanceChange::Secondary(rgb));
+                        }
+                    });
+                    ui.end_row();
                 });
-            });
-            ui.horizontal(|ui| {
-                ui.set_min_height(height);
-                ui.radio_value(&mut mode, SecondaryMode::Custom, "Custom");
-                ui.add_enabled_ui(state.secondary_mode == SecondaryMode::Custom, |ui| {
-                    if let Some(rgb) = color::button(ui, "secondary", state.secondary) {
-                        asks.push(AppearanceChange::Secondary(rgb));
-                    }
-                });
-            });
-            if mode != state.secondary_mode {
-                asks.push(AppearanceChange::SecondaryMode(mode));
-            }
-
+                if mode != state.secondary_mode {
+                    asks.push(AppearanceChange::SecondaryMode(mode));
+                }
             });
             card(ui, "Text", |ui| {
-            ui.weak(
-                "Main text is values and figures; label text is units, captions and names. Text drawn in the accent keeps it.",
-            );
-            let mut text_mode = state.text_mode;
-            let mut label_mode = state.label_mode;
-            egui::Grid::new("text colours")
-                .num_columns(2)
-                .spacing([16.0, 6.0])
-                .show(ui, |ui| {
-                    ui.label("Main Text");
-                    ui.horizontal(|ui| {
-                        ui.set_min_height(height);
+                form::hint(
+                    ui,
+                    "Main text is values and figures; label text is units, captions and names. Text drawn in the accent keeps it.",
+                );
+                let mut text_mode = state.text_mode;
+                let mut label_mode = state.label_mode;
+                form::field_grid(ui, "text colours", form::LABEL_WIDTH, |ui| {
+                    form::label(ui, "Main Text");
+                    form::options(ui, |ui| {
                         ui.radio_value(&mut text_mode, TextMode::Theme, "Theme");
                         ui.radio_value(&mut text_mode, TextMode::Custom, "Custom");
                         ui.add_enabled_ui(state.text_mode == TextMode::Custom, |ui| {
@@ -134,9 +149,8 @@ pub fn ui(
                         });
                     });
                     ui.end_row();
-                    ui.label("Label Text");
-                    ui.horizontal(|ui| {
-                        ui.set_min_height(height);
+                    form::label(ui, "Label Text");
+                    form::options(ui, |ui| {
                         ui.radio_value(&mut label_mode, LabelMode::Auto, "Auto")
                             .on_hover_text("The main text colour, dimmed");
                         ui.radio_value(&mut label_mode, LabelMode::Theme, "Theme");
@@ -149,160 +163,217 @@ pub fn ui(
                     });
                     ui.end_row();
                 });
-            if text_mode != state.text_mode {
-                asks.push(AppearanceChange::TextMode(text_mode));
-            }
-            if label_mode != state.label_mode {
-                asks.push(AppearanceChange::LabelMode(label_mode));
-            }
-
+                if text_mode != state.text_mode {
+                    asks.push(AppearanceChange::TextMode(text_mode));
+                }
+                if label_mode != state.label_mode {
+                    asks.push(AppearanceChange::LabelMode(label_mode));
+                }
             });
             card(ui, "Widgets", |ui| {
-            ui.weak("For every widget that doesn't set its own on the Desktop page.");
-            ui.horizontal(|ui| {
-                ui.set_min_height(ui.spacing().interact_size.y);
-                ui.label("Background");
-                let mut background = state.background;
-                egui::ComboBox::from_id_salt("default background")
-                    .selected_text(background_title(background))
-                    .show_ui(ui, |ui| {
-                        for option in Background::ALL {
-                            ui.selectable_value(&mut background, option, background_title(option));
-                        }
-                    });
-                if background != state.background {
-                    asks.push(AppearanceChange::Background(background));
-                }
-                ui.separator();
-                ui.label("Opacity");
-                let mut opacity = state.opacity;
-                let slider = ui.add(egui::Slider::new(&mut opacity, OPACITY).suffix(" %"));
-                if slider.changed() && opacity != state.opacity {
-                    asks.push(AppearanceChange::Opacity(opacity));
-                }
-            });
-
-            });
-            card(ui, "Backdrop", |ui| {
-            ui.weak(
-                "What acrylic and Mica blur. My Picture also fills the desktop; Windows' own wallpaper is never changed.",
-            );
-            let mut backdrop = state.backdrop;
-            ui.horizontal(|ui| {
-                ui.set_min_height(ui.spacing().interact_size.y);
-                ui.radio_value(&mut backdrop, Backdrop::Windows, "Windows' Wallpaper");
-                ui.radio_value(&mut backdrop, Backdrop::Picture, "My Picture");
-                ui.separator();
-                if ui
-                    .add_enabled(!picking, egui::Button::new("Choose Picture…"))
-                    .clicked()
-                {
-                    pick = true;
-                }
-                match state.backdrop_picture.as_deref() {
-                    Some(picture) => {
-                        let name = picture.rsplit(['/', '\\']).next().unwrap_or(picture);
-                        ui.add(egui::Label::new(RichText::new(name).weak()).truncate());
-                    }
-                    None => {
-                        ui.weak("No picture yet");
-                    }
-                }
-            });
-            // Where the picture across the desktop sits.
-            let mut behind = state.backdrop_behind_icons;
-            ui.add_enabled_ui(state.backdrop == Backdrop::Picture, |ui| {
-                ui.horizontal(|ui| {
-                    ui.set_min_height(ui.spacing().interact_size.y);
-                    ui.radio_value(&mut behind, false, "In Front of Icons");
-                    ui.radio_value(&mut behind, true, "Behind Icons");
-                });
-            });
-            if behind != state.backdrop_behind_icons {
-                asks.push(AppearanceChange::BackdropBehindIcons(behind));
-            }
-            // How much of each monitor the picture fills.
-            let mut area = state.backdrop_area;
-            ui.add_enabled_ui(state.backdrop == Backdrop::Picture, |ui| {
-                ui.horizontal(|ui| {
-                    ui.set_min_height(ui.spacing().interact_size.y);
-                    ui.radio_value(&mut area, BackdropArea::Work, "Fill Work Area")
-                        .on_hover_text("Stops at a taskbar that keeps its own space, as a maximised window does");
-                    ui.radio_value(&mut area, BackdropArea::Screen, "Fill Whole Screen")
-                        .on_hover_text("Runs under the taskbar");
-                });
-            });
-            if area != state.backdrop_area {
-                asks.push(AppearanceChange::BackdropArea(area));
-            }
-            if let Some(note) = &state.backdrop_note {
-                ui.colored_label(ui.visuals().error_fg_color, note);
-            }
-            if backdrop != state.backdrop {
-                // My Picture with no picture yet asks for one first; Zenith
-                // turns it on once the picture is in.
-                if backdrop == Backdrop::Picture && state.backdrop_picture.is_none() {
-                    pick = !picking;
-                } else {
-                    asks.push(AppearanceChange::Backdrop(backdrop));
-                }
-            }
-
-            });
-            card(ui, "App Theme", |ui| {
-            let mut theme = state.theme;
-            ui.horizontal(|ui| {
-                ui.set_min_height(ui.spacing().interact_size.y);
-                ui.radio_value(&mut theme, AppTheme::Dark, "Dark");
-                ui.radio_value(&mut theme, AppTheme::Light, "Light");
-                ui.radio_value(&mut theme, AppTheme::System, "System");
-            });
-            ui.weak("Zenith's menus and this window; widgets keep their skin's colours.");
-            if theme != state.theme {
-                asks.push(AppearanceChange::Theme(theme));
-            }
-
-            });
-            card(ui, "Fonts", |ui| {
-            egui::Grid::new("fonts")
-                .num_columns(3)
-                .spacing([12.0, 6.0])
-                .show(ui, |ui| {
-                    for role in Role::ALL {
-                        ui.label(role_title(role));
-                        let current = state.fonts.chosen(role);
-                        if let Some(font) =
-                            picker.button(ui, role.as_str(), current, default_name(role), 230.0)
-                        {
-                            font_asks.push(FontsChange::Role(role, font));
-                        }
-                        ui.weak(role_hint(role));
-                        ui.end_row();
-                    }
-                    ui.label("Emoji");
-                    let mut emoji = state.fonts.emoji;
-                    egui::ComboBox::from_id_salt("emoji style")
-                        .width(230.0)
-                        .selected_text(emoji_title(emoji))
+                form::hint(
+                    ui,
+                    "For every widget that doesn't set its own on the Desktop page.",
+                );
+                form::field_grid(ui, "widget defaults", form::LABEL_WIDTH, |ui| {
+                    form::label(ui, "Background");
+                    let mut background = state.background;
+                    egui::ComboBox::from_id_salt("default background")
+                        .width(CONTROL_WIDTH)
+                        .selected_text(background_title(background))
                         .show_ui(ui, |ui| {
-                            for style in EmojiStyle::ALL {
-                                ui.selectable_value(&mut emoji, style, emoji_title(style));
+                            for option in Background::ALL {
+                                ui.selectable_value(
+                                    &mut background,
+                                    option,
+                                    background_title(option),
+                                );
                             }
                         });
-                    if emoji != state.fonts.emoji {
-                        font_asks.push(FontsChange::Emoji(emoji));
+                    if background != state.background {
+                        asks.push(AppearanceChange::Background(background));
                     }
-                    ui.weak("Emoji inside any text");
+                    ui.end_row();
+                    form::label(ui, "Opacity");
+                    let mut opacity = state.opacity;
+                    let slider =
+                        form::slider(ui, egui::Slider::new(&mut opacity, OPACITY).suffix(" %"));
+                    if slider.changed() && opacity != state.opacity {
+                        asks.push(AppearanceChange::Opacity(opacity));
+                    }
                     ui.end_row();
                 });
-            let mut mine = state.fonts.use_my_fonts_in_every_skin;
-            if ui
-                .checkbox(&mut mine, "Use My Fonts in Every Skin")
-                .on_hover_text("Off lets a skin's own fonts win over the ones chosen here")
-                .changed()
-            {
-                font_asks.push(FontsChange::UseMyFontsInEverySkin(mine));
-            }
+            });
+            card(ui, "Backdrop", |ui| {
+                form::hint(
+                    ui,
+                    "What acrylic and Mica blur. My Picture also fills the desktop; Windows' own wallpaper is never changed.",
+                );
+                let mut backdrop = state.backdrop;
+                let mut behind = state.backdrop_behind_icons;
+                let mut area = state.backdrop_area;
+                let mine = state.backdrop == Backdrop::Picture;
+                form::field_grid(ui, "backdrop", form::LABEL_WIDTH, |ui| {
+                    form::label(ui, "Picture From");
+                    form::options(ui, |ui| {
+                        ui.radio_value(&mut backdrop, Backdrop::Windows, "Windows' Wallpaper");
+                        ui.radio_value(&mut backdrop, Backdrop::Picture, "My Picture");
+                    });
+                    ui.end_row();
+                    form::sub_label(ui, "My Picture");
+                    form::centred_row(ui, |ui| {
+                        if ui
+                            .add_enabled(
+                                !picking,
+                                form::button_of(ui, icon::PICTURE, "Choose Picture…"),
+                            )
+                            .clicked()
+                        {
+                            pick = true;
+                        }
+                        match state.backdrop_picture.as_deref() {
+                            Some(picture) => {
+                                let name = picture.rsplit(['/', '\\']).next().unwrap_or(picture);
+                                ui.add(egui::Label::new(RichText::new(name).weak()).truncate());
+                            }
+                            None => {
+                                ui.weak("No picture yet");
+                            }
+                        }
+                    });
+                    ui.end_row();
+                    // Where the picture across the desktop sits.
+                    form::sub_label(ui, "Desktop Icons");
+                    ui.add_enabled_ui(mine, |ui| {
+                        form::options(ui, |ui| {
+                            ui.radio_value(&mut behind, false, "In Front of Icons");
+                            ui.radio_value(&mut behind, true, "Behind Icons");
+                        });
+                    });
+                    ui.end_row();
+                    // How much of each monitor the picture fills.
+                    form::sub_label(ui, "Fills");
+                    ui.add_enabled_ui(mine, |ui| {
+                        form::options(ui, |ui| {
+                            ui.radio_value(&mut area, BackdropArea::Work, "Work Area")
+                                .on_hover_text("Stops at a taskbar that keeps its own space, as a maximised window does");
+                            ui.radio_value(&mut area, BackdropArea::Screen, "Whole Screen")
+                                .on_hover_text("Runs under the taskbar");
+                        });
+                    });
+                    ui.end_row();
+                });
+                if behind != state.backdrop_behind_icons {
+                    asks.push(AppearanceChange::BackdropBehindIcons(behind));
+                }
+                if area != state.backdrop_area {
+                    asks.push(AppearanceChange::BackdropArea(area));
+                }
+                if let Some(note) = &state.backdrop_note {
+                    ui.colored_label(ui.visuals().error_fg_color, note);
+                }
+                if backdrop != state.backdrop {
+                    // My Picture with no picture yet asks for one first; Zenith
+                    // turns it on once the picture is in.
+                    if backdrop == Backdrop::Picture && state.backdrop_picture.is_none() {
+                        pick = !picking;
+                    } else {
+                        asks.push(AppearanceChange::Backdrop(backdrop));
+                    }
+                }
+            });
+            card(ui, "App Theme", |ui| {
+                let mut theme = state.theme;
+                form::field_grid(ui, "app theme", form::LABEL_WIDTH, |ui| {
+                    form::label(ui, "Theme");
+                    form::options(ui, |ui| {
+                        ui.radio_value(&mut theme, AppTheme::Dark, "Dark");
+                        ui.radio_value(&mut theme, AppTheme::Light, "Light");
+                        ui.radio_value(&mut theme, AppTheme::System, "System");
+                    });
+                    ui.end_row();
+                    form::row_hint(
+                        ui,
+                        "Zenith's menus and this window; widgets keep their skin's colours.",
+                    );
+                });
+                if theme != state.theme {
+                    asks.push(AppearanceChange::Theme(theme));
+                }
+            });
+            card(ui, "Fonts", |ui| {
+                let columns = [
+                    Column {
+                        name: "Role",
+                        width: 170.0,
+                    },
+                    Column {
+                        name: "Font",
+                        width: FONT_WIDTH + 24.0,
+                    },
+                    Column {
+                        name: "Used For",
+                        width: 0.0,
+                    },
+                ];
+                let roles = Role::ALL;
+                form::table(
+                    ui,
+                    &columns,
+                    roles.len() + 1,
+                    form::INPUT_ROW_HEIGHT,
+                    "",
+                    |ui, row, column| match (roles.get(row), column) {
+                        (Some(role), 0) => {
+                            ui.label(role_title(*role));
+                        }
+                        (Some(role), 1) => {
+                            let current = state.fonts.chosen(*role);
+                            if let Some(font) = picker.button(
+                                ui,
+                                role.as_str(),
+                                current,
+                                default_name(*role),
+                                FONT_WIDTH,
+                            ) {
+                                font_asks.push(FontsChange::Role(*role, font));
+                            }
+                        }
+                        (Some(role), _) => {
+                            ui.add(egui::Label::new(RichText::new(role_hint(*role)).weak()).truncate())
+                                .on_hover_text(role_hint(*role));
+                        }
+                        (None, 0) => {
+                            ui.label("Emoji");
+                        }
+                        (None, 1) => {
+                            let mut emoji = state.fonts.emoji;
+                            egui::ComboBox::from_id_salt("emoji style")
+                                .width(FONT_WIDTH)
+                                .selected_text(emoji_title(emoji))
+                                .show_ui(ui, |ui| {
+                                    for style in EmojiStyle::ALL {
+                                        ui.selectable_value(&mut emoji, style, emoji_title(style));
+                                    }
+                                });
+                            if emoji != state.fonts.emoji {
+                                font_asks.push(FontsChange::Emoji(emoji));
+                            }
+                        }
+                        (None, _) => {
+                            ui.weak("Emoji inside any text");
+                        }
+                    },
+                );
+                ui.add_space(form::PANE_GAP);
+                let mut mine = state.fonts.use_my_fonts_in_every_skin;
+                if ui
+                    .checkbox(&mut mine, "Use My Fonts in Every Skin")
+                    .on_hover_text("Off lets a skin's own fonts win over the ones chosen here")
+                    .changed()
+                {
+                    font_asks.push(FontsChange::UseMyFontsInEverySkin(mine));
+                }
             });
         });
     pick

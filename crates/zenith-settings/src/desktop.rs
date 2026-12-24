@@ -17,7 +17,7 @@ use zenith_core::widget::{OUTLINE_WIDTH_MAX, Outline};
 
 use crate::appearance::drawn_accent;
 use crate::fonts::FontPicker;
-use crate::form::card;
+use crate::form::{self, icon};
 use crate::place::{self, Edges};
 
 /// How near an edge, in screen points, a press takes that edge.
@@ -26,9 +26,8 @@ const EDGE: f32 = 6.0;
 /// gap between the two.
 pub(crate) const PANE: f32 = 330.0;
 pub(crate) const PANE_GAP: f32 = 12.0;
-/// The pane's label column, the gap after it, and its dropdowns' width.
+/// The pane's label column and its dropdowns' width.
 const LABEL_WIDTH: f32 = 84.0;
-const LABEL_GAP: f32 = 16.0;
 const CONTROL_WIDTH: f32 = 160.0;
 
 pub struct DesktopPage {
@@ -289,11 +288,8 @@ impl DesktopPage {
             .and_then(|id| state.instances.iter().find(|i| &i.id == id));
         // One framed pane, the same size selected or not, so the page
         // doesn't jump.
-        let visuals = ui.visuals().clone();
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-            egui::Frame::group(ui.style())
-                .fill(visuals.faint_bg_color)
-                .corner_radius(6.0)
+            form::frame(ui)
                 .inner_margin(12.0)
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -308,7 +304,8 @@ impl DesktopPage {
                         }
                         None => {
                             ui.centered_and_justified(|ui| {
-                                ui.weak(
+                                form::hint(
+                                    ui,
                                     "Select a widget to change it. Drag it to move it, or its edges to resize it.",
                                 );
                             });
@@ -447,25 +444,24 @@ impl DesktopPage {
                 change,
             }));
         };
-        let height = ui.spacing().interact_size.y;
+        // The pane is narrow: its sliders are too.
+        ui.spacing_mut().slider_width = 100.0;
+        ui.spacing_mut().item_spacing.y = form::ROW_GAP;
 
         // The header: what it is, and what can be done with it.
         ui.label(RichText::new(self.name(instance)).strong().size(15.0));
         if let Some(r) = instance.rect {
-            ui.weak(format!("{} × {} px", r.width(), r.height()));
+            form::hint(ui, &format!("{} × {} px", r.width(), r.height()));
         }
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .button("Identify")
+        form::centred_row_wrapped(ui, |ui| {
+            if form::button(ui, icon::IDENTIFY, "Identify")
                 .on_hover_text("Flash it on the desktop")
                 .clicked()
             {
                 change(asks, Change::Identify);
             }
             if edit
-                && ui
-                    .button("Edit Widget…")
+                && form::button(ui, icon::EDIT, "Edit Widget…")
                     .on_hover_text("Its place in the list on the Widgets page")
                     .clicked()
             {
@@ -474,31 +470,31 @@ impl DesktopPage {
             if ui
                 .add_enabled(
                     !zenith_core::ipc::type_is_full(&state.instances, &instance.type_id),
-                    egui::Button::new("Duplicate"),
+                    form::button_of(ui, icon::DUPLICATE, "Duplicate"),
                 )
                 .on_disabled_hover_text(zenith_core::ipc::FULL_HINT)
                 .clicked()
             {
                 change(asks, Change::Duplicate);
             }
-            let remove = RichText::new("Remove").color(ui.visuals().error_fg_color);
-            if ui.button(remove).clicked() {
+            if form::danger_button(ui, icon::REMOVE, "Remove").clicked() {
                 self.removing = Some(instance.id.clone());
             }
         });
 
-        let grid = |salt: &str| {
-            egui::Grid::new(("widget settings", salt, &instance.id))
-                .num_columns(2)
-                .spacing([LABEL_GAP, 6.0])
-                .min_col_width(LABEL_WIDTH)
-                .min_row_height(height)
+        let grid = |ui: &mut egui::Ui, salt: &str, add: &mut dyn FnMut(&mut egui::Ui)| {
+            form::field_grid(
+                ui,
+                ("widget settings", salt, &instance.id),
+                LABEL_WIDTH,
+                |ui| add(ui),
+            );
         };
-        ui.add_space(8.0);
-        card(ui, "Behaviour", |ui| {
-            grid("place").show(ui, |ui| {
-                ui.weak("Interaction");
-                ui.horizontal(|ui| {
+        form::subsection(ui, "Behaviour");
+        {
+            grid(ui, "place", &mut |ui| {
+                form::label(ui, "Interaction");
+                form::options(ui, |ui| {
                     let mut locked = instance.locked;
                     if ui.checkbox(&mut locked, "Lock").changed() {
                         change(asks, Change::Lock(locked));
@@ -525,7 +521,7 @@ impl DesktopPage {
                 });
                 ui.end_row();
 
-                ui.weak("Layer");
+                form::label(ui, "Layer");
                 let mut z = instance.z_order;
                 egui::ComboBox::from_id_salt(("z-order", &instance.id))
                     .width(CONTROL_WIDTH)
@@ -540,9 +536,10 @@ impl DesktopPage {
                 }
                 ui.end_row();
 
-                ui.weak("Opacity");
+                form::label(ui, "Opacity");
                 let mut opacity = instance.opacity;
-                let slider = ui.add(egui::Slider::new(&mut opacity, OPACITY).suffix(" %"));
+                let slider =
+                    form::slider(ui, egui::Slider::new(&mut opacity, OPACITY).suffix(" %"));
                 if slider.changed() && opacity != instance.opacity {
                     change(asks, Change::Opacity(opacity));
                 }
@@ -550,7 +547,7 @@ impl DesktopPage {
 
                 // What its type offers of its own: a clock's Face.
                 if let Some(choice) = &instance.choice {
-                    ui.weak(choice.title.as_str());
+                    form::label(ui, choice.title.as_str());
                     let mut current = usize::from(choice.current);
                     egui::ComboBox::from_id_salt(("choice", &instance.id))
                         .width(CONTROL_WIDTH)
@@ -574,12 +571,13 @@ impl DesktopPage {
                 }
             }
             if let Some(note) = &instance.background_note {
-                ui.colored_label(ui.visuals().warn_fg_color, note);
+                form::warning(ui, note);
             }
-        });
-        card(ui, "Colours", |ui| {
-            grid("look").show(ui, |ui| {
-                ui.weak("Background");
+        }
+        form::subsection(ui, "Colours");
+        {
+            grid(ui, "look", &mut |ui| {
+                form::label(ui, "Background");
                 {
                     let mut background = instance.background;
                     egui::ComboBox::from_id_salt(("background", &instance.id))
@@ -600,10 +598,13 @@ impl DesktopPage {
                 }
                 ui.end_row();
                 if instance.background == Background::Image {
-                    ui.weak("Picture");
-                    ui.horizontal(|ui| {
+                    form::label(ui, "Picture");
+                    form::centred_row(ui, |ui| {
                         let button = ui
-                            .add_enabled(!picking, egui::Button::new("Choose Picture…"))
+                            .add_enabled(
+                                !picking,
+                                form::button_of(ui, icon::PICTURE, "Choose Picture…"),
+                            )
                             .on_hover_text(
                                 instance
                                     .background_image
@@ -624,8 +625,8 @@ impl DesktopPage {
                     ui.end_row();
                 }
 
-                ui.weak("Accent");
-                ui.horizontal(|ui| {
+                form::label(ui, "Accent");
+                form::centred_row(ui, |ui| {
                     let mut own = instance.accent.is_some();
                     if ui
                         .checkbox(&mut own, "Own Colour")
@@ -645,8 +646,8 @@ impl DesktopPage {
                 });
                 ui.end_row();
 
-                ui.weak("Secondary");
-                ui.horizontal(|ui| {
+                form::label(ui, "Secondary");
+                form::centred_row(ui, |ui| {
                     let mut own = instance.secondary.is_some();
                     if ui
                         .checkbox(&mut own, "Own Colour")
@@ -674,8 +675,8 @@ impl DesktopPage {
 
                 // The colours it is drawn in now: where an own one starts.
                 let (text_now, label_now) = drawn_text(state, instance);
-                ui.weak("Main Text");
-                ui.horizontal(|ui| {
+                form::label(ui, "Main Text");
+                form::centred_row(ui, |ui| {
                     let mut own = instance.text.is_some();
                     if ui
                         .checkbox(&mut own, "Own Colour")
@@ -692,8 +693,8 @@ impl DesktopPage {
                 });
                 ui.end_row();
 
-                ui.weak("Label Text");
-                ui.horizontal(|ui| {
+                form::label(ui, "Label Text");
+                form::centred_row(ui, |ui| {
                     let mut own = instance.label.is_some();
                     if ui
                         .checkbox(&mut own, "Own Colour")
@@ -711,12 +712,13 @@ impl DesktopPage {
                 });
                 ui.end_row();
             });
-        });
+        }
         // Its own frame line; off follows the theme's hairline.
-        card(ui, "Outline", |ui| {
-            grid("outline").show(ui, |ui| {
-                ui.weak("Colour");
-                ui.horizontal(|ui| {
+        form::subsection(ui, "Outline");
+        {
+            grid(ui, "outline", &mut |ui| {
+                form::label(ui, "Colour");
+                form::centred_row(ui, |ui| {
                     let mut own = instance.outline.is_some();
                     if ui
                         .checkbox(&mut own, "Own Outline")
@@ -736,9 +738,10 @@ impl DesktopPage {
                 });
                 ui.end_row();
                 if let Some(outline) = instance.outline {
-                    ui.weak("Thickness");
+                    form::label(ui, "Thickness");
                     let mut width = outline.width;
-                    let slider = ui.add(
+                    let slider = form::slider(
+                        ui,
                         egui::Slider::new(&mut width, 0.0..=OUTLINE_WIDTH_MAX)
                             .step_by(0.5)
                             .fixed_decimals(1)
@@ -749,26 +752,28 @@ impl DesktopPage {
                     }
                     ui.end_row();
 
-                    ui.weak("Opacity");
+                    form::label(ui, "Opacity");
                     let mut opacity = outline.opacity;
-                    let slider = ui.add(egui::Slider::new(&mut opacity, 0..=100).suffix(" %"));
+                    let slider =
+                        form::slider(ui, egui::Slider::new(&mut opacity, 0..=100).suffix(" %"));
                     if slider.changed() && opacity != outline.opacity {
                         change(asks, Change::Outline(Some(Outline { opacity, ..outline })));
                     }
                     ui.end_row();
                 }
             });
-        });
+        }
         // Its own font for each role a widget draws in; Default follows
         // the Appearance page's.
-        card(ui, "Fonts", |ui| {
-            grid("fonts").show(ui, |ui| {
+        form::subsection(ui, "Fonts");
+        {
+            grid(ui, "fonts", &mut |ui| {
                 for (role, title) in [
                     (Role::WidgetText, "Text"),
                     (Role::WidgetDisplay, "Display"),
                     (Role::WidgetMono, "Mono"),
                 ] {
-                    ui.weak(title);
+                    form::label(ui, title);
                     let current = instance.fonts.for_role(role).cloned().unwrap_or_default();
                     if let Some(font) = picker.button(
                         ui,
@@ -782,7 +787,7 @@ impl DesktopPage {
                     ui.end_row();
                 }
             });
-        });
+        }
     }
 
     /// Asks before Remove; No is the default, as in the widget's menu.
@@ -807,17 +812,17 @@ impl DesktopPage {
             ui.label(format!(
                 "Remove {name} from the desktop? Its settings go with it."
             ));
-            ui.add_space(8.0);
+            ui.add_space(form::ROW_GAP);
             let mut answer = None;
-            ui.horizontal(|ui| {
-                let no = ui.button("No");
+            form::centred_row(ui, |ui| {
+                let no = form::button(ui, icon::NO, "No");
                 if !ui.memory(|m| m.focused().is_some()) {
                     no.request_focus();
                 }
                 if no.clicked() {
                     answer = Some(false);
                 }
-                if ui.button("Yes").clicked() {
+                if form::danger_button(ui, icon::YES, "Yes").clicked() {
                     answer = Some(true);
                 }
             });

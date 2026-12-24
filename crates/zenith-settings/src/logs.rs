@@ -13,6 +13,8 @@ use eframe::egui::{self, RichText};
 use tracing::Level;
 use zenith_core::config::LogLevel;
 use zenith_core::ipc::{Message, State};
+
+use crate::form::{self, icon};
 use zenith_log::{Category, Follower, Line};
 
 /// The most lines held; older ones drop.
@@ -254,16 +256,15 @@ impl LogsPage {
         egui::CollapsingHeader::new("Log Levels")
             .default_open(false)
             .show(ui, |ui| levels(ui, state, asks));
-        ui.add_space(4.0);
+        ui.add_space(form::PANE_GAP);
         self.view(ui);
     }
 
     fn filters(&mut self, ui: &mut egui::Ui) {
-        let height = ui.spacing().interact_size.y;
-        ui.horizontal(|ui| {
-            ui.set_min_height(height);
+        form::centred_row_wrapped(ui, |ui| {
             ui.label("Lowest Level");
             egui::ComboBox::from_id_salt("logs-lowest")
+                .width(110.0)
                 .selected_text(level_title(self.filter.lowest))
                 .show_ui(ui, |ui| {
                     for level in [
@@ -276,23 +277,22 @@ impl LogsPage {
                         ui.selectable_value(&mut self.filter.lowest, level, level_title(level));
                     }
                 });
-            ui.add_space(8.0);
+            ui.add_space(form::OPTION_GAP - form::BUTTON_GAP);
             ui.label("Widget");
             ui.add(
-                egui::TextEdit::singleline(&mut self.filter.widget)
+                form::line_edit(&mut self.filter.widget)
                     .hint_text("clock#1")
-                    .desired_width(120.0),
+                    .desired_width(130.0),
             );
-            ui.add_space(8.0);
+            ui.add_space(form::OPTION_GAP - form::BUTTON_GAP);
             ui.label("Text");
             ui.add(
-                egui::TextEdit::singleline(&mut self.filter.text)
+                form::line_edit(&mut self.filter.text)
                     .hint_text("Any text in the line")
-                    .desired_width(180.0),
+                    .desired_width(220.0),
             );
         });
-        ui.horizontal_wrapped(|ui| {
-            ui.set_min_height(height);
+        form::options(ui, |ui| {
             for category in Category::ALL {
                 let name = category.name();
                 let mut on = !self.filter.hidden.contains(name);
@@ -308,17 +308,19 @@ impl LogsPage {
     }
 
     fn actions(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.set_min_height(ui.spacing().interact_size.y);
-            let pause = if self.paused { "Resume" } else { "Pause" };
-            if ui
-                .button(pause)
+        form::centred_row_wrapped(ui, |ui| {
+            let (glyph, pause) = if self.paused {
+                (icon::RESUME, "Resume")
+            } else {
+                (icon::PAUSE, "Pause")
+            };
+            if form::button(ui, glyph, pause)
                 .on_hover_text("Stop or go on showing new lines; none are lost while paused")
                 .clicked()
             {
                 self.paused = !self.paused;
             }
-            if ui.button("Open Folder").clicked() {
+            if form::button(ui, icon::FOLDER, "Open Folder").clicked() {
                 self.note = (self.open)(Folder::Logs).err().map(|why| (true, why));
             }
             let export = if self.exporting {
@@ -327,7 +329,7 @@ impl LogsPage {
                 "Export Logs"
             };
             if ui
-                .add_enabled(!self.exporting, egui::Button::new(export))
+                .add_enabled(!self.exporting, form::button_of(ui, icon::EXPORT, export))
                 .on_hover_text(
                     "A zip of the logs and crash reports in the exports folder, with addresses, coordinates and your folders' names masked. Nothing is sent anywhere.",
                 )
@@ -335,15 +337,21 @@ impl LogsPage {
             {
                 self.export(ui.ctx());
             }
-            ui.weak(format!("{} of {} lines", self.shown.len(), self.lines.len()));
+            ui.weak(format!(
+                "{} of {} lines",
+                self.shown.len(),
+                self.lines.len()
+            ));
         });
         if let Some((failed, note)) = &self.note {
+            ui.add_space(form::PANE_GAP);
             if *failed {
-                ui.colored_label(ui.visuals().warn_fg_color, note);
+                form::warning(ui, note);
             } else {
-                ui.weak(note);
+                form::hint(ui, note);
             }
         }
+        ui.add_space(form::PANE_GAP);
     }
 
     fn export(&mut self, ctx: &egui::Context) {
@@ -389,6 +397,9 @@ impl LogsPage {
                     .stick_to_bottom(!self.paused)
                     .show_rows(ui, row, self.shown.len(), |ui, rows| {
                         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                        // A row is a line of text high, not a field: egui
+                        // opens a horizontal row at the inputs' height.
+                        ui.spacing_mut().interact_size.y = row;
                         for at in rows {
                             let Some(held) = self.shown.get(at).and_then(|&i| self.lines.get(i))
                             else {
@@ -429,18 +440,22 @@ impl LogsPage {
 /// A dropdown per category: the level Zenith writes it at.
 fn levels(ui: &mut egui::Ui, state: Option<&State>, asks: &mut Vec<Message>) {
     let Some(state) = state else {
-        ui.weak("Not connected to Zenith — the levels can be changed once it is.");
+        form::hint(
+            ui,
+            "Not connected to Zenith — the levels can be changed once it is.",
+        );
         return;
     };
     egui::Grid::new("log-levels")
         .num_columns(4)
-        .spacing([12.0, 4.0])
+        .spacing([form::LABEL_GAP, form::ROW_GAP])
+        .min_row_height(form::FIELD_HEIGHT)
         .show(ui, |ui| {
             for (n, (category, level)) in state.log_levels.iter().enumerate() {
-                ui.label(title(category));
+                form::label(ui, &title(category));
                 let mut chosen = *level;
                 egui::ComboBox::from_id_salt(("log-level", n))
-                    .width(90.0)
+                    .width(110.0)
                     .selected_text(log_level_title(chosen))
                     .show_ui(ui, |ui| {
                         for option in LogLevel::ALL {
@@ -458,7 +473,11 @@ fn levels(ui: &mut egui::Ui, state: Option<&State>, asks: &mut Vec<Message>) {
                 }
             }
         });
-    ui.weak("A change applies to the running Zenith at once; the supervisor takes it when Zenith next starts.");
+    ui.add_space(form::ROW_GAP);
+    form::hint(
+        ui,
+        "A change applies to the running Zenith at once; the supervisor takes it when Zenith next starts.",
+    );
 }
 
 /// `21:04:05.123` out of a line's time, or all of it if it isn't one.

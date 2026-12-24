@@ -390,8 +390,7 @@ impl eframe::App for SettingsApp {
         let mut fonts: Vec<FontsChange> = Vec::new();
         let mut startup: Vec<Message> = Vec::new();
         egui::CentralPanel::default_margins().show(ui, |ui| {
-            ui.heading(self.page.title());
-            ui.add_space(8.0);
+            form::page_title(ui, self.page.title());
             if self.page == Page::Desktop {
                 // Nothing to change while Zenith isn't there or is another
                 // version (§4.1).

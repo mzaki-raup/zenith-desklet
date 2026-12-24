@@ -8,15 +8,18 @@ use zenith_core::layout::{NAME_MAX, valid_name};
 
 use crate::desktop::{Ask, DesktopPage, PANE, PANE_GAP};
 use crate::fonts::FontPicker;
+use crate::form::{self, Column, icon};
 
 /// The narrowest a gallery card is made, its height, the height of the
 /// box its picture is fitted in, and the gap between cards.
 const CARD_MIN: f32 = 170.0;
-const CARD_HEIGHT: f32 = 176.0;
+const CARD_HEIGHT: f32 = 186.0;
 const PICTURE_HEIGHT: f32 = 88.0;
 const GAP: f32 = 10.0;
-/// Space inside a card's edge and the list's.
+/// Space inside a card's edge.
 const INSET: f32 = 12.0;
+/// The width of the list's column of four row actions.
+const ACTIONS: f32 = 4.0 * form::FIELD_HEIGHT + 3.0 * form::BUTTON_GAP + 20.0;
 
 /// How many cards go in a row `width` wide, and how wide each is: as many
 /// of [`CARD_MIN`] as fit, at least one, stretched to fill the row.
@@ -97,10 +100,10 @@ impl DesktopPage {
     /// A card for each type: its picture, name, one line on it, and Add.
     /// As many cards a row as the page is wide enough for.
     fn gallery(&mut self, ui: &mut egui::Ui, state: &State, asks: &mut Vec<Ask>) {
-        ui.label(RichText::new("Add a Widget").strong());
-        ui.add_space(6.0);
+        ui.label(RichText::new("Add a Widget").size(15.0).strong());
+        ui.add_space(form::PANE_GAP);
         if state.types.is_empty() {
-            ui.weak("Zenith listed no widget types to add.");
+            form::hint(ui, "Zenith listed no widget types to add.");
             return;
         }
         let (count, width) = columns(ui.available_width());
@@ -173,12 +176,13 @@ impl DesktopPage {
             ui.set_min_height(ui.spacing().interact_size.y);
             ui.label(RichText::new(&kind.title).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add_enabled(!full, egui::Button::new("Add"))
-                    .on_hover_text("Put another one on the desktop")
-                    .on_disabled_hover_text(ipc::FULL_HINT)
-                    .clicked()
-                {
+                // The glyph alone, so the type's name is shown whole.
+                let tip = if full {
+                    ipc::FULL_HINT
+                } else {
+                    "Put another one on the desktop"
+                };
+                if form::icon_button(ui, !full, icon::ADD, tip).clicked() {
                     asks.push(Ask::Send(Message::Add {
                         type_id: kind.id.clone(),
                     }));
@@ -188,63 +192,64 @@ impl DesktopPage {
         ui.add(egui::Label::new(RichText::new(&kind.description).weak().small()).wrap());
     }
 
-    /// Every instance under its type, hidden ones too, in one framed list
-    /// as wide as the page.
+    /// Every instance, hidden ones too, in one table as wide as the page,
+    /// in the gallery's order of types.
     fn instances(&mut self, ui: &mut egui::Ui, state: &State, asks: &mut Vec<Ask>) {
-        ui.label(RichText::new("Your Widgets").strong());
-        ui.add_space(6.0);
-        let groups = grouped(&state.types, &state.instances);
-        if groups.is_empty() {
-            ui.weak("No widgets yet. Add one from the gallery above.");
-            return;
-        }
-        let width = ui.available_width();
-        let height = ui.spacing().interact_size.y;
-        egui::Frame::group(ui.style())
-            .fill(ui.visuals().faint_bg_color)
-            .corner_radius(6.0)
-            .inner_margin(INSET)
-            .show(ui, |ui| {
-                ui.set_width(width - 2.0 * INSET - 2.0);
-                let last = groups.len() - 1;
-                for (n, (type_id, list)) in groups.into_iter().enumerate() {
-                    let title = self
-                        .titles
-                        .get(type_id)
-                        .cloned()
-                        .unwrap_or_else(|| type_id.to_string());
-                    ui.label(RichText::new(title).weak().small());
-                    for instance in list {
-                        let row = ui.available_width();
-                        ui.allocate_ui_with_layout(
-                            vec2(row, height),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.set_width(row);
-                                let full = ipc::type_is_full(&state.instances, type_id);
-                                self.instance_row(ui, instance, full, asks);
-                            },
-                        );
-                    }
-                    if n != last {
-                        ui.add_space(2.0);
-                        ui.separator();
-                        ui.add_space(2.0);
-                    }
-                }
-            });
+        ui.label(RichText::new("Your Widgets").size(15.0).strong());
+        ui.add_space(form::PANE_GAP);
+        let rows: Vec<(&str, &InstanceInfo)> = grouped(&state.types, &state.instances)
+            .into_iter()
+            .flat_map(|(type_id, list)| list.into_iter().map(move |i| (type_id, i)))
+            .collect();
+        let columns = [
+            Column {
+                name: "Name",
+                width: 0.0,
+            },
+            Column {
+                name: "Type",
+                width: 120.0,
+            },
+            Column {
+                name: "State",
+                width: 80.0,
+            },
+            Column {
+                name: "",
+                width: ACTIONS,
+            },
+        ];
+        form::frame(ui).inner_margin(0.0).show(ui, |ui| {
+            form::table(
+                ui,
+                &columns,
+                rows.len(),
+                form::INPUT_ROW_HEIGHT,
+                "No widgets yet. Add one from the gallery above.",
+                |ui, row, column| {
+                    let Some((type_id, instance)) = rows.get(row).copied() else {
+                        return;
+                    };
+                    let full = ipc::type_is_full(&state.instances, type_id);
+                    self.instance_cell(ui, instance, type_id, full, column, asks);
+                },
+            );
+        });
         if let Some(note) = self.rename_note() {
-            ui.colored_label(ui.visuals().warn_fg_color, note);
+            ui.add_space(form::PANE_GAP);
+            form::warning(ui, note);
         }
     }
 
-    /// One instance: its name (or the box it is being renamed in), Show if
-    /// it is hidden, then Rename, Duplicate and Remove.
-    fn instance_row(
+    /// One cell of an instance's row: its name (or the box it is being
+    /// renamed in), its type, whether it shows, and its actions.
+    fn instance_cell(
         &mut self,
         ui: &mut egui::Ui,
         instance: &InstanceInfo,
+        type_id: &str,
         full: bool,
+        column: usize,
         asks: &mut Vec<Ask>,
     ) {
         let change = |asks: &mut Vec<Ask>, change| {
@@ -257,73 +262,111 @@ impl DesktopPage {
             .renaming
             .as_ref()
             .is_some_and(|(id, _)| *id == instance.id);
-        if renaming {
-            let mut done = None;
-            if let Some((_, text)) = &mut self.renaming {
-                let edit = ui.add(
-                    egui::TextEdit::singleline(text)
-                        .char_limit(NAME_MAX)
-                        .desired_width(200.0),
-                );
-                if !edit.has_focus() && !edit.lost_focus() {
-                    edit.request_focus();
-                }
-                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                    done = Some(None);
-                } else if (edit.lost_focus() && enter) || ui.button("Save").clicked() {
-                    // A name that won't do stays in the box, with the note.
-                    if let Some(name) = valid_name(text) {
-                        done = Some(Some(name));
+        match column {
+            0 if renaming => {
+                let mut done = None;
+                if let Some((_, text)) = &mut self.renaming {
+                    let edit = ui.add(
+                        form::line_edit(text)
+                            .char_limit(NAME_MAX)
+                            .desired_width(ui.available_width() - 16.0),
+                    );
+                    if !edit.has_focus() && !edit.lost_focus() {
+                        edit.request_focus();
                     }
-                } else if ui.button("Cancel").clicked() {
-                    done = Some(None);
+                    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        done = Some(false);
+                    } else if edit.lost_focus() && enter {
+                        done = Some(true);
+                    }
+                }
+                if let Some(save) = done {
+                    self.end_rename(instance, save, asks);
                 }
             }
-            if let Some(name) = done {
-                if let Some(name) = name
-                    && instance.name.as_deref() != Some(name.as_str())
+            0 => {
+                let selected = self.selected.as_deref() == Some(instance.id.as_str());
+                if ui
+                    .selectable_label(selected, self.name(instance))
+                    .on_hover_text("Select it to change its settings")
+                    .clicked()
                 {
-                    change(asks, Change::Rename(name));
+                    self.selected = Some(instance.id.clone());
                 }
-                self.renaming = None;
             }
-            return;
+            1 => {
+                let title = self
+                    .titles
+                    .get(type_id)
+                    .cloned()
+                    .unwrap_or_else(|| type_id.to_string());
+                ui.add(egui::Label::new(RichText::new(title).weak()).truncate());
+            }
+            2 => {
+                if instance.visible {
+                    ui.label("Shown");
+                } else {
+                    ui.weak("Hidden");
+                }
+            }
+            _ if renaming => {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if form::icon_button(ui, true, icon::NO, "Cancel").clicked() {
+                        self.end_rename(instance, false, asks);
+                    }
+                    if form::icon_button(ui, true, icon::YES, "Save the name").clicked() {
+                        self.end_rename(instance, true, asks);
+                    }
+                });
+            }
+            _ => {
+                // From the right, each drawn whether it can act or not, so
+                // the column lines up.
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if form::icon_button(ui, true, icon::REMOVE, "Remove").clicked() {
+                        self.removing = Some(instance.id.clone());
+                    }
+                    let duplicate = if full { ipc::FULL_HINT } else { "Duplicate" };
+                    if form::icon_button(ui, !full, icon::DUPLICATE, duplicate).clicked() {
+                        change(asks, Change::Duplicate);
+                    }
+                    if form::icon_button(ui, true, icon::EDIT, "Rename").clicked() {
+                        self.renaming = Some((instance.id.clone(), self.name(instance)));
+                    }
+                    let show = if instance.visible {
+                        "It is on the desktop already"
+                    } else {
+                        "Bring it back to the desktop"
+                    };
+                    if form::icon_button(ui, !instance.visible, icon::SHOW, show).clicked() {
+                        change(asks, Change::Show);
+                    }
+                });
+            }
         }
-        let selected = self.selected.as_deref() == Some(instance.id.as_str());
-        if ui
-            .selectable_label(selected, self.name(instance))
-            .on_hover_text("Select it to change its settings")
-            .clicked()
-        {
-            self.selected = Some(instance.id.clone());
-        }
-        if !instance.visible {
-            ui.weak("Hidden");
-            if ui
-                .button("Show")
-                .on_hover_text("Bring it back to the desktop")
-                .clicked()
-            {
-                change(asks, Change::Show);
+    }
+
+    /// Ends the rename of `instance`: with `save`, sends the new name if it
+    /// is one and has changed. A name that won't do stays in the box, with
+    /// the note.
+    fn end_rename(&mut self, instance: &InstanceInfo, save: bool, asks: &mut Vec<Ask>) {
+        if save {
+            let Some(name) = self
+                .renaming
+                .as_ref()
+                .and_then(|(_, text)| valid_name(text))
+            else {
+                return;
+            };
+            if instance.name.as_deref() != Some(name.as_str()) {
+                asks.push(Ask::Send(Message::Change {
+                    id: instance.id.clone(),
+                    change: Change::Rename(name),
+                }));
             }
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let remove = RichText::new("Remove").color(ui.visuals().error_fg_color);
-            if ui.button(remove).clicked() {
-                self.removing = Some(instance.id.clone());
-            }
-            if ui
-                .add_enabled(!full, egui::Button::new("Duplicate"))
-                .on_disabled_hover_text(ipc::FULL_HINT)
-                .clicked()
-            {
-                change(asks, Change::Duplicate);
-            }
-            if ui.button("Rename").clicked() {
-                self.renaming = Some((instance.id.clone(), self.name(instance)));
-            }
-        });
+        self.renaming = None;
     }
 
     /// Why the name being typed can't be saved, if it can't.

@@ -308,7 +308,7 @@ impl FontPicker {
         }
         ui.set_min_width(PICKER_WIDTH);
         ui.add(
-            egui::TextEdit::singleline(&mut self.search.1)
+            crate::form::line_edit(&mut self.search.1)
                 .hint_text("Search fonts")
                 .desired_width(f32::INFINITY),
         );

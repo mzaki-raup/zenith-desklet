@@ -114,6 +114,10 @@ OmniToaster file or id, that is where it was learned.
 
 ## Settings App (egui)
 - **egui fixes a horizontal row's height when the row opens.** Set the field height before the row, or the label sits high.
+- **`ui.horizontal` opens as high as `spacing.interact_size.y`**, so raising that to give every input one height also made each line of the Logs view 32 px high. Set `interact_size.y` back to the text's row height inside a view whose rows are lines of text (`logs::view`).
+- **egui's `Grid` gives every row at least `interact_size.y` too.** A hint on a row of its own floated in a 32 px row until `form::field_grid` set `min_row_height(0.0)`; the label cell (`form::label`) is what keeps a control's row a field high.
+- **A floating scroll bar lies over the content's right edge.** A card as wide as the page had its border under the bar; `spacing.scroll.floating_allocated_width` keeps room for it (`form::style`).
+- **A glyph from the mono Nerd Font is small beside the proportional text.** A button's icon is drawn 3 px larger than its label and centred on its line (`form::button_text`), or it reads as a speck.
 - **A `Label`'s text is its accesskit value, not its label.** Read `value()` for labels and `label()` for buttons in tests.
 - **egui can be driven through AccessKit / UI Automation** (Invoke, Toggle, RangeValue) for checks, but it can't scroll that way; use the real mouse wheel, arriving from a few pixels away each time.
 - **A rectangle in pixels means a different size in DIPs on each monitor.** The host turns a `Place` into DIPs at the scale of the monitor it lands on, so a widget dragged from a 150 % monitor to a 100 % one at the same pixel size would shrink by a third. The Desktop page scales a moved rectangle by the ratio of the two monitors' DPIs before it sends it; only a resize changes the size in DIPs (FEAT-0031).
