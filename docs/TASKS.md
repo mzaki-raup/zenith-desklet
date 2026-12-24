@@ -817,8 +817,14 @@ Branch for every item: `feat/m2-settings-app`.
   (`switches`), of which Volume's beep is the only one; an unnamed widget is
   listed as its type and number ("Clock 2"), on the Desktop page too.
   "Add always makes a new id" is the existing
-  `ids_count_from_one_per_type_name_and_are_never_given_twice`. Not built:
-  the widget menu's Edit in Settings does not select the widget on this page.
+  `ids_count_from_one_per_type_name_and_are_never_given_twice`. Built later
+  (2026-12-24): the widget menu's Edit in Settings selects the widget on this
+  page — the host sends `Edit { id }`, at once to a connected window or after
+  its `State` to one it has just started. Gate green with it (415 tests); the
+  round trip of the message and the window keeping the id are tested, the
+  host's now-or-after-Hello choice is not. Not seen in the app by the agent,
+  since it needs a real right-click; the owner clicked it on the release build
+  on `tmp-data` and reported "Works" (2026-12-24).
   The owner found the first layout not following the window's width and untidy
   (2026-12-23): the gallery became a grid of equal cards that fills the width,
   the list one framed box. Seen in a debug build opened on the page with

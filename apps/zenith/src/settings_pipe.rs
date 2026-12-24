@@ -155,6 +155,11 @@ impl SettingsPipe {
         self.pacer.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
+    /// Whether a window is connected, so a message sent now reaches it.
+    pub fn connected(&self) -> bool {
+        self.connected.load(Ordering::Acquire)
+    }
+
     /// Opens the settings window, or brings the open one to the front.
     /// The reason, if it could not be started.
     pub fn open(&mut self) -> Result<(), String> {

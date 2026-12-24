@@ -36,6 +36,9 @@ pub struct Shared {
     /// Why Zenith refused the last change it refused, for the page that
     /// asked to show; cleared by the page when it asks again.
     pub refused: Option<String>,
+    /// The widget whose Edit in Settings was chosen, until the window has
+    /// shown it.
+    pub edit: Option<String>,
     /// Where to send a message while connected.
     outbox: Option<SyncSender<Message>>,
 }
@@ -208,6 +211,7 @@ fn read_until_gone(
                 s.states += 1;
             }),
             Message::Focus => (calls.raise)(),
+            Message::Edit { id } => window.set(|s| s.edit = Some(id)),
             Message::Exit => return true,
             Message::Refused { reason } => {
                 tracing::warn!(target: "activity", "settings: Zenith refused a change: {reason}");
@@ -297,6 +301,9 @@ mod tests {
                         version: "1".into(),
                     },
                     Message::Focus,
+                    Message::Edit {
+                        id: "clock#2".into(),
+                    },
                 ]);
                 let mut bytes = Vec::new();
                 link.read.read_to_end(&mut bytes).expect("read");
@@ -323,6 +330,8 @@ mod tests {
         assert_eq!(shared.status, Status::Connecting);
         assert!(shared.state.is_none());
         assert_eq!(shared.connection, 2);
+        // Kept for the window to show, whatever became of the host.
+        assert_eq!(shared.edit.as_deref(), Some("clock#2"));
         // Kept until the host went; then dropped with its widgets.
         assert!(shared.snapshots.is_empty());
     }

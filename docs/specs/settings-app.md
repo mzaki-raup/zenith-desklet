@@ -337,8 +337,10 @@ default on the Appearance page and per instance:
   the type's own: a clock's Face, and each on/off setting its definition
   lists (`Definition::switches`, `Change` `switch`), which today is Volume's
   **Beep When the Wheel Changes the Volume** (on by default, FEAT-0024).
-- Not built here: the widget's own **Edit in Settings** menu item opens
-  Settings without selecting that widget on this page.
+- The widget's own **Edit in Settings** menu item opens the window, or
+  brings the open one forward, on this page with that widget selected: the
+  host sends `Edit { id }` (`kind = "edit"`) — at once to a connected
+  window, or after its `State` to one it has just started.
 
 ### 4.7 Startup & Recovery page
 

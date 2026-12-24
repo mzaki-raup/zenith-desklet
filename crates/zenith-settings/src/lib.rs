@@ -283,6 +283,11 @@ impl eframe::App for SettingsApp {
         let (status, state, states, connection, snapshots, refused) = {
             let mut shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
             let snapshots = std::mem::take(&mut shared.snapshots);
+            // Edit in Settings: the Widgets page, with that widget selected.
+            if let Some(id) = shared.edit.take() {
+                self.page = Page::Widgets;
+                self.desktop.select(id);
+            }
             (
                 shared.status.clone(),
                 shared.state.clone(),

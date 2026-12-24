@@ -97,6 +97,9 @@ pub enum Message {
     Refused { reason: String },
     /// The user asked for Settings again: come to the front.
     Focus,
+    /// Edit in Settings was chosen in this widget's menu: show the Widgets
+    /// page with it selected.
+    Edit { id: String },
     /// Zenith was exited on purpose: the window closes too.
     Exit,
 }
@@ -781,6 +784,10 @@ fn encode(message: &Message) -> String {
             "refused"
         }
         Message::Focus => "focus",
+        Message::Edit { id } => {
+            doc["id"] = value(id.as_str());
+            "edit"
+        }
         Message::Exit => "exit",
     };
     // `kind` first, so a message reads well in a log.
@@ -1496,6 +1503,9 @@ fn decode(text: &str) -> Result<Message, IpcError> {
             reason: string(root, "reason")?,
         },
         "focus" => Message::Focus,
+        "edit" => Message::Edit {
+            id: string(root, "id")?,
+        },
         "exit" => Message::Exit,
         other => return Err(IpcError::Bad(format!("unknown message `{other}`"))),
     })
@@ -1860,6 +1870,9 @@ pub fn samples() -> Vec<Message> {
             reason: "the Run value could not be written".into(),
         },
         Message::Focus,
+        Message::Edit {
+            id: "clock#2".into(),
+        },
         Message::Exit,
     ]
 }

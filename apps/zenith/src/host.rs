@@ -331,6 +331,9 @@ struct HostApp {
     desktop_pending: bool,
     /// The window's Desktop page wants the widgets' snapshots.
     subscribed: bool,
+    /// The widget whose Edit in Settings started a window that has not
+    /// said Hello yet.
+    edit_pending: Option<String>,
     instances: Instances,
     widgets: BTreeMap<WidgetKey, Shown>,
     /// What to put on the desktop once the windows can be made.
@@ -438,9 +441,18 @@ impl App for HostApp {
                 }
                 return;
             }
-            // The Widgets page selects it once there is one (FEAT-0035).
+            // The window shows its Widgets page with this one selected: told
+            // now if it is connected, or when it says Hello.
             WidgetEvent::EditInSettings => {
+                let id = self.widgets.get(&key).map(|s| s.placed.id.to_string());
                 self.open_settings();
+                if self.settings.connected() {
+                    if let Some(id) = id {
+                        self.settings.send(Message::Edit { id });
+                    }
+                } else {
+                    self.edit_pending = id;
+                }
                 return;
             }
             WidgetEvent::Presented => {
@@ -1053,6 +1065,10 @@ impl HostApp {
                         version: crate::VERSION.into(),
                     });
                     self.send_settings_state();
+                    // After the state, so the window knows the widget.
+                    if let Some(id) = self.edit_pending.take() {
+                        self.settings.send(Message::Edit { id });
+                    }
                 }
                 Inbound::Message(Message::Subscribe) => {
                     self.subscribed = true;
@@ -2047,6 +2063,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         desktop_asked: 0,
         desktop_pending: false,
         subscribed: false,
+        edit_pending: None,
         instances: Instances::default(),
         widgets: BTreeMap::new(),
         start,

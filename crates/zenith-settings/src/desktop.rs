@@ -129,6 +129,11 @@ impl DesktopPage {
         }
     }
 
+    /// Selects the widget `id` on both pages, as a click on it does.
+    pub fn select(&mut self, id: String) {
+        self.selected = Some(id);
+    }
+
     /// Forgets the pictures: the host went, and its widgets may differ.
     pub fn forget(&mut self) {
         self.textures.clear();
