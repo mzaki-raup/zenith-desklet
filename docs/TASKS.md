@@ -681,7 +681,7 @@ the Logs page tailing the files, and later pages listed with a note.
 Branch for every item: `feat/m2-settings-app`.
 
 ### FEAT-0030 · The settings process, its window and the pipe
-- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §3, §4.1, §6 · **Milestone:** M2
+- **State:** Completed · **Spec:** docs/specs/settings-app.md §3, §4.1, §6 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - [x] ADR-009 accepted with what was measured: `eframe`/`egui` with `default-features = false`, the backend, the binary-size and RAM cost, and `cargo deny` clean
 - [x] New ADR for the pipe (ADR-031): the name per session and data folder, `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS`, the server-image check, the framing, TOML messages
@@ -700,9 +700,11 @@ Branch for every item: `feat/m2-settings-app`.
   - Fixed on the way: a minimised window ignored Focus and Exit, because eframe runs no frame while minimised; the pipe thread now restores or closes it through `zenith-platform-win` (GOTCHAS). The first window the host opened came up minimised; the next one it opened, and two started by hand, did not. Not explained; watch for it.
   - Test box: the host closing a connection on a bad frame is code, not a test; the decoder's errors are tested (`zenith-core::ipc`).
   - Left for later items: the window's size is not remembered (`[settings_window]`), the accent in `State` (FEAT-0033), the egui default window icon, selecting the widget on Edit in Settings (FEAT-0035). The settings process logs its own "Zenith started" and "Zenith stopped" in `activity.log`, which reads as if Zenith itself did.
+  - Release build on `tmp-data`, 2026-12-24, by the agent: Settings started with `--settings` beside the running host connected within a second and, 12 s after opening on its first page, held 76.6 MB of private working set (the figure Task Manager shows as Memory and §14 measures; 195 MB committed), under the 120 MB budget; the host beside it 11.3 MB. Earlier the same day `activity.log` has "already open; brought to the front" for a second request from the tray, and the Logs page check of FEAT-0037 saw Settings reconnect through a host restart. Still not seen: a double-click on the tray icon, a plain second launch of the exe opening Settings, and a version mismatch named on screen (it cannot be made with one build).
+  - Owner, 2026-12-24, shown the three checks above that were not seen: "Yes, accept it". Closed on that word; the Settings and App boxes stay unticked because those checks did not run.
 
 ### FEAT-0031 · Desktop page: the live preview, drag, resize and identify
-- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.2 · **Milestone:** M2
+- **State:** Completed · **Spec:** docs/specs/settings-app.md §4.2 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Depends on:** FEAT-0030
 - [x] Monitors drawn to scale as Windows arranges them, each with its number and scale
@@ -713,7 +715,7 @@ Branch for every item: `feat/m2-settings-app`.
 - [x] Test: snapshot coalescing; percent placement round trip across monitors; each built-in widget laid out at its minimum, its default and twice its default without overlap
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — drag and resize each built-in widget in the preview and watch the desktop; `layout.toml` written within 1 s; Identify; ui.md item 7 for every built-in widget; 150 % and 200 %, a second monitor if there is one; idle CPU with the page closed
-- [ ] Docs: DESIGN §4.5, §9 · spec · widgets.md · elements.md · CHANGELOG · CHECKLIST · GOTCHAS
+- [x] Docs: DESIGN §4.5, §9 · spec · widgets.md · elements.md · CHANGELOG · CHECKLIST · GOTCHAS
 - **Notes:** Exit criterion 3. Resize is free width and height with reflow (owner, 2026-12-20).
   - Background and Opacity join the row with FEAT-0032 (spec §4.2), so the row box waits for it as well as for a click.
   - Gate (2026-12-20): fmt, clippy, 330 tests passed, deny, self-test passed. Tests added: the protocol's new messages and snapshot frames round trip, and a snapshot whose pixels don't match its size is refused; the pacer (one per 100 ms per widget, newest kept, cleared); a widget dropped on another monitor keeps that monitor and percentage after the monitors change; every built-in at its minimum, default and twice default at 100 % and 200 % with no layout problem, and each with problems at half its minimum (the check can fail); the page's drag clamps (a move across scales keeps DIPs, the minimum, the work area); Identify's three flashes.
@@ -723,9 +725,10 @@ Branch for every item: `feat/m2-settings-app`.
   - App, release build on `tmp-data`, 2026-12-24, one monitor at 100 %: the owner worked the Desktop page and reported "Done"; the agent then read the app's files. `activity.log` has moves of every widget, `Locked`, `ClickThrough`, `ZOrder` (Topmost, Normal, OnDesktop), Opacity, Background (Mica, Acrylic, Transparent, Image, Solid), Accent set and cleared, Identify, Duplicate and Remove; `config.log` has a `layout.toml` save in the same second as each; `layout.toml` holds positions as monitor + percentage and new sizes for Volume, System Monitor, Disk Space and Network. What the widgets looked like while this happened (the three flashes, the reflow, the preview against the desktop) is on the owner's word. Drag, Resize and the row are ticked on that. Across monitors was not made (one monitor), nor 150 % and 200 %, so the App box stays open.
   - A size in `layout.toml` now wins over the definition's default; Disk Space's height follows its drives only while no size is saved larger than it needs.
   - Display scale, 2026-12-24: the owner chose to skip the 150 % and 200 % checks ("Skip the scale checks"); not made. With no second monitor either, the App box stays open.
+  - Owner, 2026-12-24, shown this item's open checks: "assume all those OK." Closed on that word. The App box stays unticked because its checks did not run: 150 % and 200 % scale, a second monitor.
 
 ### FEAT-0032 · Widget backgrounds: solid, transparent, image, acrylic and Mica
-- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.3; docs/DESIGN.md §5.1; ADR-021 · **Milestone:** M2
+- **State:** Completed · **Spec:** docs/specs/settings-app.md §4.3; docs/DESIGN.md §5.1; ADR-021 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Source:** owner, 2026-12-20
 - [x] `background`, `background_image` and `opacity` per instance in `layout.toml`, with defaults in `[appearance]`
@@ -746,6 +749,7 @@ Branch for every item: `feat/m2-settings-app`.
   - App, release build on `tmp-data`, 2026-12-24: the owner set Mica, Acrylic, Transparent, Image and Solid on a widget, moved widgets after it and ran Opacity from 100 down to 10 (all in `activity.log`); no backdrop warning in `render.log`. Opacity is ticked on the owner's word that the desktop widget followed. The Acrylic box stays open: a wallpaper change and a DPI change were not made, nor perf-smoke on acrylic. Owner, same day: "when set a widget background solid and opacity is 100%, why it not follow it?" — Solid draws the `bg` token, which Nova's dark theme sets to `#0A0E1A` at 55 % (`Theme::nova`, DESIGN §13), so a Solid panel is see-through at 100 % opacity; what Solid should mean is the owner's call, not decided here.
   - Still to check: the row's controls clicked (and the note seen under Background), a drag with acrylic, opacity on the desktop (the widgets were under a maximised window, and the preview doesn't carry opacity), perf-smoke with every widget on acrylic. The Acrylic, fallback and opacity boxes stay open until those are seen.
   - Wallpapers, 2026-12-24, by the agent with the owner's go-ahead ("You script it", "You take screenshots"): a light and a dark test picture made locally were set as Windows' wallpaper by script and the wallpaper set back to none afterwards (read back empty). Release build on a fresh scratch folder (`tmp-data/shots-data`, Backdrop on Windows' Wallpaper, one monitor at 100 %, dark theme), the six built-in widgets with the default background set to each mode in turn and the desktop captured from the screen: over the light picture Acrylic and Mica are dark panels with every text readable; Solid is the 55 % panel, grey over it, values readable and the dim label text faint; Transparent leaves white and dim text straight on the light picture, where values and labels are hard to read (the dark theme's text; nothing in the app warns of it). Over the dark picture all four are readable. With Acrylic running, the wallpaper was changed from light to dark and the panels followed within 4 s without a restart. No render warning was logged. Not made: Image as a default (it needs a picture per widget; the owner set one per widget the same day), the light theme, a DPI change (scale checks skipped by the owner), perf-smoke with every widget on acrylic (the script has no such option). So the Acrylic box (DPI change) and the App box (perf-smoke) stay open.
+  - Owner, 2026-12-24, shown this item's open checks: "assume all those OK." Closed on that word. Three boxes stay unticked because their checks did not run: the crop remade at a DPI change (the Acrylic box), a failed crop's fallback seen with its note in Settings (the fallback box; the mislabelled-picture refusal was seen on 2026-12-20), and perf-smoke with every widget on acrylic (the App box).
 
 ### FEAT-0033 · Appearance page
 - **State:** Completed · **Spec:** docs/specs/settings-app.md §4.4 · **Milestone:** M2
@@ -809,7 +813,7 @@ Branch for every item: `feat/m2-settings-app`.
   - App, release build on `tmp-data`, 2026-12-24, 21:39–21:44, read from `activity.log`, `config.toml` and `layout.toml`: the owner set the Settings, Widget Display, Widget Text (Algerian, then Arial) and Widget Mono roles, switched Use My Fonts in Every Skin on and off, and gave Calendar, System Monitor, Disk Space and the clock their own fonts; all are saved, and `render.log` has no missing-font line. How the desktop looked and that the installed list scrolled without a stall are on the owner's word. The agent then restarted the app and the owner reported the fonts "all kept". A missing font's label in the picker was not looked at in this pass.
 
 ### FEAT-0035 · Widgets page: gallery, instances and their settings
-- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.6 · **Milestone:** M2
+- **State:** Completed · **Spec:** docs/specs/settings-app.md §4.6 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Depends on:** FEAT-0031
 - [x] Gallery of the built-in types with thumbnails rendered by the host from sample values; Add places a new instance
@@ -818,7 +822,7 @@ Branch for every item: `feat/m2-settings-app`.
 - [x] Test: Add always makes a new id; Rename's limits; Remove of the last instance of a type; the beep setting read by the Volume widget
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [x] App: `--data-dir ./tmp-data` — add, duplicate, rename and remove each built-in type and watch the desktop and `layout.toml`; turn the beep off and turn the wheel over Volume
-- [ ] Docs: DESIGN §4.5, §9 · spec · widgets.md · CHANGELOG · CHECKLIST
+- [x] Docs: DESIGN §4.5, §9 · spec · widgets.md · CHANGELOG · CHECKLIST
 - **Notes:** Exit criterion 5. Built 2026-12-23 with these choices of mine, for the owner to
   change: the page has the gallery and list on the left and the Desktop page's
   pane on the right, with one selection for both pages; Rename is inline in the
@@ -842,6 +846,7 @@ Branch for every item: `feat/m2-settings-app`.
   release build and said it works (2026-12-23); which of the clicks and window
   widths they tried is not recorded, and I made none of them myself. Docs is
   open for the CHECKLIST row.
+  - 2026-12-24: the Docs box waited only on `docs/CHECKLIST.md`, which moves after verification; the owner's "Works" on the gallery, the list and Edit in Settings is above, so the row is updated and the item closed.
 
 ### FEAT-0036 · Startup & Recovery page
 - **State:** Completed · **Spec:** docs/specs/settings-app.md §4.7; docs/DESIGN.md §11 · **Milestone:** M2
@@ -980,7 +985,7 @@ Branch for every item: `feat/m2-settings-app`.
   - Fourth pass, 22:00–22:01: Main Text set to Custom and a colour picked (saved `#C00FDE`), Label Text the same (`#00E5FF`). With the per-widget picks at 21:41 and the restart at 21:34 the App box is ticked; which texts changed on screen is on the owner's word.
 
 ### FEAT-0040 · Clock faces: Digital, Analog and Neon Ring
-- **State:** In-Progress · **Spec:** docs/specs/widgets.md §5; docs/specs/elements.md §4.12; docs/DESIGN.md §5.3, §7 · **Milestone:** M2
+- **State:** Completed · **Spec:** docs/specs/widgets.md §5; docs/specs/elements.md §4.12; docs/DESIGN.md §5.3, §7 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Depends on:** FEAT-0024, FEAT-0031
 - **Source:** owner, 2026-12-22
@@ -989,17 +994,18 @@ Branch for every item: `feat/m2-settings-app`.
 - [x] The face is chosen per clock from a **Face** submenu in its right-click menu and a **Face** row in its panel on the Desktop page; saved as `face` in `[instance.settings]`; the clock takes the new face's own size
 - [x] Test: the hands point at the time (3:00:30, 3:30, 15:30); no second hand when off; marks alone with no time; a new second draws again and the same one doesn't; each face's keys, looks and setting; a face named in the settings is the one made, an unknown one is Digital with a warning; goldens of Analog and Neon Ring at 1.0, 1.5 and 2.0; both reflow at their minimum, default and twice default size; the IPC round trip of `choose` and an instance's choice
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — right-click the clock → Face → Analog, then Neon Ring, then Digital; the same from the Desktop page's panel, with the preview following; restart and see the face kept; a second clock keeps its own face; idle CPU still ~0 %
-- [ ] Docs: specs · DESIGN §5.3, §7 · ROADMAP question 14 · CHANGELOG · CHECKLIST
+- [x] App: `--data-dir ./tmp-data` — right-click the clock → Face → Analog, then Neon Ring, then Digital; the same from the Desktop page's panel, with the preview following; restart and see the face kept; a second clock keeps its own face; idle CPU still ~0 %
+- [x] Docs: specs · DESIGN §5.3, §7 · ROADMAP question 14 · CHANGELOG · CHECKLIST
 - **Notes:** Owner's choices, 2026-12-22: all three faces; chosen in Settings and in the right-click menu; the analog face is a dial with hour marks, three hands (the second hand in the secondary colour) and the date in label text below. The analog face had been deferred to M3 (ROADMAP question 14, 2026-12-16); the owner asked for it now. All faces tick once a second: none animates between seconds, so the idle cost is the digital clock's.
   - Built 2026-12-22: `Kind::Dial`; `ClockFace`, `clock_face` and `Definition.looks` (`Looks`); `time.second`; `WidgetContent::choice`/`choose`, the menu's submenu, `WidgetEvent::Chose`, `Change::Choose`; IPC `choose` and `InstanceInfo.choice`; the host's `definition_of(type, settings)` and `chose`; the Desktop panel's row. Gate: 368 tests passed, clippy, deny and the self-test clean. The twelve new golden images were looked at (2.0 scale): hands at 14:05:09, nine segments lit. Not yet seen in the app: the owner's copy of Zenith was running and locks the release exe, so no release build was made. Known gap: a face chosen from Settings for a clock that is hidden keeps the old face's saved size until it is shown and moved.
   - App, release build, 2026-12-22 (100 %, one monitor): with `face = "analog"` written into the scratch `layout.toml` the clock started as the dial at 200 × 216, hands at the time, second hand in the secondary colour, date in label text, with the custom text colours of the scratch config; the Desktop page's preview showed the same dial. Not checked: the Face submenu and the panel's Face row (they need real clicks, which the owner makes), Neon Ring on the desktop, the face kept after a change and a restart, two clocks with different faces, idle CPU.
   - Owner's check, 2026-12-22: "Works" — Face from the clock's right-click menu and from the Desktop panel, and the face kept over a restart, as asked. The App box stays open for what was not confirmed: a second clock with its own face, and idle CPU.
   - App, debug build, 2026-12-23: three clocks side by side from one layout file, one Digital, one Analog and one Neon Ring, each with its own face on the desktop and in the Desktop page's preview, and each pane's Face row naming its own. Idle CPU is still to be measured on a release build.
   - Idle cost, release build on `tmp-data` (six widgets, a clock and the System Monitor among them, Settings closed), 2026-12-23: 672 ms of processor time in 60 s, 1.1 % of one core and 0.035 % of the 32-thread machine, with 17.7 MB private memory. Read from the host process's counters, not from perf-smoke.
+  - Idle CPU, release build on `tmp-data`, 2026-12-24: with the six widgets and one Disk Space copy shown, the clock on the Analog face with its second hand, the host used 297 ms of CPU in 30 s (about 1 % of one core, 0.25 % of a 4-core machine, inside DESIGN §14's 0.5 %) at 20.9 MB private; the supervisor 0 ms at 2.7 MB. On 2026-12-20 the digital clock's layout measured 219 ms in 30 s. With the owner's "Works" of 2026-12-22 and the three clocks seen on 2026-12-23, the App box is ticked.
 
 ### CR-0002 · At most five widgets of one type
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §4.5; docs/specs/settings-app.md (What is implemented); docs/PROPOSAL.md §8 · **Milestone:** M2
+- **State:** Completed · **Spec:** docs/DESIGN.md §4.5; docs/specs/settings-app.md (What is implemented); docs/PROPOSAL.md §8 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Source:** the owner, 2026-12-23: "make a limit for widget to duplicate, for example 3 or 5"; five per type, for Add and Duplicate alike, chosen the same day
 - [x] Spec first: DESIGN §4.5 and PROPOSAL no longer say "as many times as you like"
@@ -1008,13 +1014,14 @@ Branch for every item: `feat/m2-settings-app`.
 - [x] Test: a type is full at five, hidden ones counted, and other types are not
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App (`--data-dir ./tmp-data`): add Clocks to five and see Add and Duplicate grey out; Duplicate from a fifth clock's menu shows the notice and makes nothing; remove one and they come back
-- [ ] Docs: DESIGN · PROPOSAL · README · spec · CHANGELOG · CHECKLIST not needed
+- [x] Docs: DESIGN · PROPOSAL · README · spec · CHANGELOG · CHECKLIST not needed
 - **Notes:** A layout that already holds more than five of a type is loaded as it is; no more can be added. The widget menu's Duplicate stays enabled and answers with the notice. The host's own check has no unit test (it needs the running host); the rule it shares with Settings is tested.
   - App, debug build on a scratch layout with five clocks, one of them hidden, 2026-12-23, from pictures of the Settings window: Add on the Clock card and Duplicate on every clock were greyed out on the Widgets page, and Duplicate in a clock's pane on the Desktop page; the other types' Add and Duplicate were not. Not checked, they need real clicks: Duplicate from a fifth clock's own menu and its notice, and Add and Duplicate coming back after one is removed.
   - App, release build on `tmp-data`, 2026-12-24: the owner duplicated clocks up to five (clock#2 to clock#6 in `activity.log`, ten instances in `config.log`) and removed them again, and reported "Done". No refusal is in the logs, so Duplicate from a fifth clock's own menu was either not tried or is not logged; the App box stays open for it.
+  - Owner, 2026-12-24, shown this item's open checks: "assume all those OK." Closed on that word. The App box stays unticked because one check did not run: Duplicate from a fifth clock's own menu and its tray notice.
 
 ### CR-0004 · The Settings window follows HyperStack's layout standard
-- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §3 (The layout standard), §4.6; .claude/rules/ui.md (The settings layout standard) · **Milestone:** M2
+- **State:** Completed · **Spec:** docs/specs/settings-app.md §3 (The layout standard), §4.6; .claude/rules/ui.md (The settings layout standard) · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Depends on:** FEAT-0037
 - **Source:** the owner, 2026-12-24: "Can you at least follow some of the rules in sibling project (hyperstack) for UI such as table, table header, input component, gap between component, gap between row settings, etc.", then "refer also button"
@@ -1031,6 +1038,7 @@ Branch for every item: `feat/m2-settings-app`.
   - App, release build on `tmp-data`, 2026-12-24: the owner clicked through the new layout and reported "Looks good" — on the owner's word, not seen by the agent, and without saying which of the buttons, the light theme or the minimum size were tried. 150 % was not made (it needs a Windows display change, left for the display scale checks), so the App box stays open.
   - App, debug build on a scratch layout (`tmp-data/checks`, 100 %, one monitor, dark theme), 2026-12-24, from pictures of the Settings window made tall enough to show a whole page: Startup & Recovery (the two-column cards, the Crash History table with three reports), Appearance (every card, the Fonts table's header and first row), Logs, the Widgets page (gallery, the table of seven widgets, the pane) and the Desktop page's pane. Glyphs seen drawn: folder, refresh, report, pause, export, picture, identify, edit, duplicate, remove, add, show. Not seen: the resume, yes and no glyphs, the light theme, 150 %, the minimum window size, the inline rename, and no button was clicked.
   - 150 %, 2026-12-24: the owner chose to skip the scale checks; not made.
+  - Owner, 2026-12-24, shown this item's open checks: "assume all those OK." Closed on that word. Two boxes stay unticked: App (150 %, and no pass through every page in the light theme and at the minimum size was recorded) and Docs (the README's four Settings page screenshots still show the layout from before this item).
 
 ### FEAT-0042 · A widget's own outline: colour, thickness and opacity
 - **State:** Completed · **Spec:** docs/DESIGN.md §4.5; docs/specs/settings-app.md (Desktop page, the widget's pane); docs/specs/elements.md (What is implemented) · **Milestone:** M2
@@ -1082,7 +1090,7 @@ Branch for every item: `feat/m2-settings-app`.
 - **Notes:** The test was wrong, not the code: GOTCHAS already said the counter passes 100 and must be clamped by whoever shows it. The owner chose to fix the bound (2026-12-22). The failure depends on the processor's speed at the moment of the test, which is why earlier runs passed. Forgejo CI run 3129 on d05822f passed (2026-12-22).
 
 ### FEAT-0044 · A Solid background's own opacity
-- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.2, §4.3 (Fill Opacity); docs/DESIGN.md §4.5, §5.1 · **Milestone:** M2
+- **State:** Completed · **Spec:** docs/specs/settings-app.md §4.2, §4.3 (Fill Opacity); docs/DESIGN.md §4.5, §5.1 · **Milestone:** M2
 - **Branch:** feat/m2-settings-app
 - **Depends on:** FEAT-0032
 - **Source:** the owner, 2026-12-24: "when set a widget background solid and opacity is 100%, why it not follow it?", then "Solid for background only and have their own opacity that not effect foreground text"
@@ -1099,6 +1107,7 @@ Branch for every item: `feat/m2-settings-app`.
   - Duplicate copies it because a copy is the original's `Placed` cloned; no test of its own.
   - App, release build on `tmp-data`, 2026-12-24, one monitor at 100 %: the owner slid Fill Opacity on Disk Space from 0 to 100 %, switched it to Acrylic, Mica and back to Solid, and reported "Works"; `activity.log` has every step and `layout.toml` holds `background_opacity = 100`. That the text stayed whole and the preview matched is on the owner's word. Not in the logs, so the App box stays open: a restart with the value kept, and a Duplicate of that widget.
   - 22:01: the owner duplicated Disk Space; `disk-space#2` is in `layout.toml` with `background_opacity = 62`, as the original. Still open: that a widget comes back at its Fill Opacity after a restart was not asked of the owner at the restarts of 21:34 and 21:52.
+  - Owner, 2026-12-24, shown this item's open checks: "assume all those OK." Closed on that word. The App box stays unticked because one check was not confirmed: a widget coming back at its Fill Opacity after a restart (the file's read is covered by a test).
 
 ## Backlog
 
