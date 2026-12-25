@@ -6,7 +6,8 @@
 use zenith_core::format::Format;
 use zenith_core::value::Key;
 use zenith_core::widget::{Setting, Settings};
-use zenith_render::{Element, Group, Kind};
+use zenith_core::widget::{TypeId, WidgetType};
+use zenith_render::{Definition, Element, Group, Kind, Looks, Source, Switch};
 
 use crate::schema::{Body, Each, Leaf, Node, Repeat, SettingKind, SettingSpec, When, Widget};
 
@@ -140,6 +141,126 @@ impl Widget {
     /// hides it otherwise.
     pub fn applies(&self, spec: &SettingSpec, settings: &Settings) -> bool {
         self.holds(&spec.when, settings)
+    }
+
+    /// Every key the widget can show, with any settings and any items:
+    /// what an instance subscribes to, so another look or another drive
+    /// has its values at once.
+    pub fn keys(&self) -> Vec<Key> {
+        fn walk(node: &Node, around: Option<&Repeat>, keys: &mut Vec<Key>) {
+            let repeat = node.repeat.as_ref().or(around);
+            match &node.body {
+                Body::Group { children, .. } => {
+                    for child in children {
+                        walk(child, repeat, keys);
+                    }
+                }
+                Body::Leaf(leaf) => {
+                    let mut add = |sub| {
+                        if let Ok(kind) = build_leaf(leaf, sub, &|_| true) {
+                            keys.extend(Element::new(kind).keys());
+                        }
+                    };
+                    match repeat {
+                        None => add(None),
+                        Some(Repeat::Count(count)) => {
+                            for n in 0..*count as usize {
+                                add(Some(Sub { n, item: None }));
+                            }
+                        }
+                        Some(Repeat::Each(each)) => {
+                            for (n, item) in each.among.iter().enumerate() {
+                                add(Some(Sub {
+                                    n,
+                                    item: Some(item),
+                                }));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut keys: Vec<Key> = self.rebuilt_on().map(Key::from).collect();
+        for root in &self.roots {
+            walk(root, None, &mut keys);
+        }
+        keys.sort();
+        keys.dedup();
+        keys
+    }
+
+    /// The definition an instance with `settings` is drawn from, as the
+    /// widget `<skin>/<id>`, with `text` giving the text under a key.
+    pub fn definition(
+        &self,
+        skin: &str,
+        settings: &Settings,
+        text: &dyn Fn(&str) -> Option<String>,
+    ) -> Definition {
+        let resolved = self.resolve(settings, text);
+        let applies = |spec: &&SettingSpec| self.applies(spec, settings);
+        let looks = self
+            .settings
+            .iter()
+            .filter(applies)
+            .find_map(|spec| match &spec.kind {
+                SettingKind::Choice { options, .. } => {
+                    let now = self.value(settings, &spec.key);
+                    Some(Looks {
+                        title: spec.title.clone(),
+                        setting: spec.key.clone(),
+                        options: options.clone(),
+                        current: options
+                            .iter()
+                            .position(|(value, _)| Some(Setting::Text(value.clone())) == now)
+                            .unwrap_or_default(),
+                    })
+                }
+                SettingKind::Switch { .. } => None,
+            });
+        let switches = self
+            .settings
+            .iter()
+            .filter(applies)
+            .filter_map(|spec| match spec.kind {
+                SettingKind::Switch { default } => Some(Switch {
+                    setting: spec.key.clone(),
+                    title: spec.title.clone(),
+                    default,
+                }),
+                SettingKind::Choice { .. } => None,
+            })
+            .collect();
+        Definition {
+            widget: WidgetType {
+                id: TypeId::new(&format!("{skin}/{}", self.id)),
+                title: self.name.clone(),
+                defaults: self
+                    .settings
+                    .iter()
+                    .map(|spec| (spec.key.clone(), spec.default()))
+                    .collect(),
+            },
+            size: resolved.size,
+            min_size: resolved.min_size,
+            radius: self.radius,
+            sources: self
+                .sources
+                .iter()
+                .map(|source| Source {
+                    kind: source.kind.clone(),
+                    interval: source.interval,
+                })
+                .collect(),
+            root: resolved.root,
+            on_click: self.on_click,
+            on_scroll: self.on_scroll,
+            looks,
+            description: self.description.clone(),
+            switches,
+            keys: self.keys(),
+            rebuilt_on: self.rebuilt_on().map(Key::from).collect(),
+        }
     }
 
     /// The text values this widget is rebuilt on: each `repeat`'s key.

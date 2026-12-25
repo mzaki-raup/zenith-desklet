@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Changed: the built-in widgets are now drawn from the skin's files (`skins/zenith-nova/`, inside the exe) instead of from code; they look the same. The files are also written to `ZenithDeskletData/skins/zenith-nova/` to read and copy, and put back at start if one is changed or deleted. A new `skin` log (`logs/skin.log`) says what was read and what is wrong with a file; `--self-test` fails if the built-in skin does not load (FEAT-0045)
 - Added: the `zenith-skin` crate, which reads a skin's `skin.toml` and widget files and names a mistake by file and line, and the built-in widgets written as files under `skins/zenith-nova/`; the app does not draw from them yet (FEAT-0045)
 - Docs: the skin format's spec (`docs/specs/skin-format.md`) and ADR-033 — skins as declarative TOML read by a new `zenith-skin` crate, with the built-in skin inside the exe; DESIGN §6.4's example rewritten to the format (FEAT-0045)
 - Docs: milestone M3 started on 2026-12-25 — its ten exit criteria and the answer to question 19 (the built-in and imported skins are edited through a copy) in the roadmap, and its items filed under task version v0.0.4 (FEAT-0045 to FEAT-0054, with CR-0003 and FEAT-0011 moved from the backlog)

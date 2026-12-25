@@ -72,9 +72,11 @@ pub enum Ask {
 
 impl DesktopPage {
     pub fn new() -> Self {
-        let titles = zenith_render::widgets::built_in()
+        let titles = zenith_skin::built_in()
+            .map(|skin| skin.value.1)
+            .unwrap_or_default()
             .into_iter()
-            .map(|d| (d.widget.id.as_str().to_string(), d.widget.title))
+            .map(|w| (format!("{}/{}", zenith_skin::BUILT_IN_ID, w.id), w.name))
             .collect();
         Self {
             titles,

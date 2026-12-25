@@ -27,7 +27,9 @@ use zenith_core::snap::{Rect, SnapSettings};
 use zenith_core::value::Value;
 use zenith_core::widget::{Instances, Setting, Settings, TypeId, resolve};
 use zenith_providers::audio;
-use zenith_render::{Action, Definition, Fonts, Switch, Theme, Token, widgets};
+use zenith_render::{Action, Definition, Fonts, Switch, Theme, Token};
+
+use crate::skins::{self, definition_of};
 
 use zenith_platform_win::appearance::{self, MenuTheme};
 use zenith_platform_win::autostart::{self, RunKey};
@@ -435,7 +437,7 @@ impl App for HostApp {
                 if shown.definition.on_scroll == Some(Action::ChangeVolume) {
                     // Sounded once the wheel rests, unless this one's beep
                     // is switched off.
-                    if switch_on(&widgets::BEEP, &shown.placed.settings) {
+                    if beeps(&shown.definition, &shown.placed.settings) {
                         self.volume.scroll(delta);
                     } else {
                         self.volume.scroll_quietly(delta);
@@ -696,7 +698,7 @@ impl HostApp {
         let mut sources = crate::providers::system(&self.volume);
         let keys = definition.keys();
         for wanted in &definition.sources {
-            let Some(at) = sources.iter().position(|s| &*s.key.kind == wanted.kind) else {
+            let Some(at) = sources.iter().position(|s| *s.key.kind == wanted.kind) else {
                 tracing::error!(target: "error", "there is no {} provider", wanted.kind);
                 continue;
             };
@@ -990,7 +992,7 @@ impl HostApp {
         let Some(shown) = self.widgets.get_mut(&key) else {
             return;
         };
-        let Some(looks) = shown.definition.looks else {
+        let Some(looks) = shown.definition.looks.clone() else {
             return;
         };
         let Some((value, _)) = looks.options.get(option) else {
@@ -1002,12 +1004,11 @@ impl HostApp {
         shown
             .placed
             .settings
-            .insert(looks.setting.into(), Setting::Text((*value).into()));
+            .insert(looks.setting, Setting::Text(value.clone()));
         shown.placed.size = None;
-        shown.definition = match shown.definition.configure {
-            Some(configure) => configure(&shown.placed.settings),
-            None => (looks.build)(option),
-        };
+        if let Some(definition) = definition_of(&shown.placed.type_id, &shown.placed.settings) {
+            shown.definition = definition;
+        }
         if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
             instance.settings.clone_from(&shown.placed.settings);
         }
@@ -1195,14 +1196,15 @@ impl HostApp {
                 // A setting its definition is made from (a clock's date):
                 // the widget is drawn from the new one, at its own size if
                 // that is another.
-                if let Some(configure) = shown.definition.configure {
-                    let definition = configure(&shown.placed.settings);
+                if let Some(definition) =
+                    definition_of(&shown.placed.type_id, &shown.placed.settings)
+                {
                     if definition.size != shown.definition.size {
                         shown.placed.size = None;
                     }
                     shown.definition = definition;
-                    widget::change(key, Change::Switch(setting.clone(), on));
                 }
+                widget::change(key, Change::Switch(setting.clone(), on));
                 if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
                     instance.settings.insert(setting, Setting::Bool(on));
                 }
@@ -1357,13 +1359,12 @@ impl HostApp {
     fn send_gallery(&self) {
         let scale = system::system_dpi() as f32 / 96.0;
         for type_id in new_desktop() {
-            let Some(definition) = definition_of(&type_id, &Settings::new()) else {
-                continue;
-            };
             // Disk Space with two drives, as its made-up values have.
-            let definition = match definition.shape {
-                Some(shape) => (shape.build)("C D"),
-                None => definition,
+            let two_drives =
+                |key: &str| (key == zenith_providers::disks::LETTERS).then(|| "C D".to_owned());
+            let Some(definition) = skins::definition_with(&type_id, &Settings::new(), &two_drives)
+            else {
+                continue;
             };
             let drawn = definition_widget::thumbnail(
                 &definition,
@@ -1566,22 +1567,26 @@ impl HostApp {
                 }),
                 opacity: shown.placed.opacity.unwrap_or(self.appearance.opacity),
                 fonts: shown.placed.fonts.clone(),
-                choice: shown.definition.looks.map(|looks| ipc::ChoiceInfo {
-                    title: looks.title.into(),
-                    options: looks
-                        .options
-                        .iter()
-                        .map(|(_, title)| (*title).to_string())
-                        .collect(),
-                    current: looks.current as u8,
-                }),
+                choice: shown
+                    .definition
+                    .looks
+                    .as_ref()
+                    .map(|looks| ipc::ChoiceInfo {
+                        title: looks.title.clone(),
+                        options: looks
+                            .options
+                            .iter()
+                            .map(|(_, title)| title.clone())
+                            .collect(),
+                        current: looks.current as u8,
+                    }),
                 switches: shown
                     .definition
                     .switches
                     .iter()
                     .map(|switch| ipc::SwitchInfo {
-                        setting: switch.setting.into(),
-                        title: switch.title.into(),
+                        setting: switch.setting.clone(),
+                        title: switch.title.clone(),
                         on: switch_on(switch, &shown.placed.settings),
                     })
                     .collect(),
@@ -1593,7 +1598,7 @@ impl HostApp {
             .map(|definition| ipc::TypeInfo {
                 id: definition.widget.id.as_str().to_string(),
                 title: definition.widget.title,
-                description: definition.description.into(),
+                description: definition.description,
             })
             .collect();
         let monitors = widget::monitor_info()
@@ -1775,7 +1780,7 @@ impl HostApp {
 /// Whether `switch` is on for an instance with `settings`: what its
 /// `[instance.settings]` says, else the type's default.
 fn switch_on(switch: &Switch, settings: &Settings) -> bool {
-    match settings.get(switch.setting) {
+    match settings.get(&switch.setting) {
         Some(Setting::Bool(on)) => *on,
         _ => switch.default,
     }
@@ -1806,49 +1811,18 @@ fn fonts_draw_again(change: &ipc::FontsChange) -> bool {
     }
 }
 
-fn definition_of(type_id: &TypeId, settings: &Settings) -> Option<Definition> {
-    let definition = widgets::built_in()
-        .into_iter()
-        .find(|definition| &definition.widget.id == type_id)?;
-    Some(match (definition.shape, definition.looks) {
-        (Some(shape), _) if shape.key == zenith_providers::disks::LETTERS => {
-            (shape.build)(&crate::providers::volume_letters())
-        }
-        // A clock with the face its settings name.
-        (_, Some(looks)) => match settings.get(looks.setting) {
-            None => match definition.configure {
-                Some(configure) => configure(settings),
-                None => definition,
-            },
-            Some(named) => {
-                let option = match named {
-                    Setting::Text(name) => looks.options.iter().position(|(v, _)| v == name),
-                    _ => None,
-                };
-                match option {
-                    // With its switches too, where it is made from them.
-                    Some(option) => match definition.configure {
-                        Some(configure) => configure(settings),
-                        None => (looks.build)(option),
-                    },
-                    None => {
-                        tracing::warn!(
-                            target: "config",
-                            "{}: {} is not one of {type_id}'s; using {}",
-                            layout::LAYOUT_FILE,
-                            looks.setting,
-                            looks.options[looks.current].0
-                        );
-                        match definition.configure {
-                            Some(configure) => configure(settings),
-                            None => definition,
-                        }
-                    }
-                }
-            }
-        },
-        _ => definition,
-    })
+/// The switch that says whether the wheel sounds the new volume
+/// (docs/specs/widgets.md).
+const BEEP: &str = "beep";
+
+/// Whether the wheel sounds the new volume on a widget with `settings`:
+/// what its `beep` switch says, and yes for a widget that has none.
+fn beeps(definition: &Definition, settings: &Settings) -> bool {
+    definition
+        .switches
+        .iter()
+        .find(|switch| switch.setting == BEEP)
+        .is_none_or(|switch| switch_on(switch, settings))
 }
 
 /// What a desktop without a `layout.toml` shows: one of each built-in
@@ -1862,9 +1836,8 @@ fn new_desktop() -> Vec<TypeId> {
         battery = true;
         tracing::warn!(target: "render", "debug: showing the Battery widget whatever this PC has");
     }
-    widgets::built_in()
+    skins::types()
         .into_iter()
-        .map(|definition| definition.widget.id)
         .filter(|id| battery || id.name() != "battery")
         .collect()
 }
@@ -1942,6 +1915,18 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
     let last_good = session.join(session::LAST_GOOD_FOLDER);
     let (loaded, config_read) = load_config(&config_file, &last_good, &mut notices);
     crate::startup::apply_log_levels(log, &loaded.logging, true);
+    match skins::put_back(data) {
+        Ok(0) => {}
+        Ok(written) => tracing::info!(
+            target: "skin",
+            "wrote {written} files of the built-in skin to {}/{}",
+            skins::SKINS_FOLDER,
+            zenith_skin::BUILT_IN_ID
+        ),
+        Err(e) => {
+            tracing::warn!(target: "skin", "the built-in skin's files could not be written: {e}");
+        }
+    }
     if launch.autostart {
         let delay = loaded.startup.start_delay;
         tracing::info!(
@@ -2554,21 +2539,35 @@ mod tests {
 
     #[test]
     fn volume_beeps_unless_its_own_setting_says_no() {
-        let volume = widgets::volume();
-        assert_eq!(volume.switches, &[widgets::BEEP]);
+        let type_id = TypeId::new("zenith-nova/volume");
+        let volume = definition_of(&type_id, &Settings::new()).expect("a volume widget");
+        assert_eq!(
+            volume.switches,
+            [Switch {
+                setting: "beep".into(),
+                title: "Beep When the Wheel Changes the Volume".into(),
+                default: true,
+            }]
+        );
         assert_eq!(
             volume.widget.defaults.get("beep"),
             Some(&Setting::Bool(true))
         );
         let mut settings = Settings::new();
-        assert!(switch_on(&widgets::BEEP, &settings));
+        assert!(beeps(&volume, &settings));
         settings.insert("beep".into(), Setting::Bool(false));
-        assert!(!switch_on(&widgets::BEEP, &settings));
+        assert!(!beeps(&volume, &settings));
         settings.insert("beep".into(), Setting::Bool(true));
-        assert!(switch_on(&widgets::BEEP, &settings));
+        assert!(beeps(&volume, &settings));
+        // A widget with no such switch beeps.
+        let clock = definition_of(&TypeId::new("zenith-nova/clock"), &settings).expect("a clock");
+        assert!(beeps(
+            &clock,
+            &Settings::from([("beep".to_owned(), Setting::Bool(false))])
+        ));
         // Something that isn't on or off is the default.
         settings.insert("beep".into(), Setting::Text("no".into()));
-        assert!(switch_on(&widgets::BEEP, &settings));
+        assert!(beeps(&volume, &settings));
     }
 
     #[test]
@@ -2620,7 +2619,7 @@ mod tests {
         let face = |settings: &Settings| {
             let definition = definition_of(&clock, settings).expect("a clock");
             let looks = definition.looks.expect("a clock has looks");
-            looks.options[looks.current].0
+            looks.options[looks.current].0.clone()
         };
         let mut settings = Settings::new();
         assert_eq!(face(&settings), "digital");

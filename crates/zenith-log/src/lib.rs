@@ -57,10 +57,12 @@ pub enum Category {
     Perf,
     Provider,
     Animation,
+    /// A skin's files: what is wrong with one, and what was ignored.
+    Skin,
 }
 
 impl Category {
-    pub const COUNT: usize = 8;
+    pub const COUNT: usize = 9;
     pub const ALL: [Category; Self::COUNT] = [
         Category::Activity,
         Category::Error,
@@ -70,6 +72,7 @@ impl Category {
         Category::Perf,
         Category::Provider,
         Category::Animation,
+        Category::Skin,
     ];
 
     /// The file stem and the `tracing` target: `activity` → `activity.log`.
@@ -83,6 +86,7 @@ impl Category {
             Category::Perf => "perf",
             Category::Provider => "provider",
             Category::Animation => "animation",
+            Category::Skin => "skin",
         }
     }
 
@@ -104,7 +108,7 @@ impl Category {
     /// `named` for it, else `all` (`level`, when it was written), else its
     /// default. `all` never turns the animation log on, which is too
     /// chatty to come on with the rest; it needs its own entry. Names of
-    /// categories not built yet (`fetch`, `skin`...) are left out of the
+    /// categories not built yet (`fetch`, `dock`...) are left out of the
     /// answer and returned, to be ignored until they exist.
     pub fn levels<'a>(
         all: Option<LevelFilter>,

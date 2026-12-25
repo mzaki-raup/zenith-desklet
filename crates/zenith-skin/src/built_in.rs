@@ -7,6 +7,12 @@ use crate::schema::{Loaded, Manifest, SkinError, Widget};
 /// The built-in skin's id.
 pub const BUILT_IN_ID: &str = "zenith-nova";
 
+/// The providers that come with Zenith, by name: what a `[[source]]` may
+/// ask for (docs/specs/providers.md). The app checks that it has each.
+pub const PROVIDERS: &[&str] = &[
+    "time", "calendar", "audio", "battery", "cpu", "memory", "gpu", "disks", "diskio", "network",
+];
+
 const MANIFEST: &str = include_str!("../../../skins/zenith-nova/skin.toml");
 
 /// The widget files, in the order a new desktop shows them.
@@ -48,7 +54,10 @@ pub fn built_in_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 }
 
 /// The built-in skin, read from the copy inside the exe.
-pub fn built_in(host: &Host) -> Result<Loaded<(Manifest, Vec<Widget>)>, SkinError> {
+pub fn built_in() -> Result<Loaded<(Manifest, Vec<Widget>)>, SkinError> {
+    let host = &Host {
+        providers: PROVIDERS,
+    };
     let manifest = load_manifest(BUILT_IN_ID, "skin.toml", MANIFEST)?;
     let mut warnings = manifest.warnings;
     let mut widgets = Vec::with_capacity(WIDGETS.len());

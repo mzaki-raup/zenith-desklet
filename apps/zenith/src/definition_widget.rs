@@ -269,18 +269,38 @@ impl DefinitionWidget {
     /// For a definition that follows a value (Disk Space and its volumes):
     /// builds it again when that value's text is another.
     fn reshape(&mut self) {
-        let Some(shape) = self.definition.shape else {
-            return;
-        };
-        let Some(Value::Text(text)) = self.bus.get(shape.key) else {
-            return;
-        };
-        if self.shaped.as_ref() == Some(&text) {
+        if self.definition.rebuilt_on.is_empty() {
             return;
         }
-        self.rebuild((shape.build)(&text));
-        tracing::info!(target: "activity", "{} is now \"{text}\"", shape.key);
-        self.shaped = Some(text);
+        let mut now = String::new();
+        for key in &self.definition.rebuilt_on {
+            let Some(Value::Text(text)) = self.bus.get(key) else {
+                return;
+            };
+            now.push_str(&text);
+            now.push('\n');
+        }
+        if self.shaped.as_deref() == Some(now.as_str()) {
+            return;
+        }
+        if let Some(definition) = self.made() {
+            self.rebuild(definition);
+        }
+        tracing::info!(target: "activity", "{} made again for \"{}\"", self.id, now.trim_end());
+        self.shaped = Some(Arc::from(now));
+    }
+
+    /// The definition this widget's settings and the values it is made
+    /// from ask for now.
+    fn made(&self) -> Option<Definition> {
+        crate::skins::definition_with(
+            &self.definition.widget.id,
+            &self.settings,
+            &|key| match self.bus.get(key) {
+                Some(Value::Text(text)) => Some(text.to_string()),
+                _ => None,
+            },
+        )
     }
 
     /// Becomes `definition`, drawn afresh at the next tick.
@@ -623,41 +643,42 @@ impl WidgetContent for DefinitionWidget {
     }
 
     fn choice(&self) -> Option<Choice> {
-        let looks = self.definition.looks?;
+        let looks = self.definition.looks.as_ref()?;
         Some(Choice {
-            title: looks.title,
-            options: looks.options.iter().map(|(_, title)| *title).collect(),
+            title: looks.title.clone(),
+            options: looks
+                .options
+                .iter()
+                .map(|(_, title)| title.clone())
+                .collect(),
             current: looks.current,
         })
     }
 
     fn choose(&mut self, option: usize) {
-        let Some(looks) = self.definition.looks else {
+        let Some(looks) = self.definition.looks.clone() else {
             return;
         };
-        if option == looks.current || option >= looks.options.len() {
+        let Some((value, _)) = looks.options.get(option) else {
+            return;
+        };
+        if option == looks.current {
             return;
         }
-        self.settings.insert(
-            looks.setting.into(),
-            Setting::Text(looks.options[option].0.into()),
-        );
-        // With its switches as they are, where it is made from them.
-        let definition = match self.definition.configure {
-            Some(configure) => configure(&self.settings),
-            None => (looks.build)(option),
-        };
-        self.rebuild(definition);
+        self.settings
+            .insert(looks.setting, Setting::Text(value.clone()));
+        if let Some(definition) = self.made() {
+            self.rebuild(definition);
+        }
         // Another look has another shape: it starts at its own size.
         self.size = None;
     }
 
     fn set_switch(&mut self, setting: &str, on: bool) {
         self.settings.insert(setting.into(), Setting::Bool(on));
-        let Some(configure) = self.definition.configure else {
+        let Some(definition) = self.made() else {
             return;
         };
-        let definition = configure(&self.settings);
         // A clock without its date is another shape: its own size again.
         if definition.size != self.definition.size {
             self.size = None;

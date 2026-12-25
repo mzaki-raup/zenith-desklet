@@ -9,7 +9,7 @@ mod load;
 mod resolve;
 mod schema;
 
-pub use built_in::{BUILT_IN_ID, built_in, built_in_files};
+pub use built_in::{BUILT_IN_ID, PROVIDERS, built_in, built_in_files};
 pub use load::{Host, load_manifest, load_widget};
 pub use resolve::Resolved;
 pub use schema::{

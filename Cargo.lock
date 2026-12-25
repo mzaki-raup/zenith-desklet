@@ -2797,6 +2797,7 @@ dependencies = [
  "zenith-providers",
  "zenith-render",
  "zenith-settings",
+ "zenith-skin",
  "zenith-supervisor",
 ]
 
@@ -2848,6 +2849,7 @@ dependencies = [
  "tracing",
  "unicode-script",
  "zenith-core",
+ "zenith-skin",
 ]
 
 [[package]]
@@ -2860,6 +2862,7 @@ dependencies = [
  "zenith-core",
  "zenith-log",
  "zenith-render",
+ "zenith-skin",
 ]
 
 [[package]]

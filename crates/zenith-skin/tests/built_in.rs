@@ -1,83 +1,54 @@
-//! The built-in skin's files say what the Rust definitions they replace
-//! said: the same elements, sizes, sources and settings (FEAT-0045).
+//! The built-in skin, read from its files: the seven widgets, and what
+//! each is for an instance's settings. What they look like is
+//! `zenith-render`'s golden images.
 
 use std::collections::BTreeSet;
 
 use zenith_core::widget::{Setting, Settings};
-use zenith_render::Definition;
-use zenith_render::widgets::{
-    ClockFace, ClockOptions, battery, calendar, clock_with, disk_space, network, system_monitor,
-    volume,
-};
-use zenith_skin::{BUILT_IN_ID, Host, SettingKind, Widget, built_in, built_in_files};
-
-const HOST: Host = Host {
-    providers: &[
-        "time", "calendar", "audio", "battery", "cpu", "memory", "gpu", "disks", "diskio",
-        "network",
-    ],
-};
+use zenith_render::{Action, Definition, Element, Kind, Token};
+use zenith_skin::{BUILT_IN_ID, Widget, built_in, built_in_files};
 
 fn widgets() -> Vec<Widget> {
-    let loaded = built_in(&HOST).expect("the built-in skin loads");
+    let loaded = built_in().expect("the built-in skin loads");
     assert_eq!(loaded.warnings, Vec::<String>::new());
     assert_eq!(loaded.value.0.id, BUILT_IN_ID);
     assert_eq!(loaded.value.0.name, "Zenith Nova");
     loaded.value.1
 }
 
-fn widget(id: &str) -> Widget {
-    widgets()
+/// The widget `id` as an instance with `settings` is, with the drive
+/// letters `letters`.
+fn made(id: &str, settings: &Settings, letters: Option<&str>) -> Definition {
+    let widget = widgets()
         .into_iter()
         .find(|widget| widget.id == id)
-        .expect("the widget is in the skin")
-}
-
-/// `widget`, for an instance with `settings` and the drive letters
-/// `letters`, is what `was` is.
-fn same(widget: &Widget, settings: &Settings, letters: Option<&str>, was: &Definition) {
-    let resolved = widget.resolve(settings, &|key| {
+        .expect("the widget is in the skin");
+    widget.definition(BUILT_IN_ID, settings, &|key| {
         (key == "disks.letters")
             .then(|| letters.map(str::to_owned))
             .flatten()
-    });
-    assert_eq!(resolved.root, was.root, "{}: elements", widget.id);
-    assert_eq!(resolved.size, was.size, "{}: size", widget.id);
-    assert_eq!(resolved.min_size, was.min_size, "{}: min size", widget.id);
-    assert_eq!(widget.radius, was.radius);
-    assert_eq!(widget.name, was.widget.title);
-    assert_eq!(widget.description, was.description);
-    assert_eq!(
-        format!("{BUILT_IN_ID}/{}", widget.id),
-        was.widget.id.as_str()
-    );
-    assert_eq!(widget.on_click, was.on_click);
-    assert_eq!(widget.on_scroll, was.on_scroll);
-    let sources: Vec<_> = widget
-        .sources
+    })
+}
+
+fn plain(id: &str) -> Definition {
+    made(id, &Settings::new(), None)
+}
+
+fn clock(pairs: &[(&str, Setting)]) -> Definition {
+    let settings = pairs
         .iter()
-        .map(|s| (s.kind.as_str(), s.interval))
+        .map(|(name, value)| ((*name).to_owned(), value.clone()))
         .collect();
-    let were: Vec<_> = was.sources.iter().map(|s| (s.kind, s.interval)).collect();
-    assert_eq!(sources, were, "{}: sources", widget.id);
-    // The switches Settings shows for this instance, in order.
-    let switches: Vec<_> = widget
-        .settings
-        .iter()
-        .filter(|spec| widget.applies(spec, settings))
-        .filter_map(|spec| match spec.kind {
-            SettingKind::Switch { default } => {
-                Some((spec.key.as_str(), spec.title.as_str(), default))
-            }
-            SettingKind::Choice { .. } => None,
-        })
-        .collect();
-    let were: Vec<_> = was
-        .switches
-        .iter()
-        .map(|s| (s.setting, s.title, s.default))
-        .collect();
-    assert_eq!(switches, were, "{}: switches", widget.id);
+    made("clock", &settings, None)
+}
+
+fn any(element: &Element, wanted: &dyn Fn(&Kind) -> bool) -> bool {
+    wanted(&element.kind)
+        || matches!(&element.kind, Kind::Group(g) if g.children.iter().any(|c| any(c, wanted)))
+}
+
+fn has(keys: &[zenith_core::value::Key], name: &str) -> bool {
+    keys.iter().any(|key| &**key == name)
 }
 
 #[test]
@@ -101,73 +72,198 @@ fn the_table_of_files_is_the_folder() {
 }
 
 #[test]
-fn the_six_plain_widgets_are_what_they_were() {
-    let none = Settings::new();
-    same(&widget("calendar"), &none, None, &calendar());
-    same(&widget("volume"), &none, None, &volume());
-    same(&widget("battery"), &none, None, &battery());
-    same(&widget("system-monitor"), &none, None, &system_monitor());
-    same(&widget("network"), &none, None, &network());
+fn there_are_seven_built_in_widgets_each_with_its_own_type() {
+    let all: Vec<Definition> = widgets().iter().map(|w| plain(&w.id)).collect();
+    let ids: Vec<&str> = all.iter().map(|d| d.widget.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "zenith-nova/clock",
+            "zenith-nova/calendar",
+            "zenith-nova/volume",
+            "zenith-nova/battery",
+            "zenith-nova/system-monitor",
+            "zenith-nova/disk-space",
+            "zenith-nova/network",
+        ]
+    );
+    for definition in &all {
+        assert!(!definition.widget.title.is_empty());
+        assert!(!definition.description.is_empty());
+        let (min, size) = (definition.min_size, definition.size);
+        assert!(min.0 > 0.0 && min.1 > 0.0, "{}", definition.widget.id);
+        assert!(
+            min.0 <= size.0 && min.1 <= size.1,
+            "{}",
+            definition.widget.id
+        );
+    }
 }
 
+/// A widget subscribes to its values through its sources, so a key no
+/// source of its own publishes would never arrive.
 #[test]
-fn disk_space_has_a_row_for_each_drive_and_grows_with_them() {
-    let widget = widget("disk-space");
-    let none = Settings::new();
-    // Before the provider has said: C alone, as a new desktop showed it.
-    same(&widget, &none, None, &disk_space("c"));
-    same(&widget, &none, Some("C"), &disk_space("C"));
-    same(&widget, &none, Some("C D E"), &disk_space("C D E"));
-    same(&widget, &none, Some("E C"), &disk_space("C E"));
-    // Something that is not a drive letter is left out.
-    same(&widget, &none, Some("C 7 DD"), &disk_space("C"));
-    assert_eq!(widget.rebuilt_on().collect::<Vec<_>>(), ["disks.letters"]);
-}
-
-#[test]
-fn the_clock_is_each_face_with_each_switch() {
-    let widget = widget("clock");
-    for face in ClockFace::ALL {
-        for bits in 0..16 {
-            let options = ClockOptions {
-                date: bits & 1 != 0,
-                numbers: bits & 2 != 0,
-                marks: bits & 4 != 0,
-                second_hand: bits & 8 != 0,
-            };
-            let mut settings = Settings::new();
-            settings.insert("face".into(), Setting::Text(face.as_str().into()));
-            settings.insert("date".into(), Setting::Bool(options.date));
-            settings.insert("numbers".into(), Setting::Bool(options.numbers));
-            settings.insert("marks".into(), Setting::Bool(options.marks));
-            settings.insert("second_hand".into(), Setting::Bool(options.second_hand));
-            same(&widget, &settings, None, &clock_with(face, options));
+fn every_key_a_widget_shows_comes_from_one_of_its_sources() {
+    for widget in widgets() {
+        let definition = plain(&widget.id);
+        assert!(!definition.keys().is_empty(), "{}", widget.id);
+        for key in definition.keys() {
+            let kind = key.split('.').next().unwrap_or("");
+            assert!(
+                definition.sources.iter().any(|s| s.kind == kind),
+                "{}: {key} has no source",
+                widget.id
+            );
+        }
+        // What it draws now is among what it subscribes to.
+        for key in definition.root.keys() {
+            assert!(has(definition.keys(), &key), "{}: {key}", widget.id);
         }
     }
-    // No settings, and a face that is not one: the digital clock.
-    let digital = clock_with(ClockFace::Digital, ClockOptions::default());
-    same(&widget, &Settings::new(), None, &digital);
-    let mut odd = Settings::new();
-    odd.insert("face".into(), Setting::Text("sundial".into()));
-    same(&widget, &odd, None, &digital);
-    // The faces, as the menu lists them.
-    let faces = widget
-        .settings
-        .iter()
-        .find_map(|spec| match &spec.kind {
-            SettingKind::Choice { options, default } if spec.key == "face" => {
-                Some((spec.title.as_str(), options.clone(), default.as_str()))
-            }
-            _ => None,
-        })
-        .expect("the clock has faces");
-    let looks = digital.looks.expect("the Rust clock has looks");
-    assert_eq!(faces.0, looks.title);
-    assert_eq!(faces.2, "digital");
-    let were: Vec<_> = looks
-        .options
-        .iter()
-        .map(|(value, name)| ((*value).to_owned(), (*name).to_owned()))
-        .collect();
-    assert_eq!(faces.1, were);
+}
+
+#[test]
+fn a_clocks_settings_choose_its_face_its_date_its_numbers_and_its_second_hand() {
+    // The date is the one text in label colour at its size.
+    let dated = |d: &Definition| {
+        any(
+            &d.root,
+            &|k| matches!(k, Kind::Text(t) if t.size == 13.0 && t.color == Token::TextDim),
+        )
+    };
+    let text = |value: &str| Setting::Text(value.into());
+    for (i, (face, name)) in [
+        ("digital", "Digital"),
+        ("analog", "Analog"),
+        ("ring", "Neon Ring"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let with = clock(&[("face", text(face))]);
+        assert_eq!(with.widget.id.as_str(), "zenith-nova/clock");
+        let looks = with.looks.clone().expect("a clock has looks");
+        assert_eq!(
+            (looks.title.as_str(), looks.setting.as_str()),
+            ("Face", "face")
+        );
+        assert_eq!(looks.current, i);
+        assert_eq!(looks.options.len(), 3);
+        assert_eq!(looks.options[i], (face.to_owned(), name.to_owned()));
+        assert!(dated(&with));
+        // Only the dial has numbers, marks and a second hand to switch.
+        let names: Vec<&str> = with.switches.iter().map(|s| s.setting.as_str()).collect();
+        match face {
+            "analog" => assert_eq!(names, ["date", "numbers", "marks", "second_hand"]),
+            _ => assert_eq!(names, ["date"]),
+        }
+        // Without the date it is shorter by the date's line, at its
+        // minimum too, and the date is gone.
+        let bare = clock(&[("face", text(face)), ("date", Setting::Bool(false))]);
+        assert!(!dated(&bare), "{face}");
+        assert_eq!(bare.size, (with.size.0, with.size.1 - 24.0));
+        assert_eq!(bare.min_size, (with.min_size.0, with.min_size.1 - 24.0));
+        // Every face shows the time, and subscribes to every other
+        // face's values too: the ring's seconds are there the moment it
+        // is chosen.
+        assert!(has(&with.root.keys(), "time.now"), "{face}");
+        assert!(has(with.keys(), "time.second"), "{face}");
+        assert!(with.keys().iter().all(|k| k.starts_with("time.")));
+    }
+    assert_eq!(clock(&[]).size, (272.0, 88.0));
+    assert_eq!(clock(&[("face", text("analog"))]).size, (200.0, 216.0));
+    assert_eq!(clock(&[("face", text("ring"))]).min_size, (170.0, 186.0));
+    let kind =
+        |face: &str, wanted: fn(&Kind) -> bool| any(&clock(&[("face", text(face))]).root, &wanted);
+    assert!(kind("analog", |k| matches!(k, Kind::Dial(_))));
+    assert!(kind("ring", |k| matches!(k, Kind::Arc(_))));
+    assert!(!kind("digital", |k| matches!(
+        k,
+        Kind::Dial(_) | Kind::Arc(_)
+    )));
+
+    let analog = |pairs: &[(&str, bool)]| {
+        let mut all = vec![("face", text("analog"))];
+        all.extend(pairs.iter().map(|(name, on)| (*name, Setting::Bool(*on))));
+        clock(&all)
+    };
+    let dial = |d: &Definition, wanted: fn(&zenith_render::Dial) -> bool| {
+        any(&d.root, &|k| matches!(k, Kind::Dial(dial) if wanted(dial)))
+    };
+    assert!(dial(&analog(&[]), |d| !d.numbers && d.seconds && d.marks));
+    assert!(dial(&analog(&[("marks", false)]), |d| !d.marks));
+    assert!(dial(&analog(&[("numbers", true)]), |d| d.numbers && d.seconds));
+    assert!(dial(&analog(&[("second_hand", false)]), |d| !d.seconds));
+    // A face that isn't one, and a switch that isn't on or off, are the
+    // defaults.
+    let odd = clock(&[("face", text("sundial")), ("date", text("no"))]);
+    assert_eq!(odd, clock(&[]));
+}
+
+#[test]
+fn the_calendar_has_a_title_seven_heads_and_forty_two_days() {
+    let calendar = plain("calendar");
+    assert_eq!(calendar.keys().len(), 1 + 7 + 42 * 2);
+    assert_eq!(calendar.root.keys().len(), 1 + 7 + 42 * 2);
+    for name in [
+        "calendar.title",
+        "calendar.weekday.6",
+        "calendar.day.0",
+        "calendar.today.41",
+    ] {
+        assert!(has(calendar.keys(), name), "{name}");
+    }
+}
+
+#[test]
+fn disk_space_has_a_bar_for_each_volume_and_grows_with_them() {
+    let disk = |letters| made("disk-space", &Settings::new(), letters);
+    let one = disk(Some("C"));
+    let three = disk(Some("C D E"));
+    assert!(has(&one.root.keys(), "disks.c.percent"));
+    assert!(!has(&one.root.keys(), "disks.d.percent"));
+    assert!(has(&three.root.keys(), "disks.e.free"));
+    assert_eq!(one.size, (300.0, 110.0));
+    assert_eq!(three.size, (300.0, 178.0));
+    assert_eq!(three.min_size, (280.0, 178.0));
+    // Before the provider has said, C alone; whatever the text holds, a
+    // volume is shown once, in order, and what is no drive letter is not.
+    assert_eq!(disk(None), one);
+    assert_eq!(disk(Some("C C")), one);
+    assert_eq!(disk(Some("C 7 DD")), one);
+    assert_eq!(disk(Some("E C D")), three);
+    // It subscribes to every volume it may come to show, and is made
+    // again when the letters change.
+    assert_eq!(one.rebuilt_on.len(), 1);
+    assert_eq!(&*one.rebuilt_on[0], "disks.letters");
+    assert!(has(one.keys(), "disks.z.label"));
+    assert!(has(one.keys(), "disks.letters"));
+}
+
+#[test]
+fn only_the_volume_widget_acts_on_a_click_or_the_wheel() {
+    for widget in widgets() {
+        let acts = widget.id == "volume";
+        assert_eq!(widget.on_click.is_some(), acts, "{}", widget.id);
+        assert_eq!(widget.on_scroll.is_some(), acts, "{}", widget.id);
+    }
+    let volume = plain("volume");
+    assert_eq!(volume.on_click, Some(Action::ToggleMute));
+    assert_eq!(volume.on_scroll, Some(Action::ChangeVolume));
+    assert_eq!(volume.switches.len(), 1);
+    assert_eq!(volume.switches[0].setting, "beep");
+    assert!(volume.switches[0].default);
+}
+
+#[test]
+fn the_battery_warns_as_it_runs_low() {
+    let Kind::Group(group) = plain("battery").root.kind else {
+        panic!("a group");
+    };
+    let Kind::Arc(arc) = &group.children[0].kind else {
+        panic!("an arc first");
+    };
+    assert_eq!(arc.thresholds.token(0.5, Token::Accent), Token::Accent);
+    assert_eq!(arc.thresholds.token(0.15, Token::Accent), Token::Warn);
+    assert_eq!(arc.thresholds.token(0.05, Token::Accent), Token::Crit);
 }

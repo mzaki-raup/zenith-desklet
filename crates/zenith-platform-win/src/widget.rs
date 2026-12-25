@@ -140,8 +140,8 @@ pub trait WidgetContent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     /// The submenu's name: "Face".
-    pub title: &'static str,
-    pub options: Vec<&'static str>,
+    pub title: String,
+    pub options: Vec<String>,
     pub current: usize,
 }
 
@@ -1544,7 +1544,7 @@ fn show_menu(widget: &Widget) {
                     looks,
                     MF_STRING | check(i == choice.current),
                     CMD_CHOICE + i,
-                    &HSTRING::from(*option),
+                    &HSTRING::from(option.as_str()),
                 );
             }
             // A submenu goes with the menu it is in.
@@ -1552,7 +1552,7 @@ fn show_menu(widget: &Widget) {
                 menu,
                 MF_POPUP,
                 looks.0 as usize,
-                &HSTRING::from(choice.title),
+                &HSTRING::from(choice.title.as_str()),
             );
         }
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);

@@ -804,7 +804,7 @@ ZenithDeskletData/
 │   ├── values.bin       # last known provider values (graph history, weather) for instant display on start
 │   ├── state.toml       # run state: clean_exit flag, crash counter, safe-mode flag
 │   └── tray.toml        # the tray icon's window and id while running, so a killed run's icon is removed on the next start
-├── skins/               # built-in skins are extracted here on first run (never overwritten if user-modified)
+├── skins/               # the built-in skin is written here at start as a reference, and put back when a file differs (ADR-033)
 ├── cache/               # weather/feeds/ip/geo cache, map tiles (safe to delete)
 ├── packs/               # imported .zdpack originals
 ├── iconpacks/           # custom icon packs for docks (one folder of PNG/ICO/SVG per pack)
@@ -1342,7 +1342,7 @@ zenith-desklet/
 │   └── zenith-settings/       # egui settings app (library)
 ├── apps/
 │   └── zenith/                # single binary: supervisor by default, `--host` → widgets, `--settings` → settings UI
-├── skins/zenith-nova/         # built-in skin source (embedded via include_dir at build)
+├── skins/zenith-nova/         # built-in skin source (embedded with include_str! by zenith-skin)
 ├── assets/                    # map data, fonts, icons
 ├── docs/                      # PROPOSAL, DESIGN, ROADMAP
 └── tools/                     # map pre-render, pack signer (perf-smoke is scripts/perf-smoke.ps1)

@@ -89,7 +89,7 @@ Last updated: 2026-12-25
 
 | Item | State | Notes |
 |---|---|---|
-| Skin schema, validation, hot reload | Pending |FEAT-0045, FEAT-0046; skins holding the look is CR-0003 |
+| Skin schema, validation, hot reload | In-Progress | FEAT-0045: the built-in widgets are read from TOML and drawn from it, golden images unchanged (2026-12-25); not seen in the running app yet; other skin folders are not read. Hot reload is FEAT-0046; skins holding the look is CR-0003 |
 | Rhai sandbox and permissions | Pending |FEAT-0047 |
 | `.zdpack` export and import | Pending |FEAT-0048; fuzzing is FEAT-0049 |
 | Remaining elements | Pending |FEAT-0050 |

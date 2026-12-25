@@ -326,17 +326,20 @@ folder.
 ## What is implemented (2026-12-25)
 
 - **Done:** the `zenith-skin` crate — `load_manifest`, `load_widget`,
-  `Widget::resolve`, the limits, errors by file and line and warnings for
-  unknown keys — and the built-in skin's eight files under
-  `skins/zenith-nova/`, embedded in the crate. Tests prove each file resolves
-  to exactly the elements, sizes, sources and settings of the Rust
-  definition it replaces: the clock for its three faces times every
-  combination of its four switches, Disk Space for several sets of drives,
-  the other five as they are.
-- **Not yet:** the host still draws from the Rust definitions. Still to do
-  in FEAT-0045: `Definition` as plain data and the host, the settings pipe
-  and the gallery built from `zenith-skin`; extraction to
-  `ZenithDeskletData/skins/`; other folders under `skins/` read on a worker
-  thread; the missing-widget panel; sensitive providers held back; the
-  `skin` log category; `--self-test` loading the skin. Nothing has been
-  seen in the running app, because nothing on screen has changed yet.
+  `Widget::resolve`, `Widget::definition`, `Widget::keys`, the limits, errors
+  by file and line and warnings for unknown keys — and the built-in skin's
+  eight files under `skins/zenith-nova/`, embedded in the crate.
+- **Done:** the app draws from the files. `zenith_render::Definition` is
+  plain data that `Widget::definition` makes for an instance's settings; the
+  host, the widget's menu, the settings pipe, the Widgets gallery, the
+  Settings window's titles and `--self-test` all get it through
+  `apps/zenith/src/skins.rs`. The Rust definitions are gone. The golden
+  images are drawn from the files and none of them changed. The host writes
+  the built-in skin to `ZenithDeskletData/skins/zenith-nova/` at start and
+  puts back a file that is missing or differs; the `skin` log category
+  exists; `--self-test` fails when the built-in skin does not load.
+- **Not yet:** other folders under `skins/` are not read, so there is no
+  missing-widget panel for one and no sensitive provider to hold back; an
+  instance of a type no skin has is kept in `layout.toml` and not shown, as
+  before. The made-up values for the gallery and the golden images are
+  still a table in `zenith-render` (open question 1).

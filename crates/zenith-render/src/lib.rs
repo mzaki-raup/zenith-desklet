@@ -16,4 +16,4 @@ pub use element::{
 pub use frame_clock::{ClockEvent, FrameClock};
 pub use text::{Face, FontNotice, Fonts, Line, LocateSystemFont};
 pub use theme::{Overrides, Theme, Thresholds, Token};
-pub use widgets::{Action, Definition, Looks, Shape, Source, Switch};
+pub use widgets::{Action, Definition, Looks, Source, Switch};

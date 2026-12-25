@@ -18,10 +18,11 @@ use tiny_skia::Pixmap;
 use zenith_core::fonts::{Role, UserFonts};
 use zenith_core::format::Locale;
 use zenith_core::value::{ImageRef, Key, Value};
+use zenith_core::widget::{Setting, Settings};
 use zenith_render::{
     Align, ArcMeter, Area, Bar, Definition, Direction, Element, Fit, Fonts, Frame, Graph,
     GraphStyle, Group, Histogram, Image, Kind, Layout, Length, Scene, Text, Theme, Thresholds,
-    Token, widgets, widgets::ClockFace,
+    Token, widgets,
 };
 
 /// The canvas, in DIPs.
@@ -431,22 +432,45 @@ fn group_layouts() {
     check("group", group_scene());
 }
 
+/// The built-in skin's widget `id` as an instance with `settings` is
+/// drawn, Disk Space with two volumes.
+fn made(id: &str, settings: &Settings) -> Definition {
+    let skin = zenith_skin::built_in().expect("the built-in skin loads");
+    let widget = skin
+        .value
+        .1
+        .iter()
+        .find(|widget| widget.id == id)
+        .expect("the widget is in the skin");
+    widget.definition(zenith_skin::BUILT_IN_ID, settings, &|key| {
+        (key == "disks.letters").then(|| "C D".to_owned())
+    })
+}
+
 /// The seven built-in widgets, Disk Space with two volumes.
 fn built_in() -> Vec<Definition> {
-    widgets::built_in()
-        .into_iter()
-        .map(|definition| match definition.shape {
-            Some(shape) => (shape.build)("C D"),
-            None => definition,
-        })
+    let skin = zenith_skin::built_in().expect("the built-in skin loads");
+    skin.value
+        .1
+        .iter()
+        .map(|widget| made(&widget.id, &Settings::new()))
         .collect()
 }
 
+/// A clock with `face` and its switches as `switches` has them.
+fn clock(face: &str, switches: &[(&str, bool)]) -> Definition {
+    let mut settings = Settings::from([("face".to_owned(), Setting::Text(face.into()))]);
+    for (name, on) in switches {
+        settings.insert((*name).to_owned(), Setting::Bool(*on));
+    }
+    made("clock", &settings)
+}
+
 /// The clock's faces other than the digital one `built_in` has.
-fn other_clock_faces() -> Vec<(ClockFace, Definition)> {
-    [ClockFace::Analog, ClockFace::Ring]
+fn other_clock_faces() -> Vec<(&'static str, Definition)> {
+    ["analog", "ring"]
         .into_iter()
-        .map(|face| (face, widgets::clock_face(face)))
+        .map(|face| (face, clock(face, &[])))
         .collect()
 }
 
@@ -465,26 +489,20 @@ fn every_definition() -> Vec<Definition> {
 /// the dial numbered without its second hand.
 fn clocks_with_other_switches() -> Vec<Definition> {
     let mut all = Vec::new();
-    for face in ClockFace::ALL {
+    for face in ["digital", "analog", "ring"] {
         for numbers in [false, true] {
-            all.push(widgets::clock_with(
+            all.push(clock(
                 face,
-                widgets::ClockOptions {
-                    date: false,
-                    numbers,
-                    marks: !numbers,
-                    second_hand: !numbers,
-                },
+                &[
+                    ("date", false),
+                    ("numbers", numbers),
+                    ("marks", !numbers),
+                    ("second_hand", !numbers),
+                ],
             ));
         }
     }
-    all.push(widgets::clock_with(
-        ClockFace::Analog,
-        widgets::ClockOptions {
-            numbers: true,
-            ..Default::default()
-        },
-    ));
+    all.push(clock("analog", &[("numbers", true)]));
     all
 }
 
@@ -492,7 +510,7 @@ fn clocks_with_other_switches() -> Vec<Definition> {
 fn the_clocks_other_faces() {
     for (face, definition) in other_clock_faces() {
         for state in ["normal", "unavailable"] {
-            let name = format!("widget-clock-{}-{state}", face.as_str());
+            let name = format!("widget-clock-{face}-{state}");
             check_definition(&name, &definition, state);
         }
     }

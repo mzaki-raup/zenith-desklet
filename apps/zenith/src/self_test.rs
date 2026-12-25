@@ -147,10 +147,15 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
         let theme = zenith_render::Theme::nova();
         let locale = crate::definition_widget::windows_locale();
         let volume = crate::providers::system_volume().to_string();
-        for definition in zenith_render::widgets::built_in() {
-            let definition = match definition.shape {
-                Some(shape) => (shape.build)(&volume),
-                None => definition,
+        if let Some(why) = crate::skins::load_error() {
+            return Err(format!("the built-in skin did not load: {why}"));
+        }
+        let letters =
+            |key: &str| (key == zenith_providers::disks::LETTERS).then(|| volume.to_uppercase());
+        for type_id in crate::skins::types() {
+            let none = zenith_core::widget::Settings::new();
+            let Some(definition) = crate::skins::definition_with(&type_id, &none, &letters) else {
+                return Err(format!("{type_id} is in no skin"));
             };
             let id = definition.widget.id.clone();
             if let Some(key) = definition

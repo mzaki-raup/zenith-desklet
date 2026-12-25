@@ -21,6 +21,7 @@ mod providers;
 mod self_test;
 mod settings;
 mod settings_pipe;
+mod skins;
 mod startup;
 mod supervise;
 
