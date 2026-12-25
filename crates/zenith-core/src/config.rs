@@ -20,6 +20,11 @@ use crate::snap::SnapSettings;
 /// The file's name inside the data folder.
 pub const CONFIG_FILE: &str = "config.toml";
 
+/// A skin's look, in its folder: the `[appearance]` and `[fonts]` keys
+/// that are the skin's (docs/specs/skins-hold-the-look.md §4.1), in the
+/// format they have in [`CONFIG_FILE`].
+pub const LOOK_FILE: &str = "look.toml";
+
 /// A colour as `config.toml` writes it: `#RRGGBB`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
@@ -654,6 +659,9 @@ pub struct Loaded {
     pub startup: Startup,
     pub recovery: Recovery,
     pub logging: Logging,
+    /// `[skin] current`: the id of the current skin; unwritten, the
+    /// built-in one.
+    pub skin: Option<String>,
     /// One line per value that was replaced by its default.
     pub warnings: Vec<String>,
 }
@@ -744,6 +752,20 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
         s.categories(&mut logging.categories);
         s.unknown();
     }
+    let mut skin = None;
+    if let Some(table) = section(&doc, "skin", &file, &text, &mut warnings) {
+        let mut s = Reader::new(table, "skin", &file, &text, &mut warnings);
+        if let Some(item) = s.get("current") {
+            match item.as_str().filter(|id| !id.is_empty()) {
+                Some(id) => skin = Some(id.to_owned()),
+                None => s.warn(
+                    item,
+                    "current must be a skin's id; using the built-in skin".into(),
+                ),
+            }
+        }
+        s.unknown();
+    }
     for (name, item) in doc.iter() {
         if !TABLES.contains(&name) {
             warnings.push(format!(
@@ -760,12 +782,14 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
         startup,
         recovery,
         logging,
+        skin,
         warnings,
     })
 }
 
 /// Every table `config.toml` may hold (DESIGN §8.3), read yet or not.
-const TABLES: [&str; 9] = [
+const TABLES: [&str; 10] = [
+    "skin",
     "fonts",
     "appearance",
     "behaviour",
@@ -1293,36 +1317,155 @@ pub fn save_theme(path: &Path, theme: AppTheme) -> Result<(), ConfigError> {
 /// `path`, and leaves the rest of the file (`animations`, comments, keys
 /// this code doesn't know) as it was.
 pub fn save_appearance(path: &Path, appearance: &Appearance) -> Result<(), ConfigError> {
+    save_values(path, "appearance", appearance_values(appearance))
+}
+
+/// `[appearance]` as [`save_appearance`] writes it.
+fn appearance_values(appearance: &Appearance) -> Vec<(&'static str, Value)> {
+    vec![
+        ("accent_mode", Value::from(appearance.accent_mode.as_str())),
+        ("accent", Value::from(appearance.accent.hex())),
+        (
+            "secondary_mode",
+            Value::from(appearance.secondary_mode.as_str()),
+        ),
+        ("harmony", Value::from(appearance.harmony.as_str())),
+        ("secondary", Value::from(appearance.secondary.hex())),
+        ("text_mode", Value::from(appearance.text_mode.as_str())),
+        ("text", Value::from(appearance.text.hex())),
+        ("label_mode", Value::from(appearance.label_mode.as_str())),
+        ("label", Value::from(appearance.label.hex())),
+        ("background", Value::from(appearance.background.as_str())),
+        ("opacity", Value::from(i64::from(appearance.opacity))),
+        ("theme", Value::from(appearance.theme.as_str())),
+        ("backdrop", Value::from(appearance.backdrop.as_str())),
+        (
+            "backdrop_behind_icons",
+            Value::from(appearance.backdrop_behind_icons),
+        ),
+        (
+            "backdrop_area",
+            Value::from(appearance.backdrop_area.as_str()),
+        ),
+    ]
+}
+
+/// Writes the skin's part of `[appearance]` (everything
+/// [`save_appearance`] writes but the theme, which is the app's) into a
+/// skin's [`LOOK_FILE`] at `path`, keeping the rest of the file.
+pub fn save_look_appearance(path: &Path, appearance: &Appearance) -> Result<(), ConfigError> {
+    let mut values = appearance_values(appearance);
+    values.retain(|(key, _)| !APP_APPEARANCE.contains(key));
+    save_values(path, "appearance", values)
+}
+
+/// The keys of `[appearance]` and of `[fonts]` that stay the app's when
+/// the rest is a skin's.
+const APP_APPEARANCE: [&str; 2] = ["theme", "animations"];
+const APP_FONTS: [&str; 2] = ["settings", "use_my_fonts_in_every_skin"];
+
+/// Writes the skin's part of `[fonts]` — the widget and dock roles and
+/// the emoji style — into a skin's [`LOOK_FILE`] at `path`.
+pub fn save_look_fonts(path: &Path, fonts: &UserFonts) -> Result<(), ConfigError> {
+    let mut values: Vec<(&str, Value)> = Role::ALL
+        .into_iter()
+        .filter(|role| *role != Role::Settings)
+        .map(|role| (role.as_str(), Value::from(fonts.chosen(role).to_string())))
+        .collect();
+    values.push(("emoji", Value::from(fonts.emoji.as_str())));
+    save_values(path, "fonts", values)
+}
+
+/// Writes the app's part of `[fonts]` — the Settings window's font and
+/// whether the user's fonts win over a skin's — into `config.toml`.
+pub fn save_app_fonts(path: &Path, fonts: &UserFonts) -> Result<(), ConfigError> {
     save_values(
         path,
-        "appearance",
+        "fonts",
         vec![
-            ("accent_mode", Value::from(appearance.accent_mode.as_str())),
-            ("accent", Value::from(appearance.accent.hex())),
             (
-                "secondary_mode",
-                Value::from(appearance.secondary_mode.as_str()),
-            ),
-            ("harmony", Value::from(appearance.harmony.as_str())),
-            ("secondary", Value::from(appearance.secondary.hex())),
-            ("text_mode", Value::from(appearance.text_mode.as_str())),
-            ("text", Value::from(appearance.text.hex())),
-            ("label_mode", Value::from(appearance.label_mode.as_str())),
-            ("label", Value::from(appearance.label.hex())),
-            ("background", Value::from(appearance.background.as_str())),
-            ("opacity", Value::from(i64::from(appearance.opacity))),
-            ("theme", Value::from(appearance.theme.as_str())),
-            ("backdrop", Value::from(appearance.backdrop.as_str())),
-            (
-                "backdrop_behind_icons",
-                Value::from(appearance.backdrop_behind_icons),
+                Role::Settings.as_str(),
+                Value::from(fonts.settings.to_string()),
             ),
             (
-                "backdrop_area",
-                Value::from(appearance.backdrop_area.as_str()),
+                "use_my_fonts_in_every_skin",
+                Value::from(fonts.use_my_fonts_in_every_skin),
             ),
         ],
     )
+}
+
+/// Writes `[skin] current` into `config.toml`.
+pub fn save_current_skin(path: &Path, id: &str) -> Result<(), ConfigError> {
+    save_value(path, "skin", "current", Value::from(id))
+}
+
+/// Takes the skin's keys out of `[appearance]` and `[fonts]` in
+/// `config.toml`, once they are in a skin's [`LOOK_FILE`], and leaves the
+/// rest of the file as it was.
+pub fn remove_look(path: &Path) -> Result<(), ConfigError> {
+    let file = file_name(path);
+    let Some(text) = read(path)? else {
+        return Ok(());
+    };
+    let mut doc: DocumentMut = text.parse().map_err(|e| malformed(&file, &text, &e))?;
+    for (section, kept) in [("appearance", APP_APPEARANCE), ("fonts", APP_FONTS)] {
+        let Some(table) = doc.get_mut(section).and_then(Item::as_table_like_mut) else {
+            continue;
+        };
+        let gone: Vec<String> = table
+            .iter()
+            .map(|(key, _)| key.to_owned())
+            .filter(|key| !kept.contains(&key.as_str()))
+            .collect();
+        for key in gone {
+            table.remove(&key);
+        }
+    }
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, doc.to_string())
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .map_err(|source| ConfigError::Write { file, source })
+}
+
+impl Loaded {
+    /// These settings with the look of a skin: its colours, backgrounds,
+    /// backdrop, widget fonts and emoji style, in place of whatever was
+    /// here. The app's own stay: the theme, the animation switch, the
+    /// Settings font and the rest of the file
+    /// (docs/specs/skins-hold-the-look.md §4.1).
+    #[must_use]
+    pub fn with_look(
+        mut self,
+        appearance: &Appearance,
+        backdrop_picture: Option<&str>,
+        fonts: &UserFonts,
+    ) -> Self {
+        let (theme, animations) = (self.appearance.theme, self.appearance.animations);
+        self.appearance = Appearance {
+            theme,
+            animations,
+            ..*appearance
+        };
+        self.backdrop_picture = backdrop_picture.map(str::to_owned);
+        self.fonts = UserFonts {
+            settings: std::mem::take(&mut self.fonts.settings),
+            use_my_fonts_in_every_skin: self.fonts.use_my_fonts_in_every_skin,
+            ..fonts.clone()
+        };
+        self
+    }
+
+    /// Whether this holds anything of a skin's look that is not the
+    /// default.
+    pub fn has_look(&self) -> bool {
+        let look = Self::default().with_look(
+            &self.appearance,
+            self.backdrop_picture.as_deref(),
+            &self.fonts,
+        );
+        look != Self::default()
+    }
 }
 
 /// Writes `[fonts]` — the font of each role, the emoji style and whether the
@@ -1522,6 +1665,64 @@ pub fn line_of(text: &str, span: Option<std::ops::Range<usize>>) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_look_is_the_skins_and_the_rest_stays_the_apps() {
+        let dir = std::env::temp_dir().join(format!("zenith-look-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (file, look_file) = (dir.join(CONFIG_FILE), dir.join(LOOK_FILE));
+        std::fs::write(
+            &file,
+            "# mine\n[appearance]\ntheme = \"light\"\nopacity = 60\naccent = \"#112233\"\n\n[fonts]\nsettings = \"bundled:orbitron\"\nwidget_text = \"bundled:fira-code-nf\"\nemoji = \"emoji:twemoji\"\n\n[startup]\nrestore_session = false\n",
+        )
+        .unwrap();
+        let before = load(&file).unwrap();
+        assert!(before.has_look());
+        assert!(!Loaded::default().has_look());
+        // The look goes to the skin's file, without the app's keys.
+        save_look_appearance(&look_file, &before.appearance).unwrap();
+        save_look_fonts(&look_file, &before.fonts).unwrap();
+        let written = std::fs::read_to_string(&look_file).unwrap();
+        assert!(!written.contains("\ntheme ="), "{written}");
+        assert!(!written.contains("settings"), "{written}");
+        assert!(!written.contains("use_my_fonts"), "{written}");
+        // And leaves config.toml, which keeps the app's and its comment.
+        remove_look(&file).unwrap();
+        save_current_skin(&file, "mine").unwrap();
+        let left = std::fs::read_to_string(&file).unwrap();
+        assert!(left.starts_with("# mine"), "{left}");
+        assert!(
+            !left.contains("opacity") && !left.contains("widget_text"),
+            "{left}"
+        );
+        let app = load(&file).unwrap();
+        assert!(app.warnings.is_empty(), "{:?}", app.warnings);
+        assert!(!app.has_look());
+        assert_eq!(app.skin.as_deref(), Some("mine"));
+        assert_eq!(app.appearance.theme, before.appearance.theme);
+        assert_eq!(app.fonts.settings, before.fonts.settings);
+        assert!(!app.startup.restore_session);
+        // Together they are what the one file was.
+        let look = load(&look_file).unwrap();
+        assert!(look.warnings.is_empty(), "{:?}", look.warnings);
+        let both = app.with_look(
+            &look.appearance,
+            look.backdrop_picture.as_deref(),
+            &look.fonts,
+        );
+        assert_eq!(both.appearance, before.appearance);
+        assert_eq!(both.fonts, before.fonts);
+        // A skin's file cannot set what is the app's.
+        std::fs::write(&look_file, "[appearance]\ntheme = \"dark\"\nopacity = 40\n").unwrap();
+        let look = load(&look_file).unwrap();
+        let both = load(&file)
+            .unwrap()
+            .with_look(&look.appearance, None, &look.fonts);
+        assert_eq!(both.appearance.theme, before.appearance.theme);
+        assert_eq!(both.appearance.opacity, 40);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     use super::*;
     use std::fs;
     use std::path::PathBuf;

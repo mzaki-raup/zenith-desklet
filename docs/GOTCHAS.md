@@ -140,7 +140,7 @@ OmniToaster file or id, that is where it was learned.
 
 ## Skins, Scripts and Packs
 - **serde reads a struct from a JSON array as well as from an object**, and `deny_unknown_fields` doesn't stop it. Where a field must be a table or object, check the shape first.
-- Nothing else recorded yet.
+- **A file written in a watched folder also reports the folder itself.** `ReadDirectoryChangesW` on `skins/` names `mine\layout.toml` and, separately, `mine`, because the folder's own last-write time moved. Skipping the file by name was not enough: the folder's notice still re-read every skin at each drag. A one-part name that is still a folder is now skipped (`reload.rs`, `Touched::mark`); what changed inside it is named anyway. Found by the test that writes a skin's `layout.toml` and expects no reload (CR-0003).
 
 ## Dock
 - **AppBar messages and `SetWindowPos` re-enter window procedures, including another bar's.** In FlexTaskbar, putting one bar on screen ran the other bar's proc inside the call; state borrowed across it panicked (`RefCell already borrowed`) and the process died before a bar appeared. Copy out what you need and release every borrow before `SHAppBarMessage`, `SetWindowPos` or `UpdateLayeredWindow`.

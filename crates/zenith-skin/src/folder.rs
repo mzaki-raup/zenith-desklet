@@ -128,9 +128,16 @@ pub fn load_folder(folder: &Path) -> Folder {
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .collect(),
         Err(_) => {
-            out.warnings.push(format!(
-                "{shown}/widgets: there is no such folder; the skin has no widgets"
-            ));
+            // A skin that is a look and a layout needs no widgets of
+            // its own (docs/specs/skins-hold-the-look.md §4.2).
+            let holds_a_look = ["look.toml", "layout.toml"]
+                .iter()
+                .any(|name| folder.join(name).is_file());
+            if !holds_a_look {
+                out.warnings.push(format!(
+                    "{shown}/widgets: there is no such folder; the skin has no widgets"
+                ));
+            }
             return out;
         }
     };

@@ -10,6 +10,8 @@ mod load;
 mod resolve;
 mod schema;
 
+pub mod store;
+
 pub use built_in::{BUILT_IN_ID, PROVIDERS, built_in, built_in_files};
 pub use folder::{Folder, MAX_WIDGETS, SENSITIVE, load_folder};
 pub use load::{Host, load_manifest, load_widget};

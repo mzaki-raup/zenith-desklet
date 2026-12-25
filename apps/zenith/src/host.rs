@@ -108,8 +108,11 @@ enum Save {
     Appearance,
     /// `[appearance] backdrop_picture`, just copied in.
     BackdropPicture(String),
-    /// `[fonts]`, as it is now.
+    /// The skin's fonts, as they are now.
     Fonts(UserFonts),
+    /// The app's part of `[fonts]`: the Settings font and whether the
+    /// user's fonts win over a skin's.
+    AppFonts(UserFonts),
     /// `[startup]` but for Start with Windows, as the page left it.
     Startup(Startup),
     /// `[recovery]`, as the page left it.
@@ -132,6 +135,9 @@ struct LayoutSaver {
     appearance: Arc<Mutex<Option<Appearance>>>,
     /// A `Save::Appearance` is in the channel and not yet taken.
     appearance_queued: Arc<AtomicBool>,
+    /// The name of the user's own copy of a read-only skin, made by the
+    /// saver at the first change, until the UI thread says so.
+    copied: Arc<Mutex<Option<String>>>,
     send: SyncSender<Save>,
 }
 
@@ -569,6 +575,7 @@ impl App for HostApp {
             AppEvent::Settings => {
                 self.skins_reloaded();
                 self.config_reloaded();
+                self.skin_copied();
                 self.heard_from_settings();
                 if self.backdrops.notes_changed.swap(false, Ordering::AcqRel) {
                     self.send_settings_state();
@@ -830,6 +837,23 @@ impl HostApp {
         }
     }
 
+    /// The saver made the user's own copy of a read-only skin at the
+    /// first change: said once, where the user sees it.
+    fn skin_copied(&mut self) {
+        let name = self
+            .saver
+            .copied
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(name) = name {
+            self.notify(&format!(
+                "{} stays as it came. Your changes are saved to a skin of your own: {name}.",
+                zenith_skin::store::BUILT_IN_NAME
+            ));
+        }
+    }
+
     /// `config.toml` was changed outside Zenith (docs/specs/hot-reload.md
     /// §4.4): each setting that is now another is applied the way the
     /// same change from Settings is, and not saved back. A file that is
@@ -849,6 +873,12 @@ impl HostApp {
         for warning in &new.warnings {
             tracing::warn!(target: "config", "{warning}");
         }
+        // The look is the current skin's, not this file's.
+        let new = new.with_look(
+            &self.appearance,
+            self.backdrop_picture.as_deref(),
+            &self.user_fonts,
+        );
         self.from_file = true;
         let mut applied = 0_usize;
 
@@ -1612,6 +1642,10 @@ impl HostApp {
     fn set_fonts(&mut self, change: ipc::FontsChange) {
         tracing::info!(target: "activity", "settings: {change:?}");
         let draws = fonts_draw_again(&change);
+        let the_apps = matches!(
+            change,
+            ipc::FontsChange::Role(Role::Settings, _) | ipc::FontsChange::UseMyFontsInEverySkin(_)
+        );
         match change {
             ipc::FontsChange::Role(role, id) => self.user_fonts.set(role, id),
             ipc::FontsChange::Emoji(style) => {
@@ -1640,7 +1674,11 @@ impl HostApp {
             && self
                 .saver
                 .send
-                .try_send(Save::Fonts(self.user_fonts.clone()))
+                .try_send(if the_apps {
+                    Save::AppFonts(self.user_fonts.clone())
+                } else {
+                    Save::Fonts(self.user_fonts.clone())
+                })
                 .is_err()
         {
             tracing::error!(
@@ -1719,7 +1757,17 @@ impl HostApp {
                 widget::change(key, Change::Redraw);
             }
         }
-        if !self.from_file {
+        if self.from_file {
+            // Read from the file: not written back.
+        } else if let AppearanceChange::Theme(theme) = change {
+            // The theme is the app's, not the skin's.
+            if self.saver.send.try_send(Save::Theme(theme)).is_err() {
+                tracing::error!(
+                    target: "error",
+                    "the theme was not saved: earlier changes are still being written"
+                );
+            }
+        } else {
             self.saver.save_appearance(self.appearance);
         }
         self.send_settings_state();
@@ -2132,13 +2180,30 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         ),
     }
     let config_file = data.join(config::CONFIG_FILE);
-    let layout_file = data.join(layout::LAYOUT_FILE);
     // What went wrong with a file, for the user to see once there is a
     // tray icon to say it.
     let mut notices = Vec::new();
     let session = data.join(session::SESSION_FOLDER);
     let last_good = session.join(session::LAST_GOOD_FOLDER);
+    match zenith_skin::store::migrate(data) {
+        Ok(None) => {}
+        Ok(Some(name)) => {
+            tracing::info!(
+                target: "skin",
+                "the look and the layout moved into a skin of your own, {name}; the files as they were are in {}/{}",
+                session::SESSION_FOLDER,
+                zenith_skin::store::BEFORE_FOLDER
+            );
+            notices.push(format!(
+                "Your colours, fonts and layout are now a skin of your own: {name}."
+            ));
+        }
+        Err(e) => {
+            tracing::error!(target: "error", "the look was not moved into a skin: {e}");
+        }
+    }
     let (loaded, config_read) = load_config(&config_file, &last_good, &mut notices);
+    let (loaded, skin_folder) = with_current_skin(loaded, data, &mut notices);
     crate::startup::apply_log_levels(log, &loaded.logging, true);
     skins::read_others(data);
     match skins::put_back(data) {
@@ -2189,9 +2254,10 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         tracing::error!(target: "error", "{} was not written: {e}", session::STATE_FILE);
     }
     let restore = loaded.startup.restore_session;
-    let (start, frozen) = if restore {
-        load_layout(&layout_file, &last_good, &mut notices)
-    } else {
+    let layout_file = skin_folder
+        .as_ref()
+        .map(|skin| skin.join(layout::LAYOUT_FILE));
+    let (start, frozen) = if !restore {
         // The last session stays on disk as it is (DESIGN §11.2).
         tracing::info!(
             target: "config",
@@ -2199,6 +2265,12 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
             layout::LAYOUT_FILE
         );
         (Start::New { save: false }, true)
+    } else if let Some(layout_file) = &layout_file {
+        load_layout(layout_file, &last_good, &mut notices)
+    } else {
+        // The built-in skin's layout, which is not a file: the first
+        // change makes a skin of the user's own to keep it in.
+        (Start::New { save: false }, false)
     };
     let bus = Arc::new(Bus::new(Box::new(widget::notify_dirty)));
     let values_file = restore.then(|| session.join(session::VALUES_FILE));
@@ -2216,8 +2288,8 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
     if config_read {
         keep.push(config_file.clone());
     }
-    if !frozen {
-        keep.push(layout_file.clone());
+    if let Some(layout_file) = layout_file.filter(|_| !frozen) {
+        keep.push(layout_file);
     }
     let appearance = loaded.appearance;
     let menu_theme = menu_theme(appearance.theme);
@@ -2230,7 +2302,9 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
     let own_saves = crate::reload::OwnSaves::default();
     let (saver, saver_thread) = start_saver(SaverFiles {
         config: config_file,
-        layout: layout_file,
+        skins: data.join(skins::SKINS_FOLDER),
+        skin: skin_folder,
+        copied: Arc::default(),
         values: values_file,
         last_good,
         own: own_saves.clone(),
@@ -2356,6 +2430,47 @@ fn start_positions(sizes: &[(f32, f32)], origin: (i32, i32), dpi: u32) -> Vec<(i
             at
         })
         .collect()
+}
+
+/// `loaded` with the look of the skin `config.toml` names as current, and
+/// that skin's folder; `None` for the built-in skin, which is not a
+/// folder and is never written. A skin that is not there, or whose look
+/// does not read, is said and the built-in one is shown
+/// (docs/specs/skins-hold-the-look.md §8).
+fn with_current_skin(
+    loaded: config::Loaded,
+    data: &Path,
+    notices: &mut Vec<String>,
+) -> (config::Loaded, Option<PathBuf>) {
+    use zenith_skin::store;
+    let Some(id) = loaded.skin.clone().filter(|id| !store::is_read_only(id)) else {
+        return (loaded, None);
+    };
+    let folder = store::folder(&data.join(skins::SKINS_FOLDER), &id).filter(|f| f.is_dir());
+    let problem = match &folder {
+        None => format!("The skin {id} is not in the skins folder"),
+        Some(folder) => match config::load(&folder.join(config::LOOK_FILE)) {
+            Ok(look) => {
+                for warning in &look.warnings {
+                    tracing::warn!(target: "skin", "{}/{id}/{warning}", skins::SKINS_FOLDER);
+                }
+                tracing::info!(target: "skin", "the current skin is {id}");
+                let loaded = loaded.with_look(
+                    &look.appearance,
+                    look.backdrop_picture.as_deref(),
+                    &look.fonts,
+                );
+                return (loaded, Some(folder.clone()));
+            }
+            Err(e) => format!("{}/{id}/{e}", skins::SKINS_FOLDER),
+        },
+    };
+    tracing::error!(target: "skin", "{problem}; showing {}", store::BUILT_IN_NAME);
+    notices.push(format!(
+        "{problem}. Zenith is showing {}.",
+        store::BUILT_IN_NAME
+    ));
+    (loaded, None)
 }
 
 /// `config.toml` and whether it was read as it is. If it can't be read,
@@ -2512,7 +2627,13 @@ fn menu_theme(theme: AppTheme) -> MenuTheme {
 /// What the saver thread writes and where.
 struct SaverFiles {
     config: PathBuf,
-    layout: PathBuf,
+    /// `skins/`.
+    skins: PathBuf,
+    /// The current skin's folder, where the look and the layout are
+    /// written; `None` while a read-only skin is current.
+    skin: Option<PathBuf>,
+    /// See [`LayoutSaver::copied`].
+    copied: Arc<Mutex<Option<String>>>,
     /// `session/values.bin`; `None` when the session is not restored.
     values: Option<PathBuf>,
     /// `session/last-good/`.
@@ -2536,6 +2657,7 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
         queued: Arc::default(),
         appearance: Arc::default(),
         appearance_queued: Arc::default(),
+        copied: Arc::clone(&files.copied),
         send,
     };
     let (latest, queued) = (Arc::clone(&saver.latest), Arc::clone(&saver.queued));
@@ -2546,6 +2668,7 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
     let thread = std::thread::Builder::new()
         .name("config-save".into())
         .spawn(move || {
+            let mut files = files;
             let started = Instant::now();
             let mut debounce = Debounce::new(SAVE_QUIET, SAVE_WITHIN);
             let mut values_due = files.values.as_ref().map(|_| started + VALUES_EVERY);
@@ -2587,7 +2710,7 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                         appearance_queued.store(false, Ordering::Release);
                         let wanted = appearance.lock().unwrap_or_else(|e| e.into_inner()).take();
                         if let Some(wanted) = wanted {
-                            match config::save_appearance(&files.config, &wanted) {
+                            match in_look(&mut files, |look| config::save_look_appearance(look, &wanted)) {
                                 Ok(()) => tracing::info!(target: "config", "saved [appearance]"),
                                 Err(e) => tracing::error!(
                                     target: "error",
@@ -2624,12 +2747,20 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                             }
                         }
                     }
-                    Ok(Save::Fonts(fonts)) => match config::save_fonts(&files.config, &fonts) {
+                    Ok(Save::AppFonts(fonts)) => {
+                        match config::save_app_fonts(&files.config, &fonts) {
+                            Ok(()) => tracing::info!(target: "config", "saved [fonts]"),
+                            Err(e) => {
+                                tracing::error!(target: "error", "the fonts were not saved: {e}");
+                            }
+                        }
+                    }
+                    Ok(Save::Fonts(fonts)) => match in_look(&mut files, |look| config::save_look_fonts(look, &fonts)) {
                         Ok(()) => tracing::info!(target: "config", "saved [fonts]"),
                         Err(e) => tracing::error!(target: "error", "the fonts were not saved: {e}"),
                     },
                     Ok(Save::BackdropPicture(picture)) => {
-                        match config::save_backdrop_picture(&files.config, &picture) {
+                        match in_look(&mut files, |look| config::save_backdrop_picture(look, &picture)) {
                             Ok(()) => tracing::info!(
                                 target: "config",
                                 "saved [appearance] backdrop_picture = \"{picture}\""
@@ -2654,7 +2785,7 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                 }
                 let now = Instant::now();
                 if debounce.take(now) {
-                    write_layout(&files.layout, &latest);
+                    write_layout(&mut files, &latest);
                 }
                 if values_due.is_some_and(|due| now >= due) {
                     write_values(&files);
@@ -2667,7 +2798,7 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
             }
             // The host is closing: what was still waiting, and the values
             // as they were at the end.
-            write_layout(&files.layout, &latest);
+            write_layout(&mut files, &latest);
             write_values(&files);
         });
     match thread {
@@ -2681,11 +2812,55 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
     }
 }
 
+/// The folder of the current skin, to write its look or its layout in.
+/// While a read-only skin is current, the user's own copy of it is made
+/// first and becomes current (docs/specs/skins-hold-the-look.md §4.3).
+/// `None` if that could not be done, which is logged.
+fn own_skin(files: &mut SaverFiles) -> Option<PathBuf> {
+    if files.skin.is_none() {
+        use zenith_skin::store;
+        match store::make_custom(&files.skins, zenith_skin::BUILT_IN_ID, store::BUILT_IN_NAME) {
+            Ok((id, name)) => {
+                if let Err(e) = config::save_current_skin(&files.config, &id) {
+                    tracing::error!(target: "error", "the current skin was not saved: {e}");
+                }
+                files.own.wrote(&files.config);
+                tracing::info!(
+                    target: "skin",
+                    "{} is read-only: changes are saved to a new skin, {name} ({}/{id})",
+                    store::BUILT_IN_NAME,
+                    store::SKINS_FOLDER
+                );
+                *files.copied.lock().unwrap_or_else(|e| e.into_inner()) = Some(name);
+                widget::notify_settings();
+                files.skin = Some(files.skins.join(id));
+            }
+            Err(e) => {
+                tracing::error!(target: "error", "a skin of your own could not be made: {e}");
+            }
+        }
+    }
+    files.skin.clone()
+}
+
+/// Runs `write` on the current skin's `look.toml`.
+fn in_look(
+    files: &mut SaverFiles,
+    write: impl FnOnce(&Path) -> Result<(), config::ConfigError>,
+) -> Result<(), config::ConfigError> {
+    match own_skin(files) {
+        Some(skin) => write(&skin.join(config::LOOK_FILE)),
+        // Said where it failed.
+        None => Ok(()),
+    }
+}
+
 /// Writes the newest layout, if one is waiting.
-fn write_layout(file: &Path, latest: &Mutex<Option<Vec<Placed>>>) {
+fn write_layout(files: &mut SaverFiles, latest: &Mutex<Option<Vec<Placed>>>) {
     let instances = latest.lock().unwrap_or_else(|e| e.into_inner()).take();
     let Some(instances) = instances else { return };
-    match layout::save(file, &instances) {
+    let Some(skin) = own_skin(files) else { return };
+    match layout::save(&skin.join(layout::LAYOUT_FILE), &instances) {
         Ok(()) => tracing::info!(
             target: "config",
             "saved {} with {} instance(s)",

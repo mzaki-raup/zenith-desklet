@@ -1264,3 +1264,55 @@ blocks or reads a file.
   wakes the thread and is dropped at once, without the quiet wait.
 - CR-0003 (skins hold the look) and FEAT-0048 (packs) build on this: a
   skin written by Settings or an import is picked up by the same thread.
+
+---
+
+## ADR-035 · The look and the layout are kept in the current skin's folder, not in `config.toml`
+
+**Status:** Accepted 2026-12-25 · **Milestone:** M3 · **Date:** 2026-12-25
+
+**Context.** Through M2 the look was spread over `config.toml`
+(`[appearance]`, `[fonts]`) and a top-level `layout.toml` (each widget's
+place and own style). The owner asked on 2026-12-23 for the look to belong
+to skins: one current, changes saved to it, skins made, duplicated and
+deleted, the built-in one always there to go back to (CR-0003,
+[specs/skins-hold-the-look.md](specs/skins-hold-the-look.md)). That is a
+change of storage format, and files written by M2 exist.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **`look.toml` and `layout.toml` in `skins/<id>/`, `[skin] current` in `config.toml`** | A skin is one folder to copy, export or delete; the two files keep the formats they had, so one reader and one writer serve both; `config.toml` is left with the app's behaviour only | A one-time move of existing files; two more files a skin may hold |
+| Keep the files where they are and store skins as named sections inside them | No move | One file grows with every skin; a skin cannot be shared as a folder; a mistake in one skin breaks all |
+| One `skin.toml` holding manifest, look and layout | One file a skin | Zenith would rewrite, at every drag, a file an author edits by hand and the watcher reloads |
+
+**Decision.**
+
+- A skin's look is `skins/<id>/look.toml` (`[appearance]` and `[fonts]`,
+  the skin's keys only) and its layout `skins/<id>/layout.toml`, in the
+  formats `config.toml` and `layout.toml` had. `config.toml` gains `[skin]
+  current`.
+- The theme of the Settings window and the menus, the animation switch,
+  the Settings font and everything about startup, recovery, logging and
+  snapping stay in `config.toml`.
+- Zenith Nova is read-only and is not a folder Zenith writes: the first
+  change while it is current makes "Zenith Nova (Custom)" and switches to
+  it. A copy never takes the place of a skin that is there.
+- The seven built-in widget types belong to the app; a copy of a skin does
+  not copy their files (owner, 2026-12-25).
+- Once, at the first start of this version, the old files are copied to
+  `session/before-skins/`, moved into a first skin of the user's, and
+  taken out of their old places.
+
+**Consequences.**
+
+- A data folder written by an earlier build is changed at its first start
+  with this one; an earlier build then finds no look and no layout in the
+  old places. The copies in `session/before-skins/` are the way back.
+- `session/last-good/` keeps `config.toml` and the current skin's
+  `layout.toml`.
+- Packs (FEAT-0048) export and import this folder, and must leave out what
+  is personal in it (spec §4.9).
+- The watcher (ADR-034) ignores `look.toml` and `layout.toml`, which
+  Zenith writes itself.

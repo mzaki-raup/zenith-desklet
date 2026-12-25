@@ -88,7 +88,7 @@ impl Touched {
     /// Notes the changes to `names` in the folder numbered `folder`: the
     /// skins (0), with everything under them, or the data folder itself
     /// (1), where only `config.toml` counts.
-    fn mark(&mut self, folder: usize, names: &[PathBuf], all: bool) {
+    fn mark(&mut self, skins: &Path, folder: usize, names: &[PathBuf], all: bool) {
         if folder == 1 {
             self.config |= all
                 || names.iter().any(|name| {
@@ -102,6 +102,18 @@ impl Touched {
             self.others = true;
         }
         for name in names {
+            // Zenith writes a skin's look and layout at every change;
+            // they are read when the skin is made current.
+            let written_by_zenith = name.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                n.starts_with(config::LOOK_FILE) || n.starts_with(zenith_core::layout::LAYOUT_FILE)
+            });
+            // Windows also names the folder a file was written in. A
+            // skin's folder that is still there says nothing by itself:
+            // what changed in it is named too.
+            let a_skins_folder = name.components().count() == 1 && skins.join(name).is_dir();
+            if written_by_zenith || a_skins_folder {
+                continue;
+            }
             if name.starts_with(zenith_skin::BUILT_IN_ID) {
                 self.built_in = true;
             } else {
@@ -126,7 +138,7 @@ fn watch(data: &Path, stop: &Stopper, mut changed: impl FnMut(Touched)) -> std::
         match watch.wait(None)? {
             Seen::Stopped => return Ok(()),
             Seen::Quiet => continue,
-            Seen::Changed { folder, names, all } => touched.mark(folder, &names, all),
+            Seen::Changed { folder, names, all } => touched.mark(&skins, folder, &names, all),
         }
         // Another file of the data folder (the layout, saved at every
         // drag): nothing to wait for.
@@ -137,7 +149,7 @@ fn watch(data: &Path, stop: &Stopper, mut changed: impl FnMut(Touched)) -> std::
             match watch.wait(Some(QUIET))? {
                 Seen::Stopped => return Ok(()),
                 Seen::Quiet => break,
-                Seen::Changed { folder, names, all } => touched.mark(folder, &names, all),
+                Seen::Changed { folder, names, all } => touched.mark(&skins, folder, &names, all),
             }
         }
         changed(touched);
@@ -271,6 +283,10 @@ mod tests {
         std::fs::write(skins.join("zenith-nova").join("skin.toml"), "x").expect("written");
         let second = seen.recv_timeout(Duration::from_secs(5)).expect("a reload");
         assert_eq!(second, only(true, false, false));
+        // Nor is a skin's look or layout, which Zenith writes itself.
+        std::fs::write(skins.join("mine").join("layout.toml"), "x").expect("written");
+        std::fs::write(skins.join("mine").join("look.toml.tmp"), "x").expect("written");
+        assert!(seen.recv_timeout(Duration::from_millis(600)).is_err());
         // The layout, which Zenith writes at every drag, is nothing.
         std::fs::write(data.join("layout.toml"), "x").expect("written");
         assert!(seen.recv_timeout(Duration::from_millis(600)).is_err());

@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Changed: the look and the layout are kept in the current skin's folder — `skins/<id>/look.toml` and `layout.toml` — and no longer in `config.toml` and a top-level `layout.toml`; `config.toml` names the current skin. At the first start of this version your colours, fonts, backdrop and layout are moved into a skin of your own, "Zenith Nova (Custom)", with the old files kept in `session/before-skins/`. While Zenith Nova itself is current, the first change makes that copy, so Zenith Nova stays as it came (CR-0003, step 1 of 3; ADR-035)
+- Docs: the spec for skins holding the look ([specs/skins-hold-the-look.md](specs/skins-hold-the-look.md), CR-0003), with the owner's three answers of 2026-12-25; nothing built yet
 - Docs: ADR-034 for the `watch` thread that hot reload added, and its row in DESIGN §3's table of threads (FEAT-0046)
 - Added: hot reload of `config.toml` — a change made in a text editor (a colour, the background, opacity, fonts, log levels and the rest) is applied within a second without a restart; a file with a mistake changes nothing and a notification names the line. A change made in Settings is not read back (FEAT-0046)
 - Added: hot reload of skins — save a skin's widget file under `ZenithDeskletData/skins/` and the widget on the desktop is redrawn from it within a second, with no restart. A save that breaks the file keeps the widget as it was, with a `!` at its top right, and a notification names the file and the line; mending it brings the widget back. Windows tells Zenith about the change, so nothing polls (FEAT-0046)

@@ -798,14 +798,13 @@ The one thing Zenith writes outside its data folder is the single HKCU `Run` val
 
 ```
 ZenithDeskletData/
-├── config.toml          # global: theme, accent, behaviours, startup, logging, privacy, update channel
-├── layout.toml          # the session: active skins/widgets + positions/sizes/locks/overrides
+├── config.toml          # the app's own: which skin is current, the Settings and menu theme, behaviours, startup, logging, privacy, update channel
 ├── session/
 │   ├── last-good/       # copy of config + layout from the last run that stayed up ≥ 5 min
 │   ├── values.bin       # last known provider values (graph history, weather) for instant display on start
 │   ├── state.toml       # run state: clean_exit flag, crash counter, safe-mode flag
 │   └── tray.toml        # the tray icon's window and id while running, so a killed run's icon is removed on the next start
-├── skins/               # the built-in skin is written here at start as a reference, and put back when a file differs (ADR-033)
+├── skins/               # one folder a skin (ADR-035). A skin of the user's holds look.toml (colours, backgrounds, backdrop, widget fonts) and layout.toml (the widgets, their places and own styles); the built-in skin is written here at start as a reference, and put back when a file differs (ADR-033)
 ├── cache/               # weather/feeds/ip/geo cache, map tiles (safe to delete)
 ├── packs/               # imported .zdpack originals
 ├── iconpacks/           # custom icon packs for docks (one folder of PNG/ICO/SVG per pack)
@@ -817,9 +816,11 @@ ZenithDeskletData/
 ```
 
 - All writes are **atomic**: write to `*.tmp`, then rename.
-- The host watches `config.toml` and `skins/` and hot-reloads them: a hand edit applies live ([specs/hot-reload.md](specs/hot-reload.md), FEAT-0046). `layout.toml` is not hot-reloaded, because Zenith writes it at every drag: a hand edit is read at the next start, and one made while Zenith runs is kept only for keys and tables Zenith doesn't write.
+- The host watches `config.toml` and `skins/` and hot-reloads them: a hand edit applies live ([specs/hot-reload.md](specs/hot-reload.md), FEAT-0046). A skin's `layout.toml` and `look.toml` are not hot-reloaded, because Zenith writes them at every change: a hand edit is read at the next start, and one made while Zenith runs is kept only for keys and tables Zenith doesn't write.
 
 ### 8.3 `config.toml` (excerpt)
+
+Since CR-0003 the look is the current skin's ([specs/skins-hold-the-look.md](specs/skins-hold-the-look.md), ADR-035): of the tables below, `[appearance]` but for `theme` and `animations`, and `[fonts]` but for `settings` and `use_my_fonts_in_every_skin`, are written in `skins/<id>/look.toml`, in this format, and `config.toml` names the skin with `[skin] current`. A data folder from an earlier build is moved once, at its first start, with the old files kept in `session/before-skins/`.
 
 ```toml
 [fonts]                        # font ids: default | bundled:<id> | skin:<file> | system:<Family> (§13.2)
