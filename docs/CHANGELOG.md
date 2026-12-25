@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Docs: ADR-034 for the `watch` thread that hot reload added, and its row in DESIGN §3's table of threads (FEAT-0046)
 - Added: hot reload of `config.toml` — a change made in a text editor (a colour, the background, opacity, fonts, log levels and the rest) is applied within a second without a restart; a file with a mistake changes nothing and a notification names the line. A change made in Settings is not read back (FEAT-0046)
 - Added: hot reload of skins — save a skin's widget file under `ZenithDeskletData/skins/` and the widget on the desktop is redrawn from it within a second, with no restart. A save that breaks the file keeps the widget as it was, with a `!` at its top right, and a notification names the file and the line; mending it brings the widget back. Windows tells Zenith about the change, so nothing polls (FEAT-0046)
 - Docs: the hot reload spec (`docs/specs/hot-reload.md`) — what is watched, how a save reaches the desktop, what a broken edit does, and how Zenith's own saves are told apart (FEAT-0046)

@@ -1215,3 +1215,52 @@ already names the crate.
   `skins/zenith-nova/`, and to the format's spec when it needs a new key.
 - Interacts with ADR-032 (`zip`, for packs in FEAT-0048) and with the
   Rhai decision still to be recorded for FEAT-0047.
+
+---
+
+## ADR-034 · A `watch` thread reloads skins and `config.toml` on Windows' change notification
+
+**Status:** Accepted 2026-12-25 · **Milestone:** M3 · **Date:** 2026-12-25
+
+**Context.** M3's second exit criterion is that an edit to a skin's file or
+to `config.toml` reaches the desktop within a second, without a poll, and
+that a broken edit keeps the last good version
+([specs/hot-reload.md](specs/hot-reload.md), FEAT-0046). The host's threads
+(DESIGN §3) had none that waits on the file system, and the UI thread never
+blocks or reads a file.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **One `watch` thread on overlapped `ReadDirectoryChangesW`** | No poll and no cost while nothing changes; one thread for both folders; reading and validating happen off the UI thread; no new dependency (the `windows` crate is already in `zenith-platform-win`) | One more thread in the host; a notification buffer to parse by hand |
+| The `notify` crate | Less code of ours | A new dependency and its tree for one Windows call; it starts its own thread anyway; `cargo deny` surface grows |
+| The scheduler thread checks modification times | No new thread | It is a poll, which the criterion and the threading rules forbid; a second's delay at best |
+| Read on the UI thread when woken | No shared state | File reads and TOML parsing on the thread that must never block |
+
+**Decision.**
+
+- `zenith_platform_win::watch` wraps the Windows call: folders opened with
+  a recursive flag each, a wait with a timeout, and a stopper event. It is
+  the only place that touches the API.
+- The host starts one thread named `watch` (`apps/zenith/src/reload.rs`)
+  on `<data>/skins/` (recursive) and on the data folder itself, where only
+  `config.toml` counts. After a change it waits for 200 ms of quiet, reads
+  what changed, and wakes the UI thread with the message the settings pipe
+  already uses. The UI thread only swaps in what was read.
+- Zenith's own saves of `config.toml` are told from a hand edit by a hash
+  of the file that the save thread records after each write.
+- There is no polling fallback. If the watcher cannot start, it is logged
+  and a hand edit is read at the next start, as before.
+- `layout.toml` is not hot-reloaded: Zenith writes it at every drag.
+
+**Consequences.**
+
+- The host has one more thread, idle in a wait until a file changes. It is
+  stopped and joined when the host closes.
+- A type that stops loading keeps its last good definition, marked, so a
+  half-saved file never empties a widget.
+- Everything else in the data folder (`layout.toml`, logs, the session)
+  wakes the thread and is dropped at once, without the quiet wait.
+- CR-0003 (skins hold the look) and FEAT-0048 (packs) build on this: a
+  skin written by Settings or an import is picked up by the same thread.
