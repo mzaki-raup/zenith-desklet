@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Changed: `--self-test` also reads the current skin's `look.toml` and `layout.toml`, and fails on one that cannot be read (CR-0003)
+- Docs: DESIGN §6 and §10, PROPOSAL and the checklist say that a skin holds the look and the layout and that the built-in skin is read-only (CR-0003)
 - Added: the **Skins** page in Settings — the skins listed with the current one marked, and **New Skin**, **Duplicate**, **Rename**, **Delete** and **Make Current**, which asks whether to use the skin's own layout or keep your widgets where they are and take only its colours, fonts and backdrop. Zenith Nova cannot be renamed or deleted; deleting the current skin goes back to it. The Appearance page says which skin its changes are saved to (CR-0003)
 - Changed: the look and the layout are kept in the current skin's folder — `skins/<id>/look.toml` and `layout.toml` — and no longer in `config.toml` and a top-level `layout.toml`; `config.toml` names the current skin. At the first start of this version your colours, fonts, backdrop and layout are moved into a skin of your own, "Zenith Nova (Custom)", with the old files kept in `session/before-skins/`. While Zenith Nova itself is current, the first change makes that copy, so Zenith Nova stays as it came (CR-0003, step 1 of 3; ADR-035)
 - Docs: the spec for skins holding the look ([specs/skins-hold-the-look.md](specs/skins-hold-the-look.md), CR-0003), with the owner's three answers of 2026-12-25; nothing built yet

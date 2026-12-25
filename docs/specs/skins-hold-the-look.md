@@ -233,5 +233,8 @@ folder happen on that worker too. Nothing here runs while nothing changes.
   last column that says Current on the skin that is loaded (the order and
   the last column are the owner's, 2026-12-25) — with New Skin under it.
   Appearance names the skin its changes are saved to.
-- **Not yet:** the copy of an imported skin and export (§4.9, FEAT-0048);
-  the self-test reading the current skin's files.
+- **Done:** `--self-test` reads the current skin's `look.toml` and
+  `layout.toml` when the skin is the user's: a file that does not read
+  fails it, a skin that is gone passes with a warning, as the app shows the
+  built-in skin then.
+- **Not yet:** the copy of an imported skin and export (§4.9, FEAT-0048).

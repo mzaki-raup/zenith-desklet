@@ -75,6 +75,7 @@ From [Ideas.md](../Ideas.md), plus suggestions.
 - Display types: text, meter (bar or arc), line graph, histogram, chart, table, console/log, image, animation.
 - **Fonts:** bundled fonts with their licences (JetBrains Mono, Fira Code and BitstromWera Nerd Fonts, Noto Color Emoji, Twemoji), plus any font installed in Windows, chosen separately for the settings app, widget text, display numerals, mono text and dock labels, and per widget ([DESIGN.md §13.2](DESIGN.md#132-fonts)).
 - Import and export of skins and settings (`.zdpack`).
+- **The look lives in skins:** the colours, fonts, backdrop and layout belong to the current skin and are saved to it as they change; skins are made, duplicated, renamed, deleted and switched in Settings, and the one that comes with the app is never changed ([specs/skins-hold-the-look.md](specs/skins-hold-the-look.md)).
 - A settings app that previews every widget on a scaled map of all monitors.
 - In-app update check, download and self-replace.
 

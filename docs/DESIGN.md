@@ -91,7 +91,7 @@
 | `--data-dir <path>` | Use this data folder instead of `ZenithDeskletData\` beside the exe. |
 | `--autostart` | Started by Windows at logon: waits for the start delay, no window (§11.1). |
 | `--safe-mode` | Built-in skin only, scripts off, animations off (§11.3). |
-| `--self-test` | Headless smoke check for CI and the gate: resolve the data folder, start logging, load and validate `config.toml`, `layout.toml` and every built-in skin, run each built-in provider's `sample()` once, render each built-in widget to an off-screen buffer, then exit non-zero on any failure. No window, no tray icon. One flushed line per check, named before its verdict. |
+| `--self-test` | Headless smoke check for CI and the gate: resolve the data folder, start logging, load and validate `config.toml`, the current skin's `look.toml` and `layout.toml` and every built-in skin, run each built-in provider's `sample()` once, render each built-in widget to an off-screen buffer, then exit non-zero on any failure. No window, no tray icon. One flushed line per check, named before its verdict. |
 | `--version`, `--help` | Print and exit. |
 
 **Threads inside the host**
@@ -408,10 +408,10 @@ DWM system backdrops are not used on widgets: they don't apply to layered window
 ### 6.1 Terminology
 
 - **Widget**: one desktop window, defined in a `.widget.toml`.
-- **Skin**: a folder of widgets plus a shared theme, assets and an optional script. It's the unit you share.
+- **Skin**: a folder of widgets plus a shared theme, assets and an optional script. It's the unit you share. Since CR-0003 a skin also holds the **look** (colours, backgrounds, backdrop, widget fonts) and the layout; one skin is **current**, and a change made in Settings or on the desktop is saved to it ([specs/skins-hold-the-look.md](specs/skins-hold-the-look.md), ADR-035). Zenith Nova, the skin that comes with the app, is read-only: the first change makes a copy of the user's own.
 - **Plugin**: a *provider* that adds a new data source. Built-in providers are Rust. Third-party providers are **Rhai scripts** in v1, with WASM possible later.
 - **Instance**: one copy of a widget on the desktop. Any widget can have many instances, each with its own settings (§4.5).
-- **Layout**: which widget instances exist, plus their position, size, lock state and overrides. Layouts belong to the user, not the skin.
+- **Layout**: which widget instances exist, plus their position, size, lock state and overrides. It is kept in the current skin's folder (`layout.toml`), so making another skin current rearranges the desktop unless the user keeps their layout (CR-0003).
 
 ### 6.2 Skin folder layout
 
@@ -419,6 +419,8 @@ DWM system backdrops are not used on widgets: they don't apply to layered window
 ZenithDeskletData/skins/zenith-nova/
 ├── skin.toml              # manifest: id, name, version, author, permissions, theme
 ├── theme.toml             # tokens (accent, text, bg...), fonts
+├── look.toml              # a skin of the user's: the look set in Settings (CR-0003); not in the built-in skin
+├── layout.toml            # a skin of the user's: the widgets, their places and own settings (CR-0003)
 ├── widgets/
 │   ├── cpu-ring.widget.toml
 │   ├── clock.widget.toml
@@ -961,7 +963,7 @@ Built so far (FEAT-0033): the Appearance page — the accent, Fixed with the sha
    4. The new supervisor deletes `.old` once the new host has sent heartbeats for 30 s.
 4. **Rollback.** If the new host crash-loops (§11.3) or never sends a heartbeat, the new supervisor puts `ZenithDesklet.exe.old` back, starts it and records the failed version so it isn't offered again.
 5. **Migrations.** `config.format` and `layout.format` numbers trigger forward migrations. A backup is taken first (`config.toml.bak-<version>`).
-6. **Built-in skins update** only if the user hasn't modified them (checked against a stored hash). Otherwise the new version is installed side by side as `<skin>-<ver>`.
+6. **Built-in skins update** with the exe: since CR-0003 Zenith Nova is read-only and the user's changes are in a skin of their own ([specs/skins-hold-the-look.md](specs/skins-hold-the-look.md) §4.3), so an update replaces the built-in skin and touches no skin of the user's. A copy keeps using the built-in widget types, so it draws them as the new version has them.
 
 ---
 

@@ -71,6 +71,26 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
         for warning in loaded.warnings.iter().chain(&placed.warnings) {
             println!("self-test: warning: {warning}");
         }
+        // The current skin's look and layout, when it is one of the
+        // user's (docs/specs/skins-hold-the-look.md §4.1). The app shows
+        // the built-in skin for one that is gone, so that passes with a
+        // warning; a file of it that can't be read fails.
+        use zenith_skin::store;
+        let Some(id) = loaded.skin.filter(|id| !store::is_read_only(id)) else {
+            return Ok(());
+        };
+        let skins = data.root().join(store::SKINS_FOLDER);
+        let Some(folder) = store::folder(&skins, &id).filter(|folder| folder.is_dir()) else {
+            println!("self-test: warning: the current skin {id} is not in the skins folder");
+            return Ok(());
+        };
+        let said = |e: config::ConfigError| format!("{}/{id}/{e}", store::SKINS_FOLDER);
+        let look = config::load(&folder.join(config::LOOK_FILE)).map_err(said)?;
+        let placed = layout::load(&folder.join(layout::LAYOUT_FILE)).map_err(said)?;
+        let placed = placed.unwrap_or_default();
+        for warning in look.warnings.iter().chain(&placed.warnings) {
+            println!("self-test: warning: {}/{id}/{warning}", store::SKINS_FOLDER);
+        }
         Ok(())
     })
     .is_some();

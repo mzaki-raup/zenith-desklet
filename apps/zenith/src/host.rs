@@ -3237,6 +3237,57 @@ mod tests {
     }
 
     #[test]
+    fn a_change_is_saved_to_the_current_skin_and_to_no_other() {
+        let data = std::env::temp_dir().join(format!("zenith-one-skin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let skins_folder = data.join(skins::SKINS_FOLDER);
+        for (id, name) in [("day", "Day"), ("night", "Night")] {
+            zenith_skin::store::make(&skins_folder, id, name).expect("made");
+        }
+        let look = |id: &str| skins_folder.join(id).join(config::LOOK_FILE);
+        let mut files = SaverFiles {
+            config: data.join(config::CONFIG_FILE),
+            skins: skins_folder.clone(),
+            skin: Some(skins_folder.join("day")),
+            news: Arc::default(),
+            values: None,
+            last_good: data.join("last-good"),
+            own: crate::reload::OwnSaves::default(),
+            keep: Vec::new(),
+            bus: Arc::new(Bus::new(Box::new(|| true))),
+        };
+        let wanted = |opacity| {
+            Mutex::new(Some(Appearance {
+                opacity,
+                ..Appearance::default()
+            }))
+        };
+        let opacity_of = |id: &str| config::load(&look(id)).expect("reads").appearance.opacity;
+
+        // Saved to the current skin's look; the other skin and
+        // `config.toml` are not written.
+        write_appearance(&mut files, &wanted(40));
+        assert_eq!(opacity_of("day"), 40);
+        assert!(!look("night").exists());
+        assert!(!files.config.exists());
+
+        // The other skin made current: the next change is its own, and
+        // the first skin keeps what it had.
+        assert!(matches!(
+            switch(&mut files, "night", false),
+            SkinNews::Switched(_)
+        ));
+        assert_eq!(files.skin, Some(skins_folder.join("night")));
+        write_appearance(&mut files, &wanted(70));
+        assert_eq!(opacity_of("night"), 70);
+        assert_eq!(opacity_of("day"), 40);
+        let config = std::fs::read_to_string(&files.config).expect("written");
+        assert!(config.contains("current = \"night\""), "{config}");
+        assert!(!config.contains("opacity"), "{config}");
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
     fn a_refused_run_write_saves_nothing_and_says_why() {
         // No exe path: the Run value can't be written, as when the
         // registry refuses.
