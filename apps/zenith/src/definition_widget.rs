@@ -293,14 +293,17 @@ impl DefinitionWidget {
     /// The definition this widget's settings and the values it is made
     /// from ask for now.
     fn made(&self) -> Option<Definition> {
-        crate::skins::definition_with(
-            &self.definition.widget.id,
-            &self.settings,
-            &|key| match self.bus.get(key) {
-                Some(Value::Text(text)) => Some(text.to_string()),
-                _ => None,
-            },
-        )
+        crate::skins::definition_with(&self.definition.widget.id, &self.settings, &|key| {
+            self.text(key)
+        })
+    }
+
+    /// The text the bus has under `key`.
+    fn text(&self, key: &str) -> Option<String> {
+        match self.bus.get(key) {
+            Some(Value::Text(text)) => Some(text.to_string()),
+            _ => None,
+        }
     }
 
     /// Becomes `definition`, drawn afresh at the next tick.
@@ -672,6 +675,22 @@ impl WidgetContent for DefinitionWidget {
         }
         // Another look has another shape: it starts at its own size.
         self.size = None;
+    }
+
+    fn remake(&mut self) {
+        let definition = crate::skins::definition_or_missing(
+            &self.definition.widget.id,
+            &self.settings,
+            &|key| self.text(key),
+        );
+        if definition == self.definition {
+            return;
+        }
+        // Another size in its file is its size, as for a switch.
+        if definition.size != self.definition.size {
+            self.size = None;
+        }
+        self.rebuild(definition);
     }
 
     fn set_switch(&mut self, setting: &str, on: bool) {

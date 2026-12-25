@@ -89,7 +89,7 @@ Last updated: 2026-12-25
 
 | Item | State | Notes |
 |---|---|---|
-| Skin schema, validation, hot reload | In-Progress | FEAT-0045: the built-in widgets are read from TOML and drawn from it, golden images unchanged (2026-12-25), and other skin folders are read, with a Missing Widget panel for a type that did not load; seen in the running app by the owner. FEAT-0045 Completed. Hot reload is FEAT-0046; skins holding the look is CR-0003 |
+| Skin schema, validation, hot reload | In-Progress | FEAT-0045: the built-in widgets are read from TOML and drawn from it, golden images unchanged (2026-12-25), and other skin folders are read, with a Missing Widget panel for a type that did not load; seen in the running app by the owner. FEAT-0045 Completed. Hot reload of skins and `config.toml` is built (FEAT-0046), checked from the logs and, for the skin half, on screen by the owner. Hot reload is FEAT-0046; skins holding the look is CR-0003 |
 | Rhai sandbox and permissions | Pending |FEAT-0047 |
 | `.zdpack` export and import | Pending |FEAT-0048; fuzzing is FEAT-0049 |
 | Remaining elements | Pending |FEAT-0050 |

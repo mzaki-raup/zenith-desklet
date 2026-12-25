@@ -133,6 +133,9 @@ pub trait WidgetContent {
     /// One of its on/off settings is now `on`: be drawn from it from the
     /// next tick, if it changes what is drawn.
     fn set_switch(&mut self, _setting: &str, _on: bool) {}
+    /// What it is made from changed outside it: be drawn from that from
+    /// the next tick.
+    fn remake(&mut self) {}
 }
 
 /// One look out of a few that a widget's content can take: a submenu of
@@ -210,6 +213,9 @@ pub enum Change {
     /// Something the content draws from changed outside it (its
     /// background): it draws again.
     Redraw,
+    /// What its content is made from changed (a skin's file): it makes
+    /// itself again and draws.
+    Remake,
     /// What the user calls it now, for its Remove question.
     Name(String),
     /// Bring it back after Close.
@@ -894,6 +900,10 @@ pub fn change(key: WidgetKey, change: Change) {
         }
         Change::Switch(setting, on) => {
             widget.inner.borrow_mut().content.set_switch(&setting, on);
+            redraw(&widget, true);
+        }
+        Change::Remake => {
+            widget.inner.borrow_mut().content.remake();
             redraw(&widget, true);
         }
         Change::Accent(accent) => {

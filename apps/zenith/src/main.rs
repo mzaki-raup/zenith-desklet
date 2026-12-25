@@ -18,6 +18,7 @@ mod debug_test_host;
 mod definition_widget;
 mod host;
 mod providers;
+mod reload;
 mod self_test;
 mod settings;
 mod settings_pipe;

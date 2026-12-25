@@ -4,16 +4,17 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::thread::JoinHandle;
 
 use zenith_core::widget::{Settings, TypeId, WidgetType};
-use zenith_render::{Definition, Element, Group, Kind, Layout, Text, Token};
+use zenith_render::{Align, Definition, Element, Group, Kind, Layout, Length, Text, Token};
 use zenith_skin::{BUILT_IN_ID, Folder, Widget};
 
 /// The most folders under `skins/` that are read.
 const MAX_SKINS: usize = 32;
 
+#[derive(Clone)]
 struct Known {
     type_id: TypeId,
     skin: String,
@@ -61,6 +62,9 @@ fn loaded() -> &'static (Vec<Known>, Option<String>) {
 struct Others {
     known: Vec<Known>,
     folders: Vec<Folder>,
+    /// The types whose files no longer load, each with why: `known` has
+    /// the last definition of each that did (docs/specs/hot-reload.md).
+    broken: Vec<(TypeId, String)>,
 }
 
 /// The thread reading them, until its answer is taken.
@@ -133,27 +137,113 @@ fn read_folders(skins: &Path) -> Others {
     others
 }
 
+/// The other skins as they are now, and what was read since and not yet
+/// taken by the UI thread.
+static OTHERS: RwLock<Option<Arc<Others>>> = RwLock::new(None);
+static REREAD: Mutex<Option<Others>> = Mutex::new(None);
+
 /// The other skins, waiting for them to be read if they still are. Only
 /// what needs one waits: a desktop of built-in widgets never does.
-fn others() -> &'static Others {
-    static OTHERS: OnceLock<Others> = OnceLock::new();
-    OTHERS.get_or_init(|| {
-        let handle = READING.lock().ok().and_then(|mut reading| reading.take());
+fn others() -> Arc<Others> {
+    if let Ok(now) = OTHERS.read()
+        && let Some(others) = now.as_ref()
+    {
+        return Arc::clone(others);
+    }
+    let handle = READING.lock().ok().and_then(|mut reading| reading.take());
+    let read = Arc::new(
         handle
             .and_then(|handle| handle.join().ok())
-            .unwrap_or_default()
+            .unwrap_or_default(),
+    );
+    match OTHERS.write() {
+        Ok(mut now) => Arc::clone(now.get_or_insert(read)),
+        Err(_) => read,
+    }
+}
+
+/// Reads the other skins' folders again, on the thread that calls: the
+/// watcher's. The UI thread takes the result with [`take_reread`]; one
+/// not yet taken is replaced, since only the newest matters.
+pub fn reread(data: &Path) {
+    let read = read_folders(&data.join(SKINS_FOLDER));
+    if let Ok(mut slot) = REREAD.lock() {
+        *slot = Some(read);
+    }
+}
+
+/// What a reload changed, for the host to act on.
+pub struct Reloaded {
+    /// A widget type came or went: the gallery is another.
+    pub types_changed: bool,
+    /// The files that stopped loading with this reload, each as
+    /// `file:line: what is wrong`: said to the user once.
+    pub newly_broken: Vec<String>,
+}
+
+/// `new`, with the last good definition of each type `old` had and `new`
+/// lacks, marked broken with why.
+fn carried_over(old: &Others, mut new: Others) -> Others {
+    for known in &old.known {
+        if new.known.iter().any(|k| k.type_id == known.type_id) {
+            continue;
+        }
+        let why = why_missing_in(&new, &known.type_id);
+        new.broken.push((known.type_id.clone(), why));
+        new.known.push(known.clone());
+    }
+    new
+}
+
+/// Makes what [`reread`] read the skins there are, on the UI thread.
+/// `None` if nothing was read since the last call.
+pub fn take_reread() -> Option<Reloaded> {
+    let read = REREAD.lock().ok()?.take()?;
+    let old = others();
+    let new = carried_over(&old, read);
+    let newly_broken = new
+        .broken
+        .iter()
+        .filter(|broken| !old.broken.contains(broken))
+        .map(|(_, why)| why.clone())
+        .collect();
+    let ids = |others: &Others| -> Vec<TypeId> {
+        others.known.iter().map(|k| k.type_id.clone()).collect()
+    };
+    let types_changed = ids(&old) != ids(&new);
+    if let Ok(mut now) = OTHERS.write() {
+        *now = Some(Arc::new(new));
+    }
+    Some(Reloaded {
+        types_changed,
+        newly_broken,
     })
 }
 
-fn find(type_id: &TypeId) -> Option<&'static Known> {
+/// Whether `type_id` is drawn from its last good definition because its
+/// file no longer loads.
+pub fn is_broken(type_id: &TypeId) -> bool {
+    others().broken.iter().any(|(id, _)| id == type_id)
+}
+
+/// Whether `type_id` is one of the built-in skin's, which no file under
+/// `skins/` changes.
+pub fn is_built_in(type_id: &TypeId) -> bool {
+    type_id.as_str().starts_with(&format!("{BUILT_IN_ID}/"))
+}
+
+fn find(type_id: &TypeId) -> Option<(Known, bool)> {
     let built_in = &loaded().0;
     if let Some(known) = built_in.iter().find(|k| &k.type_id == type_id) {
-        return Some(known);
+        return Some((known.clone(), false));
     }
-    if type_id.as_str().starts_with(&format!("{BUILT_IN_ID}/")) {
+    if is_built_in(type_id) {
         return None;
     }
-    others().known.iter().find(|k| &k.type_id == type_id)
+    let others = others();
+    let known = others.known.iter().find(|k| &k.type_id == type_id)?;
+    let broken = others.broken.iter().any(|(id, _)| id == type_id);
+    Some((known.clone(), broken))
 }
 
 /// Why the built-in skin did not load, if it didn't.
@@ -183,18 +273,60 @@ pub fn definition_with(
     settings: &Settings,
     text: &dyn Fn(&str) -> Option<String>,
 ) -> Option<Definition> {
-    let known = find(type_id)?;
-    Some(known.widget.definition(&known.skin, settings, text))
+    let (known, broken) = find(type_id)?;
+    let definition = known.widget.definition(&known.skin, settings, text);
+    Some(if broken {
+        marked(definition)
+    } else {
+        definition
+    })
+}
+
+/// [`definition_with`], or the Missing Widget panel for a type no skin
+/// has.
+pub fn definition_or_missing(
+    type_id: &TypeId,
+    settings: &Settings,
+    text: &dyn Fn(&str) -> Option<String>,
+) -> Definition {
+    definition_with(type_id, settings, text)
+        .unwrap_or_else(|| missing(type_id, &why_missing(type_id)))
+}
+
+/// `definition` with a `!` in the warning colour at its top right: its
+/// file no longer loads, and this is the last version that did.
+fn marked(mut definition: Definition) -> Definition {
+    let Ok(mut mark) = Text::new("! ") else {
+        return definition;
+    };
+    mark.color = Token::Warn;
+    mark.align = Align::End;
+    let mut mark = Element::new(Kind::Text(mark));
+    mark.area.w = Some(Length::Percent(100.0));
+    let mut root = definition.root;
+    root.area.w.get_or_insert(Length::Percent(100.0));
+    root.area.h.get_or_insert(Length::Percent(100.0));
+    definition.root = Element::new(Kind::Group(Group {
+        layout: Layout::Absolute,
+        padding: 0.0,
+        gap: 0.0,
+        children: vec![root, mark],
+    }));
+    definition
 }
 
 /// Why no skin has the type `type_id`: what was wrong with its file or
 /// its skin, or that there is no such thing.
 pub fn why_missing(type_id: &TypeId) -> String {
+    why_missing_in(&others(), type_id)
+}
+
+fn why_missing_in(others: &Others, type_id: &TypeId) -> String {
     let (skin, name) = type_id
         .as_str()
         .split_once('/')
         .unwrap_or(("", type_id.as_str()));
-    match others().folders.iter().find(|folder| folder.id == skin) {
+    match others.folders.iter().find(|folder| folder.id == skin) {
         Some(folder) => match folder.why_not(name) {
             Some(error) => error.to_string(),
             None => format!("{SKINS_FOLDER}/{skin} has no widget {name}"),
@@ -253,7 +385,7 @@ pub fn missing(type_id: &TypeId, why: &str) -> Definition {
 /// made for the volumes present now, so it starts at the size it will
 /// have. A setting with a value its widget cannot have is said once here.
 pub fn definition_of(type_id: &TypeId, settings: &Settings) -> Option<Definition> {
-    let known = find(type_id)?;
+    let (known, _) = find(type_id)?;
     for (key, value) in settings {
         if known
             .widget
@@ -329,6 +461,75 @@ mod tests {
         // No skins folder at all is no other skins.
         assert!(read_folders(&skins.join("nowhere")).known.is_empty());
         let _ = std::fs::remove_dir_all(skins);
+    }
+
+    #[test]
+    fn a_type_that_stops_loading_keeps_its_last_good_definition_marked() {
+        let hello = zenith_skin::load_widget(
+            "skins/mine/widgets/hello.widget.toml",
+            "[widget]\nname = \"Hello\"\nsize = [120, 60]\n\n[[element]]\ntype = \"text\"\nformat = \"hi\"\n",
+            &zenith_skin::Host {
+                providers: &[],
+                held_back: &[],
+            },
+        )
+        .expect("loads")
+        .value;
+        let good = Others {
+            known: vec![known("mine", hello.clone())],
+            ..Others::default()
+        };
+        let type_id = TypeId::new("mine/hello");
+        // Read again with the file broken: nothing loads, and it says why.
+        let broken_folder = Folder {
+            id: "mine".into(),
+            errors: vec![zenith_skin::SkinError {
+                file: "skins/mine/widgets/hello.widget.toml".into(),
+                line: 3,
+                message: "size is missing".into(),
+            }],
+            ..Folder::default()
+        };
+        let now = carried_over(
+            &good,
+            Others {
+                folders: vec![broken_folder],
+                ..Others::default()
+            },
+        );
+        assert_eq!(now.known.len(), 1);
+        assert_eq!(
+            now.broken,
+            [(
+                type_id.clone(),
+                "skins/mine/widgets/hello.widget.toml:3: size is missing".to_owned()
+            )]
+        );
+        // Still broken at the next read: kept, and the same reason.
+        let again = carried_over(&now, Others::default());
+        assert_eq!(again.known.len(), 1);
+        assert_eq!(again.broken[0].0, type_id);
+        // Mended: it is as read, and no longer broken.
+        let mended = carried_over(
+            &again,
+            Others {
+                known: vec![known("mine", hello.clone())],
+                ..Others::default()
+            },
+        );
+        assert_eq!(mended.known.len(), 1);
+        assert!(mended.broken.is_empty());
+        // The mark is one more element over the widget, which is whole
+        // under it, and asks for nothing more.
+        let plain = hello.definition("mine", &Settings::new(), &|_| None);
+        let with = marked(plain.clone());
+        let Kind::Group(group) = &with.root.kind else {
+            panic!("a group");
+        };
+        assert_eq!(group.children.len(), 2);
+        assert_eq!(group.children[0].kind, plain.root.kind);
+        assert!(matches!(&group.children[1].kind, Kind::Text(t) if t.color == Token::Warn));
+        assert_eq!((with.size, with.keys()), (plain.size, plain.keys()));
     }
 
     #[test]

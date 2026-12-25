@@ -346,6 +346,12 @@ struct HostApp {
     /// Instances `layout.toml` holds of types this build doesn't have:
     /// not shown, and written back as they were.
     unshown: Vec<Placed>,
+    /// The thread watching the skins' files and `config.toml`; it stops
+    /// when this goes.
+    reload: Option<crate::reload::Reload>,
+    /// A change is being applied from `config.toml` as someone else
+    /// wrote it: it is not saved back.
+    from_file: bool,
     /// `layout.toml` could not be read, so it is not written either: a
     /// hand edit gone wrong is the user's to mend, not ours to replace.
     frozen: bool,
@@ -561,6 +567,8 @@ impl App for HostApp {
             // A second launch opens Settings (docs/specs/settings-app.md §3).
             AppEvent::HandedOver | AppEvent::OpenSettings => self.open_settings(),
             AppEvent::Settings => {
+                self.skins_reloaded();
+                self.config_reloaded();
                 self.heard_from_settings();
                 if self.backdrops.notes_changed.swap(false, Ordering::AcqRel) {
                     self.send_settings_state();
@@ -692,7 +700,32 @@ impl HostApp {
             self.unshown.push(placed);
             return;
         }
-        // Two widgets asking for the same provider share one.
+        self.subscribe(widget, &definition, every_provider);
+        if !placed.visible {
+            self.scheduler.set_active(widget, false);
+        }
+        // Its panel picture redraws it when the backdrop thread has made one.
+        self.bus.subscribe(widget, backdrop_key, 0.0);
+        self.widgets.insert(
+            key,
+            Shown {
+                definition,
+                visible: placed.visible,
+                placed,
+                background,
+                panel_opacity,
+                fonts: own_fonts,
+            },
+        );
+        self.request_backdrop(key);
+    }
+
+    /// The user's backdrop picture, while acrylic and Mica are to blur it
+    /// rather than Windows' wallpaper.
+    /// Asks the scheduler for what `definition` shows, for `widget`; with
+    /// `every_provider`, for every other provider too. Two widgets asking
+    /// for the same provider share one.
+    fn subscribe(&mut self, widget: WidgetId, definition: &Definition, every_provider: bool) {
         let mut sources = crate::providers::system(&self.volume);
         let keys = definition.keys();
         for wanted in &definition.sources {
@@ -729,27 +762,216 @@ impl HostApp {
                 );
             }
         }
-        if !placed.visible {
-            self.scheduler.set_active(widget, false);
-        }
-        // Its panel picture redraws it when the backdrop thread has made one.
-        self.bus.subscribe(widget, backdrop_key, 0.0);
-        self.widgets.insert(
-            key,
-            Shown {
-                definition,
-                visible: placed.visible,
-                placed,
-                background,
-                panel_opacity,
-                fonts: own_fonts,
-            },
-        );
-        self.request_backdrop(key);
     }
 
-    /// The user's backdrop picture, while acrylic and Mica are to blur it
-    /// rather than Windows' wallpaper.
+    /// The other skins' files were read again (docs/specs/hot-reload.md
+    /// §4.3): each widget of theirs whose definition is now another is
+    /// drawn from it and asks for what it now shows. One that no longer
+    /// loads keeps its last good definition, marked, and is said once.
+    fn skins_reloaded(&mut self) {
+        let Some(report) = skins::take_reread() else {
+            return;
+        };
+        for why in &report.newly_broken {
+            self.notify(why);
+        }
+        let mut changed = report.types_changed;
+        let mut resized = false;
+        let keys: Vec<WidgetKey> = self.widgets.keys().copied().collect();
+        for key in keys {
+            let Some(shown) = self.widgets.get_mut(&key) else {
+                continue;
+            };
+            if skins::is_built_in(&shown.placed.type_id) {
+                continue;
+            }
+            let definition = skins::definition_or_missing(
+                &shown.placed.type_id,
+                &shown.placed.settings,
+                &|_| None,
+            );
+            if definition == shown.definition {
+                continue;
+            }
+            if skins::is_broken(&shown.placed.type_id) {
+                tracing::warn!(
+                    target: "skin",
+                    "{} keeps the last version of its file that loaded, with a mark",
+                    shown.placed.id
+                );
+            } else {
+                tracing::info!(
+                    target: "skin",
+                    "{} is drawn from its file as it is now",
+                    shown.placed.id
+                );
+            }
+            if definition.size != shown.definition.size {
+                shown.placed.size = None;
+                resized = true;
+            }
+            let visible = shown.placed.visible;
+            shown.definition = definition.clone();
+            let widget = WidgetId(key);
+            self.scheduler.unsubscribe(widget);
+            self.subscribe(widget, &definition, false);
+            if !visible {
+                self.scheduler.set_active(widget, false);
+            }
+            widget::change(key, Change::Remake);
+            changed = true;
+        }
+        if resized {
+            self.save_layout();
+        }
+        if changed {
+            self.send_settings_state();
+            self.send_gallery();
+        }
+    }
+
+    /// `config.toml` was changed outside Zenith (docs/specs/hot-reload.md
+    /// §4.4): each setting that is now another is applied the way the
+    /// same change from Settings is, and not saved back. A file that is
+    /// wrong changes nothing and is said.
+    fn config_reloaded(&mut self) {
+        let Some(read) = self.reload.as_ref().and_then(|reload| reload.take_config()) else {
+            return;
+        };
+        let new = match read {
+            Ok(new) => new,
+            Err(e) => {
+                tracing::error!(target: "error", "{e}; the settings stay as they are");
+                self.notify(&format!("{e}. Zenith keeps the settings it has."));
+                return;
+            }
+        };
+        for warning in &new.warnings {
+            tracing::warn!(target: "config", "{warning}");
+        }
+        self.from_file = true;
+        let mut applied = 0_usize;
+
+        let (old, now) = (self.appearance, new.appearance);
+        let looks = [
+            (old.accent_mode != now.accent_mode)
+                .then_some(AppearanceChange::AccentMode(now.accent_mode)),
+            (old.accent != now.accent).then_some(AppearanceChange::Accent(now.accent)),
+            (old.secondary_mode != now.secondary_mode)
+                .then_some(AppearanceChange::SecondaryMode(now.secondary_mode)),
+            (old.harmony != now.harmony).then_some(AppearanceChange::Harmony(now.harmony)),
+            (old.secondary != now.secondary).then_some(AppearanceChange::Secondary(now.secondary)),
+            (old.text_mode != now.text_mode).then_some(AppearanceChange::TextMode(now.text_mode)),
+            (old.text != now.text).then_some(AppearanceChange::Text(now.text)),
+            (old.label_mode != now.label_mode)
+                .then_some(AppearanceChange::LabelMode(now.label_mode)),
+            (old.label != now.label).then_some(AppearanceChange::Label(now.label)),
+            (old.background != now.background)
+                .then_some(AppearanceChange::Background(now.background)),
+            (old.opacity != now.opacity).then_some(AppearanceChange::Opacity(now.opacity)),
+            (old.theme != now.theme).then_some(AppearanceChange::Theme(now.theme)),
+            (old.backdrop != now.backdrop).then_some(AppearanceChange::Backdrop(now.backdrop)),
+            (old.backdrop_behind_icons != now.backdrop_behind_icons).then_some(
+                AppearanceChange::BackdropBehindIcons(now.backdrop_behind_icons),
+            ),
+            (old.backdrop_area != now.backdrop_area)
+                .then_some(AppearanceChange::BackdropArea(now.backdrop_area)),
+        ];
+        for change in looks.into_iter().flatten() {
+            self.set_appearance(change);
+            applied += 1;
+        }
+        // No page sets this one: the widgets read it as they draw.
+        if old.animations != now.animations {
+            self.appearance.animations = now.animations;
+            self.global.set(self.appearance);
+            for &key in self.widgets.keys() {
+                widget::change(key, Change::Redraw);
+            }
+            applied += 1;
+        }
+        if self.backdrop_picture != new.backdrop_picture {
+            self.backdrop_picture = new.backdrop_picture;
+            self.request_wallpaper_backdrops();
+            self.show_desktop_backdrop();
+            applied += 1;
+        }
+
+        let (old, now) = (self.user_fonts.clone(), new.fonts);
+        let roles = [
+            (Role::Settings, &old.settings, &now.settings),
+            (Role::WidgetText, &old.widget_text, &now.widget_text),
+            (
+                Role::WidgetDisplay,
+                &old.widget_display,
+                &now.widget_display,
+            ),
+            (Role::WidgetMono, &old.widget_mono, &now.widget_mono),
+            (Role::DockLabels, &old.dock_labels, &now.dock_labels),
+        ];
+        for (role, was, is) in roles {
+            if was != is {
+                self.set_fonts(ipc::FontsChange::Role(role, is.clone()));
+                applied += 1;
+            }
+        }
+        if old.emoji != now.emoji {
+            self.set_fonts(ipc::FontsChange::Emoji(now.emoji));
+            applied += 1;
+        }
+        if old.use_my_fonts_in_every_skin != now.use_my_fonts_in_every_skin {
+            self.set_fonts(ipc::FontsChange::UseMyFontsInEverySkin(
+                now.use_my_fonts_in_every_skin,
+            ));
+            applied += 1;
+        }
+
+        let (old, now) = (self.startup, new.startup);
+        let seconds = |d: Duration| u32::try_from(d.as_secs()).unwrap_or(u32::MAX);
+        let starts = [
+            (self.start_with_windows.on != now.start_with_windows)
+                .then_some(ipc::StartupChange::StartWithWindows(now.start_with_windows)),
+            (old.start_delay != now.start_delay)
+                .then_some(ipc::StartupChange::StartDelay(seconds(now.start_delay))),
+            (old.restore_session != now.restore_session)
+                .then_some(ipc::StartupChange::RestoreSession(now.restore_session)),
+            (old.show_cached_values != now.show_cached_values)
+                .then_some(ipc::StartupChange::ShowCachedValues(now.show_cached_values)),
+        ];
+        for change in starts.into_iter().flatten() {
+            self.set_startup(change);
+            applied += 1;
+        }
+
+        let (old, now) = (self.recovery, new.recovery);
+        let recovers = [
+            (old.auto_restart != now.auto_restart)
+                .then_some(ipc::RecoveryChange::AutoRestart(now.auto_restart)),
+            (old.max_restarts != now.max_restarts)
+                .then_some(ipc::RecoveryChange::MaxRestarts(now.max_restarts)),
+            (old.hang_timeout != now.hang_timeout)
+                .then_some(ipc::RecoveryChange::HangTimeout(seconds(now.hang_timeout))),
+        ];
+        for change in recovers.into_iter().flatten() {
+            self.set_recovery(change);
+            applied += 1;
+        }
+
+        if self.logging != new.logging {
+            self.logging = new.logging;
+            crate::startup::apply_log_levels(&self.log, &self.logging, false);
+            applied += 1;
+        }
+        self.from_file = false;
+        if applied > 0 {
+            tracing::info!(
+                target: "config",
+                "config.toml was changed outside Zenith: {applied} setting(s) taken from it"
+            );
+            self.send_settings_state();
+        }
+    }
+
     fn backdrop_source(&self) -> Option<(PathBuf, BackdropArea)> {
         (self.appearance.backdrop == Backdrop::Picture)
             .then(|| self.backdrop_picture.as_ref().map(|p| self.data.join(p)))
@@ -1414,11 +1636,12 @@ impl HostApp {
             }
             self.report_missing_fonts();
         }
-        if self
-            .saver
-            .send
-            .try_send(Save::Fonts(self.user_fonts.clone()))
-            .is_err()
+        if !self.from_file
+            && self
+                .saver
+                .send
+                .try_send(Save::Fonts(self.user_fonts.clone()))
+                .is_err()
         {
             tracing::error!(
                 target: "error",
@@ -1496,7 +1719,9 @@ impl HostApp {
                 widget::change(key, Change::Redraw);
             }
         }
-        self.saver.save_appearance(self.appearance);
+        if !self.from_file {
+            self.saver.save_appearance(self.appearance);
+        }
         self.send_settings_state();
     }
 
@@ -1693,11 +1918,12 @@ impl HostApp {
             ipc::StartupChange::RestoreSession(on) => self.startup.restore_session = on,
             ipc::StartupChange::ShowCachedValues(on) => self.startup.show_cached_values = on,
         }
-        if self
-            .saver
-            .send
-            .try_send(Save::Startup(self.startup))
-            .is_err()
+        if !self.from_file
+            && self
+                .saver
+                .send
+                .try_send(Save::Startup(self.startup))
+                .is_err()
         {
             tracing::error!(
                 target: "error",
@@ -1747,11 +1973,12 @@ impl HostApp {
                 self.recovery.hang_timeout = Duration::from_secs(u64::from(seconds));
             }
         }
-        if self
-            .saver
-            .send
-            .try_send(Save::Recovery(self.recovery))
-            .is_err()
+        if !self.from_file
+            && self
+                .saver
+                .send
+                .try_send(Save::Recovery(self.recovery))
+                .is_err()
         {
             tracing::error!(
                 target: "error",
@@ -2000,11 +2227,13 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
             "this Windows can't theme popup menus; the menus stay as Windows draws them"
         );
     }
+    let own_saves = crate::reload::OwnSaves::default();
     let (saver, saver_thread) = start_saver(SaverFiles {
         config: config_file,
         layout: layout_file,
         values: values_file,
         last_good,
+        own: own_saves.clone(),
         keep,
         bus: Arc::clone(&bus),
     });
@@ -2071,6 +2300,8 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         widgets: BTreeMap::new(),
         start,
         unshown: Vec::new(),
+        reload: crate::reload::start(data, own_saves),
+        from_file: false,
         frozen,
         #[cfg(debug_assertions)]
         debug_first,
@@ -2286,6 +2517,8 @@ struct SaverFiles {
     values: Option<PathBuf>,
     /// `session/last-good/`.
     last_good: PathBuf,
+    /// Told of every write of `config`, for the watcher.
+    own: crate::reload::OwnSaves,
     /// The files copied there once the host has stayed up.
     keep: Vec<PathBuf>,
     bus: Arc<Bus>,
@@ -2326,7 +2559,10 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                     .flatten()
                     .min()
                     .unwrap_or(now + SAVER_IDLE);
-                match rx.recv_timeout(next.saturating_duration_since(now)) {
+                let asked = rx.recv_timeout(next.saturating_duration_since(now));
+                // Every save but the layout's writes `config.toml`.
+                let writes_config = matches!(&asked, Ok(save) if !matches!(save, Save::Layout));
+                match asked {
                     Ok(Save::Theme(theme)) => match config::save_theme(&files.config, theme) {
                         Ok(()) => tracing::info!(
                             target: "config",
@@ -2412,6 +2648,9 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                     }
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => break,
+                }
+                if writes_config {
+                    files.own.wrote(&files.config);
                 }
                 let now = Instant::now();
                 if debounce.take(now) {

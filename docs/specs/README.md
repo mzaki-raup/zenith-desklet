@@ -12,6 +12,7 @@ enough to work from. For every area without one, DESIGN.md is the spec.
 | [providers.md](providers.md) | The system providers and every value key they publish; event-driven sampling; what absent hardware reports |
 | [settings-app.md](settings-app.md) | The settings process and its pipe, the M2 pages, widget background modes, font pickers, the Logs page and Export logs |
 | [skin-format.md](skin-format.md) | A skin's files: `skin.toml`, a widget file, elements written flat, settings, `when`, `repeat`, sizes, limits, errors and warnings; the `zenith-skin` crate |
+| [hot-reload.md](hot-reload.md) | Hot reload of skins and `config.toml`: what is watched, from a save to the desktop, a broken edit, Zenith's own saves |
 | [widgets.md](widgets.md) | The seven built-in widgets as definitions: what each shows and asks for, click and wheel, the start layout, their golden images |
 
 Likely first specs, in roadmap order: `widget-engine.md` (M1),

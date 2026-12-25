@@ -18,4 +18,5 @@ pub mod shell;
 pub mod system;
 pub mod tray;
 pub mod wallpaper;
+pub mod watch;
 pub mod widget;

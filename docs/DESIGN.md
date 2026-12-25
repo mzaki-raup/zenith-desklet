@@ -816,7 +816,7 @@ ZenithDeskletData/
 ```
 
 - All writes are **atomic**: write to `*.tmp`, then rename.
-- The host watches `config.toml`, `layout.toml` and `skins/` and hot-reloads them. Hand edits apply live. (Not built yet: M2. Until then a hand edit is read at the next start, and an edit to `layout.toml` made while Zenith runs is kept only for keys and tables Zenith doesn't write.)
+- The host watches `config.toml` and `skins/` and hot-reloads them: a hand edit applies live ([specs/hot-reload.md](specs/hot-reload.md), FEAT-0046). `layout.toml` is not hot-reloaded, because Zenith writes it at every drag: a hand edit is read at the next start, and one made while Zenith runs is kept only for keys and tables Zenith doesn't write.
 
 ### 8.3 `config.toml` (excerpt)
 
