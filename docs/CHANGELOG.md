@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Docs: milestone M3 started on 2026-12-25 — its ten exit criteria and the answer to question 19 (the built-in and imported skins are edited through a copy) in the roadmap, and its items filed under task version v0.0.4 (FEAT-0045 to FEAT-0054, with CR-0003 and FEAT-0011 moved from the backlog)
+- Docs: milestone M1 closed on 2026-12-24 — its last exit criterion, the gate green on GitHub as well as Forgejo, met on `948caac`; task version v0.0.2 marked done and M1's roadmap list and checklist rows moved
 - Docs: milestone M2 (the Settings app) closed on 2026-12-24 — every item under task version v0.0.3 Completed, the roadmap's M2 list ticked, and `docs/CHECKLIST.md` saying criterion by criterion what was shown and what was accepted without being made
 - Docs: the README shows the widgets on the desktop over three wallpapers, each with its own accent and secondary colour (`docs/screenshots/desktop-*.png`, captured from the release build on 2026-12-24)
 - Added: **Fill Opacity** for a widget with a Solid background, in its pane on the Settings window's Desktop page — how much of the panel shows, from 0 to 100 %, with the text left whole; before, a Solid panel was always 55 % in the dark theme and the only slider faded the text with it. Saved per widget as `background_opacity` in `layout.toml` (FEAT-0044)

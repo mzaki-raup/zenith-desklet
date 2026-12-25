@@ -25,20 +25,20 @@
 *Met 2026-12-16; the evidence is in [CHECKLIST.md](CHECKLIST.md). Spike 6 (full-screen detection) was not run in M0 and moves to M5.*
 
 ### M1 — Engine core, system widgets, session restore and supervisor (≈ 4–5 weeks)
-- [ ] `Value`, `Provider`, data bus with change detection, scheduler and worker pool.
-- [ ] Element set: `text`, `bar`, `arc`, `graph`, `histogram`, `group`, `image`.
-- [ ] Theme tokens and accent system: fixed colour, Windows accent and thresholds.
-- [ ] Fonts: bundled fonts embedded, font ids (`bundled:`, `skin:`, `system:`), roles, precedence, glyph fallback chain, emoji drawing; missing system fonts fall back with a notice (DESIGN §13.2).
-- [ ] Static and dynamic layer caching, plus a frame clock for animations.
-- [ ] Widget types vs instances from the start: instance ids, per-instance settings and overrides, several instances of one type sharing providers.
-- [ ] Hard-coded widget definitions (TOML loading comes in M3) for **System Monitor, Clock, Calendar, Disk Space, Network, Battery and Volume**.
-- [ ] `config.toml` and `layout.toml` persistence, plus the widget context menu.
-- [ ] **Session restore**: debounced atomic saves, per-widget settings, `last-good` copy, cached values for instant display.
-- [ ] **Start with Windows**: Run key on/off, path fix after the exe moves, start delay, `StartupApproved` check.
-- [ ] **Supervisor**: single instance, `--host` child, heartbeat, crash and hang restart with backoff, clean exit, crash reports.
-- [ ] Provider fault isolation (`catch_unwind`, timeouts, retry with backoff).
-- [ ] Logging for all categories in use so far: activity, error, provider, render, animation, config, supervisor, perf.
-- [ ] Perf-smoke tool and budgets in CI.
+- [x] `Value`, `Provider`, data bus with change detection, scheduler and worker pool.
+- [x] Element set: `text`, `bar`, `arc`, `graph`, `histogram`, `group`, `image`.
+- [x] Theme tokens and accent system: fixed colour, Windows accent and thresholds.
+- [x] Fonts: bundled fonts embedded, font ids (`bundled:`, `skin:`, `system:`), roles, precedence, glyph fallback chain, emoji drawing; missing system fonts fall back with a notice (DESIGN §13.2).
+- [x] Static and dynamic layer caching, plus a frame clock for animations.
+- [x] Widget types vs instances from the start: instance ids, per-instance settings and overrides, several instances of one type sharing providers.
+- [x] Hard-coded widget definitions (TOML loading comes in M3) for **System Monitor, Clock, Calendar, Disk Space, Network, Battery and Volume**.
+- [x] `config.toml` and `layout.toml` persistence, plus the widget context menu.
+- [x] **Session restore**: debounced atomic saves, per-widget settings, `last-good` copy, cached values for instant display.
+- [x] **Start with Windows**: Run key on/off, path fix after the exe moves, start delay, `StartupApproved` check.
+- [x] **Supervisor**: single instance, `--host` child, heartbeat, crash and hang restart with backoff, clean exit, crash reports.
+- [x] Provider fault isolation (`catch_unwind`, timeouts, retry with backoff).
+- [x] Logging for all categories in use so far: activity, error, provider, render, animation, config, supervisor, perf.
+- [x] Perf-smoke tool and budgets in CI.
 
 **Exit criteria** (confirmed by the owner, 2026-12-16), each on a release build with `--data-dir ./tmp-data`:
 
@@ -79,7 +79,7 @@ The spec is [specs/settings-app.md](specs/settings-app.md).
 - [ ] Rhai sandbox for custom providers, with the permission manifest enforced.
 - [ ] `.zdpack` export (skin, skin + layout, all settings — with the backdrop picture in `wallpapers/`, FEAT-0038) and import with the review dialog.
 - [ ] Remaining elements: `table`, `console`, `chart`, `anim`.
-- [ ] Analog clock face (moved from M1 by the owner, 2026-12-16).
+- [x] Analog clock face (moved from M1 by the owner, 2026-12-16; built in M2 as FEAT-0040 at the owner's request, 2026-12-22).
 - [ ] **Dock**: app/folder/file/action items, icon extraction and cache, custom icons and icon packs, magnification, running indicators, drag-in/reorder/drag-out, auto-hide, optional AppBar space reservation, dock settings page. Checked beside the Windows taskbar **and** FlexTaskbar on the same edge, including an Explorer restart.
 - [ ] **Zenith Nova** built-in skin (v1 artwork).
 - [ ] **Log Scroller**: `eventlog`, `zenith` and `file`/`folder` sources, merged timelines, filters, parsing, highlight rules, rate-limited redraws. (`command` source later.)
@@ -87,7 +87,20 @@ The spec is [specs/settings-app.md](specs/settings-app.md).
 - [ ] Fuzzing of the importer and the loader.
 - [ ] **Safe mode**: crash-loop detection, suspect skin/widget named, Disable it / Restore last good / Try again.
 - [ ] `skin` log category: validation warnings, script output and errors.
-- [ ] **Skins hold the look** (CR-0003; owner, 2026-12-23): one skin is current and changes to the look save to it; skins are made from scratch or duplicated, and deleted, except the built-in one; a Skins page. A skin holds the layout too (question 18, answered 2026-12-23). Waits on question 19.
+- [ ] **Skins hold the look** (CR-0003; owner, 2026-12-23): one skin is current and changes to the look save to it; skins are made from scratch or duplicated, and deleted, except the built-in one; a Skins page. A skin holds the layout too (question 18, answered 2026-12-23). The built-in and imported skins are read-only and edited through a copy (question 19, answered 2026-12-25).
+
+**Exit criteria** (confirmed by the owner, 2026-12-25), each on a release build with `--data-dir ./tmp-data`:
+
+1. Skins load from TOML: the built-in widgets are defined in `skins/zenith-nova/`, embedded in the exe and extracted to `ZenithDeskletData/skins/` on first run, and draw as they did (the golden images of M1 and M2 unchanged). A malformed file fails with a message naming the file and the line, never a panic; an unknown field warns in the `skin` log.
+2. Hot reload: saving a skin file or `config.toml` shows on the desktop within 1 s, without a restart and without a poll loop; a broken edit keeps the last good version drawn and says what is wrong.
+3. Rhai: a scripted provider feeds a widget. The operation, call-depth, memory and time limits each stop a script and badge its widget, nothing more; a file outside the skin's `assets/` and a host not in `[permissions].network` are refused; a sensitive provider runs only after the user approves it.
+4. Packs: Skin Only, Skin + My Layout and All Settings (with the backdrop picture) export, and import through a review dialog that shows the manifest, the permissions and the file list before anything is extracted. Zip-slip paths, drive letters, device names and oversize entries are rejected, with a test proving where files land; an export imports again on a different monitor layout; paths outside the data folder are left out unless the user ticks Include.
+5. Skins hold the look (CR-0003): one skin is current and a change to the look saves to it; a skin is made from scratch or duplicated, renamed and deleted; the built-in and imported skins are read-only and edited through a copy; switching skins rearranges the desktop, with Keep My Layout; a Skins page.
+6. Elements: `table`, `console`, `chart` and `anim` have golden images at 1.0, 1.5 and 2.0, and the frame clock stops when no `anim` is running.
+7. Dock: app, folder, file and action items; icons extracted off the UI thread and cached; custom icons and icon packs; magnification that moves neighbours smoothly; running indicators; drag-in, reorder and drag-out; auto-hide; AppBar space only when that option is on; a Dock settings page. It works beside the Windows taskbar and FlexTaskbar on the same edge and after an Explorer restart; a launch target from an imported pack is confirmed once; idle CPU ~0 %.
+8. Log Scroller and Code Scroller: every source in DESIGN §7.3 and §7.5 except `command`; filters and highlight rules; a tailed file is never locked; redraws are rate-limited and the frame clock stops when nothing scrolls; the DESIGN §14 budgets for both hold.
+9. Safe mode: three crashes in two minutes start safe mode instead of another restart, the suspect skin or widget is named, and Disable It, Restore Last Good and Try Again each do what they say.
+10. The importer and the TOML loader are fuzzed without a crash; `--self-test` loads and validates the built-in skin from its files; the fixed six-widget layout still meets M1's idle budget; the gate is green on both forges.
 
 ### M4 — Network and location widgets + updater (≈ 3 weeks)
 - [ ] Weather (Open-Meteo, with geocoding search), Feed ticker, Local and Public IP, World Map with pin and day/night terminator.
@@ -146,4 +159,5 @@ it changes; 18 was answered on 2026-12-23. **19 is waiting on the owner** (asked
 16. ~~**App theme.**~~ Answered 2026-12-16: Dark / Light / System, dark by default, chosen from a Theme submenu in the tray from M1 (Settings → Appearance in M2). It themes Zenith's own menus now and the settings window in M2; widgets keep the dark Zenith Nova palette. Built with FEAT-0018.
 17. ~~**M2 scope and exit criteria.**~~ Answered 2026-12-20: the eight criteria under M2; image, acrylic and Mica widget backgrounds are built in M2; resizing a widget sets its width and height separately and the widget reflows; the Logs page tails the log files; the settings pages of later milestones are listed with a note saying when they come ([specs/settings-app.md](specs/settings-app.md)).
 18. ~~**Does a skin hold the layout?**~~ Answered 2026-12-23: yes — a skin holds which widgets are placed and where as well as the look, so switching skins rearranges the desktop, with a "Keep My Layout" choice when switching (CR-0003).
-19. **Is an imported skin read-only like the built-in one?** (CR-0003, asked 2026-12-23.) Either an imported pack is edited in place, or it stays as imported and is edited through a copy, so its update and its permission approvals stay tied to what was imported. Proposed: read-only, edited through a copy. With it: whether the built-in skin is edited through a copy too (proposed) or in place.
+19. ~~**Is an imported skin read-only like the built-in one?**~~ Answered 2026-12-25: both through a copy — an imported skin and the built-in one stay read-only, and changing either makes the user's own copy, so an update and the permission approvals stay tied to what was imported (CR-0003).
+20. ~~**M3 exit criteria and order.**~~ Answered 2026-12-25: the ten criteria under M3; the skin format is built first, then skins holding the look, Rhai, packs, the new elements, the scrollers, the dock and safe mode.

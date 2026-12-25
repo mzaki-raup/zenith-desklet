@@ -124,8 +124,8 @@ Refs: FEAT-0005
 ### Latest Vacant/Free Task
 
 ```
-Version : v0.0.3
-Features : FEAT-0044
+Version : v0.0.4
+Features : FEAT-0054
 Bugs : BUG-0002
 Change Request : CR-0004
 ```
@@ -319,7 +319,7 @@ owner asked for ahead of it on 2026-12-14.
 - [x] Docs: DESIGN §5.3, §8.3 · CHANGELOG · CHECKLIST
 - **Notes:** Owner's choices, 2026-12-15: separate toggles, two gap sizes, the work area (not the whole monitor) as the screen edge, a new M0 item tried on a spike. The settings are `[snap]` keys in `config.toml`, read once the config model exists (M1); until then the spike takes them as flags. Checked by hand 2026-12-15 on `spike_snap` (three widgets, `--topmost` so drops land over Notepad, which the screenshot tool allows): with the defaults, the top-left edge gap (8), a widget 8 px beside another and 8 px from the top, the right and bottom edges of the work area (3652 and 1876 on a 3840 x 2064 work area), the grid (1003, 604 -> 1000, 608) and a drop past the threshold falling to the grid; with both gaps 0, flush to the corner and to the neighbour; with all three off, the exact drop point. The display switched between 1920 x 1080 and 3840 x 2160 by itself during the session; the checks ran at both. Alt is read with `GetAsyncKeyState` (the widget's thread never sees the key, GOTCHAS), but the screenshot tool doesn't hold a modifier through a drag, so the owner tried Alt by hand on 2026-12-15 and reported it working; the spike logged Alt seen on 125 drag steps (freeform) and 830 snapped steps.
 
-## v0.0.2 — In-Progress
+## v0.0.2 — Done 2026-12-24
 
 Milestone M1 — engine core, system widgets, session restore and supervisor
 ([ROADMAP.md](ROADMAP.md#m1--engine-core-system-widgets-session-restore-and-supervisor--45-weeks)).
@@ -1109,6 +1109,182 @@ Branch for every item: `feat/m2-settings-app`.
   - 22:01: the owner duplicated Disk Space; `disk-space#2` is in `layout.toml` with `background_opacity = 62`, as the original. Still open: that a widget comes back at its Fill Opacity after a restart was not asked of the owner at the restarts of 21:34 and 21:52.
   - Owner, 2026-12-24, shown this item's open checks: "assume all those OK." Closed on that word. The App box stays unticked because one check was not confirmed: a widget coming back at its Fill Opacity after a restart (the file's read is covered by a test).
 
+## v0.0.4 — In-Progress
+
+Milestone M3 — skin format, scripting, import/export and dock
+([ROADMAP.md](ROADMAP.md#m3--skin-format-scripting-importexport-dock--46-weeks)).
+Filed 2026-12-25 with the owner's answers: the ten exit criteria, both the
+built-in and imported skins edited through a copy (question 19), and the skin
+format built first. Branch for every item: `feat/m3-skins-and-dock`. The items
+are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
+
+### FEAT-0045 · Skins and widget definitions in TOML: the `zenith-skin` crate
+- **State:** Pending · **Spec:** docs/DESIGN.md §6.1–§6.4, §12; docs/specs/skin-format.md (to be written first) · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- [ ] Spec first: `docs/specs/skin-format.md` from the template — `skin.toml`, a widget file, every element and binding as it is built today, what is an error and what is a warning; an ADR for the crate and the format
+- [ ] New crate `zenith-skin` (no Windows dependencies): the schema, a loader that returns typed errors naming the file and the line, and warnings for unknown fields
+- [ ] The seven built-in widgets and the clock faces written as TOML under `skins/zenith-nova/`, embedded in the exe and extracted to `ZenithDeskletData/skins/` on first run; the host builds its definitions from them and the compiled-in ones go
+- [ ] The `skin` log category: validation warnings and errors
+- [ ] `--self-test` loads and validates the built-in skin from its files
+- [ ] Test: each built-in widget's TOML resolves to the definition it replaces (the golden images of M1 and M2 unchanged); a malformed file's error names file and line; an unknown field warns; extraction lands under `skins/` and nowhere else
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a fresh folder gets `skins/zenith-nova/`; every widget looks as before; break a file by hand and read the message
+- [ ] Docs: spec · DESIGN §6, §15 · DECISIONS · README · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 1. Everything later in M3 loads through this.
+
+### FEAT-0046 · Hot reload of skins and `config.toml`
+- **State:** Pending · **Spec:** docs/DESIGN.md §6, §8; docs/specs/skin-format.md · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Depends on:** FEAT-0045
+- [ ] A change notification on the current skin's folder and on `config.toml` (the Windows notification through `zenith-platform-win`, not a poll), debounced, read on a worker thread
+- [ ] A good edit replaces the definitions and redraws the widgets it touches; a broken one keeps the last good version drawn, badges the widget and logs under `skin`
+- [ ] Zenith's own saves do not trigger a reload of what it just wrote
+- [ ] Test: a debounced burst reloads once; a broken file keeps the last good definition; a self-written save is ignored
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — edit a widget file and `config.toml` in a text editor and watch the desktop follow within a second; break one and mend it; idle CPU still ~0 %
+- [ ] Docs: spec · DESIGN · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Exit criterion 2.
+
+### CR-0003 · The look lives in skins: one is current, edits save to it, and skins are made, duplicated and deleted
+- **State:** Pending · **Spec:** to be written with M3's skin format: docs/DESIGN.md §6 (skins), §8.2–§8.3 (what `config.toml` and `layout.toml` hold), §9 (a Skins page; the Appearance page edits the current skin), §10 (built-in skin updates); docs/specs/settings-app.md · **Milestone:** M3
+- **Source:** the owner, 2026-12-23: widgets and appearance (backdrop, colours, fonts and so on) belong under skins; the default skin is what is built now; a new skin is made from scratch or by duplicating one; one skin is current and changes save to it automatically; any skin can be deleted except the one that comes with the app. Filed for M3 on the owner's word the same day
+- **Depends on:** FEAT-0045, FEAT-0033, FEAT-0034, FEAT-0038, FEAT-0039, FEAT-0042
+- [ ] Spec first: which settings are the skin's (the look: accent, secondary and text colours, fonts, backdrop, default background and opacity, glow, widget definitions, each widget's own style) and which stay the app's (Start with Windows, recovery, logging, privacy switches, snapping, the Settings window's own theme); DESIGN §6, §8 and §9 changed to say so; an ADR for the storage change
+- [ ] One skin is current, named in `config.toml`; a change to the look made in Settings is saved to that skin's files, through the save thread, newest only
+- [ ] A skin holds the layout too — which widgets are placed, where, and each one's settings — so making a skin current rearranges the desktop; switching offers **Keep My Layout**, which takes the new skin's look and leaves the widgets where they are (owner, 2026-12-23)
+- [ ] A Skins page: the skins listed with the current one marked; New (from scratch), Duplicate, Rename, Make Current, Delete (asked first; never offered for the built-in skin)
+- [ ] The built-in skin is read-only: the first change to the look while it is current makes "Zenith Nova (Custom)" and switches to it, so an update can replace Zenith Nova and "back to default" is always there; an imported skin is read-only the same way and edited through a copy (ROADMAP question 19, answered by the owner 2026-12-25: both through a copy)
+- [ ] The first run of this version moves today's `[appearance]` and `[fonts]` and each widget's own style into a first custom skin, once, with the old files kept in `session/last-good/`
+- [ ] Export of an edited skin drops or asks about what is personal: the backdrop picture, a log file's path, dock items (DESIGN §6.6)
+- [ ] Test: the split of settings between skin and app; the move from today's files, run twice; a change saved to the current skin and to no other; Delete refused for the built-in skin; a skin folder that fails to read falls back to the built-in one with a message
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — duplicate Zenith Nova, change its accent, font and backdrop, switch back and forth and see each look whole; restart and see the current skin kept; delete the copy; see Delete missing for Zenith Nova
+- [ ] Docs: DESIGN §6, §8, §9, §10 · specs · PROPOSAL · README · CHANGELOG · CHECKLIST · DECISIONS
+- **Notes:** Today the look is spread over `config.toml` (`[appearance]`, `[fonts]`) and `layout.toml` (each widget's own colours, fonts, face, outline), and the widget definitions are compiled in; M3 already makes skins folders under `skins/`, so this changes where M2's settings are kept, not what they do. The owner answered ROADMAP question 18 on 2026-12-23: a skin holds the layout too. Question 19 is still the owner's to decide before the spec is written: whether an imported skin, and the built-in one, is read-only and edited through a copy. My view, given to the owner on 2026-12-23: a skin holds the look and not the app's behaviour; the built-in skin is edited through a copy; a skin holds the layout too, with a "Keep My Layout" choice when switching.
+  - 2026-12-25: moved from the backlog under v0.0.4 when M3 started; question 19 answered (both through a copy). Exit criterion 5.
+
+### FEAT-0047 · Rhai sandbox, scripted providers and the permission manifest
+- **State:** Pending · **Spec:** docs/DESIGN.md §6.5; .claude/rules/security.md; docs/specs/skin-format.md · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Depends on:** FEAT-0045
+- [ ] Spec and ADR first: the `rhai` dependency, the limits' numbers, the host functions a script may call, `[permissions]` in `skin.toml`
+- [ ] A scripted provider: a script sampled by the scheduler on a worker thread, publishing `Value`s to the bus like any provider
+- [ ] Operation, call-depth, memory and time limits; hitting one stops that script, badges its widget and logs under `skin`
+- [ ] No file access but the skin's own `assets/`, read-only; network only through `http_get`, HTTPS, only to hosts in `[permissions].network`
+- [ ] Sensitive providers must be declared and are approved by the user one by one; the approvals are stored per skin
+- [ ] Test: each limit stops a script written to hit it; a path outside `assets/` and a host not listed are refused; an undeclared and an unapproved sensitive provider give `Unavailable`
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a sample skin with a scripted provider feeding a widget; a runaway script badged while the others keep updating; the approval prompt
+- [ ] Docs: spec · DESIGN §6.5 · DECISIONS · README · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 3. `cargo deny` must pass with the new dependency.
+
+### FEAT-0048 · `.zdpack` export and import with the review dialog
+- **State:** Pending · **Spec:** docs/DESIGN.md §6.5, §6.6; .claude/rules/security.md · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Depends on:** FEAT-0045, CR-0003
+- [ ] Spec and ADR first: the pack format (`manifest.format = 1`), the size limits, the zip dependency
+- [ ] Export: Skin Only, Skin + My Layout, All Settings (with the backdrop picture in `wallpapers/`, FEAT-0038); paths outside the data folder left out unless Include is ticked; no font copied from Windows
+- [ ] Import: size limits before extraction; every entry path normalised; `..`, absolute paths, drive letters and device names rejected; hashing and extraction on a worker thread, cancellable
+- [ ] The review dialog: the manifest, the permissions and the file list shown before anything is extracted; Merge or Replace
+- [ ] Positions map onto a different monitor layout (monitor index plus percentage)
+- [ ] Test: zip-slip, a device name and an oversize entry rejected, with where files land asserted; export then import on a different monitor layout; a cancelled import leaves nothing behind; user paths dropped
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — export each kind, import each into a fresh folder, read the dialog, cancel one half-way
+- [ ] Docs: spec · DESIGN §6.6 · DECISIONS · README · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 4.
+
+### FEAT-0049 · Fuzzing the importer and the TOML loader
+- **State:** Pending · **Spec:** docs/DESIGN.md §16; .claude/rules/testing.md · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Depends on:** FEAT-0045, FEAT-0048
+- [ ] Fuzz targets for the skin loader and the pack importer, with a seed corpus from the built-in skin and a sample pack; how they are run (nightly toolchain or a property test on stable) decided in an ADR
+- [ ] Each crash found becomes a test before its fix
+- [ ] Test: the targets run for a fixed time without a crash, and the corpus runs in the ordinary test suite
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] Docs: DESIGN §16 · DECISIONS · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Part of exit criterion 10. No App box: nothing to see on screen.
+
+### FEAT-0050 · Elements: `table`, `console`, `chart` and `anim`
+- **State:** Pending · **Spec:** docs/specs/elements.md; docs/DESIGN.md §4, §13 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Depends on:** FEAT-0045
+- [ ] Spec first: the four elements added to `docs/specs/elements.md`
+- [ ] `table` and `console` (rows of text, long text cut with an ellipsis, a bounded line buffer); `chart`; `anim` (frames on the frame clock, off with the animation switches)
+- [ ] Colours from theme tokens and text from font roles; static parts in the static layer
+- [ ] Test: golden images of each at 1.0, 1.5 and 2.0; a value change does not rebuild the static layer; the frame clock stops when no `anim` runs
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each element in a debug widget over every background, with animations on and off; idle CPU ~0 %
+- [ ] Docs: spec · DESIGN · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 6. The scrollers and the dock are built from these.
+
+### FEAT-0051 · Zenith Nova, the built-in skin's v1 artwork
+- **State:** Pending · **Spec:** docs/DESIGN.md §13 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Depends on:** FEAT-0045, FEAT-0050
+- [ ] The skin's final look for every built-in widget, the dock and the scrollers, in its TOML and assets; every asset with its licence
+- [ ] Readable on every background over a light and a dark wallpaper, including Transparent over a light one (found 2026-12-24)
+- [ ] Test: golden images retaken for what changed, looked at one by one
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — ui.md's screen checklist for every widget
+- [ ] Docs: DESIGN §13 · README screenshots · CHANGELOG · CHECKLIST
+- **Notes:** The look is the owner's to accept.
+
+### FEAT-0052 · Log Scroller
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.3, §14; .claude/rules/threads-and-scheduling.md · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Depends on:** FEAT-0050
+- [ ] Sources: `eventlog` (a subscription, not a poll), `zenith` and `file`/`folder` tails opened read-only and fully shared; merged into one timeline (`command` comes later)
+- [ ] Filters, parsing and highlight rules, compiled once and cached
+- [ ] Lines batched and rate-limited into the UI thread over a bounded channel
+- [ ] `eventlog` and file tails are sensitive: declared and approved; sources chosen by the user in Settings, never by a skin
+- [ ] Test: a merged timeline in time order; a filter and a highlight rule; a tailed file can still be written, renamed and deleted by its owner; a burst of lines redraws at the limited rate
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each source on the desktop, a busy log, a rotated file; CPU inside DESIGN §14 and ~0 % when nothing arrives
+- [ ] Docs: DESIGN §7.3 · README · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Part of exit criterion 8.
+
+### FEAT-0011 · Code Scroller widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.5, §14 · **Milestone:** M3
+- **Source:** owner request, 2026-12-14
+- [ ] `textfile` provider: `file`, `folder`, `text` and `sample` sources through a bounded read-ahead buffer (2,000 lines), long lines cut at 1,000 characters, UTF-8 and UTF-16 with a BOM, hex view for non-text files
+- [ ] Widget: Continuous and One Round, Smooth Scroll and Typewriter, speed in Settings and with Ctrl + wheel, Review Pauses, Start At, built-in syntax colours from theme tokens
+- [ ] Frame clock stopped when paused, hidden or at the end of One Round
+- [ ] Test: buffer stays bounded on a multi-GB file; hex view for binary input; highlighter tokens; One Round stops the clock
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a large source file and a binary file in both modes and both motions; CPU under 1.5 % at 30 fps for a 400×300 instance, 0 % paused or hidden
+- [ ] Docs: DESIGN §7.5 · README · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Designed ahead of M3 (DESIGN §7.5, PROPOSAL G1 amended for animating widgets). Filed now so the design commit has an id; nothing is built before M3.
+  - 2026-12-25: moved from the backlog under v0.0.4 when M3 started. Part of exit criterion 8; it uses FEAT-0050's `console`.
+
+### FEAT-0053 · Dock
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.2, §5; docs/specs/dock.md (to be written first) · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Depends on:** FEAT-0045, FEAT-0050
+- [ ] Spec first: `docs/specs/dock.md` from the template, and the item split below revisited — this is large enough to become several items when it is reached
+- [ ] Items: app, folder, file and action; launch through the host function, a target from an imported pack confirmed once
+- [ ] Icons extracted on a worker thread and cached under the data folder; custom icons and icon packs, checked by magic bytes with a pixel limit
+- [ ] Magnification that moves neighbours smoothly; running indicators from window events, not a poll
+- [ ] Drag-in, reorder and drag-out; auto-hide; AppBar space reserved only when that option is on
+- [ ] A Dock page in Settings
+- [ ] Test: item storage and its export rule (absolute paths dropped unless included); the icon cache's keys and where it writes; the magnification curve; no window opened by a test
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — launch, reorder, drag in and out, magnify, auto-hide; beside the Windows taskbar and FlexTaskbar on the same edge, and after an Explorer restart (with the owner's OK); idle CPU ~0 %
+- [ ] Docs: spec · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Exit criterion 7.
+
+### FEAT-0054 · Safe mode after a crash loop
+- **State:** Pending · **Spec:** docs/DESIGN.md §11.3; ADR-011 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Depends on:** FEAT-0045
+- [ ] Three crashes in two minutes start the host in safe mode instead of stopping (M1's behaviour, ROADMAP question 13)
+- [ ] The suspect skin or widget named from the crash reports and the last thing loaded
+- [ ] Disable It, Restore Last Good and Try Again, each doing what it says
+- [ ] Test: with the test host — a crash loop ends in safe mode; each of the three choices; a clean run clears the count
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a skin made to crash the host (a forced crash, with the owner's OK), safe mode's window and each choice
+- [ ] Docs: DESIGN §11.3 · README · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 9.
+
 ## Backlog
 
 Milestones M1–M5 are filed with `/milestone M<n> start` when they begin; an
@@ -1124,23 +1300,6 @@ filed again.
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] Docs: DESIGN §12.4 · GOTCHAS · CHANGELOG
 - **Notes:** Nothing built so far logs an address, a coordinate or a URL, so nothing has leaked; it must be fixed before M4's network and location providers log any. Export Logs already redacts on the way into the zip. The milestone is a proposal: the owner places it.
-
-### CR-0003 · The look lives in skins: one is current, edits save to it, and skins are made, duplicated and deleted
-- **State:** Pending · **Spec:** to be written with M3's skin format: docs/DESIGN.md §6 (skins), §8.2–§8.3 (what `config.toml` and `layout.toml` hold), §9 (a Skins page; the Appearance page edits the current skin), §10 (built-in skin updates); docs/specs/settings-app.md · **Milestone:** M3
-- **Source:** the owner, 2026-12-23: widgets and appearance (backdrop, colours, fonts and so on) belong under skins; the default skin is what is built now; a new skin is made from scratch or by duplicating one; one skin is current and changes save to it automatically; any skin can be deleted except the one that comes with the app. Filed for M3 on the owner's word the same day
-- **Depends on:** FEAT-0033, FEAT-0034, FEAT-0038, FEAT-0039, FEAT-0042; ROADMAP question 19
-- [ ] Spec first: which settings are the skin's (the look: accent, secondary and text colours, fonts, backdrop, default background and opacity, glow, widget definitions, each widget's own style) and which stay the app's (Start with Windows, recovery, logging, privacy switches, snapping, the Settings window's own theme); DESIGN §6, §8 and §9 changed to say so; an ADR for the storage change
-- [ ] One skin is current, named in `config.toml`; a change to the look made in Settings is saved to that skin's files, through the save thread, newest only
-- [ ] A skin holds the layout too — which widgets are placed, where, and each one's settings — so making a skin current rearranges the desktop; switching offers **Keep My Layout**, which takes the new skin's look and leaves the widgets where they are (owner, 2026-12-23)
-- [ ] A Skins page: the skins listed with the current one marked; New (from scratch), Duplicate, Rename, Make Current, Delete (asked first; never offered for the built-in skin)
-- [ ] The built-in skin is read-only: the first change to the look while it is current makes "Zenith Nova (Custom)" and switches to it, so an update can replace Zenith Nova and "back to default" is always there (proposed; the owner's request has every skin edited in place — to be confirmed with the spec)
-- [ ] The first run of this version moves today's `[appearance]` and `[fonts]` and each widget's own style into a first custom skin, once, with the old files kept in `session/last-good/`
-- [ ] Export of an edited skin drops or asks about what is personal: the backdrop picture, a log file's path, dock items (DESIGN §6.6)
-- [ ] Test: the split of settings between skin and app; the move from today's files, run twice; a change saved to the current skin and to no other; Delete refused for the built-in skin; a skin folder that fails to read falls back to the built-in one with a message
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — duplicate Zenith Nova, change its accent, font and backdrop, switch back and forth and see each look whole; restart and see the current skin kept; delete the copy; see Delete missing for Zenith Nova
-- [ ] Docs: DESIGN §6, §8, §9, §10 · specs · PROPOSAL · README · CHANGELOG · CHECKLIST · DECISIONS
-- **Notes:** Today the look is spread over `config.toml` (`[appearance]`, `[fonts]`) and `layout.toml` (each widget's own colours, fonts, face, outline), and the widget definitions are compiled in; M3 already makes skins folders under `skins/`, so this changes where M2's settings are kept, not what they do. The owner answered ROADMAP question 18 on 2026-12-23: a skin holds the layout too. Question 19 is still the owner's to decide before the spec is written: whether an imported skin, and the built-in one, is read-only and edited through a copy. My view, given to the owner on 2026-12-23: a skin holds the look and not the app's behaviour; the built-in skin is edited through a copy; a skin holds the layout too, with a "Keep My Layout" choice when switching.
 
 ### FEAT-0041 · Widget shapes: more than a rounded rectangle
 - **State:** Pending · **Spec:** to be written before the work starts: docs/specs/elements.md (the panel), docs/DESIGN.md §4.5, §5.1, §13 · **Milestone:** M3 (proposed; the owner has not placed it)
@@ -1168,15 +1327,3 @@ filed again.
 - [ ] App: the in-app updater (M4) finds and verifies that release
 - [ ] Docs: spec · CHANGELOG · CHECKLIST
 - **Notes:** The secrets can only be exercised once releases are switched on, which the spec forbids before M4 (the update-source marker).
-
-### FEAT-0011 · Code Scroller widget
-- **State:** Pending · **Spec:** docs/DESIGN.md §7.5, §14 · **Milestone:** M3
-- **Source:** owner request, 2026-12-14
-- [ ] `textfile` provider: `file`, `folder`, `text` and `sample` sources through a bounded read-ahead buffer (2,000 lines), long lines cut at 1,000 characters, UTF-8 and UTF-16 with a BOM, hex view for non-text files
-- [ ] Widget: Continuous and One Round, Smooth Scroll and Typewriter, speed in Settings and with Ctrl + wheel, Review Pauses, Start At, built-in syntax colours from theme tokens
-- [ ] Frame clock stopped when paused, hidden or at the end of One Round
-- [ ] Test: buffer stays bounded on a multi-GB file; hex view for binary input; highlighter tokens; One Round stops the clock
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — a large source file and a binary file in both modes and both motions; CPU under 1.5 % at 30 fps for a 400×300 instance, 0 % paused or hidden
-- [ ] Docs: DESIGN §7.5 · README · CHANGELOG · CHECKLIST · GOTCHAS
-- **Notes:** Designed ahead of M3 (DESIGN §7.5, PROPOSAL G1 amended for animating widgets). Filed now so the design commit has an id; nothing is built before M3.

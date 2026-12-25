@@ -9,7 +9,7 @@ criteria under each heading are that milestone's own, and no row in a
 milestone may read `Completed` until they all hold. The work itself, by id, is
 in [TASKS.md](TASKS.md).
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 ## Planning
 > **Done when:** the proposal, design and roadmap are written and reviewed by the owner, the open questions are answered, and the scaffolding points only at files that exist.
@@ -51,21 +51,23 @@ Last updated: 2026-12-24
 > **Exit criteria:** confirmed by the owner 2026-12-16 — the six criteria under M1 in [ROADMAP.md](ROADMAP.md#m1--engine-core-system-widgets-session-restore-and-supervisor--45-weeks). Ledger: FEAT-0015–FEAT-0029 under v0.0.2.
 >
 > **Five of six met 2026-12-20**, on `1b16ca3`; every ledger item Completed, four of them closed by the owner with their App box open ("record as not made"). (1) perf-smoke on the release build, fixed six-widget layout: 13.4 MB private, 0.17 % CPU (2026-12-19), and CI's perf-smoke green on `1b16ca3`. (2) first widget 48–53 ms after process start; the supervisor 1.76 MB and 0 ms of CPU in 20 s. (3) a kill: widgets back in 1.1 s with the same layout (2.2 s for a second kill inside the crash window, the 2 s backoff); a hang replaced in 28.9 s; tray Exit and `WM_CLOSE` clean; a real logoff not made. (4) FEAT-0027. (5) ui.md's checklist, with the checks not made listed under FEAT-0024. (6) the self-test and the gate green on Forgejo; **not met:** GitHub has not run CI on this branch, its sign-in refusing the push (401). M1's rows stay as they are until it has.
+>
+> **Closed 2026-12-24.** Criterion 6 is met: GitHub ran CI green on `948caac` (run 51614220197, started by hand), a commit that has `1b16ca3` and every M1 commit behind it, and Forgejo was green on the same commit. The rows below move to Completed with the checks that were not made still named in each.
 
 | Item | State | Notes |
 |---|---|---|
-| Values, providers, bus, scheduler, worker pool | In-Progress | FEAT-0016 Completed — the clock runs on the bus and the scheduler; Hide pauses its provider; 2.4 MB idle (2026-12-16) |
-| Widget types and instances | In-Progress | FEAT-0025 Completed, closed by the owner (2026-12-20) — `config.toml` and `layout.toml` read, checked and written, and the menu's Duplicate, Remove, Close and Click-Through seen in the running app (2026-12-19, 2026-12-20); a drag, the notification and a second monitor not made. FEAT-0022 Completed — instance ids, names, overrides and settings; per-window state and a control window; three clocks in the running app locked, made click-through and re-ordered one at a time, tray commands and a second launch reaching all three, one `time` provider (2026-12-18). A drag snapping to another widget seen by the owner. `layout.toml` is FEAT-0025 |
-| Elements, theme tokens, accent system | In-Progress | FEAT-0018 Completed — tokens, precedence, thresholds, a fixed and a live Windows accent seen in the running app; the tray's Theme submenu clicked through by the owner, System following Windows live (2026-12-17); stock Windows 10 and 11 and a high-contrast theme not checked. FEAT-0020 — text, bar, arc, graph, histogram, image and group built, golden-tested at three scales and seen live in a debug widget (2026-12-18); the transparent background seen over other widgets on the desktop (2026-12-20). FEAT-0021 — static and dynamic layers, glow, moving meters and the frame clock built and seen in the debug widget (2026-12-18); frames come at about 64 a second, accepted by the owner in place of 60; Windows' "Animation effects" switched off and on by the owner while it ran. Chart, table, console, map and anim are M3 |
+| Values, providers, bus, scheduler, worker pool | Completed | FEAT-0016 Completed — the clock runs on the bus and the scheduler; Hide pauses its provider; 2.4 MB idle (2026-12-16) |
+| Widget types and instances | Completed | FEAT-0025 Completed, closed by the owner (2026-12-20) — `config.toml` and `layout.toml` read, checked and written, and the menu's Duplicate, Remove, Close and Click-Through seen in the running app (2026-12-19, 2026-12-20); a drag, the notification and a second monitor not made. FEAT-0022 Completed — instance ids, names, overrides and settings; per-window state and a control window; three clocks in the running app locked, made click-through and re-ordered one at a time, tray commands and a second launch reaching all three, one `time` provider (2026-12-18). A drag snapping to another widget seen by the owner. `layout.toml` is FEAT-0025 |
+| Elements, theme tokens, accent system | Completed | FEAT-0018 Completed — tokens, precedence, thresholds, a fixed and a live Windows accent seen in the running app; the tray's Theme submenu clicked through by the owner, System following Windows live (2026-12-17); stock Windows 10 and 11 and a high-contrast theme not checked. FEAT-0020 — text, bar, arc, graph, histogram, image and group built, golden-tested at three scales and seen live in a debug widget (2026-12-18); the transparent background seen over other widgets on the desktop (2026-12-20). FEAT-0021 — static and dynamic layers, glow, moving meters and the frame clock built and seen in the debug widget (2026-12-18); frames come at about 64 a second, accepted by the owner in place of 60; Windows' "Animation effects" switched off and on by the owner while it ran. Chart, table, console, map and anim are M3 |
 | Fonts: bundled, roles, fallback, emoji | Completed | FEAT-0019 built and seen in the running app on 2026-12-17 (each bundled font, Segoe UI Variable and Impact, colour emoji in both styles, Arabic, the missing-font notification); the font pickers are M2, skin fonts M3; not seen at 150 % or 200 % scaling |
-| Layer caching and frame clock | In-Progress | FEAT-0021 Completed — see the Elements row (2026-12-18) |
-| System widgets (System Monitor, Clock, Calendar, Disk, Network, Battery, Volume) | In-Progress | FEAT-0023 Completed — the eight system providers built, their values read in the running app against Windows' own figures and seen by the owner to match Task Manager (2026-12-18). FEAT-0024 Completed, closed by the owner (2026-12-20) — the seven widgets built as definitions, golden-tested at three scales and run on the desktop with real values; a failing `cpu` provider showed dashes on its ring while the rest updated (2026-12-19). Volume's wheel, click and sound checked by the owner; a second fixed accent, the Battery widget through its debug switch, and Lock All, Hide and Show on all seven seen (2026-12-19). System Monitor's warn and crit seen live, and Click-Through from a widget's menu (2026-12-20). Other backgrounds (M2), warn and crit for the other widgets in the app, 150 % and 200 % scaling, a second monitor and the Battery widget on a real battery were not made |
-| Session restore | In-Progress | FEAT-0026 Completed, closed by the owner (2026-12-20) — saves within a second, `values.bin`, last-good and `restore_session` built and seen in the running app after a kill (2026-12-19; startup 49–53 ms); a drag and the notification not made. |
+| Layer caching and frame clock | Completed | FEAT-0021 Completed — see the Elements row (2026-12-18) |
+| System widgets (System Monitor, Clock, Calendar, Disk, Network, Battery, Volume) | Completed | FEAT-0023 Completed — the eight system providers built, their values read in the running app against Windows' own figures and seen by the owner to match Task Manager (2026-12-18). FEAT-0024 Completed, closed by the owner (2026-12-20) — the seven widgets built as definitions, golden-tested at three scales and run on the desktop with real values; a failing `cpu` provider showed dashes on its ring while the rest updated (2026-12-19). Volume's wheel, click and sound checked by the owner; a second fixed accent, the Battery widget through its debug switch, and Lock All, Hide and Show on all seven seen (2026-12-19). System Monitor's warn and crit seen live, and Click-Through from a widget's menu (2026-12-20). Other backgrounds (M2), warn and crit for the other widgets in the app, 150 % and 200 % scaling, a second monitor and the Battery widget on a real battery were not made |
+| Session restore | Completed | FEAT-0026 Completed, closed by the owner (2026-12-20) — saves within a second, `values.bin`, last-good and `restore_session` built and seen in the running app after a kill (2026-12-19; startup 49–53 ms); a drag and the notification not made. |
 | Start with Windows | Completed | FEAT-0027 — `Run` value on/off, the fix after a move and the 5 s `--autostart` delay seen in the running app on the real key with the owner's OK (2026-12-19); `StartupApproved` by test only; a real logon not made. |
-| Supervisor | In-Progress | FEAT-0028 — restart after a kill (widgets back in 1.1 s, layout unchanged), hang detection (28.9 s), the crash-loop stop with its report and message box, hand-over, tray Exit and `taskkill` ending both, all seen in the running app (2026-12-19); supervisor 1.8 MB. Completed, closed by the owner (2026-12-20); a real logoff not made. |
+| Supervisor | Completed | FEAT-0028 — restart after a kill (widgets back in 1.1 s, layout unchanged), hang detection (28.9 s), the crash-loop stop with its report and message box, hand-over, tray Exit and `taskkill` ending both, all seen in the running app (2026-12-19); supervisor 1.8 MB. Completed, closed by the owner (2026-12-20); a real logoff not made. |
 | Logging: provider and animation | Completed | FEAT-0029 — `[logging]` levels applied from `config.toml`; a faulted provider seen in `provider.log`, and the animation log off by default and writing frames when turned on, in the running app (2026-12-20) |
 | Provider fault isolation | Completed | FEAT-0017 — panics, errors and hangs show "unavailable", backoff and recovery seen in the app; "others keep updating" shown by test only, one widget so far (2026-12-16) |
-| Perf-smoke tool in CI | In-Progress | FEAT-0015 Completed — `scripts/perf-smoke.ps1` runs windowed in CI on both forges (2026-12-16); the fixed six-widget layout joins with FEAT-0025; the supervisor measured on its own against 3 MB with FEAT-0028 (1.76 MB, 2026-12-19) |
+| Perf-smoke tool in CI | Completed | FEAT-0015 Completed — `scripts/perf-smoke.ps1` runs windowed in CI on both forges (2026-12-16); the fixed six-widget layout joins with FEAT-0025; the supervisor measured on its own against 3 MB with FEAT-0028 (1.76 MB, 2026-12-19) |
 
 ## M2 — Settings app
 > **Exit criteria:** the eight in [ROADMAP.md](ROADMAP.md#m2--settings-app--3-weeks), confirmed by the owner on 2026-12-20. Started 2026-12-20 on `feat/m2-settings-app`, branched from M1's branch while M1 waits on GitHub CI; items FEAT-0030 to FEAT-0037 under task version v0.0.3; spec [specs/settings-app.md](specs/settings-app.md).
@@ -83,18 +85,18 @@ Last updated: 2026-12-24
 | Logs page | Completed | FEAT-0037; lines arriving through a host restart, a category and text filter, a level change reaching the host's log, and Export Logs with its zip unpacked and found redacted, checked on the release build (2026-12-24); Pause and Resume too. Not tried by hand: the 10,000-line cap and a rotation. One Export Logs click of the owner's did nothing, seen once and not reproduced |
 
 ## M3 — Skin format, scripting, import/export, dock
-> **Exit criteria:** to be confirmed when M3 starts.
+> **Exit criteria:** the ten in [ROADMAP.md](ROADMAP.md#m3--skin-format-scripting-importexport-dock--46-weeks), confirmed by the owner on 2026-12-25. Started 2026-12-25 on `feat/m3-skins-and-dock`, from `main`; items FEAT-0045 to FEAT-0054 with CR-0003 and FEAT-0011 under task version v0.0.4, the skin format first.
 
 | Item | State | Notes |
 |---|---|---|
-| Skin schema, validation, hot reload | Pending | |
-| Rhai sandbox and permissions | Pending | |
-| `.zdpack` export and import | Pending | |
-| Remaining elements | Pending | |
-| Zenith Nova built-in skin | Pending | |
-| Log Scroller | Pending | |
-| Safe mode | Pending | |
-| Dock | Pending | |
+| Skin schema, validation, hot reload | Pending |FEAT-0045, FEAT-0046; skins holding the look is CR-0003 |
+| Rhai sandbox and permissions | Pending |FEAT-0047 |
+| `.zdpack` export and import | Pending |FEAT-0048; fuzzing is FEAT-0049 |
+| Remaining elements | Pending |FEAT-0050 |
+| Zenith Nova built-in skin | Pending |FEAT-0051 |
+| Log Scroller | Pending |FEAT-0052; the Code Scroller is FEAT-0011 |
+| Safe mode | Pending |FEAT-0054 |
+| Dock | Pending |FEAT-0053 |
 
 ## M4 — Network and location widgets + updater
 > **Exit criteria:** to be confirmed when M4 starts.
