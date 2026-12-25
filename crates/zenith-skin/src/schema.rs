@@ -1,0 +1,177 @@
+//! What a skin's files hold once read.
+
+use std::time::Duration;
+
+use zenith_core::widget::Setting;
+use zenith_render::{Action, Area, Kind, Layout};
+
+/// What is wrong with a skin's file, and where.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{file}:{line}: {message}")]
+pub struct SkinError {
+    /// The file, as it was given to the loader.
+    pub file: String,
+    /// The 1-based line.
+    pub line: usize,
+    pub message: String,
+}
+
+/// Something read, and what the file said that Zenith does not read.
+#[derive(Clone, Debug)]
+pub struct Loaded<T> {
+    pub value: T,
+    pub warnings: Vec<String>,
+}
+
+/// `skin.toml`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Manifest {
+    pub id: String,
+    pub name: String,
+    pub version: Option<String>,
+    pub author: Option<String>,
+    pub permissions: Permissions,
+}
+
+/// What a skin asks to be allowed. Read and kept; enforced from FEAT-0047.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Permissions {
+    pub network: Vec<String>,
+    pub location: bool,
+    pub eventlog: bool,
+}
+
+/// A provider a widget wants, and how often.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceSpec {
+    pub kind: String,
+    pub interval: Duration,
+}
+
+/// Settings and the value each must have; all of them must hold.
+pub(crate) type When = Vec<(String, Setting)>;
+
+/// Something each instance of a widget can set.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SettingSpec {
+    /// Its name in `[instance.settings]`.
+    pub key: String,
+    /// Its label in Settings and in the widget's menu.
+    pub title: String,
+    pub kind: SettingKind,
+    /// When it applies; empty is always.
+    pub(crate) when: When,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SettingKind {
+    Switch {
+        default: bool,
+    },
+    /// One of a few, each with its value in the file and its name in a
+    /// list.
+    Choice {
+        options: Vec<(String, String)>,
+        default: String,
+    },
+}
+
+impl SettingSpec {
+    /// What an instance that doesn't set it has.
+    pub fn default(&self) -> Setting {
+        match &self.kind {
+            SettingKind::Switch { default } => Setting::Bool(*default),
+            SettingKind::Choice { default, .. } => Setting::Text(default.clone()),
+        }
+    }
+}
+
+/// A size for the instances a `when` holds for.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SizeRule {
+    pub when: When,
+    pub size: (f32, f32),
+    pub min_size: (f32, f32),
+}
+
+/// DIPs added to a widget's size: once when `when` holds, or once per
+/// item of `each`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Resize {
+    pub when: When,
+    pub each: Option<String>,
+    pub add: (f32, f32),
+}
+
+/// A text value whose words are the items of a `repeat`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Each {
+    pub key: String,
+    /// Every word that can appear.
+    pub among: Vec<String>,
+    /// The words used until the value is known.
+    pub default: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Repeat {
+    Count(u32),
+    Each(Each),
+}
+
+/// An element as written: what it is, with the strings a `repeat` fills
+/// in still to be filled.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Node {
+    pub area: Area,
+    pub when: When,
+    pub repeat: Option<Repeat>,
+    pub body: Body,
+    pub line: usize,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Body {
+    Leaf(Leaf),
+    Group {
+        layout: Layout,
+        padding: f32,
+        gap: f32,
+        children: Vec<Node>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Leaf {
+    /// The element with every field but its key and its format.
+    pub kind: Kind,
+    pub bind: Option<String>,
+    pub format: Option<String>,
+    /// A dial's on/off fields that follow a switch: the field, the
+    /// setting.
+    pub flags: Vec<(&'static str, String)>,
+}
+
+/// One widget of a skin.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Widget {
+    /// Its id inside its skin: the file's name.
+    pub id: String,
+    pub name: String,
+    /// One line on what it shows, for the gallery.
+    pub description: String,
+    pub(crate) size: (f32, f32),
+    pub(crate) min_size: (f32, f32),
+    /// The panel's corner radius in DIPs.
+    pub radius: f32,
+    pub on_click: Option<Action>,
+    pub on_scroll: Option<Action>,
+    pub sources: Vec<SourceSpec>,
+    pub settings: Vec<SettingSpec>,
+    pub(crate) sizes: Vec<SizeRule>,
+    pub(crate) resizes: Vec<Resize>,
+    pub(crate) eaches: Vec<Each>,
+    /// The roots, in the file's order; the first whose `when` holds is
+    /// the widget's.
+    pub(crate) roots: Vec<Node>,
+}

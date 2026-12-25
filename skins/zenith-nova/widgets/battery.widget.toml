@@ -1,0 +1,66 @@
+[widget]
+name        = "Battery"
+description = "The charge left and the time it will last"
+size        = [160, 160]
+min_size    = [100, 124]
+
+# Sampled when Windows reports a change; the interval is not used.
+[[source]]
+type     = "battery"
+interval = "60s"
+
+[[element]]
+id      = "face"
+type    = "layers"
+padding = 12
+
+# Low is what warns: `crit_at` under `warn_at`.
+[[element]]
+in        = "face"
+type      = "arc"
+bind      = "battery.percent"
+thickness = 8
+warn_at   = 0.2
+crit_at   = 0.1
+glow      = { radius = 6, strength = 0.6 }
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in      = "face"
+type    = "text"
+x       = "0%"
+y       = "28%"
+w       = "100%"
+h       = "30%"
+bind    = "battery.percent"
+format  = "{:.0}%"
+size    = 22
+color   = "text"
+role    = "widget_display"
+align   = "center"
+warn_at = 0.2
+crit_at = 0.1
+
+[[element]]
+in     = "face"
+type   = "text"
+x      = "0%"
+y      = "56%"
+w      = "100%"
+h      = "14%"
+format = "{battery.state}"
+size   = 11
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in     = "face"
+type   = "text"
+x      = "0%"
+y      = "82%"
+w      = "100%"
+h      = "14%"
+format = "{battery.seconds:duration}"
+size   = 11
+color  = "text_dim"
+align  = "center"

@@ -1,0 +1,197 @@
+[widget]
+name        = "System Monitor"
+description = "Processor, memory and graphics load, with a history"
+size        = [320, 200]
+min_size    = [310, 155]
+
+[[source]]
+type     = "cpu"
+interval = "1s"
+
+[[source]]
+type     = "memory"
+interval = "1s"
+
+[[source]]
+type     = "gpu"
+interval = "1s"
+
+[[element]]
+id      = "rows"
+type    = "column"
+padding = 12
+gap     = 8
+
+# A segmented ring for each load, its figure in the middle and its name in
+# the ring's gap.
+[[element]]
+id   = "rings"
+in   = "rows"
+type = "row"
+gap  = 8
+h    = 92
+
+[[element]]
+id   = "cpu"
+in   = "rings"
+type = "layers"
+
+[[element]]
+in        = "cpu"
+type      = "arc"
+bind      = "cpu.total"
+thickness = 6
+segments  = 32
+warn_at   = 0.75
+crit_at   = 0.9
+glow      = { radius = 6, strength = 0.6 }
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in      = "cpu"
+type    = "text"
+x       = "0%"
+y       = "0%"
+w       = "100%"
+h       = "100%"
+bind    = "cpu.total"
+format  = "{:.0}%"
+size    = 16
+color   = "text"
+role    = "widget_display"
+align   = "center"
+warn_at = 0.75
+crit_at = 0.9
+
+[[element]]
+in     = "cpu"
+type   = "text"
+x      = "0%"
+y      = "80%"
+w      = "100%"
+h      = "20%"
+format = "CPU"
+size   = 10
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+id   = "ram"
+in   = "rings"
+type = "layers"
+
+[[element]]
+in        = "ram"
+type      = "arc"
+bind      = "memory.percent"
+thickness = 6
+segments  = 32
+warn_at   = 0.75
+crit_at   = 0.9
+glow      = { radius = 6, strength = 0.6 }
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in      = "ram"
+type    = "text"
+x       = "0%"
+y       = "0%"
+w       = "100%"
+h       = "100%"
+bind    = "memory.percent"
+format  = "{:.0}%"
+size    = 16
+color   = "text"
+role    = "widget_display"
+align   = "center"
+warn_at = 0.75
+crit_at = 0.9
+
+[[element]]
+in     = "ram"
+type   = "text"
+x      = "0%"
+y      = "80%"
+w      = "100%"
+h      = "20%"
+format = "RAM"
+size   = 10
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+id   = "gpu"
+in   = "rings"
+type = "layers"
+
+[[element]]
+in        = "gpu"
+type      = "arc"
+bind      = "gpu.percent"
+thickness = 6
+segments  = 32
+warn_at   = 0.75
+crit_at   = 0.9
+glow      = { radius = 6, strength = 0.6 }
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in      = "gpu"
+type    = "text"
+x       = "0%"
+y       = "0%"
+w       = "100%"
+h       = "100%"
+bind    = "gpu.percent"
+format  = "{:.0}%"
+size    = 16
+color   = "text"
+role    = "widget_display"
+align   = "center"
+warn_at = 0.75
+crit_at = 0.9
+
+[[element]]
+in     = "gpu"
+type   = "text"
+x      = "0%"
+y      = "80%"
+w      = "100%"
+h      = "20%"
+format = "GPU"
+size   = 10
+color  = "text_dim"
+align  = "center"
+
+# The processor's last minute.
+[[element]]
+in    = "rows"
+type  = "graph"
+bind  = "cpu.history"
+style = "area"
+min   = 0
+max   = 1
+color = "accent"
+
+[[element]]
+id   = "totals"
+in   = "rows"
+type = "row"
+h    = 14
+
+[[element]]
+in     = "totals"
+type   = "text"
+w      = "50%"
+format = "RAM {memory.used:bytes} / {memory.total:bytes}"
+size   = 11
+color  = "text_dim"
+
+[[element]]
+in     = "totals"
+type   = "text"
+w      = "50%"
+format = "GPU {gpu.memory.used:bytes} / {gpu.memory.total:bytes}"
+size   = 11
+color  = "text_dim"
+align  = "end"

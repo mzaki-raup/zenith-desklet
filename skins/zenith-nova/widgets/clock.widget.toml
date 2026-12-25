@@ -1,0 +1,168 @@
+[widget]
+name        = "Clock"
+description = "The time and date, as digits, a dial or a ring of seconds"
+size        = [272, 88]
+min_size    = [170, 84]
+
+[[source]]
+type     = "time"
+interval = "1s"
+
+[[setting]]
+key     = "face"
+type    = "choice"
+title   = "Face"
+default = "digital"
+options = [
+    { value = "digital", name = "Digital" },
+    { value = "analog", name = "Analog" },
+    { value = "ring", name = "Neon Ring" },
+]
+
+[[setting]]
+key     = "date"
+type    = "switch"
+title   = "Show the Date"
+default = true
+
+[[setting]]
+key     = "numbers"
+type    = "switch"
+title   = "Hour Numbers"
+default = false
+when    = { face = "analog" }
+
+[[setting]]
+key     = "marks"
+type    = "switch"
+title   = "Hour Marks"
+default = true
+when    = { face = "analog" }
+
+[[setting]]
+key     = "second_hand"
+type    = "switch"
+title   = "Second Hand"
+default = true
+when    = { face = "analog" }
+
+[[size]]
+when     = { face = "analog" }
+size     = [200, 216]
+min_size = [120, 136]
+
+[[size]]
+when     = { face = "ring" }
+size     = [200, 216]
+min_size = [170, 186]
+
+# Without the date it is that much shorter: the date's line and the gap
+# over it.
+[[resize]]
+when = { date = false }
+add  = [0, -24]
+
+# The analog face: a dial with hour marks and three hands.
+[[element]]
+id      = "analog"
+when    = { face = "analog" }
+type    = "column"
+padding = 12
+gap     = 6
+
+[[element]]
+in      = "analog"
+type    = "dial"
+bind    = "time.now"
+seconds = { setting = "second_hand" }
+numbers = { setting = "numbers" }
+marks   = { setting = "marks" }
+
+[[element]]
+in     = "analog"
+when   = { date = true }
+type   = "text"
+bind   = "time.now"
+format = "{:date}"
+size   = 13
+color  = "text_dim"
+align  = "center"
+
+# The neon ring: a segment a second, from twelve o'clock; it empties as the
+# minute turns over.
+[[element]]
+id      = "ring"
+when    = { face = "ring" }
+type    = "column"
+padding = 12
+gap     = 6
+
+[[element]]
+id   = "ring-face"
+in   = "ring"
+type = "layers"
+
+[[element]]
+in          = "ring-face"
+type        = "arc"
+bind        = "time.second"
+min         = 0
+max         = 60
+start_angle = -90
+sweep       = 360
+thickness   = 5
+segments    = 60
+color       = "accent_alt"
+glow        = { radius = 6, strength = 0.6 }
+
+[[element]]
+in     = "ring-face"
+type   = "text"
+x      = "0%"
+y      = "0%"
+w      = "100%"
+h      = "100%"
+bind   = "time.now"
+format = "{:time}"
+size   = 15
+color  = "accent"
+role   = "widget_display"
+align  = "center"
+
+[[element]]
+in     = "ring"
+when   = { date = true }
+type   = "text"
+bind   = "time.now"
+format = "{:date}"
+size   = 13
+color  = "text_dim"
+align  = "center"
+
+# The digital face: the time in the display font.
+[[element]]
+id      = "digital"
+type    = "column"
+padding = 12
+gap     = 4
+
+[[element]]
+in     = "digital"
+type   = "text"
+h      = 36
+bind   = "time.now"
+format = "{:time}"
+size   = 24
+color  = "accent"
+role   = "widget_display"
+align  = "center"
+
+[[element]]
+in     = "digital"
+when   = { date = true }
+type   = "text"
+bind   = "time.now"
+format = "{:date}"
+size   = 13
+color  = "text_dim"
+align  = "center"

@@ -1,0 +1,77 @@
+[widget]
+name        = "Volume"
+description = "The volume and what is playing; the wheel changes it, a click mutes"
+size        = [240, 84]
+min_size    = [165, 80]
+on_click    = "toggle-mute"
+on_scroll   = "change-volume"
+
+[[source]]
+type     = "audio"
+interval = "66ms"
+
+[[setting]]
+key     = "beep"
+type    = "switch"
+title   = "Beep When the Wheel Changes the Volume"
+default = true
+
+[[element]]
+id      = "rows"
+type    = "column"
+padding = 12
+gap     = 8
+
+[[element]]
+id   = "head"
+in   = "rows"
+type = "row"
+h    = 22
+
+[[element]]
+in     = "head"
+type   = "text"
+w      = "34%"
+format = "Volume"
+size   = 12
+color  = "text_dim"
+
+[[element]]
+in     = "head"
+type   = "text"
+w      = "32%"
+format = "{audio.state}"
+size   = 12
+color  = "warn"
+align  = "center"
+
+[[element]]
+in     = "head"
+type   = "text"
+w      = "34%"
+bind   = "audio.volume"
+format = "{:.0}%"
+size   = 16
+color  = "accent"
+role   = "widget_display"
+align  = "end"
+
+[[element]]
+in      = "rows"
+type    = "bar"
+h       = 8
+bind    = "audio.volume"
+color   = "accent"
+glow    = { radius = 6, strength = 0.6 }
+animate = { ease = "out-cubic", ms = 150 }
+
+# What is playing: it jumps with the sound, as a level meter does.
+[[element]]
+in      = "rows"
+type    = "bar"
+h       = 4
+bind    = "audio.peak"
+color   = "accent_alt"
+warn_at = 0.8
+crit_at = 0.95
+glow    = { radius = 6, strength = 0.6 }

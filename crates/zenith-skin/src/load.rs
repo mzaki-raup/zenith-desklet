@@ -1,0 +1,1335 @@
+//! Reading a skin's files (docs/specs/skin-format.md §4). An error names
+//! the file and the line; a key Zenith does not read is a warning.
+
+use std::time::Duration;
+
+use toml_edit::{Document, Item, TableLike};
+use zenith_core::config::line_of;
+use zenith_core::fonts::{FontId, Role};
+use zenith_core::widget::Setting;
+use zenith_render::{
+    Action, Align, Animate, ArcMeter, Area, Bar, Dial, Direction, Ease, Fit, Glow, Graph,
+    GraphStyle, Histogram, Image, Kind, Layout, Length, Text, Thresholds, Token,
+};
+
+use crate::resolve::{SMALLEST, Sub, build_leaf};
+use crate::schema::{
+    Body, Each, Leaf, Loaded, Manifest, Node, Permissions, Repeat, Resize, SettingKind,
+    SettingSpec, SizeRule, SkinError, SourceSpec, When, Widget,
+};
+
+/// The format this build reads.
+const FORMAT: i64 = 1;
+const MAX_FILE: usize = 256 * 1024;
+const MAX_ELEMENTS: usize = 1024;
+const MAX_DEPTH: usize = 16;
+const MAX_REPEAT: i64 = 256;
+const MAX_LIST: usize = 16;
+/// The panel's corner radius when a widget gives none.
+const RADIUS: f32 = 10.0;
+
+/// What the app a skin is loaded into has.
+#[derive(Clone, Copy, Debug)]
+pub struct Host<'a> {
+    /// The built-in providers' names: what a `[[source]]` may ask for.
+    pub providers: &'a [&'a str],
+}
+
+struct Cx<'a> {
+    file: &'a str,
+    text: &'a str,
+    warnings: Vec<String>,
+}
+
+impl Cx<'_> {
+    fn err(&self, line: usize, message: impl Into<String>) -> SkinError {
+        SkinError {
+            file: self.file.into(),
+            line,
+            message: message.into(),
+        }
+    }
+
+    fn line(&self, item: &Item) -> usize {
+        line_of(self.text, item.span())
+    }
+}
+
+/// One table, and which of its keys were read.
+struct Reader<'a> {
+    table: &'a dyn TableLike,
+    line: usize,
+    used: Vec<&'static str>,
+}
+
+impl<'a> Reader<'a> {
+    fn new(table: &'a dyn TableLike, line: usize) -> Self {
+        Self {
+            table,
+            line,
+            used: Vec::new(),
+        }
+    }
+
+    fn item(&mut self, key: &'static str) -> Option<&'a Item> {
+        self.used.push(key);
+        self.table.get(key)
+    }
+
+    fn text(&mut self, cx: &Cx, key: &'static str) -> Result<Option<&'a str>, SkinError> {
+        match self.item(key) {
+            None => Ok(None),
+            Some(item) => item
+                .as_str()
+                .map(Some)
+                .ok_or_else(|| cx.err(cx.line(item), format!("{key} must be text in quotes"))),
+        }
+    }
+
+    fn need(&mut self, cx: &Cx, key: &'static str) -> Result<&'a str, SkinError> {
+        let line = self.line;
+        self.text(cx, key)?
+            .ok_or_else(|| cx.err(line, format!("{key} is missing")))
+    }
+
+    fn number(&mut self, cx: &Cx, key: &'static str) -> Result<Option<f64>, SkinError> {
+        match self.item(key) {
+            None => Ok(None),
+            Some(item) => number(item)
+                .map(Some)
+                .ok_or_else(|| cx.err(cx.line(item), format!("{key} must be a number"))),
+        }
+    }
+
+    fn dips(&mut self, cx: &Cx, key: &'static str, default: f32) -> Result<f32, SkinError> {
+        Ok(self.number(cx, key)?.map_or(default, |n| n as f32))
+    }
+
+    fn whole(&mut self, cx: &Cx, key: &'static str) -> Result<Option<i64>, SkinError> {
+        match self.item(key) {
+            None => Ok(None),
+            Some(item) => item
+                .as_integer()
+                .filter(|n| *n >= 0)
+                .map(Some)
+                .ok_or_else(|| cx.err(cx.line(item), format!("{key} must be a whole number"))),
+        }
+    }
+
+    fn flag(&mut self, cx: &Cx, key: &'static str) -> Result<Option<bool>, SkinError> {
+        match self.item(key) {
+            None => Ok(None),
+            Some(item) => item
+                .as_bool()
+                .map(Some)
+                .ok_or_else(|| cx.err(cx.line(item), format!("{key} must be true or false"))),
+        }
+    }
+
+    fn table(&mut self, cx: &Cx, key: &'static str) -> Result<Option<Reader<'a>>, SkinError> {
+        match self.item(key) {
+            None => Ok(None),
+            Some(item) => item
+                .as_table_like()
+                .map(|table| Some(Reader::new(table, cx.line(item))))
+                .ok_or_else(|| cx.err(cx.line(item), format!("{key} must be a table: {{ … }}"))),
+        }
+    }
+
+    /// Every `[[key]]` table.
+    fn tables(&mut self, cx: &Cx, key: &'static str) -> Result<Vec<Reader<'a>>, SkinError> {
+        let Some(item) = self.item(key) else {
+            return Ok(Vec::new());
+        };
+        let tables = item.as_array_of_tables().ok_or_else(|| {
+            cx.err(
+                cx.line(item),
+                format!("{key} must be written as [[{key}]] tables"),
+            )
+        })?;
+        Ok(tables
+            .iter()
+            .map(|table| Reader::new(table, line_of(cx.text, table.span())))
+            .collect())
+    }
+
+    /// One of a few words, each with what it means.
+    fn word<T: Copy>(
+        &mut self,
+        cx: &Cx,
+        key: &'static str,
+        words: &[(&str, T)],
+    ) -> Result<Option<T>, SkinError> {
+        let Some(item) = self.item(key) else {
+            return Ok(None);
+        };
+        let found = item
+            .as_str()
+            .and_then(|text| words.iter().find(|(word, _)| *word == text));
+        match found {
+            Some((_, value)) => Ok(Some(*value)),
+            None => {
+                let all: Vec<&str> = words.iter().map(|(word, _)| *word).collect();
+                Err(cx.err(
+                    cx.line(item),
+                    format!("{key} must be one of: {}", all.join(", ")),
+                ))
+            }
+        }
+    }
+
+    fn token(&mut self, cx: &Cx, key: &'static str) -> Result<Option<Token>, SkinError> {
+        self.word(cx, key, TOKENS)
+    }
+
+    /// Warns of every key that was not read.
+    fn finish(self, cx: &mut Cx) {
+        for (key, item) in self.table.iter() {
+            if !self.used.contains(&key) {
+                let line = match line_of(cx.text, item.span()) {
+                    // An item with no place of its own is on its table's.
+                    1 if self.line > 1 => self.line,
+                    line => line,
+                };
+                cx.warnings.push(format!(
+                    "{}:{line}: {key} is not something Zenith reads here; ignored",
+                    cx.file
+                ));
+            }
+        }
+    }
+}
+
+const TOKENS: &[(&str, Token)] = &[
+    ("bg", Token::Bg),
+    ("panel_line", Token::PanelLine),
+    ("accent", Token::Accent),
+    ("accent_alt", Token::AccentAlt),
+    ("text", Token::Text),
+    ("text_dim", Token::TextDim),
+    ("warn", Token::Warn),
+    ("crit", Token::Crit),
+];
+
+const ACTIONS: &[(&str, Action)] = &[
+    ("toggle-mute", Action::ToggleMute),
+    ("change-volume", Action::ChangeVolume),
+];
+
+const ALIGNS: &[(&str, Align)] = &[
+    ("start", Align::Start),
+    ("center", Align::Center),
+    ("end", Align::End),
+];
+
+fn number(item: &Item) -> Option<f64> {
+    item.as_float()
+        .or_else(|| item.as_integer().map(|n| n as f64))
+}
+
+/// A skin's or a widget's id: lower-case letters, digits and `-`.
+fn is_id(text: &str) -> bool {
+    (1..=40).contains(&text.len())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn parse<'a>(cx: &Cx<'a>) -> Result<Document<&'a str>, SkinError> {
+    if cx.text.len() > MAX_FILE {
+        return Err(cx.err(1, "the file is larger than 256 KB"));
+    }
+    Document::parse(cx.text).map_err(|e| cx.err(line_of(cx.text, e.span()), e.message()))
+}
+
+/// `[w, h]` in DIPs.
+fn pair(cx: &Cx, reader: &mut Reader, key: &'static str) -> Result<Option<(f32, f32)>, SkinError> {
+    let Some(item) = reader.item(key) else {
+        return Ok(None);
+    };
+    let both = item.as_array().filter(|a| a.len() == 2).and_then(|a| {
+        let n = |i: usize| {
+            a.get(i)
+                .and_then(|v| v.as_float().or(v.as_integer().map(|n| n as f64)))
+        };
+        Some((n(0)? as f32, n(1)? as f32))
+    });
+    both.map(Some)
+        .ok_or_else(|| cx.err(cx.line(item), format!("{key} must be two numbers: [w, h]")))
+}
+
+/// A number of DIPs, or `"50%"` of the parent.
+fn length(cx: &Cx, reader: &mut Reader, key: &'static str) -> Result<Option<Length>, SkinError> {
+    let Some(item) = reader.item(key) else {
+        return Ok(None);
+    };
+    let found = match item.as_str() {
+        Some(text) => text
+            .strip_suffix('%')
+            .and_then(|n| n.trim().parse::<f32>().ok())
+            .filter(|n| n.is_finite())
+            .map(Length::Percent),
+        None => number(item).map(|n| Length::Dip(n as f32)),
+    };
+    found.map(Some).ok_or_else(|| {
+        cx.err(
+            cx.line(item),
+            format!("{key} must be a number of DIPs or a part of the parent like \"50%\""),
+        )
+    })
+}
+
+/// `66ms`, `1s`, `5m`, `1h`.
+fn duration(text: &str) -> Option<Duration> {
+    let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let n: u64 = digits.parse().ok()?;
+    let ms = match &text[digits.len()..] {
+        "ms" => n,
+        "s" => n.checked_mul(1000)?,
+        "m" => n.checked_mul(60_000)?,
+        "h" => n.checked_mul(3_600_000)?,
+        _ => return None,
+    };
+    (ms > 0).then(|| Duration::from_millis(ms))
+}
+
+fn thresholds(cx: &Cx, reader: &mut Reader) -> Result<Thresholds, SkinError> {
+    Ok(Thresholds {
+        warn_at: reader.number(cx, "warn_at")?.map(|n| n as f32),
+        crit_at: reader.number(cx, "crit_at")?.map(|n| n as f32),
+    })
+}
+
+fn glow(cx: &mut Cx, reader: &mut Reader) -> Result<Option<Glow>, SkinError> {
+    let Some(mut table) = reader.table(cx, "glow")? else {
+        return Ok(None);
+    };
+    let glow = Glow {
+        radius: table.dips(cx, "radius", 6.0)?,
+        strength: table.dips(cx, "strength", 0.6)?,
+    };
+    table.finish(cx);
+    Ok(Some(glow))
+}
+
+fn animate(cx: &mut Cx, reader: &mut Reader) -> Result<Option<Animate>, SkinError> {
+    let Some(mut table) = reader.table(cx, "animate")? else {
+        return Ok(None);
+    };
+    let eases = [("linear", Ease::Linear), ("out-cubic", Ease::OutCubic)];
+    let animate = Animate {
+        ease: table.word(cx, "ease", &eases)?.unwrap_or_default(),
+        ms: table
+            .whole(cx, "ms")?
+            .map_or(400, |ms| ms.min(60_000) as u32),
+    };
+    table.finish(cx);
+    Ok(Some(animate))
+}
+
+/// `when = { face = "analog", date = true }`, as written; checked against
+/// the widget's settings once those are known.
+fn when(cx: &Cx, reader: &mut Reader) -> Result<When, SkinError> {
+    let Some(item) = reader.item("when") else {
+        return Ok(When::new());
+    };
+    let line = cx.line(item);
+    let table = item
+        .as_table_like()
+        .ok_or_else(|| cx.err(line, "when must be a table: { setting = value }"))?;
+    let mut when = When::new();
+    for (key, value) in table.iter() {
+        let value = match (value.as_bool(), value.as_str()) {
+            (Some(on), _) => Setting::Bool(on),
+            (_, Some(text)) => Setting::Text(text.into()),
+            _ => {
+                return Err(cx.err(
+                    line,
+                    format!("when's {key} must be true, false or text in quotes"),
+                ));
+            }
+        };
+        when.push((key.into(), value));
+    }
+    Ok(when)
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.split_whitespace().map(str::to_owned).collect()
+}
+
+fn repeat(cx: &mut Cx, reader: &mut Reader) -> Result<Option<Repeat>, SkinError> {
+    let Some(mut table) = reader.table(cx, "repeat")? else {
+        return Ok(None);
+    };
+    let line = table.line;
+    let count = table.whole(cx, "count")?;
+    let each = table.text(cx, "each")?;
+    let among = table.text(cx, "among")?;
+    let default = table.text(cx, "default")?;
+    table.finish(cx);
+    let repeat = match (count, each) {
+        (Some(count), None) if (1..=MAX_REPEAT).contains(&count) => Repeat::Count(count as u32),
+        (Some(_), None) => return Err(cx.err(line, "repeat's count must be from 1 to 256")),
+        (None, Some(key)) => {
+            let among = words(among.ok_or_else(|| {
+                cx.err(
+                    line,
+                    "repeat with each needs among: every word that can appear",
+                )
+            })?);
+            if among.is_empty() || among.len() > MAX_REPEAT as usize {
+                return Err(cx.err(line, "repeat's among must hold from 1 to 256 words"));
+            }
+            let default = words(default.unwrap_or_default());
+            if let Some(stray) = default.iter().find(|word| !among.contains(word)) {
+                return Err(cx.err(
+                    line,
+                    format!("repeat's default has {stray}, which is not in among"),
+                ));
+            }
+            Repeat::Each(Each {
+                key: key.into(),
+                among,
+                default,
+            })
+        }
+        _ => {
+            return Err(cx.err(line, "repeat needs either count or each, and not both"));
+        }
+    };
+    Ok(Some(repeat))
+}
+
+/// An element before it is in the tree.
+struct Raw {
+    id: Option<String>,
+    parent: Option<String>,
+    node: Node,
+}
+
+/// A dial's on/off field: `true`, `false` or `{ setting = "name" }`.
+fn switchable(
+    cx: &mut Cx,
+    reader: &mut Reader,
+    key: &'static str,
+    field: &mut bool,
+    flags: &mut Vec<(&'static str, String)>,
+) -> Result<(), SkinError> {
+    let Some(item) = reader.item(key) else {
+        return Ok(());
+    };
+    if let Some(on) = item.as_bool() {
+        *field = on;
+        return Ok(());
+    }
+    let line = cx.line(item);
+    let wrong = || {
+        cx.err(
+            line,
+            format!("{key} must be true, false or {{ setting = \"name\" }}"),
+        )
+    };
+    let mut table = Reader::new(item.as_table_like().ok_or_else(wrong)?, line);
+    let setting = table.text(cx, "setting")?.ok_or_else(wrong)?;
+    flags.push((key, setting.into()));
+    table.finish(cx);
+    Ok(())
+}
+
+fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
+    let line = reader.line;
+    let id = reader.text(cx, "id")?.map(str::to_owned);
+    let parent = reader.text(cx, "in")?.map(str::to_owned);
+    let area = Area {
+        x: length(cx, &mut reader, "x")?.unwrap_or_default(),
+        y: length(cx, &mut reader, "y")?.unwrap_or_default(),
+        w: length(cx, &mut reader, "w")?,
+        h: length(cx, &mut reader, "h")?,
+    };
+    let when = when(cx, &mut reader)?;
+    let repeat = repeat(cx, &mut reader)?;
+    let kind = reader
+        .text(cx, "type")?
+        .ok_or_else(|| cx.err(line, "an element needs a type"))?;
+    let mut leaf = Leaf {
+        kind: Kind::Image(Image::default()),
+        bind: reader.text(cx, "bind")?.map(str::to_owned),
+        format: None,
+        flags: Vec::new(),
+    };
+    let group = |layout, reader: &mut Reader, cx: &Cx| -> Result<Body, SkinError> {
+        Ok(Body::Group {
+            layout,
+            padding: reader.dips(cx, "padding", 0.0)?,
+            gap: reader.dips(cx, "gap", 0.0)?,
+            children: Vec::new(),
+        })
+    };
+    let body = match kind {
+        "layers" => group(Layout::Absolute, &mut reader, cx)?,
+        "row" => group(Layout::Row, &mut reader, cx)?,
+        "column" => group(Layout::Column, &mut reader, cx)?,
+        "grid" => {
+            let columns = reader
+                .whole(cx, "columns")?
+                .filter(|n| (1..=64).contains(n))
+                .ok_or_else(|| cx.err(line, "a grid needs columns, from 1 to 64"))?;
+            group(
+                Layout::Grid {
+                    columns: columns as u32,
+                },
+                &mut reader,
+                cx,
+            )?
+        }
+        "text" => {
+            let mut text = Text::new("").map_err(|e| cx.err(line, e.to_string()))?;
+            leaf.format = reader.text(cx, "format")?.map(str::to_owned);
+            text.size = reader.dips(cx, "size", text.size)?;
+            text.align = reader.word(cx, "align", ALIGNS)?.unwrap_or_default();
+            if let Some(item) = reader.item("role") {
+                text.role = item.as_str().and_then(Role::parse).ok_or_else(|| {
+                    cx.err(
+                        cx.line(item),
+                        "role must be one of: widget_text, widget_display, widget_mono, dock_labels",
+                    )
+                })?;
+            }
+            if let Some(item) = reader.item("font") {
+                text.font = Some(item.as_str().and_then(FontId::parse).ok_or_else(|| {
+                    cx.err(
+                        cx.line(item),
+                        "font must be default, bundled:<id>, skin:<file> or system:<Family Name>",
+                    )
+                })?);
+            }
+            text.color = reader.token(cx, "color")?.unwrap_or(text.color);
+            text.thresholds = thresholds(cx, &mut reader)?;
+            text.glow = glow(cx, &mut reader)?;
+            leaf.kind = Kind::Text(text);
+            Body::Leaf(leaf)
+        }
+        "bar" => {
+            let mut bar = Bar::default();
+            let directions = [
+                ("right", Direction::Right),
+                ("left", Direction::Left),
+                ("up", Direction::Up),
+                ("down", Direction::Down),
+            ];
+            bar.min = reader.number(cx, "min")?.unwrap_or(bar.min);
+            bar.max = reader.number(cx, "max")?.unwrap_or(bar.max);
+            bar.direction = reader
+                .word(cx, "direction", &directions)?
+                .unwrap_or_default();
+            bar.radius = reader.number(cx, "radius")?.map(|n| n as f32);
+            bar.color = reader.token(cx, "color")?.unwrap_or(bar.color);
+            bar.thresholds = thresholds(cx, &mut reader)?;
+            bar.glow = glow(cx, &mut reader)?;
+            bar.animate = animate(cx, &mut reader)?;
+            leaf.kind = Kind::Bar(bar);
+            Body::Leaf(leaf)
+        }
+        "arc" => {
+            let mut arc = ArcMeter::default();
+            arc.min = reader.number(cx, "min")?.unwrap_or(arc.min);
+            arc.max = reader.number(cx, "max")?.unwrap_or(arc.max);
+            arc.start_angle = reader.dips(cx, "start_angle", arc.start_angle)?;
+            arc.sweep = reader.dips(cx, "sweep", arc.sweep)?;
+            arc.thickness = reader.dips(cx, "thickness", arc.thickness)?;
+            arc.segments = reader
+                .whole(cx, "segments")?
+                .map_or(arc.segments, |n| n.min(360) as u32);
+            arc.color = reader.token(cx, "color")?.unwrap_or(arc.color);
+            arc.thresholds = thresholds(cx, &mut reader)?;
+            arc.glow = glow(cx, &mut reader)?;
+            arc.animate = animate(cx, &mut reader)?;
+            leaf.kind = Kind::Arc(arc);
+            Body::Leaf(leaf)
+        }
+        "dial" => {
+            let mut dial = Dial::default();
+            switchable(
+                cx,
+                &mut reader,
+                "seconds",
+                &mut dial.seconds,
+                &mut leaf.flags,
+            )?;
+            switchable(cx, &mut reader, "marks", &mut dial.marks, &mut leaf.flags)?;
+            switchable(
+                cx,
+                &mut reader,
+                "numbers",
+                &mut dial.numbers,
+                &mut leaf.flags,
+            )?;
+            dial.hands = reader.token(cx, "hands")?.unwrap_or(dial.hands);
+            dial.second = reader.token(cx, "second")?.unwrap_or(dial.second);
+            dial.ticks = reader.token(cx, "ticks")?.unwrap_or(dial.ticks);
+            dial.numerals = reader.token(cx, "numerals")?.unwrap_or(dial.numerals);
+            leaf.kind = Kind::Dial(dial);
+            Body::Leaf(leaf)
+        }
+        "graph" => {
+            let mut graph = Graph::default();
+            let styles = [("line", GraphStyle::Line), ("area", GraphStyle::Area)];
+            graph.style = reader.word(cx, "style", &styles)?.unwrap_or_default();
+            graph.min = reader.number(cx, "min")?.map(|n| n as f32);
+            graph.max = reader.number(cx, "max")?.map(|n| n as f32);
+            graph.stroke = reader.dips(cx, "stroke", graph.stroke)?;
+            graph.color = reader.token(cx, "color")?.unwrap_or(graph.color);
+            leaf.kind = Kind::Graph(graph);
+            Body::Leaf(leaf)
+        }
+        "histogram" => {
+            let mut histogram = Histogram::default();
+            histogram.min = reader.number(cx, "min")?.map(|n| n as f32);
+            histogram.max = reader.number(cx, "max")?.map(|n| n as f32);
+            histogram.gap = reader.dips(cx, "gap", histogram.gap)?;
+            histogram.color = reader.token(cx, "color")?.unwrap_or(histogram.color);
+            leaf.kind = Kind::Histogram(histogram);
+            Body::Leaf(leaf)
+        }
+        "image" => {
+            let fits = [
+                ("contain", Fit::Contain),
+                ("cover", Fit::Cover),
+                ("stretch", Fit::Stretch),
+            ];
+            leaf.kind = Kind::Image(Image {
+                bind: None,
+                fit: reader.word(cx, "fit", &fits)?.unwrap_or_default(),
+                tint: reader.token(cx, "tint")?,
+            });
+            Body::Leaf(leaf)
+        }
+        other => {
+            return Err(cx.err(
+                line,
+                format!(
+                    "{other} is not an element: text, bar, arc, dial, graph, histogram, image, \
+                     row, column, grid or layers"
+                ),
+            ));
+        }
+    };
+    reader.finish(cx);
+    Ok(Raw {
+        id,
+        parent,
+        node: Node {
+            area,
+            when,
+            repeat,
+            body,
+            line,
+        },
+    })
+}
+
+/// The flat list as trees: each element inside the group its `in` names.
+fn assemble(cx: &Cx, raws: Vec<Raw>) -> Result<Vec<Node>, SkinError> {
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); raws.len()];
+    let mut roots = Vec::new();
+    for (index, raw) in raws.iter().enumerate() {
+        let line = raw.node.line;
+        if let Some(id) = &raw.id
+            && raws[..index].iter().any(|r| r.id.as_ref() == Some(id))
+        {
+            return Err(cx.err(line, format!("a second element with the id {id}")));
+        }
+        let Some(parent) = &raw.parent else {
+            roots.push(index);
+            continue;
+        };
+        let Some(at) = raws.iter().position(|r| r.id.as_ref() == Some(parent)) else {
+            return Err(cx.err(line, format!("in names {parent}, which is no element's id")));
+        };
+        if !matches!(raws[at].node.body, Body::Group { .. }) {
+            return Err(cx.err(
+                line,
+                format!("in names {parent}, which is not a row, column, grid or layers"),
+            ));
+        }
+        children[at].push(index);
+    }
+    let Some((last, others)) = roots.split_last() else {
+        return Err(cx.err(1, "no element is the root: one must have no `in`"));
+    };
+    if let Some(&plain) = others.iter().find(|&&i| raws[i].node.when.is_empty()) {
+        return Err(cx.err(
+            raws[plain].node.line,
+            "a second root: an element with no `in` needs a `when`, unless it is the last one",
+        ));
+    }
+    if !raws[*last].node.when.is_empty() {
+        return Err(cx.err(
+            raws[*last].node.line,
+            "the last element with no `in` must have no `when`, so one always holds",
+        ));
+    }
+    let mut slots: Vec<Option<Node>> = raws.into_iter().map(|raw| Some(raw.node)).collect();
+    let mut trees = Vec::with_capacity(roots.len());
+    for root in roots {
+        trees.push(take(cx, root, &mut slots, &children, 1)?);
+    }
+    // What is left names itself, or a group that names it, as its parent.
+    if let Some(node) = slots.iter().flatten().next() {
+        return Err(cx.err(node.line, "this element is inside itself"));
+    }
+    Ok(trees)
+}
+
+fn take(
+    cx: &Cx,
+    index: usize,
+    slots: &mut [Option<Node>],
+    children: &[Vec<usize>],
+    depth: usize,
+) -> Result<Node, SkinError> {
+    let Some(mut node) = slots[index].take() else {
+        return Err(cx.err(1, "an element is inside itself"));
+    };
+    if depth > MAX_DEPTH {
+        return Err(cx.err(node.line, "groups are more than 16 deep"));
+    }
+    if let Body::Group {
+        children: inside, ..
+    } = &mut node.body
+    {
+        for &child in &children[index] {
+            inside.push(take(cx, child, slots, children, depth + 1)?);
+        }
+    }
+    Ok(node)
+}
+
+/// What is checked once the settings and the tree are both known.
+struct Checker<'a> {
+    cx: &'a Cx<'a>,
+    settings: &'a [SettingSpec],
+    eaches: Vec<Each>,
+}
+
+impl Checker<'_> {
+    fn when(&self, when: &When, line: usize) -> Result<(), SkinError> {
+        for (key, value) in when {
+            let Some(spec) = self.settings.iter().find(|spec| &spec.key == key) else {
+                return Err(self.cx.err(
+                    line,
+                    format!("when names {key}, which is not a [[setting]]"),
+                ));
+            };
+            let fits = match (&spec.kind, value) {
+                (SettingKind::Switch { .. }, Setting::Bool(_)) => true,
+                (SettingKind::Choice { options, .. }, Setting::Text(text)) => {
+                    options.iter().any(|(value, _)| value == text)
+                }
+                _ => false,
+            };
+            if !fits {
+                return Err(self
+                    .cx
+                    .err(line, format!("when gives {key} a value it cannot have")));
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks `node` and what is inside it; returns how many elements it
+    /// can become.
+    fn node(&mut self, node: &Node, around: Option<&Repeat>) -> Result<usize, SkinError> {
+        self.when(&node.when, node.line)?;
+        if node.repeat.is_some() && around.is_some() {
+            return Err(self.cx.err(node.line, "a repeat inside a repeat"));
+        }
+        if let Some(Repeat::Each(each)) = &node.repeat {
+            match self.eaches.iter().find(|known| known.key == each.key) {
+                Some(known) if known != each => {
+                    return Err(self.cx.err(
+                        node.line,
+                        format!(
+                            "{} is repeated over with another among or default",
+                            each.key
+                        ),
+                    ));
+                }
+                Some(_) => {}
+                None => self.eaches.push(each.clone()),
+            }
+        }
+        let repeat = node.repeat.as_ref().or(around);
+        let inside = match &node.body {
+            Body::Leaf(leaf) => {
+                self.leaf(leaf, repeat, node.line)?;
+                1
+            }
+            Body::Group { children, .. } => {
+                let mut count = 1;
+                for child in children {
+                    count += self.node(child, repeat)?;
+                }
+                count
+            }
+        };
+        let turns = match &node.repeat {
+            None => 1,
+            Some(Repeat::Count(count)) => *count as usize,
+            Some(Repeat::Each(each)) => each.among.len(),
+        };
+        Ok(inside * turns)
+    }
+
+    /// Builds `leaf` once for every turn its repeat can have, so nothing
+    /// fails later.
+    fn leaf(&self, leaf: &Leaf, repeat: Option<&Repeat>, line: usize) -> Result<(), SkinError> {
+        for (field, setting) in &leaf.flags {
+            let switch = self.settings.iter().any(|spec| {
+                &spec.key == setting && matches!(spec.kind, SettingKind::Switch { .. })
+            });
+            if !switch {
+                return Err(self.cx.err(
+                    line,
+                    format!("{field} names {setting}, which is not a switch [[setting]]"),
+                ));
+            }
+        }
+        let build = |sub| {
+            build_leaf(leaf, sub, &|_| true)
+                .map(drop)
+                .map_err(|message| self.cx.err(line, message))
+        };
+        match repeat {
+            None => build(None),
+            Some(Repeat::Count(count)) => {
+                build(Some(Sub { n: 0, item: None }))?;
+                build(Some(Sub {
+                    n: *count as usize - 1,
+                    item: None,
+                }))
+            }
+            Some(Repeat::Each(each)) => each.among.iter().enumerate().try_for_each(|(n, item)| {
+                build(Some(Sub {
+                    n,
+                    item: Some(item),
+                }))
+            }),
+        }
+    }
+}
+
+fn setting(cx: &mut Cx, mut reader: Reader) -> Result<SettingSpec, SkinError> {
+    let line = reader.line;
+    let key = reader.need(cx, "key")?.to_owned();
+    let title = reader.need(cx, "title")?.to_owned();
+    let when = when(cx, &mut reader)?;
+    let kind = match reader.need(cx, "type")? {
+        "switch" => SettingKind::Switch {
+            default: reader
+                .flag(cx, "default")?
+                .ok_or_else(|| cx.err(line, "a switch needs default = true or false"))?,
+        },
+        "choice" => {
+            let default = reader.need(cx, "default")?.to_owned();
+            let item = reader
+                .item("options")
+                .ok_or_else(|| cx.err(line, "a choice needs options"))?;
+            let wrong = || {
+                cx.err(
+                    cx.line(item),
+                    "options must be a list of { value = \"…\", name = \"…\" }",
+                )
+            };
+            let mut options = Vec::new();
+            for option in item.as_array().ok_or_else(wrong)?.iter() {
+                let table = option.as_inline_table().ok_or_else(wrong)?;
+                let text = |key| table.get(key).and_then(|v| v.as_str()).ok_or_else(wrong);
+                options.push((text("value")?.to_owned(), text("name")?.to_owned()));
+            }
+            if options.is_empty() || options.len() > MAX_LIST {
+                return Err(cx.err(line, "a choice needs from 1 to 16 options"));
+            }
+            if !options.iter().any(|(value, _)| value == &default) {
+                return Err(cx.err(
+                    line,
+                    format!("default is {default}, which is not an option"),
+                ));
+            }
+            SettingKind::Choice { options, default }
+        }
+        other => {
+            return Err(cx.err(
+                line,
+                format!("{other} is not a setting type: switch or choice"),
+            ));
+        }
+    };
+    reader.finish(cx);
+    Ok(SettingSpec {
+        key,
+        title,
+        kind,
+        when,
+    })
+}
+
+fn big_enough(cx: &Cx, size: (f32, f32), line: usize) -> Result<(), SkinError> {
+    if size.0 >= SMALLEST.0 && size.1 >= SMALLEST.1 && size.0.is_finite() && size.1.is_finite() {
+        Ok(())
+    } else {
+        Err(cx.err(line, "a size must be at least 40 × 24 DIPs"))
+    }
+}
+
+/// Reads one widget file. `file` is its path inside the skin's folder
+/// (`widgets/clock.widget.toml`); the widget's id is the file's name.
+pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>, SkinError> {
+    let mut cx = Cx {
+        file,
+        text,
+        warnings: Vec::new(),
+    };
+    let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    let id = name
+        .strip_suffix(".widget.toml")
+        .filter(|id| is_id(id))
+        .ok_or_else(|| {
+            cx.err(
+                1,
+                "a widget file is named <id>.widget.toml, the id in lower-case letters, digits and -",
+            )
+        })?;
+    let doc = parse(&cx)?;
+    let mut top = Reader::new(doc.as_table(), 1);
+
+    let mut head = top
+        .table(&cx, "widget")?
+        .ok_or_else(|| cx.err(1, "there is no [widget] table"))?;
+    let head_line = head.line;
+    let name = head.need(&cx, "name")?.to_owned();
+    let description = head
+        .text(&cx, "description")?
+        .unwrap_or_default()
+        .to_owned();
+    let size = pair(&cx, &mut head, "size")?
+        .ok_or_else(|| cx.err(head_line, "size is missing: [w, h] in DIPs"))?;
+    let min_size = pair(&cx, &mut head, "min_size")?.unwrap_or(size);
+    big_enough(&cx, size, head_line)?;
+    big_enough(&cx, min_size, head_line)?;
+    let radius = head.dips(&cx, "radius", RADIUS)?;
+    let on_click = head.word(&cx, "on_click", ACTIONS)?;
+    let on_scroll = head.word(&cx, "on_scroll", ACTIONS)?;
+    head.finish(&mut cx);
+
+    let mut sources = Vec::new();
+    for mut reader in top.tables(&cx, "source")? {
+        let line = reader.line;
+        let kind = reader.need(&cx, "type")?;
+        if !host.providers.contains(&kind) {
+            return Err(cx.err(line, format!("{kind} is not a provider Zenith has")));
+        }
+        let interval = duration(reader.need(&cx, "interval")?)
+            .ok_or_else(|| cx.err(line, "interval must be a time like 66ms, 1s, 5m or 1h"))?;
+        reader.finish(&mut cx);
+        sources.push(SourceSpec {
+            kind: kind.into(),
+            interval,
+        });
+    }
+
+    let mut settings: Vec<SettingSpec> = Vec::new();
+    for reader in top.tables(&cx, "setting")? {
+        let line = reader.line;
+        let spec = setting(&mut cx, reader)?;
+        if settings.iter().any(|known| known.key == spec.key) {
+            return Err(cx.err(line, format!("a second setting with the key {}", spec.key)));
+        }
+        settings.push(spec);
+    }
+    if sources.len() > MAX_LIST || settings.len() > MAX_LIST {
+        return Err(cx.err(1, "more than 16 sources or settings"));
+    }
+
+    let mut sizes = Vec::new();
+    let mut size_lines = Vec::new();
+    for mut reader in top.tables(&cx, "size")? {
+        let line = reader.line;
+        let size = pair(&cx, &mut reader, "size")?
+            .ok_or_else(|| cx.err(line, "size is missing: [w, h] in DIPs"))?;
+        let min_size = pair(&cx, &mut reader, "min_size")?.unwrap_or(size);
+        big_enough(&cx, size, line)?;
+        big_enough(&cx, min_size, line)?;
+        sizes.push(SizeRule {
+            when: when(&cx, &mut reader)?,
+            size,
+            min_size,
+        });
+        size_lines.push(line);
+        reader.finish(&mut cx);
+    }
+    let mut resizes = Vec::new();
+    let mut resize_lines = Vec::new();
+    for mut reader in top.tables(&cx, "resize")? {
+        let line = reader.line;
+        resizes.push(Resize {
+            when: when(&cx, &mut reader)?,
+            each: reader.text(&cx, "each")?.map(str::to_owned),
+            add: pair(&cx, &mut reader, "add")?
+                .ok_or_else(|| cx.err(line, "add is missing: [w, h] in DIPs"))?,
+        });
+        resize_lines.push(line);
+        reader.finish(&mut cx);
+    }
+
+    let mut raws = Vec::new();
+    for reader in top.tables(&cx, "element")? {
+        raws.push(element(&mut cx, reader)?);
+    }
+    top.finish(&mut cx);
+    let roots = assemble(&cx, raws)?;
+
+    let mut checker = Checker {
+        cx: &cx,
+        settings: &settings,
+        eaches: Vec::new(),
+    };
+    for spec in &settings {
+        checker.when(&spec.when, head_line)?;
+    }
+    for (rule, line) in sizes.iter().zip(&size_lines) {
+        checker.when(&rule.when, *line)?;
+    }
+    let mut most = 0;
+    for root in &roots {
+        most = most.max(checker.node(root, None)?);
+    }
+    if most > MAX_ELEMENTS {
+        return Err(cx.err(1, "more than 1,024 elements once every repeat is made"));
+    }
+    for (resize, line) in resizes.iter().zip(&resize_lines) {
+        checker.when(&resize.when, *line)?;
+        if let Some(key) = &resize.each
+            && !checker.eaches.iter().any(|each| &each.key == key)
+        {
+            return Err(cx.err(
+                *line,
+                format!("each names {key}, which no element repeats over"),
+            ));
+        }
+    }
+    let eaches = checker.eaches;
+
+    Ok(Loaded {
+        value: Widget {
+            id: id.into(),
+            name,
+            description,
+            size,
+            min_size,
+            radius,
+            on_click,
+            on_scroll,
+            sources,
+            settings,
+            sizes,
+            resizes,
+            eaches,
+            roots,
+        },
+        warnings: cx.warnings,
+    })
+}
+
+/// Whether this build is at least the `>=X.Y[.Z]` a skin asks for.
+fn engine_met(engine: &str) -> Option<bool> {
+    let parts = |text: &str| -> Option<[u64; 3]> {
+        let mut out = [0; 3];
+        let mut split = text.split('.');
+        for slot in &mut out {
+            match split.next() {
+                Some(part) => *slot = part.trim().parse().ok()?,
+                None => break,
+            }
+        }
+        split.next().is_none().then_some(out)
+    };
+    let wanted = parts(engine.trim().strip_prefix(">=")?)?;
+    let have = parts(env!("CARGO_PKG_VERSION").split(['-', '+']).next()?)?;
+    Some(have >= wanted)
+}
+
+/// Reads `skin.toml` for the skin in the folder named `folder`.
+pub fn load_manifest(folder: &str, file: &str, text: &str) -> Result<Loaded<Manifest>, SkinError> {
+    let mut cx = Cx {
+        file,
+        text,
+        warnings: Vec::new(),
+    };
+    let doc = parse(&cx)?;
+    let mut top = Reader::new(doc.as_table(), 1);
+    let mut skin = top
+        .table(&cx, "skin")?
+        .ok_or_else(|| cx.err(1, "there is no [skin] table"))?;
+    let line = skin.line;
+    match skin.whole(&cx, "format")? {
+        Some(FORMAT) => {}
+        Some(newer) if newer > FORMAT => {
+            return Err(cx.err(
+                line,
+                format!(
+                    "format {newer} is newer than this Zenith reads; update Zenith to use this skin"
+                ),
+            ));
+        }
+        _ => return Err(cx.err(line, "format is missing: format = 1")),
+    }
+    let id = skin.need(&cx, "id")?;
+    if !is_id(id) {
+        return Err(cx.err(
+            line,
+            "id must be lower-case letters, digits and -, up to 40",
+        ));
+    }
+    if id != folder {
+        return Err(cx.err(
+            line,
+            format!("id is {id}, but the skin's folder is named {folder}"),
+        ));
+    }
+    let name = skin.need(&cx, "name")?.to_owned();
+    let version = skin.text(&cx, "version")?.map(str::to_owned);
+    let author = skin.text(&cx, "author")?.map(str::to_owned);
+    if let Some(engine) = skin.text(&cx, "engine")? {
+        match engine_met(engine) {
+            Some(true) => {}
+            Some(false) => {
+                return Err(cx.err(
+                    line,
+                    format!(
+                        "this skin needs Zenith {engine}; this is {}",
+                        env!("CARGO_PKG_VERSION")
+                    ),
+                ));
+            }
+            None => return Err(cx.err(line, "engine must be written like \">=0.3\"")),
+        }
+    }
+    skin.finish(&mut cx);
+
+    let mut permissions = Permissions::default();
+    if let Some(mut table) = top.table(&cx, "permissions")? {
+        if let Some(item) = table.item("network") {
+            let wrong = || cx.err(cx.line(item), "network must be a list of host names");
+            for host in item.as_array().ok_or_else(wrong)?.iter() {
+                permissions
+                    .network
+                    .push(host.as_str().ok_or_else(wrong)?.to_owned());
+            }
+        }
+        permissions.location = table.flag(&cx, "location")?.unwrap_or(false);
+        permissions.eventlog = table.flag(&cx, "eventlog")?.unwrap_or(false);
+        table.finish(&mut cx);
+    }
+    top.finish(&mut cx);
+
+    Ok(Loaded {
+        value: Manifest {
+            id: id.into(),
+            name,
+            version,
+            author,
+            permissions,
+        },
+        warnings: cx.warnings,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOST: Host = Host {
+        providers: &["time", "cpu"],
+    };
+
+    /// A widget file with `body` after a valid head.
+    fn widget(body: &str) -> Result<Loaded<Widget>, SkinError> {
+        let text = format!("[widget]\nname = \"Test\"\nsize = [100, 50]\n{body}");
+        load_widget("widgets/test.widget.toml", &text, &HOST)
+    }
+
+    fn error(body: &str) -> SkinError {
+        widget(body).expect_err("the file is wrong")
+    }
+
+    #[test]
+    fn a_file_that_is_not_toml_fails_with_its_line_and_never_panics() {
+        let e = error("[[element]]\ntype = \"text\"\nformat = \n");
+        assert_eq!(e.file, "widgets/test.widget.toml");
+        assert_eq!(e.line, 6);
+    }
+
+    #[test]
+    fn an_unknown_element_type_names_its_line() {
+        let e = error("[[element]]\ntype = \"spinner\"\n");
+        assert_eq!(e.line, 4);
+        assert!(e.message.starts_with("spinner is not an element"), "{e}");
+        assert_eq!(
+            e.to_string().split(": ").next(),
+            Some("widgets/test.widget.toml:4")
+        );
+    }
+
+    #[test]
+    fn an_unknown_key_warns_with_its_line_and_the_file_still_loads() {
+        let loaded = widget("[[element]]\ntype = \"text\"\nformat = \"hi\"\nwobble = 3\n")
+            .expect("it loads");
+        assert_eq!(
+            loaded.warnings,
+            ["widgets/test.widget.toml:7: wobble is not something Zenith reads here; ignored"]
+        );
+    }
+
+    #[test]
+    fn a_hex_colour_is_refused_the_look_is_the_themes() {
+        let e = error("[[element]]\ntype = \"text\"\ncolor = \"#FF0000\"\n");
+        assert_eq!(e.line, 6);
+        assert!(e.message.starts_with("color must be one of: bg,"), "{e}");
+    }
+
+    #[test]
+    fn a_format_that_is_wrong_fails_when_the_file_loads() {
+        let e = error("[[element]]\ntype = \"text\"\nformat = \"{cpu.total\"\n");
+        assert_eq!(e.line, 4);
+    }
+
+    #[test]
+    fn the_tree_must_have_one_root_and_no_strays() {
+        let two = "[[element]]\ntype = \"row\"\n[[element]]\ntype = \"row\"\n";
+        assert!(error(two).message.starts_with("a second root"));
+        let none = "";
+        assert!(error(none).message.starts_with("no element is the root"));
+        let lost = "[[element]]\ntype = \"row\"\n[[element]]\nin = \"nowhere\"\ntype = \"row\"\n";
+        assert!(error(lost).message.contains("which is no element's id"));
+        let in_leaf =
+            "[[element]]\nid = \"a\"\ntype = \"text\"\n[[element]]\nin = \"a\"\ntype = \"text\"\n";
+        assert!(error(in_leaf).message.contains("which is not a row"));
+        let own =
+            "[[element]]\ntype = \"row\"\n[[element]]\nid = \"a\"\nin = \"a\"\ntype = \"row\"\n";
+        assert_eq!(error(own).message, "this element is inside itself");
+    }
+
+    #[test]
+    fn a_when_must_name_a_setting_and_a_value_it_can_have() {
+        let setting =
+            "[[setting]]\nkey = \"date\"\ntype = \"switch\"\ntitle = \"Date\"\ndefault = true\n";
+        let wrong = format!(
+            "{setting}[[element]]\nid = \"r\"\ntype = \"row\"\n[[element]]\nin = \"r\"\nwhen = {{ date = \"yes\" }}\ntype = \"text\"\n"
+        );
+        assert_eq!(
+            error(&wrong).message,
+            "when gives date a value it cannot have"
+        );
+        let missing = "[[element]]\nid = \"r\"\ntype = \"row\"\n[[element]]\nin = \"r\"\nwhen = { date = true }\ntype = \"text\"\n";
+        assert_eq!(
+            error(missing).message,
+            "when names date, which is not a [[setting]]"
+        );
+    }
+
+    #[test]
+    fn a_repeat_fills_its_strings_and_nothing_else_may_use_them() {
+        let outside = "[[element]]\ntype = \"text\"\nformat = \"{cpu.core.${n}}\"\n";
+        assert!(
+            error(outside)
+                .message
+                .contains("no repeat around it fills in")
+        );
+        let nested = "[[element]]\nid = \"r\"\ntype = \"row\"\n[[element]]\nid = \"a\"\nin = \"r\"\nrepeat = { count = 2 }\ntype = \"row\"\n[[element]]\nin = \"a\"\nrepeat = { count = 2 }\ntype = \"text\"\n";
+        assert_eq!(error(nested).message, "a repeat inside a repeat");
+        let many = "[[element]]\nid = \"r\"\ntype = \"row\"\n[[element]]\nin = \"r\"\nrepeat = { count = 257 }\ntype = \"text\"\n";
+        assert_eq!(error(many).message, "repeat's count must be from 1 to 256");
+        let body = "[[element]]\nid = \"r\"\ntype = \"row\"\n[[element]]\nin = \"r\"\nrepeat = { count = 3 }\ntype = \"text\"\nformat = \"{cpu.core.${n}}\"\n";
+        let widget = widget(body).expect("it loads").value;
+        let resolved = widget.resolve(&Default::default(), &|_| None);
+        assert_eq!(
+            resolved
+                .root
+                .keys()
+                .iter()
+                .map(|k| &**k)
+                .collect::<Vec<_>>(),
+            ["cpu.core.0", "cpu.core.1", "cpu.core.2"]
+        );
+    }
+
+    #[test]
+    fn the_limits_hold() {
+        let mut deep = String::from("[[element]]\nid = \"g0\"\ntype = \"row\"\n");
+        for n in 1..=16 {
+            deep += &format!(
+                "[[element]]\nid = \"g{n}\"\nin = \"g{}\"\ntype = \"row\"\n",
+                n - 1
+            );
+        }
+        assert_eq!(error(&deep).message, "groups are more than 16 deep");
+        let many = "[[element]]\nid = \"r\"\ntype = \"row\"\n[[element]]\nid = \"a\"\nin = \"r\"\nrepeat = { count = 256 }\ntype = \"row\"\n".to_owned()
+            + &"[[element]]\nin = \"a\"\ntype = \"text\"\n".repeat(4);
+        assert_eq!(
+            error(&many).message,
+            "more than 1,024 elements once every repeat is made"
+        );
+        let big = format!("# {}\n", "x".repeat(MAX_FILE));
+        let e = load_widget("widgets/test.widget.toml", &big, &HOST).expect_err("too large");
+        assert_eq!(e.message, "the file is larger than 256 KB");
+    }
+
+    #[test]
+    fn a_source_must_be_a_provider_zenith_has_with_a_real_interval() {
+        let root = "[[element]]\ntype = \"row\"\n";
+        let unknown = format!("[[source]]\ntype = \"weather\"\ninterval = \"1s\"\n{root}");
+        assert_eq!(
+            error(&unknown).message,
+            "weather is not a provider Zenith has"
+        );
+        let never = format!("[[source]]\ntype = \"cpu\"\ninterval = \"fast\"\n{root}");
+        assert!(error(&never).message.starts_with("interval must be a time"));
+        assert_eq!(duration("66ms"), Some(Duration::from_millis(66)));
+        assert_eq!(duration("1h"), Some(Duration::from_secs(3600)));
+        assert_eq!(duration("0s"), None);
+    }
+
+    #[test]
+    fn a_widgets_name_is_its_files() {
+        let text = "[widget]\nname = \"T\"\nsize = [100, 50]\n[[element]]\ntype = \"row\"\n";
+        let loaded = load_widget("widgets/my-clock.widget.toml", text, &HOST).expect("loads");
+        assert_eq!(loaded.value.id, "my-clock");
+        for wrong in ["widgets/My Clock.widget.toml", "widgets/clock.toml"] {
+            assert!(load_widget(wrong, text, &HOST).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_manifest_is_checked_against_its_folder_its_format_and_this_build() {
+        let good = "[skin]\nformat = 1\nid = \"mine\"\nname = \"Mine\"\nengine = \">=0.0\"\n";
+        let loaded = load_manifest("mine", "skin.toml", good).expect("loads");
+        assert_eq!(loaded.value.name, "Mine");
+        assert!(loaded.warnings.is_empty());
+        let e = load_manifest("other", "skin.toml", good).expect_err("wrong folder");
+        assert_eq!(
+            e.message,
+            "id is mine, but the skin's folder is named other"
+        );
+        let newer = good.replace("format = 1", "format = 2");
+        let e = load_manifest("mine", "skin.toml", &newer).expect_err("newer");
+        assert!(e.message.starts_with("format 2 is newer"), "{e}");
+        let future = good.replace(">=0.0", ">=99.0");
+        let e = load_manifest("mine", "skin.toml", &future).expect_err("too new");
+        assert!(
+            e.message.starts_with("this skin needs Zenith >=99.0"),
+            "{e}"
+        );
+    }
+}

@@ -1,0 +1,64 @@
+//! Zenith Nova, the skin inside the exe (`skins/zenith-nova/` in the
+//! repository).
+
+use crate::load::{Host, load_manifest, load_widget};
+use crate::schema::{Loaded, Manifest, SkinError, Widget};
+
+/// The built-in skin's id.
+pub const BUILT_IN_ID: &str = "zenith-nova";
+
+const MANIFEST: &str = include_str!("../../../skins/zenith-nova/skin.toml");
+
+/// The widget files, in the order a new desktop shows them.
+const WIDGETS: &[(&str, &str)] = &[
+    (
+        "widgets/clock.widget.toml",
+        include_str!("../../../skins/zenith-nova/widgets/clock.widget.toml"),
+    ),
+    (
+        "widgets/calendar.widget.toml",
+        include_str!("../../../skins/zenith-nova/widgets/calendar.widget.toml"),
+    ),
+    (
+        "widgets/volume.widget.toml",
+        include_str!("../../../skins/zenith-nova/widgets/volume.widget.toml"),
+    ),
+    (
+        "widgets/battery.widget.toml",
+        include_str!("../../../skins/zenith-nova/widgets/battery.widget.toml"),
+    ),
+    (
+        "widgets/system-monitor.widget.toml",
+        include_str!("../../../skins/zenith-nova/widgets/system-monitor.widget.toml"),
+    ),
+    (
+        "widgets/disk-space.widget.toml",
+        include_str!("../../../skins/zenith-nova/widgets/disk-space.widget.toml"),
+    ),
+    (
+        "widgets/network.widget.toml",
+        include_str!("../../../skins/zenith-nova/widgets/network.widget.toml"),
+    ),
+];
+
+/// Every file of the built-in skin, by its path inside the skin's folder,
+/// with its text: what is written to `skins/zenith-nova/`.
+pub fn built_in_files() -> impl Iterator<Item = (&'static str, &'static str)> {
+    std::iter::once(("skin.toml", MANIFEST)).chain(WIDGETS.iter().copied())
+}
+
+/// The built-in skin, read from the copy inside the exe.
+pub fn built_in(host: &Host) -> Result<Loaded<(Manifest, Vec<Widget>)>, SkinError> {
+    let manifest = load_manifest(BUILT_IN_ID, "skin.toml", MANIFEST)?;
+    let mut warnings = manifest.warnings;
+    let mut widgets = Vec::with_capacity(WIDGETS.len());
+    for (file, text) in WIDGETS {
+        let widget = load_widget(file, text, host)?;
+        warnings.extend(widget.warnings);
+        widgets.push(widget.value);
+    }
+    Ok(Loaded {
+        value: (manifest.value, widgets),
+        warnings,
+    })
+}

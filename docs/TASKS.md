@@ -1122,7 +1122,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **State:** In-Progress · **Spec:** docs/DESIGN.md §6.1–§6.4, §12; docs/specs/skin-format.md (to be written first) · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - [x] Spec first: `docs/specs/skin-format.md` from the template — `skin.toml`, a widget file, every element and binding as it is built today, what is an error and what is a warning; an ADR for the crate and the format
-- [ ] New crate `zenith-skin` (no Windows dependencies): the schema, a loader that returns typed errors naming the file and the line, and warnings for unknown fields
+- [x] New crate `zenith-skin` (no Windows dependencies): the schema, a loader that returns typed errors naming the file and the line, and warnings for unknown fields
 - [ ] The seven built-in widgets and the clock faces written as TOML under `skins/zenith-nova/`, embedded in the exe and extracted to `ZenithDeskletData/skins/` on first run; the host builds its definitions from them and the compiled-in ones go
 - [ ] The `skin` log category: validation warnings and errors
 - [ ] `--self-test` loads and validates the built-in skin from its files
@@ -1132,6 +1132,8 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [ ] Docs: spec · DESIGN §6, §15 · DECISIONS · README · CHANGELOG · CHECKLIST
 - **Notes:** Exit criterion 1. Everything later in M3 loads through this.
   - Spec and ADR-033 written 2026-12-25, before any code. My choices in them, for the owner to change: elements written flat with `in` (not nested tables); colours only as theme tokens, a hex colour refused; `when` as a table of settings with no expressions; `repeat` by `count` or by `each` over a text value; `[[size]]` and `[[resize]]` for a size that follows a setting or the content; the built-in widgets drawn from the copy inside the exe, with the folder under `skins/` a read-only reference that is put back when it differs; any other folder under `skins/` loaded as a skin whose widgets join the gallery; sensitive providers in such a skin unavailable until FEAT-0047. The spec's two open questions are proposals, not answers.
+  - Crate and files, 2026-12-25: `zenith-skin` (loader, resolver, limits) and the eight files of `skins/zenith-nova/`, embedded with `include_str!`. 16 tests: the loader's errors and warnings by line, the limits, and each built-in file resolving to exactly the Rust definition it replaces (`Element` equality, sizes, sources, actions, switches, faces) — the clock for 3 faces × 16 switch combinations, Disk Space for five drive sets. Writing the files showed three things the first spec lacked, now in it: several roots chosen by `when` (the clock's faces differ at the root), a dial's on/off fields following a switch, and `default` words for an `each` before its provider answers. The third box (the host built from the files, the Rust definitions gone, extraction on first run) is not done: the host still draws from Rust, so nothing on screen has changed and the App box has nothing to check yet.
+  - Gate, 2026-12-25, for this step: fmt, clippy `-D warnings`, 434 tests passed and none failed, deny and the self-test clean. The Gate box stays open until the item's last code is in.
 
 ### FEAT-0046 · Hot reload of skins and `config.toml`
 - **State:** Pending · **Spec:** docs/DESIGN.md §6, §8; docs/specs/skin-format.md · **Milestone:** M3

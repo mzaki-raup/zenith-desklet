@@ -1511,7 +1511,7 @@ pub(crate) fn malformed(file: &str, text: &str, e: &toml_edit::TomlError) -> Con
 }
 
 /// The 1-based line `span` starts on.
-pub(crate) fn line_of(text: &str, span: Option<std::ops::Range<usize>>) -> usize {
+pub fn line_of(text: &str, span: Option<std::ops::Range<usize>>) -> usize {
     let start = span.map_or(0, |s| s.start).min(text.len());
     text.as_bytes()[..start]
         .iter()

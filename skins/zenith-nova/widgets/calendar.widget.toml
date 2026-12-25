@@ -1,0 +1,82 @@
+[widget]
+name        = "Calendar"
+description = "This month, with today marked"
+size        = [272, 236]
+min_size    = [190, 180]
+
+[[source]]
+type     = "calendar"
+interval = "1h"
+
+[[element]]
+id      = "rows"
+type    = "column"
+padding = 12
+gap     = 6
+
+[[element]]
+in     = "rows"
+type   = "text"
+h      = 22
+format = "{calendar.title}"
+size   = 14
+color  = "accent"
+role   = "widget_display"
+align  = "center"
+
+[[element]]
+id      = "heads"
+in      = "rows"
+type    = "grid"
+columns = 7
+gap     = 2
+h       = 16
+
+[[element]]
+in     = "heads"
+repeat = { count = 7 }
+type   = "text"
+format = "{calendar.weekday.${n}}"
+size   = 11
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+id      = "days"
+in      = "rows"
+type    = "grid"
+columns = 7
+gap     = 2
+
+# Each cell holds two texts, of which one is empty: the day as any other,
+# or as today.
+[[element]]
+id     = "cell"
+in     = "days"
+repeat = { count = 42 }
+type   = "layers"
+
+[[element]]
+in     = "cell"
+type   = "text"
+x      = "0%"
+y      = "0%"
+w      = "100%"
+h      = "100%"
+format = "{calendar.day.${n}}"
+size   = 12
+color  = "text"
+align  = "center"
+
+[[element]]
+in     = "cell"
+type   = "text"
+x      = "0%"
+y      = "0%"
+w      = "100%"
+h      = "100%"
+format = "{calendar.today.${n}}"
+size   = 12
+color  = "accent"
+role   = "widget_display"
+align  = "center"

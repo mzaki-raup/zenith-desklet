@@ -1,0 +1,110 @@
+[widget]
+name        = "Disk Space"
+description = "How full each drive is, and how fast they read and write"
+# The panel's padding, the rates and the graph; each volume adds its row.
+size        = [300, 76]
+min_size    = [280, 76]
+
+[[source]]
+type     = "disks"
+interval = "30s"
+
+[[source]]
+type     = "diskio"
+interval = "1s"
+
+[[resize]]
+each = "disks.letters"
+add  = [0, 34]
+
+[[element]]
+id      = "rows"
+type    = "column"
+padding = 12
+gap     = 8
+
+# A bar for each volume with what is free on it.
+[[element]]
+id     = "volume"
+in     = "rows"
+repeat = { each = "disks.letters", among = "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z", default = "C" }
+type   = "column"
+gap    = 4
+h      = 26
+
+[[element]]
+id   = "volume-head"
+in   = "volume"
+type = "row"
+h    = 16
+
+[[element]]
+in     = "volume-head"
+type   = "text"
+w      = "40%"
+format = "${item:upper}: {disks.${item:lower}.label}"
+size   = 12
+color  = "text"
+
+[[element]]
+in     = "volume-head"
+type   = "text"
+w      = "60%"
+format = "{disks.${item:lower}.free:bytes} free of {disks.${item:lower}.total:bytes}"
+size   = 11
+color  = "text_dim"
+align  = "end"
+
+[[element]]
+in      = "volume"
+type    = "bar"
+h       = 6
+bind    = "disks.${item:lower}.percent"
+warn_at = 0.85
+crit_at = 0.95
+glow    = { radius = 6, strength = 0.6 }
+animate = { ease = "out-cubic", ms = 400 }
+
+# All disks' reading and writing.
+[[element]]
+id   = "rates"
+in   = "rows"
+type = "row"
+h    = 14
+
+[[element]]
+in     = "rates"
+type   = "text"
+w      = "50%"
+format = "Read {diskio.read:rate}"
+size   = 11
+color  = "accent"
+
+[[element]]
+in     = "rates"
+type   = "text"
+w      = "50%"
+format = "Write {diskio.write:rate}"
+size   = 11
+color  = "accent_alt"
+align  = "end"
+
+[[element]]
+id   = "history"
+in   = "rows"
+type = "layers"
+h    = 30
+
+[[element]]
+in    = "history"
+type  = "graph"
+bind  = "diskio.read.history"
+style = "area"
+color = "accent"
+
+[[element]]
+in    = "history"
+type  = "graph"
+bind  = "diskio.write.history"
+style = "line"
+color = "accent_alt"

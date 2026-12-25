@@ -68,8 +68,8 @@ eventlog = false
 ```
 
 `format`, `id` and `name` are required. A `format` above 1 is an error
-naming the app version to update to; an `engine` the running app does not
-meet is an error too.
+saying to update Zenith; an `engine` (written `">=X.Y"`) the running app
+does not meet is an error too.
 
 ### 4.3 A widget file
 
@@ -127,13 +127,17 @@ The elements are a tree written flat. Each `[[element]]` has a `type`, and:
 | Key | Meaning |
 |---|---|
 | `id` | A name other elements point at. Optional; unique in the file |
-| `in` | The `id` of the group it is inside. Exactly one element has none: the root |
+| `in` | The `id` of the group it is inside. The element with none is the root (several may be written: see below) |
 | `x`, `y`, `w`, `h` | Where it is: a number is DIPs, a string `"50%"` a part of its parent. Absent, it takes what its parent's layout gives it |
 | `when` | Shown only when it holds (§4.6) |
 | `repeat` | Written once, made many times (§4.7) |
 
 Children are in the order they are written. An `in` that names nothing, an
-`in` that is not a group, a second root and a loop are errors.
+`in` that is not a group and an element inside itself are errors.
+
+A widget whose whole tree changes with a setting (a clock's faces) writes a
+root for each: every root but the last carries a `when`, the last has none,
+and the first whose `when` holds is the widget's.
 
 `type` is one of the element kinds of [elements.md](elements.md) — `text`,
 `bar`, `arc`, `dial`, `graph`, `histogram`, `image` — or a group by its
@@ -178,14 +182,18 @@ when = { face = "analog", date = true }
 
 It may be on an element (and so on everything inside it), on a
 `[[setting]]`, and on a `[[size]]` or `[[resize]]` (§4.8). It names
-settings of this widget only; a name that is not one is an error. There are
-no expressions: a widget that needs more is a script's job, later.
+settings of this widget only; a name that is not one, or a value the
+setting cannot have, is an error. There are no expressions: a widget that
+needs more is a script's job, later.
+
+A dial's on/off fields (`seconds`, `marks`, `numbers`) may follow a switch
+instead of being written out: `seconds = { setting = "second_hand" }`.
 
 ### 4.7 `repeat`
 
 ```toml
 repeat = { count = 42 }                                  # n = 0 … 41
-repeat = { each = "disks.letters", among = "A B C D" }   # one per word of the value
+repeat = { each = "disks.letters", among = "A B C D", default = "C" }   # one per word of the value
 ```
 
 The element and everything inside it is made once per turn. In its strings
@@ -200,7 +208,8 @@ bind = "disks.${item:lower}.percent"
 - `each` names a text value; its words, split at spaces, each once and
   sorted, are the items. When that text changes the widget is rebuilt.
   `among` is every word that can appear, so the widget subscribes to all
-  their keys once; a word outside `among` is ignored with a warning.
+  their keys once; a word outside `among` is left out. `default` is the
+  words used until the provider has given the value.
 - A `repeat` inside a `repeat` is an error.
 
 ### 4.8 Size by setting and by content
@@ -220,8 +229,9 @@ each = "disks.letters"           # added once per item
 add  = [0, 34]
 ```
 
-`[[resize]]` adds to both `size` and `min_size`. A size that ends below
-40 × 24 DIPs is an error.
+`[[resize]]` adds to both `size` and `min_size`; its `each` must be a key an
+element repeats over. A written size below 40 × 24 DIPs is an error, and a
+size that `[[resize]]` takes below it is raised to it.
 
 ### 4.9 Limits
 
@@ -315,4 +325,18 @@ folder.
 
 ## What is implemented (2026-12-25)
 
-Nothing yet: this is the spec FEAT-0045 is built from.
+- **Done:** the `zenith-skin` crate — `load_manifest`, `load_widget`,
+  `Widget::resolve`, the limits, errors by file and line and warnings for
+  unknown keys — and the built-in skin's eight files under
+  `skins/zenith-nova/`, embedded in the crate. Tests prove each file resolves
+  to exactly the elements, sizes, sources and settings of the Rust
+  definition it replaces: the clock for its three faces times every
+  combination of its four switches, Disk Space for several sets of drives,
+  the other five as they are.
+- **Not yet:** the host still draws from the Rust definitions. Still to do
+  in FEAT-0045: `Definition` as plain data and the host, the settings pipe
+  and the gallery built from `zenith-skin`; extraction to
+  `ZenithDeskletData/skins/`; other folders under `skins/` read on a worker
+  thread; the missing-widget panel; sensitive providers held back; the
+  `skin` log category; `--self-test` loading the skin. Nothing has been
+  seen in the running app, because nothing on screen has changed yet.

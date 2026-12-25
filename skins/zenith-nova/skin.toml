@@ -1,0 +1,15 @@
+# Zenith Nova, the skin that comes with Zenith Desklet. The format is
+# docs/specs/skin-format.md.
+
+[skin]
+format  = 1
+id      = "zenith-nova"
+name    = "Zenith Nova"
+version = "1.0.0"
+author  = "Zenith Desklet"
+engine  = ">=0.0"
+
+[permissions]
+network  = []
+location = false
+eventlog = false

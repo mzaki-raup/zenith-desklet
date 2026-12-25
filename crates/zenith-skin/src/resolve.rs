@@ -1,0 +1,271 @@
+//! From a widget as written to the elements one instance is drawn from:
+//! `when`, `repeat`, `[[size]]` and `[[resize]]` applied
+//! (docs/specs/skin-format.md §4.6–§4.8). The host, the Settings gallery
+//! and the tests all come through [`Widget::resolve`].
+
+use zenith_core::format::Format;
+use zenith_core::value::Key;
+use zenith_core::widget::{Setting, Settings};
+use zenith_render::{Element, Group, Kind};
+
+use crate::schema::{Body, Each, Leaf, Node, Repeat, SettingKind, SettingSpec, When, Widget};
+
+/// The smallest a widget may be, in DIPs.
+pub(crate) const SMALLEST: (f32, f32) = (40.0, 24.0);
+
+/// One instance's widget: its size, the smallest it may be resized to,
+/// and its tree of elements.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Resolved {
+    pub size: (f32, f32),
+    pub min_size: (f32, f32),
+    pub root: Element,
+}
+
+/// One turn of a `repeat`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Sub<'a> {
+    pub n: usize,
+    pub item: Option<&'a str>,
+}
+
+/// `text` with `${n}`, `${item}`, `${item:lower}` and `${item:upper}`
+/// filled in.
+pub(crate) fn substitute(text: &str, sub: Option<Sub>) -> String {
+    let Some(sub) = sub else {
+        return text.to_owned();
+    };
+    let mut out = text.replace("${n}", &sub.n.to_string());
+    if let Some(item) = sub.item {
+        out = out
+            .replace("${item:lower}", &item.to_lowercase())
+            .replace("${item:upper}", &item.to_uppercase())
+            .replace("${item}", item);
+    }
+    out
+}
+
+/// The element `leaf` is in one turn of its `repeat`, with `on` saying
+/// whether a switch is on.
+pub(crate) fn build_leaf(
+    leaf: &Leaf,
+    sub: Option<Sub>,
+    on: &dyn Fn(&str) -> bool,
+) -> Result<Kind, String> {
+    let filled = |text: &String| {
+        let text = substitute(text, sub);
+        match text.find("${") {
+            Some(_) => Err(format!(
+                "{text} has a ${{…}} that no repeat around it fills in"
+            )),
+            None => Ok(text),
+        }
+    };
+    let bind: Option<Key> = match &leaf.bind {
+        Some(bind) => Some(Key::from(filled(bind)?.as_str())),
+        None => None,
+    };
+    let mut kind = leaf.kind.clone();
+    match &mut kind {
+        Kind::Text(text) => {
+            text.bind = bind;
+            if let Some(format) = &leaf.format {
+                text.format = Format::parse(&filled(format)?).map_err(|e| e.to_string())?;
+            }
+        }
+        Kind::Bar(bar) => bar.bind = bind,
+        Kind::Arc(arc) => arc.bind = bind,
+        Kind::Dial(dial) => {
+            dial.bind = bind;
+            for (field, setting) in &leaf.flags {
+                let value = on(setting);
+                match *field {
+                    "seconds" => dial.seconds = value,
+                    "marks" => dial.marks = value,
+                    _ => dial.numbers = value,
+                }
+            }
+        }
+        Kind::Graph(graph) => graph.bind = bind,
+        Kind::Histogram(histogram) => histogram.bind = bind,
+        Kind::Image(image) => image.bind = bind,
+        Kind::Group(_) => {}
+    }
+    Ok(kind)
+}
+
+impl Each {
+    /// The items `text` holds: its words that are among those that can
+    /// appear, each once and sorted.
+    pub(crate) fn items(&self, text: Option<&str>) -> Vec<String> {
+        let mut items: Vec<String> = match text {
+            Some(text) => text
+                .split_whitespace()
+                .filter(|word| self.among.iter().any(|a| a == word))
+                .map(str::to_owned)
+                .collect(),
+            None => self.default.clone(),
+        };
+        items.sort_unstable();
+        items.dedup();
+        items
+    }
+}
+
+impl Widget {
+    fn spec(&self, key: &str) -> Option<&SettingSpec> {
+        self.settings.iter().find(|spec| spec.key == key)
+    }
+
+    /// What `key` is for an instance with `settings`: its own value when
+    /// that is one the setting can have, the default otherwise.
+    pub fn value(&self, settings: &Settings, key: &str) -> Option<Setting> {
+        let spec = self.spec(key)?;
+        let own = settings.get(key).filter(|own| match (&spec.kind, own) {
+            (SettingKind::Switch { .. }, Setting::Bool(_)) => true,
+            (SettingKind::Choice { options, .. }, Setting::Text(text)) => {
+                options.iter().any(|(value, _)| value == text)
+            }
+            _ => false,
+        });
+        Some(own.cloned().unwrap_or_else(|| spec.default()))
+    }
+
+    fn holds(&self, when: &When, settings: &Settings) -> bool {
+        when.iter()
+            .all(|(key, value)| self.value(settings, key).as_ref() == Some(value))
+    }
+
+    /// Whether `spec` applies to an instance with `settings`: Settings
+    /// hides it otherwise.
+    pub fn applies(&self, spec: &SettingSpec, settings: &Settings) -> bool {
+        self.holds(&spec.when, settings)
+    }
+
+    /// The text values this widget is rebuilt on: each `repeat`'s key.
+    pub fn rebuilt_on(&self) -> impl Iterator<Item = &str> {
+        self.eaches.iter().map(|each| each.key.as_str())
+    }
+
+    /// The widget an instance with `settings` is, with `text` giving the
+    /// text under a key (`None` until its provider has said).
+    pub fn resolve(&self, settings: &Settings, text: &dyn Fn(&str) -> Option<String>) -> Resolved {
+        let on = |key: &str| self.value(settings, key) == Some(Setting::Bool(true));
+        let items = |each: &Each| each.items(text(&each.key).as_deref());
+
+        let (mut size, mut min_size) = self
+            .sizes
+            .iter()
+            .find(|rule| self.holds(&rule.when, settings))
+            .map_or((self.size, self.min_size), |rule| {
+                (rule.size, rule.min_size)
+            });
+        for resize in &self.resizes {
+            if !self.holds(&resize.when, settings) {
+                continue;
+            }
+            let times = match &resize.each {
+                Some(key) => self
+                    .eaches
+                    .iter()
+                    .find(|each| &each.key == key)
+                    .map_or(0, |each| items(each).len()),
+                None => 1,
+            } as f32;
+            size = (size.0 + times * resize.add.0, size.1 + times * resize.add.1);
+            min_size = (
+                min_size.0 + times * resize.add.0,
+                min_size.1 + times * resize.add.1,
+            );
+        }
+        let at_least = |(w, h): (f32, f32)| (w.max(SMALLEST.0), h.max(SMALLEST.1));
+
+        let mut found = Vec::with_capacity(1);
+        for root in &self.roots {
+            if self.holds(&root.when, settings) {
+                self.expand(root, None, settings, &on, &items, &mut found);
+                break;
+            }
+        }
+        Resolved {
+            size: at_least(size),
+            min_size: at_least(min_size),
+            // The loader refuses a file whose last root has a `when`, so
+            // one always holds.
+            root: found
+                .pop()
+                .unwrap_or_else(|| Element::new(Kind::Group(Group::default()))),
+        }
+    }
+
+    /// `node` into `out`: nothing when its `when` fails, once, or once per
+    /// turn of its `repeat`.
+    fn expand(
+        &self,
+        node: &Node,
+        sub: Option<Sub>,
+        settings: &Settings,
+        on: &dyn Fn(&str) -> bool,
+        items: &dyn Fn(&Each) -> Vec<String>,
+        out: &mut Vec<Element>,
+    ) {
+        if !self.holds(&node.when, settings) {
+            return;
+        }
+        match &node.repeat {
+            None => self.build(node, sub, settings, on, items, out),
+            Some(Repeat::Count(count)) => {
+                for n in 0..*count as usize {
+                    let sub = Some(Sub { n, item: None });
+                    self.build(node, sub, settings, on, items, out);
+                }
+            }
+            Some(Repeat::Each(each)) => {
+                for (n, item) in items(each).iter().enumerate() {
+                    let sub = Some(Sub {
+                        n,
+                        item: Some(item),
+                    });
+                    self.build(node, sub, settings, on, items, out);
+                }
+            }
+        }
+    }
+
+    fn build(
+        &self,
+        node: &Node,
+        sub: Option<Sub>,
+        settings: &Settings,
+        on: &dyn Fn(&str) -> bool,
+        items: &dyn Fn(&Each) -> Vec<String>,
+        out: &mut Vec<Element>,
+    ) {
+        let kind = match &node.body {
+            // The loader built every leaf once for every turn it can have,
+            // so a leaf that fails here is one it never saw: left out.
+            Body::Leaf(leaf) => match build_leaf(leaf, sub, on) {
+                Ok(kind) => kind,
+                Err(_) => return,
+            },
+            Body::Group {
+                layout,
+                padding,
+                gap,
+                children,
+            } => {
+                let mut inside = Vec::with_capacity(children.len());
+                for child in children {
+                    self.expand(child, sub, settings, on, items, &mut inside);
+                }
+                Kind::Group(Group {
+                    layout: *layout,
+                    padding: *padding,
+                    gap: *gap,
+                    children: inside,
+                })
+            }
+        };
+        out.push(Element::new(kind).at(node.area));
+    }
+}

@@ -1,0 +1,88 @@
+[widget]
+name        = "Network"
+description = "Download and upload speed, and the totals since Windows started"
+size        = [300, 160]
+min_size    = [250, 96]
+
+[[source]]
+type     = "network"
+interval = "1s"
+
+[[element]]
+id      = "rows"
+type    = "column"
+padding = 12
+gap     = 6
+
+[[element]]
+id   = "rates"
+in   = "rows"
+type = "row"
+h    = 16
+
+[[element]]
+in     = "rates"
+type   = "text"
+w      = "50%"
+format = "Down {network.down:rate}"
+size   = 12
+color  = "accent"
+
+[[element]]
+in     = "rates"
+type   = "text"
+w      = "50%"
+format = "Up {network.up:rate}"
+size   = 12
+color  = "accent_alt"
+align  = "end"
+
+[[element]]
+id   = "history"
+in   = "rows"
+type = "layers"
+
+[[element]]
+in    = "history"
+type  = "graph"
+bind  = "network.down.history"
+style = "area"
+color = "accent"
+
+[[element]]
+in    = "history"
+type  = "graph"
+bind  = "network.up.history"
+style = "line"
+color = "accent_alt"
+
+[[element]]
+id   = "totals"
+in   = "rows"
+type = "row"
+h    = 14
+
+[[element]]
+in     = "totals"
+type   = "text"
+w      = "50%"
+format = "Received {network.received:bytes}"
+size   = 11
+color  = "text_dim"
+
+[[element]]
+in     = "totals"
+type   = "text"
+w      = "50%"
+format = "Sent {network.sent:bytes}"
+size   = 11
+color  = "text_dim"
+align  = "end"
+
+[[element]]
+in     = "rows"
+type   = "text"
+h      = 14
+format = "{network.adapters}"
+size   = 11
+color  = "text_dim"

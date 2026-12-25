@@ -2863,6 +2863,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "zenith-skin"
+version = "0.0.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "toml_edit",
+ "zenith-core",
+ "zenith-render",
+]
+
+[[package]]
 name = "zenith-supervisor"
 version = "0.0.0"
 
