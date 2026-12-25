@@ -40,7 +40,9 @@ lists all ten pages of DESIGN §9 in its order. The five M2 builds are
 Desktop, Widgets, Appearance, Startup & Recovery and Logs; the other five —
 Skins, Import / Export (M3), Data & Privacy, Updates (M4) and About (M5) —
 are listed too and show one sentence saying which milestone brings them
-(owner, 2026-12-20). They hold no controls.
+(owner, 2026-12-20). They hold no controls. Since CR-0003 (2026-12-25) the
+Skins page is built: [skins-hold-the-look.md](skins-hold-the-look.md) §3,
+§4.5 and §4.6 are its spec.
 
 A status line along the bottom: *Connected*, or *Not connected to Zenith —
 reconnecting…* while the host is down. While not connected every control

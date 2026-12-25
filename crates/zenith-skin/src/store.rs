@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use zenith_core::{config, layout, session};
 
 use crate::built_in::BUILT_IN_ID;
-use crate::load::is_id;
+use crate::folder::MAX_WIDGETS;
+use crate::load::{MAX_FILE, is_id};
 
 /// The folder of the data folder that holds the skins.
 pub const SKINS_FOLDER: &str = "skins";
@@ -78,6 +79,149 @@ pub fn make_custom(skins: &Path, of_id: &str, of_name: &str) -> io::Result<(Stri
     Err(io::Error::other(format!(
         "there are {MAX_COPIES} copies of {of_name} already"
     )))
+}
+
+/// The longest name a skin may be given.
+pub const NAME_MAX: usize = 40;
+
+/// `name` as a skin's name: trimmed, 1 to [`NAME_MAX`] characters, none
+/// of them a control character.
+pub fn valid_name(name: &str) -> Option<String> {
+    let name = name.trim();
+    let fits = (1..=NAME_MAX).contains(&name.chars().count());
+    (fits && !name.chars().any(char::is_control)).then(|| name.to_owned())
+}
+
+/// An id made from `name` that no folder under `skins` has: lower case,
+/// `-` for anything else, then `-2`, `-3` when taken.
+fn free_id(skins: &Path, name: &str) -> io::Result<String> {
+    let mut base = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            base.push(c.to_ascii_lowercase());
+        } else if !base.is_empty() && !base.ends_with('-') {
+            base.push('-');
+        }
+    }
+    // Room for the number.
+    base.truncate(36);
+    let base = base.trim_end_matches('-');
+    let base = if base.is_empty() { "skin" } else { base };
+    (1..=MAX_COPIES)
+        .map(|n| match n {
+            1 => base.to_owned(),
+            n => format!("{base}-{n}"),
+        })
+        .find(|id| id != BUILT_IN_ID && !skins.join(id).exists())
+        .ok_or_else(|| {
+            io::Error::other(format!("there are {MAX_COPIES} skins named {name} already"))
+        })
+}
+
+fn refused(why: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, why.into())
+}
+
+/// A new skin named `name` (§4.6): the default look and no widgets
+/// placed. Gives its id.
+pub fn new_skin(skins: &Path, name: &str) -> io::Result<String> {
+    let name = valid_name(name).ok_or_else(|| refused("A skin's name is 1 to 40 characters."))?;
+    let id = free_id(skins, &name)?;
+    make(skins, &id, &name)?;
+    layout::save(&skins.join(&id).join(layout::LAYOUT_FILE), &[]).map_err(io::Error::other)?;
+    Ok(id)
+}
+
+/// Copies one regular file of at most [`MAX_FILE`] bytes; anything else
+/// (a link, a folder, a larger file) is left out.
+fn copy_file(from: &Path, to: &Path) -> io::Result<bool> {
+    let Ok(meta) = std::fs::symlink_metadata(from) else {
+        return Ok(false);
+    };
+    if !meta.is_file() || meta.len() > MAX_FILE as u64 {
+        return Ok(false);
+    }
+    std::fs::copy(from, to).map(|_| true)
+}
+
+/// A copy of the skin `from`, shown as `from_name`, under "<Name> Copy"
+/// (§4.6): its look, its layout and its own widget files. The copy is the
+/// user's whatever the original was. Gives its id and name.
+pub fn duplicate(skins: &Path, from: &str, from_name: &str) -> io::Result<(String, String)> {
+    let name: String = format!("{from_name} Copy").chars().take(NAME_MAX).collect();
+    let id = free_id(skins, &name)?;
+    make(skins, &id, &name)?;
+    let (Some(source), to) = (
+        folder(skins, from).filter(|_| from != BUILT_IN_ID),
+        skins.join(&id),
+    ) else {
+        // The built-in skin: its look is the default and its layout the
+        // starting one, which is what a skin with neither file has.
+        return Ok((id, name));
+    };
+    copy_file(&source.join(config::LOOK_FILE), &to.join(config::LOOK_FILE))?;
+    // The skin's own widget types are the copy's own now.
+    let layout_file = source.join(layout::LAYOUT_FILE);
+    if std::fs::symlink_metadata(&layout_file)
+        .is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE as u64)
+    {
+        let text = std::fs::read_to_string(&layout_file)?;
+        let text = text.replace(&format!("type = \"{from}/"), &format!("type = \"{id}/"));
+        std::fs::write(to.join(layout::LAYOUT_FILE), text)?;
+    }
+    if let Ok(entries) = std::fs::read_dir(source.join("widgets")) {
+        let mut names: Vec<_> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.file_name())
+            .collect();
+        names.sort();
+        names.retain(|name| name.to_string_lossy().ends_with(".widget.toml"));
+        names.truncate(MAX_WIDGETS);
+        if !names.is_empty() {
+            std::fs::create_dir_all(to.join("widgets"))?;
+        }
+        for name in names {
+            copy_file(
+                &source.join("widgets").join(&name),
+                &to.join("widgets").join(&name),
+            )?;
+        }
+    }
+    Ok((id, name))
+}
+
+/// Gives the skin `id` the name `name`. Its folder, and so its id, stays.
+pub fn rename(skins: &Path, id: &str, name: &str) -> io::Result<()> {
+    let name = valid_name(name).ok_or_else(|| refused("A skin's name is 1 to 40 characters."))?;
+    if is_read_only(id) {
+        return Err(refused(format!("{BUILT_IN_NAME} keeps its name.")));
+    }
+    let file = folder(skins, id)
+        .ok_or_else(|| refused(format!("{id} cannot be a skin's id")))?
+        .join("skin.toml");
+    let text = std::fs::read_to_string(&file)?;
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(io::Error::other)?;
+    let skin = doc
+        .get_mut("skin")
+        .and_then(toml_edit::Item::as_table_like_mut)
+        .ok_or_else(|| io::Error::other("skin.toml has no [skin] table"))?;
+    skin.insert("name", toml_edit::value(name));
+    let tmp = file.with_extension("toml.tmp");
+    std::fs::write(&tmp, doc.to_string()).and_then(|()| std::fs::rename(&tmp, &file))
+}
+
+/// Removes the skin `id` and everything in its folder. Never the built-in
+/// skin, and never a folder that is not directly under `skins`.
+pub fn delete(skins: &Path, id: &str) -> io::Result<()> {
+    if is_read_only(id) {
+        return Err(refused(format!("{BUILT_IN_NAME} cannot be deleted.")));
+    }
+    let folder = folder(skins, id).ok_or_else(|| refused(format!("{id} cannot be a skin's id")))?;
+    // Not followed: a link would name a folder somewhere else.
+    if !std::fs::symlink_metadata(&folder)?.is_dir() {
+        return Err(refused(format!("{id} is not a skin's folder")));
+    }
+    std::fs::remove_dir_all(folder)
 }
 
 /// The first run of a version whose skins hold the look (§4.7): if
@@ -216,6 +360,93 @@ mod tests {
         assert_eq!(migrate(&data).expect("nothing to do"), None);
         assert!(!data.join("skins").exists());
         assert!(!data.join("session").exists());
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn new_duplicate_rename_and_delete_stay_under_skins() {
+        let data = scratch("actions");
+        let skins = data.join("skins");
+        // New: the default look and no widgets placed.
+        let id = new_skin(&skins, "  My Skin!  ").expect("made");
+        assert_eq!(id, "my-skin");
+        let placed = layout::load(&skins.join("my-skin").join("layout.toml")).expect("reads");
+        assert!(placed.expect("a file").instances.is_empty());
+        assert_eq!(new_skin(&skins, "My Skin").expect("made"), "my-skin-2");
+        assert!(new_skin(&skins, "   ").is_err());
+        assert!(new_skin(&skins, &"x".repeat(41)).is_err());
+        // A name with nothing an id can hold still gets a folder.
+        assert_eq!(new_skin(&skins, "天空").expect("made"), "skin");
+        // The built-in skin's id is never taken.
+        assert_eq!(
+            new_skin(&skins, "Zenith Nova").expect("made"),
+            "zenith-nova-2"
+        );
+
+        // Duplicate: the look, the layout with its own types renamed, the
+        // widget files; nothing else.
+        let mine = skins.join("my-skin");
+        std::fs::write(mine.join("look.toml"), "[appearance]\nopacity = 55\n").expect("written");
+        std::fs::write(
+            mine.join("layout.toml"),
+            "[[instance]]\nid = \"a#1\"\ntype = \"my-skin/a\"\n\n[[instance]]\nid = \"clock#1\"\ntype = \"zenith-nova/clock\"\n",
+        )
+        .expect("written");
+        std::fs::create_dir_all(mine.join("widgets")).expect("made");
+        std::fs::write(mine.join("widgets").join("a.widget.toml"), "# a").expect("written");
+        std::fs::write(mine.join("widgets").join("notes.txt"), "mine").expect("written");
+        std::fs::write(mine.join("secret.txt"), "mine").expect("written");
+        let (copy, name) = duplicate(&skins, "my-skin", "My Skin").expect("copied");
+        assert_eq!(
+            (copy.as_str(), name.as_str()),
+            ("my-skin-copy", "My Skin Copy")
+        );
+        let copied = skins.join(&copy);
+        assert_eq!(
+            std::fs::read_to_string(copied.join("look.toml")).expect("there"),
+            "[appearance]\nopacity = 55\n"
+        );
+        let layout_text = std::fs::read_to_string(copied.join("layout.toml")).expect("there");
+        assert!(
+            layout_text.contains("type = \"my-skin-copy/a\""),
+            "{layout_text}"
+        );
+        assert!(
+            layout_text.contains("type = \"zenith-nova/clock\""),
+            "{layout_text}"
+        );
+        assert!(copied.join("widgets").join("a.widget.toml").is_file());
+        assert!(!copied.join("widgets").join("notes.txt").exists());
+        assert!(!copied.join("secret.txt").exists());
+        let read = crate::load_folder(&copied);
+        assert_eq!(read.manifest.expect("a manifest").name, "My Skin Copy");
+        // A copy of the built-in skin is a skin with nothing of its own.
+        let (nova, name) = duplicate(&skins, BUILT_IN_ID, BUILT_IN_NAME).expect("copied");
+        assert_eq!(
+            (nova.as_str(), name.as_str()),
+            ("zenith-nova-copy", "Zenith Nova Copy")
+        );
+        assert!(!skins.join(&nova).join("layout.toml").exists());
+
+        // Rename: the name, not the folder.
+        rename(&skins, "my-skin", "Night").expect("renamed");
+        let read = crate::load_folder(&mine);
+        assert_eq!(read.manifest.expect("a manifest").name, "Night");
+        assert!(rename(&skins, BUILT_IN_ID, "Mine").is_err());
+        assert!(rename(&skins, "my-skin", "").is_err());
+
+        // Delete: that folder and no other; never the built-in skin or a
+        // path out of skins.
+        std::fs::create_dir_all(skins.join(BUILT_IN_ID)).expect("made");
+        std::fs::write(data.join("keep.txt"), "mine").expect("written");
+        assert!(delete(&skins, BUILT_IN_ID).is_err());
+        assert!(skins.join(BUILT_IN_ID).is_dir());
+        assert!(delete(&skins, "..").is_err());
+        assert!(delete(&skins, "../skins").is_err());
+        assert!(delete(&skins, "not-there").is_err());
+        delete(&skins, "my-skin").expect("deleted");
+        assert!(!mine.exists());
+        assert!(copied.is_dir() && data.join("keep.txt").is_file());
         let _ = std::fs::remove_dir_all(data);
     }
 

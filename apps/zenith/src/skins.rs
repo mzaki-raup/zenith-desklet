@@ -259,6 +259,41 @@ pub fn types() -> Vec<TypeId> {
 
 /// Every widget type of every skin, the built-in ones first: what the
 /// gallery offers.
+/// The skins for the Skins page: the built-in one, then the folders
+/// under `skins/` in the order of their ids. `current` is the id of the
+/// one in use.
+pub fn list(current: &str) -> Vec<zenith_core::ipc::SkinInfo> {
+    use zenith_core::ipc::SkinInfo;
+    use zenith_skin::store;
+    let mut all = vec![SkinInfo {
+        id: zenith_skin::BUILT_IN_ID.to_owned(),
+        name: store::BUILT_IN_NAME.to_owned(),
+        read_only: true,
+        current: current == zenith_skin::BUILT_IN_ID,
+        note: None,
+    }];
+    for folder in &others().folders {
+        // Its folder here is the reference copy.
+        if folder.id == zenith_skin::BUILT_IN_ID {
+            continue;
+        }
+        all.push(SkinInfo {
+            name: folder
+                .manifest
+                .as_ref()
+                .map_or_else(|| folder.id.clone(), |manifest| manifest.name.clone()),
+            read_only: store::is_read_only(&folder.id),
+            current: folder.id == current,
+            note: folder
+                .errors
+                .first()
+                .map(|e| format!("{}, line {}: {}", e.file, e.line, e.message)),
+            id: folder.id.clone(),
+        });
+    }
+    all
+}
+
 pub fn all_types() -> Vec<TypeId> {
     let mut all = types();
     all.extend(others().known.iter().map(|k| k.type_id.clone()));

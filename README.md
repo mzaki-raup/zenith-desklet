@@ -14,7 +14,10 @@ packs and the dock — is under way** on the branch `feat/m3-skins-and-dock`.
 So far in M3: the built-in widgets are drawn from the skin's TOML files, and
 a skin folder you put under `ZenithDeskletData/skins/` is read at start
 ([the format](docs/specs/skin-format.md)), and an edit to a skin's file or
-to `config.toml` shows on the desktop within a second. Nothing is released yet.
+to `config.toml` shows on the desktop within a second. The colours, fonts,
+backdrop and layout are kept in a skin: Settings → Skins lists them, makes,
+duplicates, renames and deletes them, and switches between them. Nothing is
+released yet.
 
 | Milestone | What it brings | State |
 |---|---|---|

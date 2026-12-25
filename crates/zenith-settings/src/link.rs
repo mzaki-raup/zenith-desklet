@@ -229,7 +229,8 @@ fn read_until_gone(
             | Message::SetLogLevels { .. }
             | Message::Add { .. }
             | Message::Gallery
-            | Message::ImportBackdrop { .. } => {
+            | Message::ImportBackdrop { .. }
+            | Message::Skin(_) => {
                 tracing::warn!(target: "error", "settings: the host sent {message:?}; ignored");
             }
         }

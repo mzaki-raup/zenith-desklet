@@ -88,6 +88,8 @@ pub enum Message {
     /// dialog) into `wallpapers/` as the backdrop acrylic and Mica blur,
     /// replacing the one before, and use it.
     ImportBackdrop { path: String },
+    /// An action on the Skins page.
+    Skin(SkinAsk),
     /// The host's answer to `Hello`: its version. A different version from
     /// the window's means one side was updated.
     Welcome { version: String },
@@ -257,6 +259,45 @@ pub struct State {
     /// Every widget type that can be added, in the gallery's order.
     pub types: Vec<TypeInfo>,
     pub instances: Vec<InstanceInfo>,
+    /// The skins, the built-in one first
+    /// (docs/specs/skins-hold-the-look.md).
+    pub skins: Vec<SkinInfo>,
+}
+
+/// A skin as the Skins page lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SkinInfo {
+    pub id: String,
+    pub name: String,
+    /// Never written to: a change while it is current goes to a copy.
+    pub read_only: bool,
+    pub current: bool,
+    /// What is wrong with one of its files, if something is.
+    pub note: Option<String>,
+}
+
+/// What the Skins page asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SkinAsk {
+    /// With `keep_layout` the widgets stay as they are and take the
+    /// skin's look; without, the desktop becomes the skin's.
+    MakeCurrent {
+        id: String,
+        keep_layout: bool,
+    },
+    New {
+        name: String,
+    },
+    Duplicate {
+        id: String,
+    },
+    Rename {
+        id: String,
+        name: String,
+    },
+    Delete {
+        id: String,
+    },
 }
 
 /// A widget type as the Widgets page's gallery lists it.
@@ -718,6 +759,19 @@ fn encode(message: &Message) -> String {
                 types.push(table);
             }
             doc["type"] = Item::ArrayOfTables(types);
+            let mut skins = ArrayOfTables::new();
+            for skin in &state.skins {
+                let mut table = Table::new();
+                table["id"] = value(skin.id.as_str());
+                table["name"] = value(skin.name.as_str());
+                table["read_only"] = value(skin.read_only);
+                table["current"] = value(skin.current);
+                if let Some(note) = &skin.note {
+                    table["note"] = value(note.as_str());
+                }
+                skins.push(table);
+            }
+            doc["skin"] = Item::ArrayOfTables(skins);
             let mut list = ArrayOfTables::new();
             for instance in &state.instances {
                 let mut table = Table::new();
@@ -796,6 +850,28 @@ fn encode(message: &Message) -> String {
         Message::Edit { id } => {
             doc["id"] = value(id.as_str());
             "edit"
+        }
+        Message::Skin(ask) => {
+            let (what, id, name, keep) = match ask {
+                SkinAsk::MakeCurrent { id, keep_layout } => {
+                    ("make-current", Some(id), None, Some(*keep_layout))
+                }
+                SkinAsk::New { name } => ("new", None, Some(name), None),
+                SkinAsk::Duplicate { id } => ("duplicate", Some(id), None, None),
+                SkinAsk::Rename { id, name } => ("rename", Some(id), Some(name), None),
+                SkinAsk::Delete { id } => ("delete", Some(id), None, None),
+            };
+            doc["do"] = value(what);
+            if let Some(id) = id {
+                doc["id"] = value(id.as_str());
+            }
+            if let Some(name) = name {
+                doc["name"] = value(name.as_str());
+            }
+            if let Some(keep) = keep {
+                doc["keep_layout"] = value(keep);
+            }
+            "skin"
         }
         Message::Exit => "exit",
     };
@@ -1276,6 +1352,16 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     description: string(table, "description")?,
                 });
             }
+            let mut skins = Vec::new();
+            for table in tables(root, "skin")? {
+                skins.push(SkinInfo {
+                    id: string(table, "id")?,
+                    name: string(table, "name")?,
+                    read_only: boolean(table, "read_only")?,
+                    current: boolean(table, "current")?,
+                    note: table.get("note").and_then(Item::as_str).map(str::to_string),
+                });
+            }
             let mut instances = Vec::new();
             for table in tables(root, "instance")? {
                 let min = table
@@ -1455,6 +1541,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 monitors,
                 types,
                 instances,
+                skins,
             }))
         }
         "set-fonts" => {
@@ -1528,6 +1615,29 @@ fn decode(text: &str) -> Result<Message, IpcError> {
         "edit" => Message::Edit {
             id: string(root, "id")?,
         },
+        "skin" => {
+            let what = string(root, "do")?;
+            Message::Skin(match what.as_str() {
+                "make-current" => SkinAsk::MakeCurrent {
+                    id: string(root, "id")?,
+                    keep_layout: boolean(root, "keep_layout")?,
+                },
+                "new" => SkinAsk::New {
+                    name: string(root, "name")?,
+                },
+                "duplicate" => SkinAsk::Duplicate {
+                    id: string(root, "id")?,
+                },
+                "rename" => SkinAsk::Rename {
+                    id: string(root, "id")?,
+                    name: string(root, "name")?,
+                },
+                "delete" => SkinAsk::Delete {
+                    id: string(root, "id")?,
+                },
+                other => return Err(IpcError::Bad(format!("unknown skin action `{other}`"))),
+            })
+        }
         "exit" => Message::Exit,
         other => return Err(IpcError::Bad(format!("unknown message `{other}`"))),
     })
@@ -1793,6 +1903,22 @@ pub fn samples() -> Vec<Message> {
                 title: "Clock".into(),
                 description: "The time and date".into(),
             }],
+            skins: vec![
+                SkinInfo {
+                    id: "zenith-nova".into(),
+                    name: "Zenith Nova".into(),
+                    read_only: true,
+                    current: false,
+                    note: None,
+                },
+                SkinInfo {
+                    id: "night".into(),
+                    name: "Night".into(),
+                    read_only: false,
+                    current: true,
+                    note: Some("skins/night/look.toml, line 2: not a colour".into()),
+                },
+            ],
             instances: vec![
                 InstanceInfo {
                     id: "clock#1".into(),
@@ -1893,6 +2019,7 @@ pub fn samples() -> Vec<Message> {
             monitors: Vec::new(),
             types: Vec::new(),
             instances: Vec::new(),
+            skins: Vec::new(),
         })),
         Message::Refused {
             reason: "the Run value could not be written".into(),
@@ -1901,6 +2028,21 @@ pub fn samples() -> Vec<Message> {
         Message::Edit {
             id: "clock#2".into(),
         },
+        Message::Skin(SkinAsk::MakeCurrent {
+            id: "night".into(),
+            keep_layout: true,
+        }),
+        Message::Skin(SkinAsk::New {
+            name: "My \"Skin\"".into(),
+        }),
+        Message::Skin(SkinAsk::Duplicate {
+            id: "zenith-nova".into(),
+        }),
+        Message::Skin(SkinAsk::Rename {
+            id: "night".into(),
+            name: "Night".into(),
+        }),
+        Message::Skin(SkinAsk::Delete { id: "night".into() }),
         Message::Exit,
     ]
 }

@@ -92,9 +92,9 @@ Make Current asks one question with three answers: **Use Its Layout**,
   has them, its look.
 - **Keep My Layout:** the widgets stay as they are, with their own styles,
   and take the new skin's look. If the skin is the user's, its layout is
-  replaced by the present one. If it is read-only, its "(Custom)" copy is
-  made (or reused) with its look and the present layout, and that copy
-  becomes current.
+  replaced by the present one. If it is read-only, a "(Custom)" copy is
+  made with its look and the present layout (numbered when one is there
+  already, never written over), and that copy becomes current.
 
 The switch is saved (`[skin] current`) and survives a restart.
 
@@ -222,7 +222,16 @@ folder happen on that worker too. Nothing here runs while nothing changes.
   save thread writing them, making the "(Custom)" copy of Zenith Nova at
   the first change; a hand edit of `config.toml` no longer touching the
   look; the watcher ignoring the look and layout files Zenith writes.
-- **Not yet:** the Skins page and every action on it (§4.5, §4.6);
-  switching skins; the list of skins in the pipe's state; Appearance
-  naming the current skin; the copy of an imported skin and export (§4.9,
-  FEAT-0048); the self-test reading the current skin's files.
+- **Done, step 2 (the Skins page and switching):** the skins in the pipe's
+  state (`State.skins`) and `Message::Skin` with the five asks;
+  `zenith_skin::store` with `new_skin`, `duplicate`, `rename` and `delete`;
+  the host doing each ask on its save thread, after what is waiting to be
+  saved has gone to the old skin, and switching on the UI thread from what
+  that thread read (§4.5); a refusal shown on the page. The page is a table
+  — Name (the current skin's in bold), Kind (Built-In or Yours), the row's
+  actions in the order Duplicate, Rename, Delete, Make Current, and a
+  last column that says Current on the skin that is loaded (the order and
+  the last column are the owner's, 2026-12-25) — with New Skin under it.
+  Appearance names the skin its changes are saved to.
+- **Not yet:** the copy of an imported skin and export (§4.9, FEAT-0048);
+  the self-test reading the current skin's files.

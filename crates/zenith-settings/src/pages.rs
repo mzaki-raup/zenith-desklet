@@ -63,7 +63,7 @@ impl Page {
                 "Coming in this version: the live log, filters, log levels and Export Logs."
             }
             Self::Skins => {
-                "Coming later (milestone M3): installed skins, their permissions, enable, disable and uninstall."
+                "Your skins: make one current, and make, duplicate, rename and delete them."
             }
             Self::ImportExport => {
                 "Coming later (milestone M3): export a skin, a layout or all settings, and import them with a review of what they ask for."

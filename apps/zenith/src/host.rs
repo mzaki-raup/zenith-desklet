@@ -119,6 +119,38 @@ enum Save {
     Recovery(Recovery),
     /// `[logging.categories]`: one category's level.
     LogLevel(String, LogLevel),
+    /// An action on the Skins page, after whatever is still to be saved.
+    Skin(ipc::SkinAsk),
+}
+
+/// What the saver tells the UI thread about the skins.
+enum SkinNews {
+    /// The user's own copy of a read-only skin was made at the first
+    /// change, and is current.
+    Copied { id: String, name: String },
+    /// Another skin is current.
+    Switched(Box<Switched>),
+    /// What was asked could not be done, for the Skins page to say.
+    Refused(String),
+}
+
+/// A skin made current, read by the saver.
+struct Switched {
+    id: String,
+    /// Its look; the app's part of this is not used.
+    look: config::Loaded,
+    layout: NewLayout,
+}
+
+/// What the desktop holds after a switch.
+enum NewLayout {
+    /// The widgets as they are (Keep My Layout).
+    Keep,
+    /// The skin's own.
+    Saved(Vec<Placed>),
+    /// The starting widgets: a skin with no layout yet (`save` it once
+    /// made), or the built-in skin.
+    New { save: bool },
 }
 
 /// The layout on its way to `layout.toml`. Only the newest matters, so
@@ -135,9 +167,8 @@ struct LayoutSaver {
     appearance: Arc<Mutex<Option<Appearance>>>,
     /// A `Save::Appearance` is in the channel and not yet taken.
     appearance_queued: Arc<AtomicBool>,
-    /// The name of the user's own copy of a read-only skin, made by the
-    /// saver at the first change, until the UI thread says so.
-    copied: Arc<Mutex<Option<String>>>,
+    /// What the saver did with the skins, until the UI thread takes it.
+    news: Arc<Mutex<Vec<SkinNews>>>,
     send: SyncSender<Save>,
 }
 
@@ -356,8 +387,10 @@ struct HostApp {
     /// when this goes.
     reload: Option<crate::reload::Reload>,
     /// A change is being applied from `config.toml` as someone else
-    /// wrote it: it is not saved back.
+    /// wrote it, or from a skin made current: it is not saved back.
     from_file: bool,
+    /// The id of the current skin.
+    skin: String,
     /// `layout.toml` could not be read, so it is not written either: a
     /// hand edit gone wrong is the user's to mend, not ours to replace.
     frozen: bool,
@@ -575,7 +608,7 @@ impl App for HostApp {
             AppEvent::Settings => {
                 self.skins_reloaded();
                 self.config_reloaded();
-                self.skin_copied();
+                self.skin_news();
                 self.heard_from_settings();
                 if self.backdrops.notes_changed.swap(false, Ordering::AcqRel) {
                     self.send_settings_state();
@@ -779,6 +812,8 @@ impl HostApp {
         let Some(report) = skins::take_reread() else {
             return;
         };
+        // The Skins page lists what is there now.
+        self.send_settings_state();
         for why in &report.newly_broken {
             self.notify(why);
         }
@@ -837,20 +872,107 @@ impl HostApp {
         }
     }
 
-    /// The saver made the user's own copy of a read-only skin at the
-    /// first change: said once, where the user sees it.
-    fn skin_copied(&mut self) {
-        let name = self
-            .saver
-            .copied
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
-        if let Some(name) = name {
-            self.notify(&format!(
-                "{} stays as it came. Your changes are saved to a skin of your own: {name}.",
-                zenith_skin::store::BUILT_IN_NAME
-            ));
+    /// What the saver did with the skins since the last call: a copy
+    /// made at the first change is said once, where the user sees it; a
+    /// skin made current is shown; a refusal goes to the Skins page.
+    fn skin_news(&mut self) {
+        let news = std::mem::take(&mut *self.saver.news.lock().unwrap_or_else(|e| e.into_inner()));
+        if news.is_empty() {
+            return;
+        }
+        for one in news {
+            match one {
+                SkinNews::Copied { id, name } => {
+                    self.skin = id;
+                    self.notify(&format!(
+                        "{} stays as it came. Your changes are saved to a skin of your own: {name}.",
+                        zenith_skin::store::BUILT_IN_NAME
+                    ));
+                }
+                SkinNews::Refused(reason) => self.settings.send(Message::Refused { reason }),
+                SkinNews::Switched(to) => self.skin_switched(*to),
+            }
+        }
+        self.send_settings_state();
+    }
+
+    /// Another skin is current (docs/specs/skins-hold-the-look.md §4.5):
+    /// its look is applied as the same changes from Settings would be,
+    /// without saving them back, and its layout takes the desktop unless
+    /// the widgets are kept.
+    fn skin_switched(&mut self, to: Switched) {
+        tracing::info!(target: "activity", "the current skin is now {}", to.id);
+        for warning in &to.look.warnings {
+            tracing::warn!(target: "skin", "{}/{}/{warning}", skins::SKINS_FOLDER, to.id);
+        }
+        self.skin = to.id;
+        let new = self.as_loaded().with_look(
+            &to.look.appearance,
+            to.look.backdrop_picture.as_deref(),
+            &to.look.fonts,
+        );
+        self.apply_settings(new);
+        match to.layout {
+            // Into the skin that is current now.
+            NewLayout::Keep => self.save_layout(),
+            NewLayout::Saved(instances) => {
+                self.clear_desktop();
+                self.start = Start::Saved(instances);
+                self.started();
+            }
+            NewLayout::New { save } => {
+                self.clear_desktop();
+                self.start = Start::New { save };
+                self.started();
+            }
+        }
+    }
+
+    /// Takes every widget off the desktop, as Remove does one, without
+    /// saving: the layout they were in stays as it was written.
+    fn clear_desktop(&mut self) {
+        let keys: Vec<WidgetKey> = self.widgets.keys().copied().collect();
+        for key in keys {
+            if let Some(shown) = self.widgets.remove(&key) {
+                // Its picture is let go.
+                self.bus.publish(vec![(
+                    backdrop::key(&shown.placed.id.to_string()),
+                    Value::Unavailable("".into()),
+                )]);
+            }
+            self.scheduler.unsubscribe(WidgetId(key));
+            self.instances.remove(WidgetId(key));
+            widget::change(key, Change::Remove);
+        }
+        self.unshown.clear();
+    }
+
+    /// The settings as they are now, in the shape a file gives them.
+    fn as_loaded(&self) -> config::Loaded {
+        config::Loaded {
+            appearance: self.appearance,
+            backdrop_picture: self.backdrop_picture.clone(),
+            fonts: self.user_fonts.clone(),
+            snap: self.snap,
+            startup: Startup {
+                start_with_windows: self.start_with_windows.on,
+                ..self.startup
+            },
+            recovery: self.recovery,
+            logging: self.logging.clone(),
+            skin: None,
+            warnings: Vec::new(),
+        }
+    }
+
+    /// The Skins page asked for something: done by the saver, after
+    /// whatever it still has to write.
+    fn skin_ask(&mut self, ask: ipc::SkinAsk) {
+        tracing::info!(target: "activity", "settings: {ask:?}");
+        if self.saver.send.try_send(Save::Skin(ask)).is_err() {
+            self.settings.send(Message::Refused {
+                reason: "Zenith is still saving earlier changes. Try again in a moment.".into(),
+            });
         }
     }
 
@@ -879,6 +1001,20 @@ impl HostApp {
             self.backdrop_picture.as_deref(),
             &self.user_fonts,
         );
+        let applied = self.apply_settings(new);
+        if applied > 0 {
+            tracing::info!(
+                target: "config",
+                "config.toml was changed outside Zenith: {applied} setting(s) taken from it"
+            );
+            self.send_settings_state();
+        }
+    }
+
+    /// Applies each setting of `new` that is another than the one in use,
+    /// the way the same change from Settings is applied, and saves none
+    /// of them. Gives how many there were.
+    fn apply_settings(&mut self, new: config::Loaded) -> usize {
         self.from_file = true;
         let mut applied = 0_usize;
 
@@ -993,13 +1129,7 @@ impl HostApp {
             applied += 1;
         }
         self.from_file = false;
-        if applied > 0 {
-            tracing::info!(
-                target: "config",
-                "config.toml was changed outside Zenith: {applied} setting(s) taken from it"
-            );
-            self.send_settings_state();
-        }
+        applied
     }
 
     fn backdrop_source(&self) -> Option<(PathBuf, BackdropArea)> {
@@ -1365,6 +1495,7 @@ impl HostApp {
                     self.set_log_level(category, level);
                 }
                 Inbound::Message(Message::ImportBackdrop { path }) => self.import_backdrop(path),
+                Inbound::Message(Message::Skin(ask)) => self.skin_ask(ask),
                 Inbound::Message(other) => tracing::warn!(
                     target: "error",
                     "settings: {other:?} is not a message for Zenith; ignored"
@@ -1911,6 +2042,7 @@ impl HostApp {
             monitors,
             types,
             instances,
+            skins: skins::list(&self.skin),
         })));
     }
 
@@ -2300,11 +2432,18 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         );
     }
     let own_saves = crate::reload::OwnSaves::default();
+    let current_skin = skin_folder
+        .as_ref()
+        .and_then(|folder| folder.file_name())
+        .map_or_else(
+            || zenith_skin::BUILT_IN_ID.to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        );
     let (saver, saver_thread) = start_saver(SaverFiles {
         config: config_file,
         skins: data.join(skins::SKINS_FOLDER),
         skin: skin_folder,
-        copied: Arc::default(),
+        news: Arc::default(),
         values: values_file,
         last_good,
         own: own_saves.clone(),
@@ -2376,6 +2515,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         unshown: Vec::new(),
         reload: crate::reload::start(data, own_saves),
         from_file: false,
+        skin: current_skin,
         frozen,
         #[cfg(debug_assertions)]
         debug_first,
@@ -2632,8 +2772,8 @@ struct SaverFiles {
     /// The current skin's folder, where the look and the layout are
     /// written; `None` while a read-only skin is current.
     skin: Option<PathBuf>,
-    /// See [`LayoutSaver::copied`].
-    copied: Arc<Mutex<Option<String>>>,
+    /// See [`LayoutSaver::news`].
+    news: Arc<Mutex<Vec<SkinNews>>>,
     /// `session/values.bin`; `None` when the session is not restored.
     values: Option<PathBuf>,
     /// `session/last-good/`.
@@ -2657,7 +2797,7 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
         queued: Arc::default(),
         appearance: Arc::default(),
         appearance_queued: Arc::default(),
-        copied: Arc::clone(&files.copied),
+        news: Arc::clone(&files.news),
         send,
     };
     let (latest, queued) = (Arc::clone(&saver.latest), Arc::clone(&saver.queued));
@@ -2708,16 +2848,14 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                     }
                     Ok(Save::Appearance) => {
                         appearance_queued.store(false, Ordering::Release);
-                        let wanted = appearance.lock().unwrap_or_else(|e| e.into_inner()).take();
-                        if let Some(wanted) = wanted {
-                            match in_look(&mut files, |look| config::save_look_appearance(look, &wanted)) {
-                                Ok(()) => tracing::info!(target: "config", "saved [appearance]"),
-                                Err(e) => tracing::error!(
-                                    target: "error",
-                                    "the appearance was not saved: {e}"
-                                ),
-                            }
-                        }
+                        write_appearance(&mut files, &appearance);
+                    }
+                    Ok(Save::Skin(ask)) => {
+                        // What was changed until now belongs to the skin
+                        // that is current now.
+                        write_appearance(&mut files, &appearance);
+                        write_layout(&mut files, &latest);
+                        skin_ask(&mut files, ask);
                     }
                     Ok(Save::Startup(startup)) => {
                         match config::save_startup(&files.config, &startup) {
@@ -2831,7 +2969,14 @@ fn own_skin(files: &mut SaverFiles) -> Option<PathBuf> {
                     store::BUILT_IN_NAME,
                     store::SKINS_FOLDER
                 );
-                *files.copied.lock().unwrap_or_else(|e| e.into_inner()) = Some(name);
+                files
+                    .news
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(SkinNews::Copied {
+                        id: id.clone(),
+                        name,
+                    });
                 widget::notify_settings();
                 files.skin = Some(files.skins.join(id));
             }
@@ -2841,6 +2986,117 @@ fn own_skin(files: &mut SaverFiles) -> Option<PathBuf> {
         }
     }
     files.skin.clone()
+}
+
+/// Writes the newest appearance, if one is waiting.
+fn write_appearance(files: &mut SaverFiles, appearance: &Mutex<Option<Appearance>>) {
+    let wanted = appearance.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let Some(wanted) = wanted else { return };
+    match in_look(files, |look| config::save_look_appearance(look, &wanted)) {
+        Ok(()) => tracing::info!(target: "config", "saved [appearance]"),
+        Err(e) => tracing::error!(target: "error", "the appearance was not saved: {e}"),
+    }
+}
+
+/// The name of the skin `id`, as its `skin.toml` gives it.
+fn skin_name(skins: &Path, id: &str) -> String {
+    use zenith_skin::store;
+    if id == zenith_skin::BUILT_IN_ID {
+        return store::BUILT_IN_NAME.to_owned();
+    }
+    store::folder(skins, id)
+        .and_then(|folder| zenith_skin::load_folder(&folder).manifest)
+        .map_or_else(|| id.to_owned(), |manifest| manifest.name)
+}
+
+/// Makes the skin `id` current: reads its look and, unless the layout is
+/// kept, its layout, and names it in `config.toml`. Nothing changes if it
+/// does not read.
+fn switch(files: &mut SaverFiles, id: &str, keep_layout: bool) -> SkinNews {
+    use zenith_skin::store;
+    let folder = if store::is_read_only(id) {
+        None
+    } else {
+        match store::folder(&files.skins, id).filter(|folder| folder.is_dir()) {
+            Some(folder) => Some(folder),
+            None => return SkinNews::Refused(format!("The skin {id} is not in the skins folder.")),
+        }
+    };
+    let shown = |e: config::ConfigError| {
+        SkinNews::Refused(format!(
+            "{}/{id}/{e}. Nothing was changed.",
+            store::SKINS_FOLDER
+        ))
+    };
+    let look = match &folder {
+        Some(folder) => match config::load(&folder.join(config::LOOK_FILE)) {
+            Ok(look) => look,
+            Err(e) => return shown(e),
+        },
+        None => config::Loaded::default(),
+    };
+    let layout = match &folder {
+        _ if keep_layout => NewLayout::Keep,
+        Some(folder) => match layout::load(&folder.join(layout::LAYOUT_FILE)) {
+            Ok(Some(loaded)) => {
+                for warning in &loaded.warnings {
+                    tracing::warn!(target: "skin", "{}/{id}/{warning}", store::SKINS_FOLDER);
+                }
+                NewLayout::Saved(loaded.instances)
+            }
+            Ok(None) => NewLayout::New { save: true },
+            Err(e) => return shown(e),
+        },
+        None => NewLayout::New { save: false },
+    };
+    if let Err(e) = config::save_current_skin(&files.config, id) {
+        tracing::error!(target: "error", "the current skin was not saved: {e}");
+    }
+    files.own.wrote(&files.config);
+    files.skin = folder;
+    tracing::info!(target: "skin", "the current skin is now {id}");
+    SkinNews::Switched(Box::new(Switched {
+        id: id.to_owned(),
+        look,
+        layout,
+    }))
+}
+
+/// Does what the Skins page asked, on this thread so the UI thread never
+/// waits for the disk, and leaves what came of it for the UI thread.
+fn skin_ask(files: &mut SaverFiles, ask: ipc::SkinAsk) {
+    use zenith_skin::store;
+    let mut news = Vec::new();
+    let done = match ask {
+        ipc::SkinAsk::MakeCurrent { id, keep_layout } => {
+            news.push(switch(files, &id, keep_layout));
+            Ok(())
+        }
+        ipc::SkinAsk::New { name } => store::new_skin(&files.skins, &name).map(drop),
+        ipc::SkinAsk::Duplicate { id } => {
+            let name = skin_name(&files.skins, &id);
+            store::duplicate(&files.skins, &id, &name).map(drop)
+        }
+        ipc::SkinAsk::Rename { id, name } => store::rename(&files.skins, &id, &name),
+        ipc::SkinAsk::Delete { id } => {
+            let is_current =
+                store::folder(&files.skins, &id).is_some_and(|f| files.skin.as_ref() == Some(&f));
+            if is_current {
+                news.push(switch(files, zenith_skin::BUILT_IN_ID, false));
+            }
+            store::delete(&files.skins, &id)
+        }
+    };
+    if let Err(e) = done {
+        tracing::error!(target: "skin", "{e}");
+        news.push(SkinNews::Refused(e.to_string()));
+    }
+    files
+        .news
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .extend(news);
+    widget::notify_settings();
 }
 
 /// Runs `write` on the current skin's `look.toml`.
@@ -2929,6 +3185,56 @@ fn start_position() -> (i32, i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_current_skin_gives_its_look_and_one_that_does_not_read_falls_back_and_says_so() {
+        let data = std::env::temp_dir().join(format!("zenith-current-skin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let skins_folder = data.join(skins::SKINS_FOLDER);
+        zenith_skin::store::make(&skins_folder, "night", "Night").expect("made");
+        let look = skins_folder.join("night").join(config::LOOK_FILE);
+        std::fs::write(&look, "[appearance]\nopacity = 40\n").expect("written");
+        let named = |id: &str| config::Loaded {
+            skin: Some(id.to_owned()),
+            ..config::Loaded::default()
+        };
+
+        // A skin that reads: its look, and its folder to save into.
+        let mut notices = Vec::new();
+        let (loaded, folder) = with_current_skin(named("night"), &data, &mut notices);
+        assert_eq!(loaded.appearance.opacity, 40);
+        assert_eq!(folder, Some(skins_folder.join("night")));
+        assert!(notices.is_empty(), "{notices:?}");
+
+        // Its look is broken: the built-in skin, said with the file and
+        // the line, and nowhere to save, so the file is not written over.
+        std::fs::write(&look, "[appearance\n").expect("written");
+        let (loaded, folder) = with_current_skin(named("night"), &data, &mut notices);
+        assert_eq!(loaded.appearance, Appearance::default());
+        assert_eq!(folder, None);
+        assert_eq!(notices.len(), 1);
+        assert!(
+            notices[0].contains("skins/night/look.toml, line 1"),
+            "{notices:?}"
+        );
+        assert!(notices[0].contains("Zenith Nova"), "{notices:?}");
+
+        // Gone, or not a skin's id at all: the same, and never a path
+        // out of the skins folder.
+        for id in ["gone", "../night"] {
+            notices.clear();
+            let (_, folder) = with_current_skin(named(id), &data, &mut notices);
+            assert_eq!(folder, None);
+            assert_eq!(notices.len(), 1, "{id}");
+        }
+
+        // The built-in skin is no folder and says nothing.
+        notices.clear();
+        let (_, folder) = with_current_skin(named(zenith_skin::BUILT_IN_ID), &data, &mut notices);
+        assert_eq!(folder, None);
+        assert!(notices.is_empty());
+        let _ = std::fs::remove_dir_all(data);
+    }
 
     #[test]
     fn a_refused_run_write_saves_nothing_and_says_why() {

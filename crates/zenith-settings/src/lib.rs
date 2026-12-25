@@ -14,6 +14,7 @@ mod logs;
 mod look;
 mod pages;
 mod place;
+mod skins;
 mod startup;
 mod widgets;
 
@@ -193,6 +194,7 @@ pub fn run(options: Options) -> Result<(), String> {
                 start_theme: theme,
                 desktop: DesktopPage::new(),
                 startup: StartupPage::new(list_crashes, open_crash),
+                skins: skins::SkinsPage::default(),
                 logs: LogsPage::new(logs_dir, export_logs, open_folder),
                 subscribed: None,
                 gallery_for: None,
@@ -214,6 +216,7 @@ struct SettingsApp {
     start_theme: AppTheme,
     desktop: DesktopPage,
     startup: StartupPage,
+    skins: skins::SkinsPage,
     logs: LogsPage,
     /// The connection the Desktop page subscribed on, while it is.
     subscribed: Option<u64>,
@@ -419,6 +422,18 @@ impl eframe::App for SettingsApp {
             } else if self.page == Page::Appearance {
                 match state.as_ref().filter(|_| connected) {
                     Some(state) => {
+                        if let Some(skin) = state.skins.iter().find(|skin| skin.current) {
+                            let says = if skin.read_only {
+                                format!(
+                                    "{} is current and stays as it came: your first change is saved to a skin of your own.",
+                                    skin.name
+                                )
+                            } else {
+                                format!("Changes are saved to the current skin, {}.", skin.name)
+                            };
+                            form::hint(ui, &says);
+                            ui.add_space(form::ROW_GAP);
+                        }
                         pick_backdrop = appearance::ui(
                             ui,
                             state,
@@ -434,6 +449,13 @@ impl eframe::App for SettingsApp {
                         );
                     }
                 }
+            } else if self.page == Page::Skins {
+                self.skins.ui(
+                    ui,
+                    state.as_ref().filter(|_| connected),
+                    refused.as_deref(),
+                    &mut startup,
+                );
             } else if self.page == Page::StartupRecovery {
                 self.startup.ui(
                     ui,
@@ -455,7 +477,7 @@ impl eframe::App for SettingsApp {
             // A new try at Start with Windows: the last refusal is stale.
             if matches!(
                 message,
-                Message::SetStartup(StartupChange::StartWithWindows(_))
+                Message::SetStartup(StartupChange::StartWithWindows(_)) | Message::Skin(_)
             ) {
                 self.shared
                     .lock()
