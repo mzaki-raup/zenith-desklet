@@ -1316,3 +1316,54 @@ change of storage format, and files written by M2 exist.
   is personal in it (spec §4.9).
 - The watcher (ADR-034) ignores `look.toml` and `layout.toml`, which
   Zenith writes itself.
+
+## ADR-036 · Rhai for skin scripts, and approvals kept in a file of the app's
+
+**Status:** Accepted 2026-12-26 (built in FEAT-0047; each limit has a test) · **Milestone:** M3 · **Date:** 2026-12-25
+
+**Context.** DESIGN §6.5 gives a skin an optional script for a data source
+of its own, sandboxed, and asks that sensitive providers and network hosts
+be declared and approved. FEAT-0047 builds it
+([specs/scripts-and-permissions.md](specs/scripts-and-permissions.md)).
+That is a new dependency and a new file in the data folder. A skin is
+untrusted, the user's own included (owner, 2026-12-25).
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **`rhai` (1.27, MIT OR Apache-2.0)** | Pure Rust, no native code and no build script that fetches anything; an interpreter with limits on operations, call depth and the size of strings, arrays and maps built in; nothing reaches the machine unless the host registers a function for it | An interpreter's speed, which a sample every few seconds does not feel; no single memory cap; adds its dependencies to the exe |
+| A WASM runtime | Stronger isolation, any source language | A far larger dependency; authors need a compiler; DESIGN already names it as a later possibility |
+| Lua through `mlua` | A known language | C code in the build, against the portable static exe; the sandbox is ours to assemble |
+| No scripts, only declared formulas | Nothing to sandbox | An author cannot add a data source, which G4 promises |
+
+**Decision.**
+
+- `rhai` in `zenith-skin` only, with `sync` (the engine goes to a worker
+  thread), `no_module` (no `import`) and `no_time` (the clock comes from a
+  host function); `eval` disabled as a symbol; the `unchecked` feature
+  never enabled, since it removes the limits.
+- A script gets only the functions the spec's §4.2 lists. The limits are
+  the numbers of its §4.3, and each has a test that hits it.
+- Memory is bounded, not capped (owner, 2026-12-25): Rhai does not check
+  a map as it gains a key, so one sample is bounded by its operations and
+  the string limit, and what is kept between samples by a 256 KiB limit
+  on `state` that Zenith counts itself. A counting allocator for the whole
+  exe, the only true cap, was offered and not chosen.
+- `http_get`'s rules are built now and its fetch in M4 with ADR-006's
+  client (owner, 2026-12-25).
+- What the user allowed is kept in `ZenithDeskletData/approvals.toml`, by
+  skin id, written by the save thread; a skin has what is both asked now
+  and approved, so a new ask starts unapproved. It is
+  the app's file: a skin cannot bring approvals and a pack never carries
+  them.
+- Approval is given on Settings → Skins (owner, 2026-12-25).
+
+**Consequences.**
+
+- `cargo deny` must pass with the new crates; the exe grows, and the
+  perf-smoke numbers are read again once a script runs.
+- A changed script file keeps its skin's approval; a new ask does not
+  have one.
+- Moved to Accepted when the limits' tests pass and the feature list above
+  is confirmed against the crate as built.

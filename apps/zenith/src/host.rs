@@ -21,10 +21,11 @@ use zenith_core::config::{
 use zenith_core::fonts::{FontId, InstanceFonts, Role, UserFonts};
 use zenith_core::ipc::{self, AppearanceChange, InstanceInfo, Message, Snapshot, State};
 use zenith_core::layout::{self, Placed};
+use zenith_core::provider::{Provider, ProviderKey};
 use zenith_core::scheduler::Scheduler;
 use zenith_core::session::{self, Debounce};
 use zenith_core::snap::{Rect, SnapSettings};
-use zenith_core::value::Value;
+use zenith_core::value::{Key, Value};
 use zenith_core::widget::{Instances, Setting, Settings, TypeId, resolve};
 use zenith_providers::audio;
 use zenith_render::{Action, Definition, Fonts, Switch, Theme, Token};
@@ -121,6 +122,8 @@ enum Save {
     LogLevel(String, LogLevel),
     /// An action on the Skins page, after whatever is still to be saved.
     Skin(ipc::SkinAsk),
+    /// `approvals.toml`, as it is now.
+    Approvals(zenith_skin::approvals::Approvals),
 }
 
 /// What the saver tells the UI thread about the skins.
@@ -391,6 +394,10 @@ struct HostApp {
     from_file: bool,
     /// The id of the current skin.
     skin: String,
+    /// What the user allowed each skin (`approvals.toml`).
+    approvals: zenith_skin::approvals::Approvals,
+    /// The skins the user was told are waiting for an approval, this run.
+    waiting: std::collections::BTreeSet<String>,
     /// `layout.toml` could not be read, so it is not written either: a
     /// hand edit gone wrong is the user's to mend, not ours to replace.
     frozen: bool,
@@ -769,6 +776,35 @@ impl HostApp {
         let mut sources = crate::providers::system(&self.volume);
         let keys = definition.keys();
         for wanted in &definition.sources {
+            if wanted.kind.contains('/') {
+                // A skin's script (docs/specs/scripts-and-permissions.md).
+                let prefix = format!("{}.", wanted.kind.replace('/', "."));
+                let own: Vec<Key> = keys
+                    .iter()
+                    .filter(|k| k.starts_with(&prefix))
+                    .cloned()
+                    .collect();
+                match self.script_provider(&wanted.kind) {
+                    Ok(provider) => self.scheduler.subscribe(
+                        widget,
+                        ProviderKey::plain(&wanted.kind),
+                        provider,
+                        wanted.interval,
+                        own.into_iter().map(|k| (k, EPSILON)).collect(),
+                    ),
+                    Err(why) => {
+                        for key in &own {
+                            self.bus.subscribe(widget, key.clone(), EPSILON);
+                        }
+                        self.bus.publish(
+                            own.into_iter()
+                                .map(|k| (k, Value::Unavailable(Arc::from(why.as_str()))))
+                                .collect(),
+                        );
+                    }
+                }
+                continue;
+            }
             let Some(at) = sources.iter().position(|s| *s.key.kind == wanted.kind) else {
                 tracing::error!(target: "error", "there is no {} provider", wanted.kind);
                 continue;
@@ -801,6 +837,104 @@ impl HostApp {
                     source.keys.into_iter().map(|k| (k, 0.0)).collect(),
                 );
             }
+        }
+    }
+
+    /// The provider for the script `kind` (`<skin id>/<id>`), or why its
+    /// values are unavailable: nothing of a skin is compiled or run until
+    /// the user has approved its scripts.
+    fn script_provider(&mut self, kind: &str) -> Result<Box<dyn Provider>, String> {
+        use zenith_skin::approvals;
+        let Some((file, manifest)) = skins::script(kind) else {
+            return Err("its script did not load".into());
+        };
+        let asks = approvals::asks(&manifest);
+        let granted = self.approvals.granted(&manifest.id, &asks);
+        if !granted.scripts {
+            if self.waiting.insert(manifest.id.clone()) {
+                self.notify(&format!(
+                    "{} is waiting for your approval to run its scripts. Open Settings, Skins, then its Permissions.",
+                    manifest.name
+                ));
+            }
+            return Err("needs your approval".into());
+        }
+        let readable =
+            crate::scripts::readable(&manifest.permissions.providers, &granted.providers);
+        let fns = crate::scripts::Fns {
+            name: kind.to_owned(),
+            bus: Arc::clone(&self.bus),
+            assets: self
+                .data
+                .join(skins::SKINS_FOLDER)
+                .join(&manifest.id)
+                .join("assets"),
+            hosts: granted.network,
+            readable,
+        };
+        Ok(Box::new(crate::scripts::ScriptProvider::new(file, fns)))
+    }
+
+    /// Starts again every scripted provider of the skin `skin`: all its
+    /// widgets let go of them first, so none keeps the old one alive.
+    fn restart_scripts(&mut self, skin: &str) {
+        let prefix = format!("{skin}/");
+        let using: Vec<WidgetKey> = self
+            .widgets
+            .iter()
+            .filter(|(_, shown)| {
+                shown
+                    .definition
+                    .sources
+                    .iter()
+                    .any(|source| source.kind.starts_with(&prefix))
+            })
+            .map(|(key, _)| *key)
+            .collect();
+        for key in &using {
+            self.scheduler.unsubscribe(WidgetId(*key));
+        }
+        for key in using {
+            let Some(shown) = self.widgets.get(&key) else {
+                continue;
+            };
+            let (definition, visible) = (shown.definition.clone(), shown.placed.visible);
+            self.subscribe(WidgetId(key), &definition, false);
+            if !visible {
+                self.scheduler.set_active(WidgetId(key), false);
+            }
+            widget::change(key, Change::Remake);
+        }
+    }
+
+    /// What the user allows the skin `id`, from its Permissions dialog.
+    fn approve(&mut self, id: &str, grants: ipc::SkinGrants) {
+        self.approvals.set(
+            id,
+            zenith_skin::approvals::Grants {
+                scripts: grants.scripts,
+                network: grants.network,
+                providers: grants.providers,
+            },
+        );
+        self.save_approvals();
+        // Asked again if it is taken back and wanted later.
+        self.waiting.remove(id);
+        self.restart_scripts(id);
+        self.send_settings_state();
+    }
+
+    fn save_approvals(&mut self) {
+        if self
+            .saver
+            .send
+            .try_send(Save::Approvals(self.approvals.clone()))
+            .is_err()
+        {
+            tracing::error!(
+                target: "error",
+                "what you allowed was not saved: earlier changes are still being written"
+            );
         }
     }
 
@@ -862,6 +996,9 @@ impl HostApp {
             }
             widget::change(key, Change::Remake);
             changed = true;
+        }
+        for skin in &report.scripts_changed {
+            self.restart_scripts(skin);
         }
         if resized {
             self.save_layout();
@@ -969,6 +1106,18 @@ impl HostApp {
     /// whatever it still has to write.
     fn skin_ask(&mut self, ask: ipc::SkinAsk) {
         tracing::info!(target: "activity", "settings: {ask:?}");
+        match &ask {
+            ipc::SkinAsk::Approve { id, grants } => {
+                self.approve(&id.clone(), grants.clone());
+                return;
+            }
+            // What a deleted skin was allowed goes with it.
+            ipc::SkinAsk::Delete { id } => {
+                self.approvals.remove(id);
+                self.save_approvals();
+            }
+            _ => {}
+        }
         if self.saver.send.try_send(Save::Skin(ask)).is_err() {
             self.settings.send(Message::Refused {
                 reason: "Zenith is still saving earlier changes. Try again in a moment.".into(),
@@ -2042,7 +2191,7 @@ impl HostApp {
             monitors,
             types,
             instances,
-            skins: skins::list(&self.skin),
+            skins: skins::list(&self.skin, &self.approvals),
         })));
     }
 
@@ -2432,6 +2581,17 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         );
     }
     let own_saves = crate::reload::OwnSaves::default();
+    let approvals =
+        match zenith_skin::approvals::Approvals::load(&data.join(zenith_skin::approvals::FILE)) {
+            Ok(approvals) => approvals,
+            Err(e) => {
+                tracing::error!(target: "error", "{e}; no skin has its approvals");
+                notices.push(format!(
+                    "{e}. No skin has what you allowed it until you allow it again in Settings."
+                ));
+                zenith_skin::approvals::Approvals::default()
+            }
+        };
     let current_skin = skin_folder
         .as_ref()
         .and_then(|folder| folder.file_name())
@@ -2516,6 +2676,8 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         reload: crate::reload::start(data, own_saves),
         from_file: false,
         skin: current_skin,
+        approvals,
+        waiting: std::collections::BTreeSet::new(),
         frozen,
         #[cfg(debug_assertions)]
         debug_first,
@@ -2850,6 +3012,20 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                         appearance_queued.store(false, Ordering::Release);
                         write_appearance(&mut files, &appearance);
                     }
+                    Ok(Save::Approvals(approvals)) => {
+                        let file = files.config.with_file_name(zenith_skin::approvals::FILE);
+                        match approvals.save(&file) {
+                            Ok(()) => tracing::info!(
+                                target: "config",
+                                "saved {}",
+                                zenith_skin::approvals::FILE
+                            ),
+                            Err(e) => tracing::error!(
+                                target: "error",
+                                "what you allowed was not saved: {e}"
+                            ),
+                        }
+                    }
                     Ok(Save::Skin(ask)) => {
                         // What was changed until now belongs to the skin
                         // that is current now.
@@ -3078,6 +3254,8 @@ fn skin_ask(files: &mut SaverFiles, ask: ipc::SkinAsk) {
             store::duplicate(&files.skins, &id, &name).map(drop)
         }
         ipc::SkinAsk::Rename { id, name } => store::rename(&files.skins, &id, &name),
+        // Done on the UI thread, which has the approvals.
+        ipc::SkinAsk::Approve { .. } => Ok(()),
         ipc::SkinAsk::Delete { id } => {
             let is_current =
                 store::folder(&files.skins, &id).is_some_and(|f| files.skin.as_ref() == Some(&f));

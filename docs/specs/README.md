@@ -13,6 +13,7 @@ enough to work from. For every area without one, DESIGN.md is the spec.
 | [settings-app.md](settings-app.md) | The settings process and its pipe, the M2 pages, widget background modes, font pickers, the Logs page and Export logs |
 | [skin-format.md](skin-format.md) | A skin's files: `skin.toml`, a widget file, elements written flat, settings, `when`, `repeat`, sizes, limits, errors and warnings; the `zenith-skin` crate |
 | [skins-hold-the-look.md](skins-hold-the-look.md) | Skins hold the look (CR-0003): what is the skin's and what is the app's, the current skin, the copy made on the first change, switching with Keep My Layout, New, Duplicate, Rename and Delete, the first-run move |
+| [scripts-and-permissions.md](scripts-and-permissions.md) | Scripts and permissions (FEAT-0047): a skin's scripted providers, what a script may call, the limits, what a skin must declare, and how the user approves it |
 | [hot-reload.md](hot-reload.md) | Hot reload of skins and `config.toml`: what is watched, from a save to the desktop, a broken edit, Zenith's own saves |
 | [widgets.md](widgets.md) | The seven built-in widgets as definitions: what each shows and asks for, click and wheel, the start layout, their golden images |
 

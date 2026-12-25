@@ -59,6 +59,7 @@ OmniToaster file or id, that is where it was learned.
 - **`pwsh -File script.ps1 -At a,b` passes one string, not an array.** Use `-Command` for array parameters.
 
 ## Build and Dependency Gotchas (Rust)
+- **A new dependency can break code that never names it.** Adding `rhai` made `String + &String` in an older test ambiguous ("type annotations needed"), because the crate adds `Add` impls the compiler now has to choose between. Write `+ other.as_str()`.
 - **CI runs `cargo deny check`, and its result does not depend on the branch.** A new RustSec advisory can turn yesterday's green branch red. Run it in the gate; the fix is usually `cargo update -p <crate>`, and say whether the code reaches the vulnerable path.
 - **A dependency's default features can fail `cargo deny` on a licence.** `egui`'s default `default_fonts` brought the Ubuntu font under a licence not on the allow list. Use `default-features = false` rather than an allow-list entry (ADR-009).
 - **Edition 2024 reserved keyword.** `gen` fails to parse; name it `generate`.
@@ -139,6 +140,8 @@ OmniToaster file or id, that is where it was learned.
 - **`panic = "abort"` in a profile would silently end fault isolation**: `catch_unwind` catches nothing then. The release profile must not set it.
 
 ## Skins, Scripts and Packs
+- **Rhai's `set_max_map_size` does not stop a map that grows by index.** `m[key] = value` in a loop passes the limit; only a map literal and some built-ins are checked. Don't count on it as a memory cap: the operation limit bounds one sample, and what a script keeps between samples is measured by the host (`script.rs`, `MAX_STATE`).
+- **A Rhai function cannot see the script's variables.** A `fn sample()` cannot reach a `let` outside it, so state kept "at the top of the file" is not there. The script is the body of one sample, and what lasts lives in the `state` map the host keeps.
 - **serde reads a struct from a JSON array as well as from an object**, and `deny_unknown_fields` doesn't stop it. Where a field must be a table or object, check the shape first.
 - **A file written in a watched folder also reports the folder itself.** `ReadDirectoryChangesW` on `skins/` names `mine\layout.toml` and, separately, `mine`, because the folder's own last-write time moved. Skipping the file by name was not enough: the folder's notice still re-read every skin at each drag. A one-part name that is still a folder is now skipped (`reload.rs`, `Touched::mark`); what changed inside it is named anyway. Found by the test that writes a skin's `layout.toml` and expects no reload (CR-0003).
 

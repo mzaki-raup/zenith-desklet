@@ -65,6 +65,7 @@ pub(crate) mod icon {
     pub const REMOVE: &str = "\u{f1f8}";
     pub const ADD: &str = "\u{f067}";
     pub const SHOW: &str = "\u{f06e}";
+    pub const PERMISSIONS: &str = "\u{f132}";
     pub const YES: &str = "\u{f00c}";
     pub const NO: &str = "\u{f00d}";
 }

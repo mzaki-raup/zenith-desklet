@@ -9,15 +9,17 @@ news ticker, log scrollers, a world map with your location, your IP addresses,
 and a macOS-style app dock — and keeps all of its data in a
 `ZenithDeskletData/` folder next to the executable.
 
-**Status (2026-12-25): M0, M1 and M2 are done, and M3 — skins, scripting,
+**Status (2026-12-26): M0, M1 and M2 are done, and M3 — skins, scripting,
 packs and the dock — is under way** on the branch `feat/m3-skins-and-dock`.
 So far in M3: the built-in widgets are drawn from the skin's TOML files, and
 a skin folder you put under `ZenithDeskletData/skins/` is read at start
 ([the format](docs/specs/skin-format.md)), and an edit to a skin's file or
 to `config.toml` shows on the desktop within a second. The colours, fonts,
 backdrop and layout are kept in a skin: Settings → Skins lists them, makes,
-duplicates, renames and deletes them, and switches between them. Nothing is
-released yet.
+duplicates, renames and deletes them, and switches between them. A skin can
+carry sandboxed Rhai scripts as data sources of its own
+([how](docs/specs/scripts-and-permissions.md)); none runs until you allow it
+under Settings → Skins → Permissions. Nothing is released yet.
 
 | Milestone | What it brings | State |
 |---|---|---|

@@ -31,14 +31,31 @@ pub struct Manifest {
     pub version: Option<String>,
     pub author: Option<String>,
     pub permissions: Permissions,
+    /// The scripted providers it brings (`[[provider]]`).
+    pub providers: Vec<ProviderSpec>,
 }
 
-/// What a skin asks to be allowed. Read and kept; enforced from FEAT-0047.
+/// What a skin asks to be allowed (docs/specs/scripts-and-permissions.md
+/// §4.4). Asking is not having: the user approves each.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Permissions {
+    /// The hosts `http_get` may reach.
     pub network: Vec<String>,
-    pub location: bool,
-    pub eventlog: bool,
+    /// The sensitive providers set `true`, such as `location`.
+    pub sensitive: Vec<String>,
+    /// The built-in providers whose values a script may read.
+    pub providers: Vec<String>,
+}
+
+/// A scripted provider a skin brings, as `skin.toml` names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderSpec {
+    /// Widgets ask for it as `<skin id>/<id>`.
+    pub id: String,
+    /// The script's file, inside the skin: `scripts/<name>.rhai`.
+    pub script: String,
+    /// The shortest interval it may be sampled at.
+    pub interval: Duration,
 }
 
 /// A provider a widget wants, and how often.

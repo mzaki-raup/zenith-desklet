@@ -274,6 +274,65 @@ pub struct SkinInfo {
     pub current: bool,
     /// What is wrong with one of its files, if something is.
     pub note: Option<String>,
+    /// What it asks the user for
+    /// (docs/specs/scripts-and-permissions.md §4.4).
+    pub asks: SkinGrants,
+    /// What of that the user approved.
+    pub granted: SkinGrants,
+}
+
+/// What a skin asks for, or has been given.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SkinGrants {
+    /// Its scripts may run.
+    pub scripts: bool,
+    /// The hosts its scripts may reach.
+    pub network: Vec<String>,
+    /// The sensitive providers it may use.
+    pub providers: Vec<String>,
+}
+
+impl SkinGrants {
+    pub fn is_empty(&self) -> bool {
+        !self.scripts && self.network.is_empty() && self.providers.is_empty()
+    }
+
+    fn write(&self, table: &mut dyn toml_edit::TableLike, prefix: &str) {
+        table.insert(&format!("{prefix}scripts"), value(self.scripts));
+        table.insert(
+            &format!("{prefix}network"),
+            value(Array::from_iter(self.network.iter().map(String::as_str))),
+        );
+        table.insert(
+            &format!("{prefix}providers"),
+            value(Array::from_iter(self.providers.iter().map(String::as_str))),
+        );
+    }
+
+    /// Lenient: a part that is not there is nothing asked or given.
+    fn read(table: &dyn toml_edit::TableLike, prefix: &str) -> Self {
+        let list = |key: &str| -> Vec<String> {
+            table
+                .get(&format!("{prefix}{key}"))
+                .and_then(Item::as_array)
+                .map(|array| {
+                    array
+                        .iter()
+                        .filter_map(|v| v.as_str())
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        Self {
+            scripts: table
+                .get(&format!("{prefix}scripts"))
+                .and_then(Item::as_bool)
+                .unwrap_or(false),
+            network: list("network"),
+            providers: list("providers"),
+        }
+    }
 }
 
 /// What the Skins page asks for.
@@ -297,6 +356,12 @@ pub enum SkinAsk {
     },
     Delete {
         id: String,
+    },
+    /// What the user allows the skin, whole: what is left out is taken
+    /// back.
+    Approve {
+        id: String,
+        grants: SkinGrants,
     },
 }
 
@@ -769,6 +834,8 @@ fn encode(message: &Message) -> String {
                 if let Some(note) = &skin.note {
                     table["note"] = value(note.as_str());
                 }
+                skin.asks.write(&mut table, "asks_");
+                skin.granted.write(&mut table, "granted_");
                 skins.push(table);
             }
             doc["skin"] = Item::ArrayOfTables(skins);
@@ -860,6 +927,10 @@ fn encode(message: &Message) -> String {
                 SkinAsk::Duplicate { id } => ("duplicate", Some(id), None, None),
                 SkinAsk::Rename { id, name } => ("rename", Some(id), Some(name), None),
                 SkinAsk::Delete { id } => ("delete", Some(id), None, None),
+                SkinAsk::Approve { id, grants } => {
+                    grants.write(doc.as_table_mut(), "");
+                    ("approve", Some(id), None, None)
+                }
             };
             doc["do"] = value(what);
             if let Some(id) = id {
@@ -1360,6 +1431,8 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     read_only: boolean(table, "read_only")?,
                     current: boolean(table, "current")?,
                     note: table.get("note").and_then(Item::as_str).map(str::to_string),
+                    asks: SkinGrants::read(table, "asks_"),
+                    granted: SkinGrants::read(table, "granted_"),
                 });
             }
             let mut instances = Vec::new();
@@ -1634,6 +1707,10 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 },
                 "delete" => SkinAsk::Delete {
                     id: string(root, "id")?,
+                },
+                "approve" => SkinAsk::Approve {
+                    id: string(root, "id")?,
+                    grants: SkinGrants::read(root, ""),
                 },
                 other => return Err(IpcError::Bad(format!("unknown skin action `{other}`"))),
             })
@@ -1910,6 +1987,8 @@ pub fn samples() -> Vec<Message> {
                     read_only: true,
                     current: false,
                     note: None,
+                    asks: SkinGrants::default(),
+                    granted: SkinGrants::default(),
                 },
                 SkinInfo {
                     id: "night".into(),
@@ -1917,6 +1996,16 @@ pub fn samples() -> Vec<Message> {
                     read_only: false,
                     current: true,
                     note: Some("skins/night/look.toml, line 2: not a colour".into()),
+                    asks: SkinGrants {
+                        scripts: true,
+                        network: vec!["api.example.com".into()],
+                        providers: vec!["location".into(), "clipboard".into()],
+                    },
+                    granted: SkinGrants {
+                        scripts: true,
+                        network: Vec::new(),
+                        providers: vec!["location".into()],
+                    },
                 },
             ],
             instances: vec![
@@ -2043,6 +2132,14 @@ pub fn samples() -> Vec<Message> {
             name: "Night".into(),
         }),
         Message::Skin(SkinAsk::Delete { id: "night".into() }),
+        Message::Skin(SkinAsk::Approve {
+            id: "night".into(),
+            grants: SkinGrants {
+                scripts: true,
+                network: vec!["api.example.com".into()],
+                providers: Vec::new(),
+            },
+        }),
         Message::Exit,
     ]
 }

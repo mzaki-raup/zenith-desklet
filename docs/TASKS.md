@@ -1186,19 +1186,26 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
   - The same day the owner changed a widget font and the backdrop on one skin, switched to another with Use Its Layout and back, and said both were kept ("Yes, both kept"); I did not see the screen. The App box is ticked on the owner's word for all of it, with one difference from its wording: Delete for Zenith Nova is shown disabled, not missing. The item stays In-Progress for the export box and the imported-skin half of the read-only box (FEAT-0048), and the Gate box with them.
 
 ### FEAT-0047 · Rhai sandbox, scripted providers and the permission manifest
-- **State:** Pending · **Spec:** docs/DESIGN.md §6.5; .claude/rules/security.md; docs/specs/skin-format.md · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/DESIGN.md §6.5; .claude/rules/security.md; docs/specs/skin-format.md; docs/specs/scripts-and-permissions.md · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Depends on:** FEAT-0045
-- [ ] Spec and ADR first: the `rhai` dependency, the limits' numbers, the host functions a script may call, `[permissions]` in `skin.toml`
-- [ ] A scripted provider: a script sampled by the scheduler on a worker thread, publishing `Value`s to the bus like any provider
-- [ ] Operation, call-depth, memory and time limits; hitting one stops that script, badges its widget and logs under `skin`
-- [ ] No file access but the skin's own `assets/`, read-only; network only through `http_get`, HTTPS, only to hosts in `[permissions].network`
-- [ ] Sensitive providers must be declared and are approved by the user one by one; the approvals are stored per skin
-- [ ] Test: each limit stops a script written to hit it; a path outside `assets/` and a host not listed are refused; an undeclared and an unapproved sensitive provider give `Unavailable`
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — a sample skin with a scripted provider feeding a widget; a runaway script badged while the others keep updating; the approval prompt
-- [ ] Docs: spec · DESIGN §6.5 · DECISIONS · README · CHANGELOG · CHECKLIST
+- [x] Spec and ADR first: the `rhai` dependency, the limits' numbers, the host functions a script may call, `[permissions]` in `skin.toml`
+- [x] A scripted provider: a script sampled by the scheduler on a worker thread, publishing `Value`s to the bus like any provider
+- [x] Operation, call-depth, memory and time limits; hitting one stops that script, badges its widget and logs under `skin`
+- [x] No file access but the skin's own `assets/`, read-only; network only through `http_get`, HTTPS, only to hosts in `[permissions].network`
+- [x] Sensitive providers must be declared and are approved by the user one by one; the approvals are stored per skin
+- [x] Test: each limit stops a script written to hit it; a path outside `assets/` and a host not listed are refused; an undeclared and an unapproved sensitive provider give `Unavailable`
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — a sample skin with a scripted provider feeding a widget; a runaway script badged while the others keep updating; the approval prompt
+- [x] Docs: spec · DESIGN §6.5 · DECISIONS · README · CHANGELOG · CHECKLIST
 - **Notes:** Exit criterion 3. `cargo deny` must pass with the new dependency.
+  - 2026-12-25, started: the spec (docs/specs/scripts-and-permissions.md) and ADR-036 (Proposed) are written, nothing built. The owner's answers the same day: `http_get`'s rules are built now and its fetch in M4 with the HTTP client; approval is given on the Skins page, with a tray notification when a skin on the desktop is waiting; every skin but Zenith Nova needs approval, one written by hand included. The spec's own choices, for the owner to overrule: a scripted provider is named in `skin.toml` as `[[provider]]` and asked for as `<skin id>/<id>`; it publishes only under `<skin id>.<id>.`; running a skin's scripts is itself an ask; approvals live in `approvals.toml` with a hash of what was asked; the limits' numbers (§4.3). The Opus advisor named in the workflow was not available in this session, so the plan was not put to it.
+  - 2026-12-26, built. Changed from the note above: approvals carry no hash, since a skin has only what is both asked for now and approved; a script is the body of one sample with a `state` map the host keeps, because a Rhai function cannot see the script's variables. The owner's fourth answer (2026-12-25): no total memory cap inside one sample; Rhai's per-value limits are kept, lowered to 50,000 operations and 16 KiB strings, and `state` is capped at 256 KiB between samples. So the "memory" of the limits box is a bound and not a cap, said in the spec (§4.3) and ADR-036.
+  - "Badges its widget": a stopped script's values show as unavailable, as for any provider that failed, with the reason in `skin.log`. No other mark is drawn on the widget.
+  - `http_get`: the refusals are built and tested (not HTTPS, a host not listed or not approved); the fetch itself is M4's, by the owner's answer.
+  - Gate (2026-12-26): fmt, clippy, tests, deny with `rhai`'s crates and the self-test all exit 0.
+  - App (2026-12-26), on the owner's word ("All work"), with a sample skin "Script Demo" in `tmp-data\skins-fresh`: Needs Approval and the Permissions button on the Skins page; both widgets unavailable and a tray notification before approval; the uptime widget counting after it; the runaway one staying unavailable while the others updated; approval taken back. I saw none of it on screen; `skin.log` shows the uptime script's first sample with the line it read from `assets/`, and the runaway script stopped at "did more than 50000 operations in one sample" and retried at 5 s and 30 s. The shield glyph of the Permissions button was not confirmed by name: the owner's "All work" covers the button, not what the glyph looks like.
+  - Still the owner's to answer (spec §10): one tick for a skin's scripts or one for each script; retry with backoff or stay stopped.
 
 ### FEAT-0048 · `.zdpack` export and import with the review dialog
 - **State:** Pending · **Spec:** docs/DESIGN.md §6.5, §6.6; .claude/rules/security.md · **Milestone:** M3

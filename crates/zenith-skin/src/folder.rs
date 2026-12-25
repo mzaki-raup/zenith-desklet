@@ -26,7 +26,16 @@ pub const SENSITIVE: &[&str] = &[
 pub const MAX_WIDGETS: usize = 64;
 
 /// The parts of a skin Zenith does not read yet (DESIGN §6.2).
-const NOT_READ_YET: &[&str] = &["scripts", "assets", "theme.toml"];
+const NOT_READ_YET: &[&str] = &["theme.toml"];
+
+/// A scripted provider and the text of its script.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScriptFile {
+    /// `<skin id>/<provider id>`: what a `[[source]]` asks for.
+    pub name: String,
+    pub interval: std::time::Duration,
+    pub text: String,
+}
 
 /// What a skin's folder held.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -37,6 +46,9 @@ pub struct Folder {
     pub manifest: Option<Manifest>,
     /// The widgets that loaded, in the order of their files' names.
     pub widgets: Vec<Widget>,
+    /// The scripted providers whose script was read. Nothing of one runs
+    /// until the user has approved the skin's scripts.
+    pub scripts: Vec<ScriptFile>,
     /// What stopped `skin.toml` or a widget file.
     pub errors: Vec<SkinError>,
     pub warnings: Vec<String>,
@@ -118,9 +130,41 @@ pub fn load_folder(folder: &Path) -> Folder {
             ));
         }
     }
+    let specs = out
+        .manifest
+        .as_ref()
+        .map(|manifest| manifest.providers.clone())
+        .unwrap_or_default();
+    for spec in specs {
+        let file = format!("{shown}/{}", spec.script);
+        let text = read(&folder.join(&spec.script), &file).and_then(|text| {
+            if text.len() > crate::script::MAX_SCRIPT {
+                return Err(SkinError {
+                    file: file.clone(),
+                    line: 1,
+                    message: format!(
+                        "the script is larger than {} KB",
+                        crate::script::MAX_SCRIPT / 1024
+                    ),
+                });
+            }
+            Ok(text)
+        });
+        match text {
+            Ok(text) => out.scripts.push(ScriptFile {
+                name: format!("{id}/{}", spec.id),
+                interval: spec.interval,
+                text,
+            }),
+            // Its widgets then name a provider that is not there.
+            Err(e) => out.errors.push(e),
+        }
+    }
+    let scripts: Vec<String> = out.scripts.iter().map(|s| s.name.clone()).collect();
     let host = Host {
         providers: PROVIDERS,
         held_back: SENSITIVE,
+        scripts: &scripts,
     };
     let mut names: Vec<String> = match std::fs::read_dir(folder.join("widgets")) {
         Ok(entries) => entries
@@ -174,6 +218,69 @@ pub fn load_folder(folder: &Path) -> Folder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_skins_script_is_read_and_its_widget_may_ask_for_it() {
+        let skins = scratch("scripts");
+        let mine = skins.join("mine");
+        std::fs::write(
+            mine.join("skin.toml"),
+            format!(
+                "{MANIFEST}\n[[provider]]\nid = \"uptime\"\nscript = \"scripts/uptime.rhai\"\ninterval = \"5s\"\n\n[[provider]]\nid = \"gone\"\nscript = \"scripts/gone.rhai\"\ninterval = \"1m\"\n"
+            ),
+        )
+        .expect("written");
+        std::fs::create_dir_all(mine.join("scripts")).expect("made");
+        std::fs::write(mine.join("scripts").join("uptime.rhai"), "#{ seconds: 1 }")
+            .expect("written");
+        let asks = |kind: &str| WIDGET.replace("type = \"time\"", &format!("type = \"{kind}\""));
+        put(&skins, "up.widget.toml", &asks("mine/uptime"));
+        put(&skins, "gone.widget.toml", &asks("mine/gone"));
+        put(&skins, "theirs.widget.toml", &asks("other/uptime"));
+
+        let read = load_folder(&mine);
+        assert_eq!(
+            read.scripts,
+            vec![ScriptFile {
+                name: "mine/uptime".into(),
+                interval: std::time::Duration::from_secs(5),
+                text: "#{ seconds: 1 }".into(),
+            }]
+        );
+        let ids: Vec<&str> = read.widgets.iter().map(|w| w.id.as_str()).collect();
+        assert_eq!(ids, ["up"]);
+        assert_eq!(read.widgets[0].sources[0].kind, "mine/uptime");
+        // The script that is not there, and the two widgets that ask for
+        // a provider the skin does not have.
+        assert_eq!(read.errors.len(), 3, "{:?}", read.errors);
+        assert!(read.errors[0].file.ends_with("scripts/gone.rhai"));
+        let _ = std::fs::remove_dir_all(skins.parent().expect("has a parent"));
+    }
+
+    #[test]
+    fn a_provider_must_name_a_script_of_its_own_skin() {
+        for (bad, says) in [
+            (
+                "script = \"../other/scripts/x.rhai\"",
+                "scripts/uptime.rhai",
+            ),
+            ("script = \"scripts/../skin.toml\"", "scripts/uptime.rhai"),
+            ("script = \"C:/x.rhai\"", "scripts/uptime.rhai"),
+            (
+                "script = \"scripts/x.rhai\"\ninterval = \"100ms\"",
+                "1s or more",
+            ),
+        ] {
+            let interval = if bad.contains("interval") {
+                ""
+            } else {
+                "interval = \"5s\"\n"
+            };
+            let text = format!("{MANIFEST}\n[[provider]]\nid = \"x\"\n{bad}\n{interval}");
+            let e = load_manifest("mine", "skin.toml", &text).expect_err(bad);
+            assert!(e.message.contains(says), "{bad}: {e:?}");
+        }
+    }
 
     const MANIFEST: &str = "[skin]\nformat = 1\nid = \"mine\"\nname = \"Mine\"\n";
     const WIDGET: &str = "[widget]\nname = \"Hello\"\nsize = [120, 60]\n\n[[source]]\ntype = \"time\"\ninterval = \"1s\"\n\n[[element]]\ntype = \"text\"\nformat = \"{}\"\nbind = \"time.now\"\n";
@@ -267,13 +374,13 @@ mod tests {
         assert_eq!(folder.widgets.len(), 1);
         assert_eq!(folder.errors.len(), 1);
         assert_eq!(folder.errors[0].message, "the file is larger than 256 KB");
+        // `scripts/` is read since FEAT-0047: a script no `[[provider]]`
+        // names is not run and says nothing.
         assert_eq!(
             folder.warnings,
-            [
-                "skins/mine/scripts: Zenith does not read this yet; ignored",
-                "skins/mine/theme.toml: Zenith does not read this yet; ignored",
-            ]
+            ["skins/mine/theme.toml: Zenith does not read this yet; ignored"]
         );
+        assert!(folder.scripts.is_empty());
         // More files than a skin may have: the first 64 by name.
         for n in 0..=MAX_WIDGETS {
             put(&skins, &format!("w{n:03}.widget.toml"), WIDGET);

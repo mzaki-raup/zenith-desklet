@@ -14,8 +14,8 @@ use zenith_render::{
 
 use crate::resolve::{SMALLEST, Sub, build_leaf};
 use crate::schema::{
-    Body, Each, Leaf, Loaded, Manifest, Node, Permissions, Repeat, Resize, SettingKind,
-    SettingSpec, SizeRule, SkinError, SourceSpec, When, Widget,
+    Body, Each, Leaf, Loaded, Manifest, Node, Permissions, ProviderSpec, Repeat, Resize,
+    SettingKind, SettingSpec, SizeRule, SkinError, SourceSpec, When, Widget,
 };
 
 /// The format this build reads.
@@ -38,6 +38,8 @@ pub struct Host<'a> {
     /// Providers a `[[source]]` may name without getting: the sensitive
     /// ones, in a skin that is not the built-in one.
     pub held_back: &'a [&'a str],
+    /// The skin's own scripted providers, each as `<skin id>/<id>`.
+    pub scripts: &'a [String],
 }
 
 struct Cx<'a> {
@@ -968,7 +970,8 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
         let line = reader.line;
         let kind = reader.need(&cx, "type")?;
         let held = host.held_back.contains(&kind);
-        if !held && !host.providers.contains(&kind) {
+        let scripted = host.scripts.iter().any(|script| script == kind);
+        if !held && !scripted && !host.providers.contains(&kind) {
             return Err(cx.err(line, format!("{kind} is not a provider Zenith has")));
         }
         let interval = duration(reader.need(&cx, "interval")?)
@@ -1178,9 +1181,72 @@ pub fn load_manifest(folder: &str, file: &str, text: &str) -> Result<Loaded<Mani
                     .push(host.as_str().ok_or_else(wrong)?.to_owned());
             }
         }
-        permissions.location = table.flag(&cx, "location")?.unwrap_or(false);
-        permissions.eventlog = table.flag(&cx, "eventlog")?.unwrap_or(false);
+        if let Some(wrong) = permissions
+            .network
+            .iter()
+            .find(|host| !crate::approvals::is_name(host))
+        {
+            return Err(cx.err(
+                table.line,
+                format!(
+                    "{wrong:?} is not a host name: letters, digits, - and . only, no wildcards"
+                ),
+            ));
+        }
+        for name in crate::folder::SENSITIVE {
+            if table.flag(&cx, name)?.unwrap_or(false) {
+                permissions.sensitive.push((*name).to_owned());
+            }
+        }
+        if let Some(item) = table.item("providers") {
+            let wrong = || cx.err(cx.line(item), "providers must be a list of provider names");
+            for name in item.as_array().ok_or_else(wrong)?.iter() {
+                let name = name.as_str().ok_or_else(wrong)?;
+                let known = crate::built_in::PROVIDERS.contains(&name)
+                    || crate::folder::SENSITIVE.contains(&name);
+                if !known {
+                    return Err(cx.err(
+                        cx.line(item),
+                        format!("{name} is not a provider Zenith has"),
+                    ));
+                }
+                permissions.providers.push(name.to_owned());
+            }
+        }
         table.finish(&mut cx);
+    }
+    let mut providers: Vec<ProviderSpec> = Vec::new();
+    for mut reader in top.tables(&cx, "provider")? {
+        let line = reader.line;
+        let id = reader.need(&cx, "id")?;
+        if !is_id(id) || id.len() > 32 {
+            return Err(cx.err(
+                line,
+                "a provider's id must be lower-case letters, digits and -, up to 32",
+            ));
+        }
+        if providers.iter().any(|p| p.id == id) {
+            return Err(cx.err(line, format!("there are two providers named {id}")));
+        }
+        let script = reader.need(&cx, "script")?;
+        let name = script
+            .strip_prefix("scripts/")
+            .and_then(|name| name.strip_suffix(".rhai"));
+        if !name.is_some_and(is_id) {
+            return Err(cx.err(
+                line,
+                "script must be a file of this skin like scripts/uptime.rhai",
+            ));
+        }
+        let interval = duration(reader.need(&cx, "interval")?)
+            .filter(|interval| *interval >= Duration::from_secs(1))
+            .ok_or_else(|| cx.err(line, "interval must be a time of 1s or more, like 5s or 1m"))?;
+        reader.finish(&mut cx);
+        providers.push(ProviderSpec {
+            id: id.to_owned(),
+            script: script.to_owned(),
+            interval,
+        });
     }
     top.finish(&mut cx);
 
@@ -1191,6 +1257,7 @@ pub fn load_manifest(folder: &str, file: &str, text: &str) -> Result<Loaded<Mani
             version,
             author,
             permissions,
+            providers,
         },
         warnings: cx.warnings,
     })
@@ -1241,6 +1308,7 @@ mod tests {
     const HOST: Host = Host {
         providers: &["time", "cpu"],
         held_back: &[],
+        scripts: &[],
     };
 
     /// A widget file with `body` after a valid head.
@@ -1365,7 +1433,7 @@ mod tests {
         }
         assert_eq!(error(&deep).message, "groups are more than 16 deep");
         let many = "[[element]]\nid = \"r\"\ntype = \"row\"\n[[element]]\nid = \"a\"\nin = \"r\"\nrepeat = { count = 256 }\ntype = \"row\"\n".to_owned()
-            + &"[[element]]\nin = \"a\"\ntype = \"text\"\n".repeat(4);
+            + "[[element]]\nin = \"a\"\ntype = \"text\"\n".repeat(4).as_str();
         assert_eq!(
             error(&many).message,
             "more than 1,024 elements once every repeat is made"

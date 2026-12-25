@@ -19,6 +19,7 @@ mod definition_widget;
 mod host;
 mod providers;
 mod reload;
+mod scripts;
 mod self_test;
 mod settings;
 mod settings_pipe;

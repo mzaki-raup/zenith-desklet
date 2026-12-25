@@ -179,6 +179,9 @@ pub struct Reloaded {
     /// The files that stopped loading with this reload, each as
     /// `file:line: what is wrong`: said to the user once.
     pub newly_broken: Vec<String>,
+    /// The skins whose scripts or asks are now others: their scripted
+    /// providers start again from the new files.
+    pub scripts_changed: Vec<String>,
 }
 
 /// `new`, with the last good definition of each type `old` had and `new`
@@ -211,12 +214,22 @@ pub fn take_reread() -> Option<Reloaded> {
         others.known.iter().map(|k| k.type_id.clone()).collect()
     };
     let types_changed = ids(&old) != ids(&new);
+    let scripted = |folder: &Folder| (folder.scripts.clone(), folder.manifest.clone());
+    let mut scripts_changed: Vec<String> = Vec::new();
+    for folder in old.folders.iter().chain(&new.folders) {
+        let was = old.folders.iter().find(|f| f.id == folder.id).map(scripted);
+        let is = new.folders.iter().find(|f| f.id == folder.id).map(scripted);
+        if was != is && !scripts_changed.contains(&folder.id) {
+            scripts_changed.push(folder.id.clone());
+        }
+    }
     if let Ok(mut now) = OTHERS.write() {
         *now = Some(Arc::new(new));
     }
     Some(Reloaded {
         types_changed,
         newly_broken,
+        scripts_changed,
     })
 }
 
@@ -262,8 +275,16 @@ pub fn types() -> Vec<TypeId> {
 /// The skins for the Skins page: the built-in one, then the folders
 /// under `skins/` in the order of their ids. `current` is the id of the
 /// one in use.
-pub fn list(current: &str) -> Vec<zenith_core::ipc::SkinInfo> {
-    use zenith_core::ipc::SkinInfo;
+pub fn list(
+    current: &str,
+    approvals: &zenith_skin::approvals::Approvals,
+) -> Vec<zenith_core::ipc::SkinInfo> {
+    use zenith_core::ipc::{SkinGrants, SkinInfo};
+    let shown = |grants: zenith_skin::approvals::Grants| SkinGrants {
+        scripts: grants.scripts,
+        network: grants.network,
+        providers: grants.providers,
+    };
     use zenith_skin::store;
     let mut all = vec![SkinInfo {
         id: zenith_skin::BUILT_IN_ID.to_owned(),
@@ -271,13 +292,22 @@ pub fn list(current: &str) -> Vec<zenith_core::ipc::SkinInfo> {
         read_only: true,
         current: current == zenith_skin::BUILT_IN_ID,
         note: None,
+        asks: SkinGrants::default(),
+        granted: SkinGrants::default(),
     }];
     for folder in &others().folders {
         // Its folder here is the reference copy.
         if folder.id == zenith_skin::BUILT_IN_ID {
             continue;
         }
+        let asks = folder
+            .manifest
+            .as_ref()
+            .map(zenith_skin::approvals::asks)
+            .unwrap_or_default();
         all.push(SkinInfo {
+            granted: shown(approvals.granted(&folder.id, &asks)),
+            asks: shown(asks),
             name: folder
                 .manifest
                 .as_ref()
@@ -292,6 +322,16 @@ pub fn list(current: &str) -> Vec<zenith_core::ipc::SkinInfo> {
         });
     }
     all
+}
+
+/// The scripted provider `kind` (`<skin id>/<id>`) and its skin's
+/// manifest, if the skin and the script loaded.
+pub fn script(kind: &str) -> Option<(zenith_skin::ScriptFile, zenith_skin::Manifest)> {
+    let others = others();
+    let (skin, _) = kind.split_once('/')?;
+    let folder = others.folders.iter().find(|folder| folder.id == skin)?;
+    let file = folder.scripts.iter().find(|script| script.name == kind)?;
+    Some((file.clone(), folder.manifest.clone()?))
 }
 
 pub fn all_types() -> Vec<TypeId> {
@@ -506,6 +546,7 @@ mod tests {
             &zenith_skin::Host {
                 providers: &[],
                 held_back: &[],
+                scripts: &[],
             },
         )
         .expect("loads")

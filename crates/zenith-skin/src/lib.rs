@@ -10,12 +10,15 @@ mod load;
 mod resolve;
 mod schema;
 
+pub mod approvals;
+pub mod script;
 pub mod store;
 
 pub use built_in::{BUILT_IN_ID, PROVIDERS, built_in, built_in_files};
-pub use folder::{Folder, MAX_WIDGETS, SENSITIVE, load_folder};
+pub use folder::{Folder, MAX_WIDGETS, SENSITIVE, ScriptFile, load_folder};
 pub use load::{Host, load_manifest, load_widget};
 pub use resolve::Resolved;
 pub use schema::{
-    Loaded, Manifest, Permissions, SettingKind, SettingSpec, SkinError, SourceSpec, Widget,
+    Loaded, Manifest, Permissions, ProviderSpec, SettingKind, SettingSpec, SkinError, SourceSpec,
+    Widget,
 };

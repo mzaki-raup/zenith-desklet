@@ -4,7 +4,7 @@
 //! the list again.
 
 use eframe::egui::{self, RichText};
-use zenith_core::ipc::{Message, SkinAsk, SkinInfo, State};
+use zenith_core::ipc::{Message, SkinAsk, SkinGrants, SkinInfo, State};
 use zenith_skin::store;
 
 use crate::form::{self, Column, icon};
@@ -18,6 +18,8 @@ enum Dialog {
     /// Whether the skin takes the desktop or only gives its look.
     MakeCurrent(String),
     Delete(String),
+    /// What the skin `0` is allowed, as ticked so far.
+    Permissions(String, SkinGrants),
 }
 
 #[derive(Default)]
@@ -60,7 +62,7 @@ impl SkinsPage {
                 },
                 Column {
                     name: "",
-                    width: 330.0,
+                    width: 370.0,
                 },
                 Column {
                     name: "Current",
@@ -143,6 +145,17 @@ impl SkinsPage {
                 // Gone while the dialog was open.
                 None => Some(None),
             },
+            Dialog::Permissions(id, ticked) => {
+                match state.skins.iter().find(|skin| &skin.id == id) {
+                    Some(skin) => ask_permissions(ctx, skin, ticked).map(|save| {
+                        save.then(|| SkinAsk::Approve {
+                            id: id.clone(),
+                            grants: ticked.clone(),
+                        })
+                    }),
+                    None => Some(None),
+                }
+            }
             Dialog::Delete(id) => match name_of(id) {
                 Some(name) => ask_delete(ctx, &name)
                     .map(|yes| yes.then(|| SkinAsk::Delete { id: id.clone() })),
@@ -165,6 +178,12 @@ fn name(ui: &mut egui::Ui, skin: &SkinInfo) {
         RichText::new(&skin.name)
     };
     let label = ui.add(egui::Label::new(text).truncate());
+    if skin.asks != skin.granted {
+        ui.label(RichText::new("Needs Approval").color(ui.visuals().warn_fg_color))
+            .on_hover_text(
+                "This skin asks for something you have not allowed. Open its Permissions.",
+            );
+    }
     if let Some(note) = &skin.note {
         label.on_hover_text(note);
         ui.label(
@@ -184,6 +203,14 @@ fn actions(ui: &mut egui::Ui, skin: &SkinInfo, asks: &mut Vec<Message>) -> Optio
         asks.push(Message::Skin(SkinAsk::Duplicate {
             id: skin.id.clone(),
         }));
+    }
+    let tip = if skin.asks.is_empty() {
+        "Permissions: this skin asks for nothing"
+    } else {
+        "Permissions"
+    };
+    if form::icon_button(ui, !skin.asks.is_empty(), icon::PERMISSIONS, tip).clicked() {
+        open = Some(Dialog::Permissions(skin.id.clone(), skin.granted.clone()));
     }
     if form::icon_button(ui, !skin.read_only, icon::EDIT, "Rename").clicked() {
         open = Some(Dialog::Rename(skin.id.clone(), skin.name.clone()));
@@ -266,6 +293,65 @@ fn ask_layout(ctx: &egui::Context, name: &str) -> Option<Option<bool>> {
         None if modal.should_close() => Some(None),
         answer => answer,
     }
+}
+
+/// What `skin` asks for, each with a checkbox ticked in `ticked`:
+/// `Some(true)` to save them, `Some(false)` when cancelled.
+fn ask_permissions(ctx: &egui::Context, skin: &SkinInfo, ticked: &mut SkinGrants) -> Option<bool> {
+    let modal = egui::Modal::new(egui::Id::unique("skin permissions")).show(ctx, |ui| {
+        ui.set_width(460.0);
+        ui.heading("Permissions");
+        ui.add_space(4.0);
+        ui.label(format!(
+            "{} asks for what is listed here. It gets only what you tick, and you can take it back here at any time.",
+            skin.name
+        ));
+        ui.add_space(form::ROW_GAP);
+        if skin.asks.scripts {
+            ui.checkbox(&mut ticked.scripts, "Run Its Scripts");
+            form::hint(
+                ui,
+                "Scripts work out values for its widgets. They cannot read or write your files, start programs or reach the network unless a host is ticked below.",
+            );
+            ui.add_space(form::ROW_GAP);
+        }
+        each(ui, "Reach These Hosts Over HTTPS", &skin.asks.network, &mut ticked.network);
+        each(ui, "Use These Private Sources", &skin.asks.providers, &mut ticked.providers);
+        let mut answer = None;
+        form::centred_row(ui, |ui| {
+            if form::button(ui, icon::YES, "Save").clicked() {
+                answer = Some(true);
+            }
+            if form::button(ui, icon::NO, "Cancel").clicked() {
+                answer = Some(false);
+            }
+        });
+        answer
+    });
+    match modal.inner {
+        None if modal.should_close() => Some(false),
+        answer => answer,
+    }
+}
+
+/// A checkbox for each of `asked` under `title`; a ticked one is in
+/// `ticked`.
+fn each(ui: &mut egui::Ui, title: &str, asked: &[String], ticked: &mut Vec<String>) {
+    if asked.is_empty() {
+        return;
+    }
+    form::subsection(ui, title);
+    for name in asked {
+        let mut on = ticked.contains(name);
+        if ui.checkbox(&mut on, name.as_str()).changed() {
+            if on {
+                ticked.push(name.clone());
+            } else {
+                ticked.retain(|t| t != name);
+            }
+        }
+    }
+    ui.add_space(form::ROW_GAP);
 }
 
 /// Asks before a skin is deleted, No first: `Some(yes)` once answered.

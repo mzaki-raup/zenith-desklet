@@ -442,10 +442,15 @@ version  = "1.0.0"
 author   = "Zenith Desklet"
 engine   = ">=0.3"            # min app version
 
-[permissions]                 # shown to the user on import
-network  = ["api.open-meteo.com"]
-location = false
-eventlog = false
+[[provider]]                  # a data source of its own, from a script
+id       = "uptime"
+script   = "scripts/uptime.rhai"
+interval = "5s"
+
+[permissions]                 # asked of the user, each one off until ticked
+network   = ["api.open-meteo.com"]
+providers = ["cpu"]           # built-in values its scripts may read
+location  = false             # a sensitive provider, by name
 ```
 
 ### 6.4 Example widget: CPU ring
@@ -503,10 +508,11 @@ Imported skins are **untrusted**.
 
 - **No native code.** Skins can't load DLLs, run executables or open shells.
 - **The Rhai sandbox** has:
-  - Operation, call-depth and memory limits.
+  - Operation, call-depth, size and time limits, and a cap on what a script keeps between samples. Memory inside one sample is bounded by those, not capped as a total ([specs/scripts-and-permissions.md](specs/scripts-and-permissions.md) §4.3, ADR-036).
   - No file system access except `assets/` inside its own skin, read-only.
   - Network access only through a host function `http_get(url)`, and only to hosts listed under `[permissions].network`.
 - **Sensitive providers** (`location`, `eventlog`, `public_ip`, `clipboard`, `input_activity`) must be declared, and the user must approve them.
+- **Approval** is given in Settings → Skins → Permissions, one checkbox for each ask, and kept in `approvals.toml` in the data folder, never in the skin. Every skin but the built-in one needs it before any of its scripts is compiled or run.
 - **Actions** such as "launch app" or "open URL" go through host functions that show a **one-time confirmation** for each new target.
 - **The import dialog** shows the manifest, the permission list and a file list before anything is extracted. Archive paths are normalised to block zip-slip (`..`, absolute paths).
 - **Unknown fields** in TOML produce a warning, not a silent pass.

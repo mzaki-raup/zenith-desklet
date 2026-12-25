@@ -61,10 +61,10 @@ version = "1.0.0"
 author  = "Zenith Desklet"
 engine  = ">=0.1"                # the lowest app version it needs
 
-[permissions]                    # read and kept; enforced from FEAT-0047
-network  = []
-location = false
-eventlog = false
+[permissions]                    # docs/specs/scripts-and-permissions.md §4.4
+network   = []                   # hosts its scripts may fetch from
+providers = []                   # built-in providers its scripts may read
+location  = false                # a sensitive provider, by name
 ```
 
 `format`, `id` and `name` are required. A `format` above 1 is an error
@@ -285,12 +285,13 @@ never per frame. Hot reload is FEAT-0046.
 ## 7. Permissions and privacy
 
 A folder under `skins/` that is not the built-in one is untrusted (DESIGN
-§6.5). In this item a skin can only name built-in providers and the host's
-actions; it cannot run code, read a file or reach the network. A
+§6.5). Its scripts, hosts and sensitive providers are the subject of
+[scripts-and-permissions.md](scripts-and-permissions.md) (FEAT-0047). A
 `[[source]]` whose provider is sensitive (`eventlog`, `location`,
 `public_ip`, `clipboard`, `input_activity`, `file_tail`, `folder_tail`) in
 any skin but the built-in one loads with a warning and is never asked for,
-so its values stay "unavailable", until FEAT-0047 builds the approval.
+so its values stay "unavailable": only a script reads a sensitive provider,
+once it is declared and approved.
 Nothing is sent anywhere, and messages name paths relative to the data
 folder.
 

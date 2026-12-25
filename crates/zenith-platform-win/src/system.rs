@@ -9,7 +9,9 @@ use windows::Win32::Globalization::{
     GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_S1159, LOCALE_S2359, LOCALE_SSHORTDATE,
     LOCALE_STIMEFORMAT,
 };
-use windows::Win32::System::SystemInformation::{GetSystemTimeAsFileTime, OSVERSIONINFOW};
+use windows::Win32::System::SystemInformation::{
+    GetSystemTimeAsFileTime, GetTickCount64, OSVERSIONINFOW,
+};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
 use windows::Win32::UI::HiDpi::{
@@ -138,6 +140,12 @@ fn locale_info(kind: u32) -> Option<String> {
 pub fn set_per_monitor_dpi_aware() {
     // SAFETY: a process-wide setting with no pointers.
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+}
+
+/// How long Windows has been running.
+pub fn uptime() -> Duration {
+    // SAFETY: no arguments; returns milliseconds since the system started.
+    Duration::from_millis(unsafe { GetTickCount64() })
 }
 
 /// How long this process has been running, measured from its creation

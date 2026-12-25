@@ -10,6 +10,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: a skin can carry Rhai scripts as data sources of its own (`[[provider]]` in `skin.toml`, asked for as `<skin id>/<id>`), run in a sandbox on a worker thread under operation, depth, size and time limits; a script that hits one is stopped and logged under `skin`, and its values show as unavailable (FEAT-0047, ADR-036)
+- Added: `[permissions]` in `skin.toml` is enforced: a skin's scripts, each network host and each sensitive provider are off until allowed in Settings → Skins → Permissions; what you allow is kept in `approvals.toml`, and a tray notification says when a skin on the desktop is waiting (FEAT-0047)
+- Changed: `[permissions]` takes `network`, `providers` and each sensitive provider by name; a skin's `scripts/` folder is read, no longer warned about as "not read yet" (FEAT-0047)
+- Added: the `rhai` dependency, in `zenith-skin` only, with `sync`, `no_module` and `no_time` (ADR-036)
+- Docs: the spec for skin scripts and permissions ([specs/scripts-and-permissions.md](specs/scripts-and-permissions.md)) and ADR-036 (the `rhai` dependency and `approvals.toml`), with the owner's three answers of 2026-12-25; nothing built yet (FEAT-0047)
 - Changed: `--self-test` also reads the current skin's `look.toml` and `layout.toml`, and fails on one that cannot be read (CR-0003)
 - Docs: DESIGN §6 and §10, PROPOSAL and the checklist say that a skin holds the look and the layout and that the built-in skin is read-only (CR-0003)
 - Added: the **Skins** page in Settings — the skins listed with the current one marked, and **New Skin**, **Duplicate**, **Rename**, **Delete** and **Make Current**, which asks whether to use the skin's own layout or keep your widgets where they are and take only its colours, fonts and backdrop. Zenith Nova cannot be renamed or deleted; deleting the current skin goes back to it. The Appearance page says which skin its changes are saved to (CR-0003)
