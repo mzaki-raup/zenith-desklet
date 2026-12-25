@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Docs: the skin format's spec (`docs/specs/skin-format.md`) and ADR-033 — skins as declarative TOML read by a new `zenith-skin` crate, with the built-in skin inside the exe; DESIGN §6.4's example rewritten to the format (FEAT-0045)
 - Docs: milestone M3 started on 2026-12-25 — its ten exit criteria and the answer to question 19 (the built-in and imported skins are edited through a copy) in the roadmap, and its items filed under task version v0.0.4 (FEAT-0045 to FEAT-0054, with CR-0003 and FEAT-0011 moved from the backlog)
 - Docs: milestone M1 closed on 2026-12-24 — its last exit criterion, the gate green on GitHub as well as Forgejo, met on `948caac`; task version v0.0.2 marked done and M1's roadmap list and checklist rows moved
 - Docs: milestone M2 (the Settings app) closed on 2026-12-24 — every item under task version v0.0.3 Completed, the roadmap's M2 list ticked, and `docs/CHECKLIST.md` saying criterion by criterion what was shown and what was accepted without being made

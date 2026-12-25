@@ -447,47 +447,51 @@ eventlog = false
 
 ### 6.4 Example widget: CPU ring
 
+The format is [specs/skin-format.md](specs/skin-format.md): elements are a
+tree written flat (`in` names the group an element is inside), colours are
+theme tokens by name, and a widget's settings, `when`, `repeat` and sizes
+are declared, never scripted.
+
 ```toml
 [widget]
-id        = "cpu-ring"
-name      = "CPU"
-size      = [180, 180]        # DIPs
-background = { mode = "acrylic", tint = "theme.bg", opacity = 0.55, radius = 14 }
+name     = "CPU"
+size     = [180, 180]         # DIPs
 
-[[provider]]
-key      = "cpu"
+[[source]]
 type     = "cpu"
 interval = "1s"
 
 [[element]]
+id   = "ring"
+type = "layers"
+padding = 12
+
+[[element]]
+in        = "ring"
 type      = "arc"
 bind      = "cpu.total"
-center    = ["50%", "50%"]
-radius    = "40%"
 thickness = 8
 segments  = 48                # neon segmented look
 start_angle = 135
 sweep     = 270
-color     = "theme.accent"
+color     = "accent"
 warn_at   = 0.75
 crit_at   = 0.90
 glow      = { radius = 6, strength = 0.6 }
-animate   = { property = "value", ease = "out-cubic", ms = 400 }
+animate   = { ease = "out-cubic", ms = 400 }
 
 [[element]]
+in     = "ring"
 type   = "text"
 bind   = "cpu.total"
 format = "{:.0}%"
-font   = { family = "theme.font_display", size = 32 }
+role   = "widget_display"
+size   = 32
 align  = "center"
-pos    = ["50%", "48%"]
-
-[[element]]
-type  = "graph"
-bind  = "cpu.history"         # 60-sample ring buffer
-rect  = ["20%", "70%", "60%", "15%"]
-style = "area"
-color = "theme.accent_alt"
+x = "0%"
+y = "0%"
+w = "100%"
+h = "100%"
 ```
 
 ### 6.5 Security model

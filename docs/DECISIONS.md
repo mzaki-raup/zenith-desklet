@@ -1164,3 +1164,54 @@ first thing that needs it.
   it when this landed.
 - `zenith-settings` now depends on `zenith-log` (a path dependency) for the
   line parser and the follower. `zenith-log` stays free of Windows code.
+
+---
+
+## ADR-033 · A `zenith-skin` crate reads skins: declarative TOML, the built-in skin inside the exe
+
+**Status:** Accepted 2026-12-25 · **Milestone:** M3 · **Date:** 2026-12-25
+
+**Context.** Until M3 the seven widgets are Rust functions in
+`zenith-render`, and three of them need more than a fixed tree: the clock
+changes with its face and switches, the calendar repeats a cell 42 times,
+and Disk Space has a row per drive and grows with them. Those are function
+pointers in `Definition` today (`Shape`, `Looks`, `configure`). M3's first
+exit criterion is the same widgets from files
+([specs/skin-format.md](specs/skin-format.md), FEAT-0045), and DESIGN §15
+already names the crate.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **Declarative TOML: `when`, `repeat`, `[[size]]` and `[[resize]]`** | Covers all seven with no code in a skin; every mistake has a file and a line; nothing to sandbox; a fuzzer has one parser to break | Four small constructs to specify and test; a widget that needs real logic waits for a script |
+| A Rhai script builds each widget's tree | Any layout is possible | Code runs to draw the built-in clock; the sandbox (FEAT-0047) would have to come first; errors are run-time, not load-time |
+| Keep the three dynamic widgets in Rust, files for the rest | Least work | Two kinds of widget for ever; a user cannot copy and change the clock |
+| Nested TOML tables for the tree | Mirrors the tree | `[[root.children.children.children]]` at depth; one misplaced header moves a subtree silently |
+
+**Decision.**
+
+- A new crate, `zenith-skin`, with no Windows code, depending on
+  `zenith-core` and `zenith-render`. It owns the schema, the loader, the
+  embedded built-in skin and the one `resolve` function.
+- Elements are written flat, each naming its group with `in`.
+- Parsing is `toml_edit`, already in the tree for the config, because it
+  gives the position of every key for messages. No new dependency.
+- The built-in skin's files live in `skins/zenith-nova/` in the
+  repository, are embedded with `include_str!`, drawn from the embedded
+  copy, and written to `ZenithDeskletData/skins/zenith-nova/` as a
+  read-only reference that is put back when it differs (ROADMAP question
+  19).
+- `skin.toml` carries `format = 1`.
+
+**Consequences.**
+
+- `zenith_render::widgets::Definition` loses its function pointers and
+  `&'static` strings and becomes plain data; the host, the settings pipe
+  and the Settings gallery change where they used them.
+- The golden images of M1 and M2 are the test that the files say what the
+  Rust said: they must not change.
+- A change to a built-in widget is now a change to a file under
+  `skins/zenith-nova/`, and to the format's spec when it needs a new key.
+- Interacts with ADR-032 (`zip`, for packs in FEAT-0048) and with the
+  Rhai decision still to be recorded for FEAT-0047.
