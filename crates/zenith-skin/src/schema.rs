@@ -167,6 +167,8 @@ pub struct Widget {
     pub on_click: Option<Action>,
     pub on_scroll: Option<Action>,
     pub sources: Vec<SourceSpec>,
+    /// The sensitive providers it asked for and does not get.
+    pub held_back: Vec<String>,
     pub settings: Vec<SettingSpec>,
     pub(crate) sizes: Vec<SizeRule>,
     pub(crate) resizes: Vec<Resize>,

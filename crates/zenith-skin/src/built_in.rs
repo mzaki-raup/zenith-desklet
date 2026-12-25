@@ -57,6 +57,7 @@ pub fn built_in_files() -> impl Iterator<Item = (&'static str, &'static str)> {
 pub fn built_in() -> Result<Loaded<(Manifest, Vec<Widget>)>, SkinError> {
     let host = &Host {
         providers: PROVIDERS,
+        held_back: &[],
     };
     let manifest = load_manifest(BUILT_IN_ID, "skin.toml", MANIFEST)?;
     let mut warnings = manifest.warnings;

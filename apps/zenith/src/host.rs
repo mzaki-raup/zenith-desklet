@@ -603,22 +603,20 @@ impl App for HostApp {
 impl HostApp {
     /// Puts `placed` on the desktop at `at` (physical pixels) as the
     /// instance `widget`, and asks the scheduler for what it shows. An
-    /// instance of a type this build doesn't have is kept for the file
-    /// and not shown.
+    /// instance of a type no skin has shows a panel saying so, in its
+    /// place.
     fn add(&mut self, placed: Placed, widget: WidgetId, at: (i32, i32)) {
         let _span = tracing::info_span!("widget", widget = %placed.id).entered();
-        let Some(definition) = definition_of(&placed.type_id, &placed.settings) else {
+        let definition = definition_of(&placed.type_id, &placed.settings).unwrap_or_else(|| {
+            let why = skins::why_missing(&placed.type_id);
             tracing::warn!(
-                target: "config",
-                "there is no widget type {}; {} is not shown and stays in {}",
+                target: "skin",
+                "there is no widget type {}; {} shows that it is missing ({why})",
                 placed.type_id,
-                placed.id,
-                layout::LAYOUT_FILE
+                placed.id
             );
-            self.instances.remove(widget);
-            self.unshown.push(placed);
-            return;
-        };
+            skins::missing(&placed.type_id, &why)
+        });
         let Some(instance) = self.instances.get_mut(widget) else {
             return;
         };
@@ -1327,7 +1325,7 @@ impl HostApp {
     /// next one.
     fn add_new(&mut self, type_id: &str) {
         tracing::info!(target: "activity", "settings: add a {type_id}");
-        let found = new_desktop()
+        let found = skins::all_types()
             .into_iter()
             .find(|id| id.as_str() == type_id)
             .and_then(|id| Some((definition_of(&id, &Settings::new())?.size, id)));
@@ -1358,7 +1356,7 @@ impl HostApp {
     /// page's gallery.
     fn send_gallery(&self) {
         let scale = system::system_dpi() as f32 / 96.0;
-        for type_id in new_desktop() {
+        for type_id in skins::all_types() {
             // Disk Space with two drives, as its made-up values have.
             let two_drives =
                 |key: &str| (key == zenith_providers::disks::LETTERS).then(|| "C D".to_owned());
@@ -1592,7 +1590,7 @@ impl HostApp {
                     .collect(),
             })
             .collect();
-        let types = new_desktop()
+        let types = skins::all_types()
             .into_iter()
             .filter_map(|id| definition_of(&id, &Settings::new()))
             .map(|definition| ipc::TypeInfo {
@@ -1915,6 +1913,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
     let last_good = session.join(session::LAST_GOOD_FOLDER);
     let (loaded, config_read) = load_config(&config_file, &last_good, &mut notices);
     crate::startup::apply_log_levels(log, &loaded.logging, true);
+    skins::read_others(data);
     match skins::put_back(data) {
         Ok(0) => {}
         Ok(written) => tracing::info!(

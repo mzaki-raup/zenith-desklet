@@ -150,6 +150,14 @@ elements.md §4, under the name it has there (`bind`, `format`, `size`,
 `numbers`, `hands`, `second`, `ticks`, `numerals`), with the default it has
 there.
 
+**The panel's padding.** A widget's root is 8 DIPs inside its panel unless
+it says otherwise (owner, 2026-12-25; 12 looked too wide on a small
+widget): a root group that does not write `padding` has 8, and a root that is a lone element — one text, one image —
+is drawn inside that padding and fills what is left. `padding = 0` on a root
+group puts the content against the panel's edge. A group inside another has
+no padding unless it writes one. The built-in widgets write 12. A padding
+the user sets per widget in Settings is FEAT-0055.
+
 - **A colour is a theme token by name** — `bg`, `panel_line`, `accent`,
   `accent_alt`, `text`, `text_dim`, `warn`, `crit` (DESIGN §4.4). A hex
   colour is an error: the look belongs to the theme.
@@ -238,12 +246,16 @@ size that `[[resize]]` takes below it is raised to it.
 | | Limit |
 |---|---|
 | One file | 256 KB |
-| Widgets in a skin | 64 |
+| Widgets in a skin | 64 (the first 64 files by name; the rest are ignored with a warning) |
+| Skins under `skins/` | 32 (the first 32 folders by name) |
 | Elements in a widget, after `repeat` | 1,024 |
 | Depth of groups | 16 |
 | Sources | 16 · Settings 16 · Options in a choice 16 |
 
-Past a limit is an error for that file.
+Past a limit is an error for that file, but for the two counts of files
+and folders, which are a warning. A file is size-checked before it is read,
+and only a regular file is read: a link is refused, since it could name any
+file on the PC.
 
 ## 5. Data
 
@@ -261,9 +273,12 @@ Past a limit is an error for that file.
 
 Skins are read once at start, before the first widget is shown, on the
 thread that builds the host; the seven built-in files parse from memory.
-Other skins' folders are read on a worker thread and their widgets join the
-gallery when it is done, so a large or slow folder never delays the first
-present (DESIGN §14: 300 ms). Nothing runs afterwards: a definition is
+Other skins' folders are read on a worker thread (`skins`) started as the
+host starts, so a large or slow folder never delays the first present of a
+desktop of built-in widgets (DESIGN §14: 300 ms). Whatever first needs
+another skin waits for that thread to finish: an instance in `layout.toml`
+of another skin's type, or the gallery when Settings asks for it. The limits
+of §4.9 bound that wait. Nothing runs afterwards: a definition is
 resolved again only when an instance's settings or an `each` value change,
 never per frame. Hot reload is FEAT-0046.
 
@@ -273,8 +288,9 @@ A folder under `skins/` that is not the built-in one is untrusted (DESIGN
 §6.5). In this item a skin can only name built-in providers and the host's
 actions; it cannot run code, read a file or reach the network. A
 `[[source]]` whose provider is sensitive (`eventlog`, `location`,
-`public_ip`, `clipboard`, `input_activity`, file tails) in any skin but the
-built-in one gives "unavailable" until FEAT-0047 builds the approval.
+`public_ip`, `clipboard`, `input_activity`, `file_tail`, `folder_tail`) in
+any skin but the built-in one loads with a warning and is never asked for,
+so its values stay "unavailable", until FEAT-0047 builds the approval.
 Nothing is sent anywhere, and messages name paths relative to the data
 folder.
 
@@ -338,8 +354,16 @@ folder.
   the built-in skin to `ZenithDeskletData/skins/zenith-nova/` at start and
   puts back a file that is missing or differs; the `skin` log category
   exists; `--self-test` fails when the built-in skin does not load.
-- **Not yet:** other folders under `skins/` are not read, so there is no
-  missing-widget panel for one and no sensitive provider to hold back; an
-  instance of a type no skin has is kept in `layout.toml` and not shown, as
-  before. The made-up values for the gallery and the golden images are
-  still a table in `zenith-render` (open question 1).
+- **Done:** other folders under `skins/` are read (`zenith_skin::load_folder`
+  on the `skins` thread), their widgets join the gallery and can be added;
+  one broken file leaves the rest of its skin; an instance whose type did
+  not load shows a "Missing Widget" panel in its place with the type and the
+  reason; a sensitive provider in such a skin is held back.
+- **Not yet:** an error is not shown beside the skin's name in the gallery
+  (§8) — the gallery has no skin names until CR-0003's Skins page; it is in
+  the `skin` log and on a placed instance's panel. A skin fixed on disk is
+  read at the next start (hot reload is FEAT-0046). The Settings window
+  names an unnamed instance of another skin by its type id, not its title.
+  The made-up values for the gallery and the golden images are still a
+  table in `zenith-render` (open question 1), so another skin's widget is
+  drawn in the gallery with no values.

@@ -9,15 +9,18 @@ news ticker, log scrollers, a world map with your location, your IP addresses,
 and a macOS-style app dock — and keeps all of its data in a
 `ZenithDeskletData/` folder next to the executable.
 
-**Status (2026-12-23): M0 and M1 are built, and M2 — the settings app — is
-under way** on the branch `feat/m2-settings-app`. Nothing is released yet.
+**Status (2026-12-25): M0, M1 and M2 are done, and M3 — skins, scripting,
+packs and the dock — is under way** on the branch `feat/m3-skins-and-dock`.
+So far in M3: the built-in widgets are drawn from the skin's TOML files, and
+a skin folder you put under `ZenithDeskletData/skins/` is read at start
+([the format](docs/specs/skin-format.md)). Nothing is released yet.
 
 | Milestone | What it brings | State |
 |---|---|---|
 | M0 | Platform spikes and a first clock widget | Done |
-| M1 | The engine, seven system widgets, session restore, Start with Windows, the supervisor | Built; its last checks are listed in [docs/CHECKLIST.md](docs/CHECKLIST.md) |
-| **M2** | **The settings app** | **In progress** |
-| M3 | Skin format, scripting, import and export, the dock | Planned |
+| M1 | The engine, seven system widgets, session restore, Start with Windows, the supervisor | Done; the checks not made are listed in [docs/CHECKLIST.md](docs/CHECKLIST.md) |
+| M2 | The settings app | Done; the checks not made are listed in [docs/CHECKLIST.md](docs/CHECKLIST.md) |
+| **M3** | **Skin format, scripting, import and export, the dock** | **In progress** |
 | M4 | Network and location widgets, the updater | Planned |
 | M5 | Polish to v1.0 | Planned |
 

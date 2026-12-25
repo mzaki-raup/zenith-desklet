@@ -85,11 +85,11 @@ Last updated: 2026-12-25
 | Logs page | Completed | FEAT-0037; lines arriving through a host restart, a category and text filter, a level change reaching the host's log, and Export Logs with its zip unpacked and found redacted, checked on the release build (2026-12-24); Pause and Resume too. Not tried by hand: the 10,000-line cap and a rotation. One Export Logs click of the owner's did nothing, seen once and not reproduced |
 
 ## M3 — Skin format, scripting, import/export, dock
-> **Exit criteria:** the ten in [ROADMAP.md](ROADMAP.md#m3--skin-format-scripting-importexport-dock--46-weeks), confirmed by the owner on 2026-12-25. Started 2026-12-25 on `feat/m3-skins-and-dock`, from `main`; items FEAT-0045 to FEAT-0054 with CR-0003 and FEAT-0011 under task version v0.0.4, the skin format first.
+> **Exit criteria:** the ten in [ROADMAP.md](ROADMAP.md#m3--skin-format-scripting-importexport-dock--46-weeks), confirmed by the owner on 2026-12-25. Started 2026-12-25 on `feat/m3-skins-and-dock`, from `main`; items FEAT-0045 to FEAT-0055 with CR-0003 and FEAT-0011 under task version v0.0.4, the skin format first.
 
 | Item | State | Notes |
 |---|---|---|
-| Skin schema, validation, hot reload | In-Progress | FEAT-0045: the built-in widgets are read from TOML and drawn from it, golden images unchanged (2026-12-25); not seen in the running app yet; other skin folders are not read. Hot reload is FEAT-0046; skins holding the look is CR-0003 |
+| Skin schema, validation, hot reload | In-Progress | FEAT-0045: the built-in widgets are read from TOML and drawn from it, golden images unchanged (2026-12-25), and other skin folders are read, with a Missing Widget panel for a type that did not load; seen in the running app by the owner. FEAT-0045 Completed. Hot reload is FEAT-0046; skins holding the look is CR-0003 |
 | Rhai sandbox and permissions | Pending |FEAT-0047 |
 | `.zdpack` export and import | Pending |FEAT-0048; fuzzing is FEAT-0049 |
 | Remaining elements | Pending |FEAT-0050 |

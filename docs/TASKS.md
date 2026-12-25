@@ -125,7 +125,7 @@ Refs: FEAT-0005
 
 ```
 Version : v0.0.4
-Features : FEAT-0054
+Features : FEAT-0055
 Bugs : BUG-0002
 Change Request : CR-0004
 ```
@@ -1119,7 +1119,7 @@ format built first. Branch for every item: `feat/m3-skins-and-dock`. The items
 are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 
 ### FEAT-0045 · Skins and widget definitions in TOML: the `zenith-skin` crate
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §6.1–§6.4, §12; docs/specs/skin-format.md (to be written first) · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/DESIGN.md §6.1–§6.4, §12; docs/specs/skin-format.md · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - [x] Spec first: `docs/specs/skin-format.md` from the template — `skin.toml`, a widget file, every element and binding as it is built today, what is an error and what is a warning; an ADR for the crate and the format
 - [x] New crate `zenith-skin` (no Windows dependencies): the schema, a loader that returns typed errors naming the file and the line, and warnings for unknown fields
@@ -1128,8 +1128,8 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] `--self-test` loads and validates the built-in skin from its files
 - [x] Test: each built-in widget's TOML resolves to the definition it replaces (the golden images of M1 and M2 unchanged); a malformed file's error names file and line; an unknown field warns; extraction lands under `skins/` and nowhere else
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — a fresh folder gets `skins/zenith-nova/`; every widget looks as before; break a file by hand and read the message
-- [ ] Docs: spec · DESIGN §6, §15 · DECISIONS · README · CHANGELOG · CHECKLIST
+- [x] App: `--data-dir ./tmp-data` — a fresh folder gets `skins/zenith-nova/`; every widget looks as before; break a file by hand and read the message
+- [x] Docs: spec · DESIGN §6, §15 · DECISIONS · README · CHANGELOG · CHECKLIST
 - **Notes:** Exit criterion 1. Everything later in M3 loads through this.
   - Spec and ADR-033 written 2026-12-25, before any code. My choices in them, for the owner to change: elements written flat with `in` (not nested tables); colours only as theme tokens, a hex colour refused; `when` as a table of settings with no expressions; `repeat` by `count` or by `each` over a text value; `[[size]]` and `[[resize]]` for a size that follows a setting or the content; the built-in widgets drawn from the copy inside the exe, with the folder under `skins/` a read-only reference that is put back when it differs; any other folder under `skins/` loaded as a skin whose widgets join the gallery; sensitive providers in such a skin unavailable until FEAT-0047. The spec's two open questions are proposals, not answers.
   - Crate and files, 2026-12-25: `zenith-skin` (loader, resolver, limits) and the eight files of `skins/zenith-nova/`, embedded with `include_str!`. 16 tests: the loader's errors and warnings by line, the limits, and each built-in file resolving to exactly the Rust definition it replaces (`Element` equality, sizes, sources, actions, switches, faces) — the clock for 3 faces × 16 switch combinations, Disk Space for five drive sets. Writing the files showed three things the first spec lacked, now in it: several roots chosen by `when` (the clock's faces differ at the root), a dial's on/off fields following a switch, and `default` words for an `each` before its provider answers. The third box (the host built from the files, the Rust definitions gone, extraction on first run) is not done: the host still draws from Rust, so nothing on screen has changed and the App box has nothing to check yet.
@@ -1137,6 +1137,10 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
   - The host on the files, 2026-12-25: `zenith_render::Definition` is plain data made by `Widget::definition`; the Rust definitions (`built_in`, `clock_with`, `disk_space` and the rest) are deleted; `apps/zenith/src/skins.rs` is the one place the host, the gallery and the self-test get a definition; the built-in skin is written to `skins/zenith-nova/` at start and put back when a file differs (a test asserts where the files land and that a file of the user's own is left alone). The tests that compared the files with the Rust definitions went with the Rust definitions; what they proved is now proved by the golden images, drawn from the files, none of which changed, and by the tests of the built-in widgets moved to `crates/zenith-skin/tests/built_in.rs`. Not done, and not in a box above though the spec describes it: reading other folders under `skins/`, the missing-widget panel and holding back sensitive providers — the spec's "What is implemented" says so.
   - Gate, 2026-12-25, with the host on the files: fmt, clippy `-D warnings`, 432 tests passed and none failed, deny and the self-test clean (its `skin.log` reads "Zenith Nova read: 7 widgets"); no golden image changed. Clippy on Linux for `zenith-skin` has not run: nothing on this branch is pushed. The App box is open: nothing has been seen in the running app.
   - App, 2026-12-25, release build on `tmp-data`: the folder got `skins/zenith-nova/` with its eight files at the first start (`skin.log`: "wrote 8 files", "Zenith Nova read: 7 widgets", no error); with `clock.widget.toml` edited by hand and `skin.toml` deleted, the next start wrote 2 files and both were as shipped again. The owner looked at the desktop and said the widgets all look right. The App box stays open for its third part: "break a file by hand and read the message" cannot be seen yet, because the built-in widgets are drawn from the copy in the exe and no other skin folder is read. Not checked by me: the widgets on screen, the faces, the switches, the gallery.
+  - Other skin folders, 2026-12-25: `zenith_skin::load_folder` (a regular file only, size-checked before it is read, 64 widget files a skin), read by the host on a `skins` thread (32 folders); what first needs another skin waits for that thread, a desktop of built-in widgets never does. An instance whose type did not load is no longer left off the desktop: it shows a "Missing Widget" panel in its place with the type and the reason. A sensitive provider in such a skin loads with a warning and is never asked for. Not built, and said in the spec: the error beside the skin's name in the gallery (there are no skin names there until CR-0003), and another skin's title for an unnamed instance in Settings. Gate: fmt, clippy `-D warnings`, 438 tests passed and none failed, deny and the self-test clean.
+  - App, 2026-12-25, release build on `tmp-data/skin-check` (an `example` skin with a good widget, one with a hex colour, one asking for `location`, a `scripts` folder, and a layout that also names `gone/gauge`): `skin.log` read "Example (skins/example) read: 2 widgets", the error `skins/example/widgets/broken.widget.toml:8: color must be one of: ...`, the warnings for `wobble` (line 5), for `scripts` and for `location`, and "shows that it is missing" for `broken#1` and `gauge#1` with each reason; nothing in `error.log` but those lines. Read from the logs only: the panels and the Hello widget have not been seen on screen by me.
+  - The panel's padding, 2026-12-25: the owner saw the example skin's Hello and Where widgets drawn against the panel's edge (each file's root was a lone text) and chose a default. A root that does not write `padding` now has 8 DIPs (12 at first; the owner found it too wide on the small Hello widget the same day), a lone element as the root is drawn inside it, and `padding = 0` gives the edge back; the seven built-in files write their own, so their golden images do not move. In the spec (§4.4) with a test.
+  - Closed 2026-12-25. Gate with everything in: fmt, clippy `-D warnings`, 439 tests passed and none failed, deny and the self-test clean; no golden image changed. App box, on the release build: the folder, the put-back and the `skin` log lines were read by me; what is on screen — the built-in widgets as before, then on `tmp-data/skin-check` the Hello and Where widgets with their padding and the two Missing Widget panels with their reasons (the broken file's message by file and line) — was looked at by the owner, who said they look right; I did not see the screen. Not checked: the gallery listing and adding the example skin's widgets, other scales than 100 %, clippy on Linux for `zenith-skin` (nothing on the branch is pushed). Left for later items, as the spec's "What is implemented" says: errors beside a skin's name in the gallery (CR-0003), re-reading a mended file without a restart (FEAT-0046), a padding set in Settings (FEAT-0055).
 
 ### FEAT-0046 · Hot reload of skins and `config.toml`
 - **State:** Pending · **Spec:** docs/DESIGN.md §6, §8; docs/specs/skin-format.md · **Milestone:** M3
@@ -1290,6 +1294,21 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [ ] App: `--data-dir ./tmp-data` — a skin made to crash the host (a forced crash, with the owner's OK), safe mode's window and each choice
 - [ ] Docs: DESIGN §11.3 · README · CHANGELOG · CHECKLIST
 - **Notes:** Exit criterion 9.
+
+### FEAT-0055 · A widget's padding, set per widget in Settings
+- **State:** Pending · **Spec:** docs/specs/skin-format.md §4.4 (the panel's padding); docs/specs/settings-app.md (a widget's pane); docs/DESIGN.md §8.3 (`layout.toml`) · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-25, on seeing the example skin's widgets: "can user customize the padding?" — asked for with the smaller default
+- **Depends on:** FEAT-0045
+- [ ] Spec first: `padding` on an `[[instance]]` in `layout.toml`, in DIPs, 0 to a stated most; it replaces the padding of the widget's root, whatever the file writes; unset means the file's
+- [ ] The resolver takes it: one function still makes the definition, for the host and the tests
+- [ ] A **Padding** slider in the widget's pane on the Desktop page (`form::slider`), with a way back to the skin's own; the preview and the desktop follow it live
+- [ ] Sent over the settings pipe and saved through the save thread, newest only
+- [ ] Test: an instance's padding replaces the root's in the resolved definition; unset leaves the file's; out of range is refused with a message; the layout round-trips it
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the slider on a built-in widget and on one from another skin, at the smallest and largest value and at the widget's minimum size; nothing clipped; kept over a restart
+- [ ] Docs: spec · DESIGN §8.3 · README · CHANGELOG · CHECKLIST
+- **Notes:** Belongs with the look CR-0003 moves into skins: when that lands, say whether a padding set here is the instance's or the skin's.
 
 ## Backlog
 

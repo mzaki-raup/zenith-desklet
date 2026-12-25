@@ -20,7 +20,9 @@ use crate::schema::{
 
 /// The format this build reads.
 const FORMAT: i64 = 1;
-const MAX_FILE: usize = 256 * 1024;
+pub(crate) const MAX_FILE: usize = 256 * 1024;
+/// The padding, in DIPs, of a widget whose root does not say its own.
+const PANEL_PADDING: f32 = 8.0;
 const MAX_ELEMENTS: usize = 1024;
 const MAX_DEPTH: usize = 16;
 const MAX_REPEAT: i64 = 256;
@@ -33,6 +35,9 @@ const RADIUS: f32 = 10.0;
 pub struct Host<'a> {
     /// The built-in providers' names: what a `[[source]]` may ask for.
     pub providers: &'a [&'a str],
+    /// Providers a `[[source]]` may name without getting: the sensitive
+    /// ones, in a skin that is not the built-in one.
+    pub held_back: &'a [&'a str],
 }
 
 struct Cx<'a> {
@@ -228,7 +233,7 @@ fn number(item: &Item) -> Option<f64> {
 }
 
 /// A skin's or a widget's id: lower-case letters, digits and `-`.
-fn is_id(text: &str) -> bool {
+pub(crate) fn is_id(text: &str) -> bool {
     (1..=40).contains(&text.len())
         && text
             .bytes()
@@ -405,6 +410,8 @@ fn repeat(cx: &mut Cx, reader: &mut Reader) -> Result<Option<Repeat>, SkinError>
 struct Raw {
     id: Option<String>,
     parent: Option<String>,
+    /// A group that says its own padding.
+    padded: bool,
     node: Node,
 }
 
@@ -458,10 +465,13 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
         format: None,
         flags: Vec::new(),
     };
+    let padded = std::cell::Cell::new(false);
     let group = |layout, reader: &mut Reader, cx: &Cx| -> Result<Body, SkinError> {
+        let padding = reader.number(cx, "padding")?;
+        padded.set(padding.is_some());
         Ok(Body::Group {
             layout,
-            padding: reader.dips(cx, "padding", 0.0)?,
+            padding: padding.map_or(0.0, |n| n as f32),
             gap: reader.dips(cx, "gap", 0.0)?,
             children: Vec::new(),
         })
@@ -619,6 +629,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
     Ok(Raw {
         id,
         parent,
+        padded: padded.get(),
         node: Node {
             area,
             when,
@@ -669,6 +680,34 @@ fn assemble(cx: &Cx, raws: Vec<Raw>) -> Result<Vec<Node>, SkinError> {
             raws[*last].node.line,
             "the last element with no `in` must have no `when`, so one always holds",
         ));
+    }
+    // The panel's padding: a root that doesn't say its own gets it, so
+    // the plainest widget is not drawn against its panel's edge.
+    let mut raws = raws;
+    for &root in &roots {
+        let raw = &mut raws[root];
+        match &mut raw.node.body {
+            Body::Group { padding, .. } => {
+                if !raw.padded {
+                    *padding = PANEL_PADDING;
+                }
+            }
+            Body::Leaf(_) => {
+                // A lone element fills what the padding leaves.
+                let mut inner = raw.node.clone();
+                inner.when = When::new();
+                inner.area.w.get_or_insert(Length::Percent(100.0));
+                inner.area.h.get_or_insert(Length::Percent(100.0));
+                raw.node.area = Area::default();
+                raw.node.repeat = None;
+                raw.node.body = Body::Group {
+                    layout: Layout::Absolute,
+                    padding: PANEL_PADDING,
+                    gap: 0.0,
+                    children: vec![inner],
+                };
+            }
+        }
     }
     let mut slots: Vec<Option<Node>> = raws.into_iter().map(|raw| Some(raw.node)).collect();
     let mut trees = Vec::with_capacity(roots.len());
@@ -924,15 +963,25 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
     head.finish(&mut cx);
 
     let mut sources = Vec::new();
+    let mut held_back = Vec::new();
     for mut reader in top.tables(&cx, "source")? {
         let line = reader.line;
         let kind = reader.need(&cx, "type")?;
-        if !host.providers.contains(&kind) {
+        let held = host.held_back.contains(&kind);
+        if !held && !host.providers.contains(&kind) {
             return Err(cx.err(line, format!("{kind} is not a provider Zenith has")));
         }
         let interval = duration(reader.need(&cx, "interval")?)
             .ok_or_else(|| cx.err(line, "interval must be a time like 66ms, 1s, 5m or 1h"))?;
         reader.finish(&mut cx);
+        if held {
+            cx.warnings.push(format!(
+                "{}:{line}: {kind} needs your approval, which Zenith cannot ask for yet; its values are unavailable",
+                cx.file
+            ));
+            held_back.push(kind.to_owned());
+            continue;
+        }
         sources.push(SourceSpec {
             kind: kind.into(),
             interval,
@@ -1032,6 +1081,7 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
             on_click,
             on_scroll,
             sources,
+            held_back,
             settings,
             sizes,
             resizes,
@@ -1150,8 +1200,47 @@ pub fn load_manifest(folder: &str, file: &str, text: &str) -> Result<Loaded<Mani
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_root_that_does_not_say_its_padding_gets_the_panels() {
+        let root = |body: &str| {
+            let loaded = widget(body).expect("loads");
+            loaded
+                .value
+                .resolve(&zenith_core::widget::Settings::new(), &|_| None)
+                .root
+        };
+        let padding = |element: &zenith_render::Element| match &element.kind {
+            Kind::Group(group) => group.padding,
+            _ => panic!("a group"),
+        };
+        // A group as the root: the panel's padding unless it says its own,
+        // which may be none.
+        let column = "[[element]]\nid = \"all\"\ntype = \"column\"\n";
+        let inside = "[[element]]\nin = \"all\"\nid = \"in\"\ntype = \"row\"\n";
+        assert_eq!(padding(&root(column)), 8.0);
+        assert_eq!(padding(&root(&format!("{column}padding = 0\n"))), 0.0);
+        assert_eq!(padding(&root(&format!("{column}padding = 5\n"))), 5.0);
+        // A group inside it has none of its own accord.
+        let nested = root(&format!("{column}{inside}"));
+        let Kind::Group(group) = &nested.kind else {
+            panic!("a group");
+        };
+        assert_eq!(padding(&group.children[0]), 0.0);
+        // A lone element is put inside the padding and fills what is left.
+        let lone = root("[[element]]\ntype = \"text\"\nformat = \"hi\"\n");
+        assert_eq!(padding(&lone), 8.0);
+        let Kind::Group(group) = &lone.kind else {
+            panic!("a group");
+        };
+        assert_eq!(group.children.len(), 1);
+        assert!(matches!(group.children[0].kind, Kind::Text(_)));
+        assert_eq!(group.children[0].area.w, Some(Length::Percent(100.0)));
+        assert_eq!(group.children[0].area.h, Some(Length::Percent(100.0)));
+    }
+
     const HOST: Host = Host {
         providers: &["time", "cpu"],
+        held_back: &[],
     };
 
     /// A widget file with `body` after a valid head.
