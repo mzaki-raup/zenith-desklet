@@ -8,6 +8,7 @@
 //! among them, are loaded when the first glyph is missing.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -98,6 +99,20 @@ pub struct Fonts {
     noticed: HashSet<FontId>,
     notices: Vec<FontNotice>,
     shapes: u64,
+}
+
+/// What a line is drawn in: a colour, and another for one word of it, by
+/// its bytes.
+#[derive(Clone, Debug)]
+pub struct Ink {
+    pub color: Color,
+    pub word: Option<(Range<usize>, Color)>,
+}
+
+impl From<Color> for Ink {
+    fn from(color: Color) -> Self {
+        Self { color, word: None }
+    }
 }
 
 impl Fonts {
@@ -220,7 +235,7 @@ impl Fonts {
     /// `color`.
     pub fn draw(&mut self, line: &mut Line, pixmap: &mut Pixmap, x: i32, y: i32, color: Color) {
         let all = (0, 0, pixmap.width() as i32, pixmap.height() as i32);
-        self.draw_within(line, pixmap, x, y, color, all);
+        self.draw_within(line, pixmap, x, y, &color.into(), all);
     }
 
     /// [`Fonts::draw`], touching only the pixels inside `clip` (left, top,
@@ -231,11 +246,15 @@ impl Fonts {
         pixmap: &mut Pixmap,
         x: i32,
         y: i32,
-        color: Color,
+        ink: &Ink,
         clip: (i32, i32, i32, i32),
     ) {
-        let c = color.to_color_u8();
-        let ink = cosmic_text::Color::rgba(c.red(), c.green(), c.blue(), c.alpha());
+        let of = |color: Color| {
+            let c = color.to_color_u8();
+            cosmic_text::Color::rgba(c.red(), c.green(), c.blue(), c.alpha())
+        };
+        let plain = of(ink.color);
+        let word = ink.word.as_ref().map(|(at, color)| (at, of(*color)));
         let width = pixmap.width() as i32;
         let (left, top) = (clip.0.max(0), clip.1.max(0));
         let (right, bottom) = (clip.2.min(width), clip.3.min(pixmap.height() as i32));
@@ -245,6 +264,10 @@ impl Fonts {
             let mut placed = glyph.clone();
             placed.x = glyph_x;
             let physical = placed.physical((0.0, line_y), 1.0);
+            let ink = match word {
+                Some((at, ink)) if at.contains(&glyph.start) => ink,
+                _ => plain,
+            };
             glyphs.with_pixels(system, physical.cache_key, ink, |gx, gy, color| {
                 let alpha = u32::from(color.a());
                 let (px, py) = (x + physical.x + gx, y + physical.y + gy);

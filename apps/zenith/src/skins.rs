@@ -680,13 +680,16 @@ mod tests {
     #[test]
     fn the_built_in_skin_loads_and_every_source_is_a_provider_this_app_has() {
         assert_eq!(load_error(), None);
-        assert_eq!(types().len(), 8);
+        assert_eq!(types().len(), 9);
         let have: Vec<String> =
             crate::providers::system(&zenith_providers::audio::Control::default())
                 .iter()
                 .map(|source| source.key.kind.to_string())
                 .collect();
-        for name in zenith_skin::PROVIDERS {
+        // The log feed, not a provider, gives the lines of `log`.
+        let from_feed = [zenith_skin::LOG_SOURCE];
+        let asked = zenith_skin::PROVIDERS.iter();
+        for name in asked.filter(|name| !from_feed.contains(name)) {
             assert!(have.iter().any(|kind| kind == name), "no {name} provider");
         }
     }

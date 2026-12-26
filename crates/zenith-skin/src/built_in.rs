@@ -7,10 +7,15 @@ use crate::schema::{Loaded, Manifest, SkinError, Widget};
 /// The built-in skin's id.
 pub const BUILT_IN_ID: &str = "zenith-nova";
 
+/// The source of the lines a Log Scroller follows: its own, by what the
+/// user chose for it (docs/specs/log-scroller.md).
+pub const LOG_SOURCE: &str = "log";
+
 /// The providers that come with Zenith, by name: what a `[[source]]` may
 /// ask for (docs/specs/providers.md). The app checks that it has each.
 pub const PROVIDERS: &[&str] = &[
     "time", "calendar", "audio", "battery", "cpu", "memory", "gpu", "disks", "diskio", "network",
+    LOG_SOURCE,
 ];
 
 const MANIFEST: &str = include_str!("../../../skins/zenith-nova/skin.toml");
@@ -48,6 +53,10 @@ const WIDGETS: &[(&str, &str)] = &[
     (
         "widgets/wireframe.widget.toml",
         include_str!("../../../skins/zenith-nova/widgets/wireframe.widget.toml"),
+    ),
+    (
+        "widgets/log-scroller.widget.toml",
+        include_str!("../../../skins/zenith-nova/widgets/log-scroller.widget.toml"),
     ),
 ];
 

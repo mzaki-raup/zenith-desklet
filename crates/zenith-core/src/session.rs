@@ -391,6 +391,11 @@ mod tests {
         ));
         values.push((Key::from("gpu.load"), Value::Unavailable(Arc::from("none"))));
         values.push((Key::from("cpu.temp"), Value::Number(f64::NAN)));
+        // Log lines are never written to disk (docs/specs/log-scroller.md §7).
+        values.push((
+            Key::from("log.log-scroller#1"),
+            Value::Table(Arc::new(crate::value::Table::default())),
+        ));
         assert_eq!(decode(&encode(7, &values)).unwrap().values, sample());
     }
 

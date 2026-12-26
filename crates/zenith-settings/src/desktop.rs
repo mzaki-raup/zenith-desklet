@@ -68,6 +68,8 @@ pub enum Ask {
     Edit,
     /// Choose Picture… for the widget with this id.
     PickPicture(String),
+    /// Edit Sources… for the Log Scroller with this id, called this.
+    EditLogs(String, String),
 }
 
 impl DesktopPage {
@@ -585,6 +587,13 @@ impl DesktopPage {
             }
             if let Some(note) = &instance.background_note {
                 form::warning(ui, note);
+            }
+        }
+        if let Some(logs) = instance.logs {
+            form::subsection(ui, "Logs");
+            form::hint(ui, &crate::log_sources::summary(logs));
+            if form::button(ui, icon::EDIT, "Edit Sources…").clicked() {
+                asks.push(Ask::EditLogs(instance.id.clone(), self.name(instance)));
             }
         }
         form::subsection(ui, "Colours");

@@ -1,17 +1,24 @@
 //! The elements that show rows of a `Table` value: `table` and `console`
 //! (docs/specs/elements.md §4.14, §4.15).
 
-use tiny_skia::{Pixmap, Rect, Transform};
+use std::ops::Range;
+use std::sync::Arc;
+
+use tiny_skia::{FillRule, Pixmap, Rect, Transform};
 use zenith_core::fonts::Role;
-use zenith_core::format::{Format, FormatError};
+use zenith_core::format::{Format, FormatError, Locale};
+use zenith_core::loglevel::{self, Level};
 use zenith_core::value::{Key, Table, Value};
 
-use super::{Align, Frame, Length, Px, cut_to_fit, solid};
-use crate::text::{Face, Fonts, Line};
+use super::{Align, Frame, Length, Px, cut_to_fit, rounded_rect, solid};
+use crate::text::{Face, Fonts, Ink, Line};
 use crate::theme::Token;
 
 /// DIPs between two columns of a table.
 const COLUMN_GAP: f32 = 8.0;
+/// The bar before a console's line, and the room it takes, in DIPs.
+const BAR_WIDTH: f32 = 2.0;
+const BAR_ROOM: f32 = 6.0;
 
 /// One column of a [`DataTable`].
 #[derive(Clone, Debug, PartialEq)]
@@ -59,21 +66,32 @@ impl Default for DataTable {
     }
 }
 
-/// Lines of text from a `Table` value, newest at the bottom, coloured by
-/// level.
+/// Lines of text from a `Table` value, newest at the bottom, the word of
+/// each one's level in its colour. Under the pointer they stand still, the wheel moves through them
+/// and a click copies one ([`super::Scene::wheel`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Console {
     pub bind: Option<Key>,
     /// The line: its keys are the value's columns.
     pub format: Format,
+    /// What is written before it, each with a space after it unless it
+    /// comes out blank.
+    pub prefix: Vec<Format>,
     /// The column that holds a row's level.
     pub level: Key,
+    /// The column that names a token to draw the whole row in, its level's
+    /// word too.
+    pub tint: Option<Key>,
+    /// The column that names the token of a bar before the row.
+    pub bar: Option<Key>,
+    /// The newest on the top line.
+    pub newest_first: bool,
     pub role: Role,
     /// Text size in DIPs.
     pub size: f32,
     /// DIPs from one line to the next; `None` is 1.4 × `size`.
     pub line_height: Option<f32>,
-    /// A line with no level, or `info`.
+    /// A line, but for its level's word.
     pub color: Token,
 }
 
@@ -83,7 +101,11 @@ impl Console {
         Ok(Self {
             bind: None,
             format: Format::parse(format)?,
+            prefix: Vec::new(),
             level: Key::from("level"),
+            tint: None,
+            bar: None,
+            newest_first: false,
             role: Role::WidgetMono,
             size: 12.0,
             line_height: None,
@@ -158,7 +180,7 @@ fn draw(
     cell: Px,
     within: Px,
     align: Align,
-    color: tiny_skia::Color,
+    ink: &Ink,
     pixmap: &mut Pixmap,
 ) {
     let x = cell.x
@@ -179,7 +201,7 @@ fn draw(
         pixmap,
         x.round() as i32,
         y.round() as i32,
-        color,
+        ink,
         clip,
     );
 }
@@ -239,7 +261,15 @@ impl DataTable {
                 w: *w,
                 h: row,
             };
-            draw(fonts, title, cell, rect, column.align, color, pixmap);
+            draw(
+                fonts,
+                title,
+                cell,
+                rect,
+                column.align,
+                &color.into(),
+                pixmap,
+            );
         }
         let line = frame.scale.round().max(1.0);
         let under = (rect.y + row - line).round();
@@ -303,38 +333,211 @@ impl DataTable {
                     h: row,
                 };
                 let color = frame.theme.color(column.color.unwrap_or(self.color));
-                draw(fonts, shaped, cell, rect, column.align, color, pixmap);
+                draw(
+                    fonts,
+                    shaped,
+                    cell,
+                    rect,
+                    column.align,
+                    &color.into(),
+                    pixmap,
+                );
             }
         }
     }
 }
 
-/// The token a row of this level is drawn in; `normal` for none or `info`.
-fn level_token(level: Option<&Value>, normal: Token) -> Token {
-    let Some(Value::Text(level)) = level else {
-        return normal;
+/// Where the word of a line's level is, and the token it is drawn in. With
+/// the row's own level known, another level's word in the line is prose.
+fn level_word(line: &str, level: Option<&Value>) -> Option<(Range<usize>, Token)> {
+    let known = match level {
+        Some(Value::Text(level)) => Level::parse(level),
+        _ => None,
     };
-    let is = |names: &[&str]| names.iter().any(|name| level.eq_ignore_ascii_case(name));
-    if is(&["error", "err", "critical", "crit", "fatal"]) {
-        Token::Crit
-    } else if is(&["warn", "warning"]) {
-        Token::Warn
-    } else if is(&["debug", "trace", "verbose"]) {
-        Token::TextDim
-    } else {
-        normal
+    let (at, level) = loglevel::find(line, known)?;
+    let token = match level {
+        Level::Trace | Level::Debug => Token::TextDim,
+        Level::Info => Token::Info,
+        Level::Warn => Token::Warn,
+        Level::Error | Level::Fatal => Token::Crit,
+    };
+    Some((at, token))
+}
+
+/// The token a cell names, as a skin writes it.
+fn named_token(cell: Option<&Value>) -> Option<Token> {
+    let Some(Value::Text(name)) = cell else {
+        return None;
+    };
+    Some(match &**name {
+        "accent" => Token::Accent,
+        "accent_alt" => Token::AccentAlt,
+        "text" => Token::Text,
+        "text_dim" => Token::TextDim,
+        "warn" => Token::Warn,
+        "crit" => Token::Crit,
+        _ => return None,
+    })
+}
+
+/// How a console is being looked at: the pointer over it and the wheel.
+#[derive(Default)]
+pub(super) struct Look {
+    /// The pointer is over the widget: the lines stand still.
+    over: bool,
+    /// How many of the newest lines are scrolled past.
+    back: usize,
+    /// The lines it stands still at.
+    held: Option<Arc<Table>>,
+    /// A line was copied; said until the next click, turn of the wheel or
+    /// leave.
+    copied: bool,
+    /// Less than a line of the wheel, kept for its next turn.
+    rest: f32,
+    /// Where it last drew what, for a click to find it.
+    top: f32,
+    step: f32,
+    fit: usize,
+    /// The first row drawn and how many.
+    drawn: (usize, usize),
+    label: Option<Px>,
+    label_text: Vec<Shaped>,
+}
+
+/// The lines a console shows, where in them it is, and what its label says.
+#[derive(Clone, PartialEq)]
+pub(super) struct Lines {
+    pub table: Arc<Table>,
+    back: usize,
+    new: usize,
+    copied: bool,
+}
+
+/// What a click on a console did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Clicked {
+    /// The label: it shows the newest lines again.
+    Jumped,
+    /// A line, whole, for the clipboard.
+    Copy(String),
+}
+
+/// How many rows `now` has after the last one of `held`.
+fn newer(held: &Table, now: &Table) -> usize {
+    match held.rows.last() {
+        Some(last) => now.rows.iter().rev().take_while(|row| *row != last).count(),
+        None => 0,
+    }
+}
+
+impl Look {
+    /// What to show of `latest`: it, or the lines held still.
+    pub fn follow(&mut self, latest: Option<Arc<Table>>) -> Option<Lines> {
+        let still = (self.over || self.back > 0) && latest.is_some();
+        if !still {
+            (self.held, self.back) = (None, 0);
+        } else if self.held.as_ref().is_none_or(|held| held.rows.is_empty()) {
+            self.held.clone_from(&latest);
+        }
+        let new = match (&self.held, &latest) {
+            (Some(held), Some(latest)) if !Arc::ptr_eq(held, latest) => newer(held, latest),
+            _ => 0,
+        };
+        Some(Lines {
+            table: self.held.clone().or(latest)?,
+            back: self.back,
+            new,
+            copied: self.copied,
+        })
+    }
+
+    pub fn point(&mut self, over: bool) {
+        self.over = over;
+        self.copied = false;
+        self.rest = 0.0;
+    }
+
+    /// The wheel turned `lines` towards the older ones.
+    pub fn wheel(&mut self, lines: f32, shown: usize) {
+        self.copied = false;
+        self.rest += lines;
+        let whole = self.rest.trunc();
+        self.rest -= whole;
+        let most = shown.saturating_sub(self.fit) as i64;
+        if whole < 0.0 && self.back == 0 {
+            // Past the newest there was: the newest there is.
+            self.held = None;
+        }
+        self.back = (self.back as i64 + whole as i64).clamp(0, most) as usize;
+    }
+
+    fn newest(&mut self) {
+        (self.held, self.back, self.copied) = (None, 0, false);
     }
 }
 
 impl Console {
-    /// The last rows that fit, the newest on the bottom line.
+    fn step_px(&self, scale: f32) -> f32 {
+        (self.line_height.unwrap_or(self.size * 1.4) * scale).max(1.0)
+    }
+
+    /// One row as it is written, its parts and all.
+    fn written(&self, table: &Table, cells: &[Value], locale: &Locale) -> String {
+        let cell = |key: &str| table.column(key).and_then(|at| cells.get(at).cloned());
+        let mut text = String::new();
+        for part in &self.prefix {
+            let before = text.len();
+            part.write(&mut text, None, &cell, locale);
+            if text[before..].trim().is_empty() {
+                text.truncate(before);
+            } else {
+                text.push(' ');
+            }
+        }
+        self.format.write(&mut text, None, &cell, locale);
+        text
+    }
+
+    /// A click at `y` (and `x`) of the widget.
+    pub(super) fn click(
+        &self,
+        look: &mut Look,
+        lines: &Lines,
+        (x, y): (f32, f32),
+        locale: &Locale,
+    ) -> Option<Clicked> {
+        look.copied = false;
+        if look.label.is_some_and(|label| label.holds(x, y)) {
+            look.newest();
+            return Some(Clicked::Jumped);
+        }
+        let line = ((y - look.top) / look.step).floor();
+        let (first, count) = look.drawn;
+        if line < 0.0 || line >= count as f32 {
+            return None;
+        }
+        let line = line as usize;
+        let row = first
+            + if self.newest_first {
+                count - 1 - line
+            } else {
+                line
+            };
+        let cells = lines.table.rows.get(row)?;
+        look.copied = true;
+        Some(Clicked::Copy(self.written(&lines.table, cells, locale)))
+    }
+
+    /// The rows that fit: the newest on the bottom line, or on the top one
+    /// with `newest_first`, less the ones scrolled past.
     #[allow(
         clippy::too_many_arguments,
         reason = "what a draw needs, as the other elements' painters take it"
     )]
     pub(super) fn paint(
         &self,
-        table: &Table,
+        lines: &Lines,
+        look: &mut Look,
         face: &Face,
         kept: &mut Vec<Shaped>,
         rect: Px,
@@ -342,33 +545,144 @@ impl Console {
         frame: &Frame<'_>,
         pixmap: &mut Pixmap,
     ) {
-        let step = (self.line_height.unwrap_or(self.size * 1.4) * frame.scale).max(1.0);
+        let table = &*lines.table;
+        let step = self.step_px(frame.scale);
         let fit = (rect.h / step).floor().max(0.0) as usize;
-        let rows = &table.rows[table.rows.len().saturating_sub(Table::MAX_ROWS)..];
-        let rows = &rows[rows.len().saturating_sub(fit)..];
-        let level = table.column(&self.level);
+        let oldest = table.rows.len().saturating_sub(Table::MAX_ROWS);
+        let end = table
+            .rows
+            .len()
+            .saturating_sub(lines.back)
+            .max((oldest + fit).min(table.rows.len()));
+        let start = end.saturating_sub(fit).max(oldest);
+        let mut rows: Vec<&Vec<Value>> = table.rows[start..end].iter().collect();
+        if self.newest_first {
+            rows.reverse();
+        }
+        let column = |key: &Option<Key>| key.as_ref().and_then(|key| table.column(key));
+        let (level, tint, bar) = (
+            table.column(&self.level),
+            column(&self.tint),
+            column(&self.bar),
+        );
+        // Room for the bar, whether or not this row has one.
+        let inset = if bar.is_some() {
+            BAR_ROOM * frame.scale
+        } else {
+            0.0
+        };
+        let room = (rect.w - inset).max(0.0);
         let wanted = rows
             .iter()
-            .map(|cells| {
-                let mut text = String::new();
-                let cell = |key: &str| table.column(key).and_then(|at| cells.get(at).cloned());
-                self.format.write(&mut text, None, &cell, frame.locale);
-                (text, rect.w)
-            })
+            .map(|cells| (self.written(table, cells, frame.locale), room))
             .collect();
         let size = self.size * frame.scale;
         *kept = shape_all(std::mem::take(kept), wanted, face, size, fonts);
-        let top = rect.y + rect.h - rows.len() as f32 * step;
-        for (n, (shaped, cells)) in kept.iter_mut().zip(rows).enumerate() {
+        let top = if self.newest_first {
+            rect.y
+        } else {
+            rect.y + rect.h - rows.len() as f32 * step
+        };
+        for (n, (shaped, cells)) in kept.iter_mut().zip(&rows).enumerate() {
             let line = Px {
-                x: rect.x,
+                x: rect.x + inset,
                 y: top + n as f32 * step,
-                w: rect.w,
+                w: room,
                 h: step,
             };
-            let token = level_token(level.and_then(|at| cells.get(at)), self.color);
-            let color = frame.theme.color(token);
-            draw(fonts, shaped, line, rect, Align::Start, color, pixmap);
+            let cell = |at: Option<usize>| at.and_then(|at| cells.get(at));
+            let tint = named_token(cell(tint));
+            let word = if tint.is_none() {
+                level_word(&shaped.text, cell(level))
+            } else {
+                None
+            };
+            let color = frame.theme.color(tint.unwrap_or(self.color));
+            let ink = Ink {
+                color,
+                word: word.map(|(at, token)| (at, frame.theme.color(token))),
+            };
+            draw(fonts, shaped, line, rect, Align::Start, &ink, pixmap);
+            if let Some(token) = named_token(cell(bar))
+                && let Some(bar) = Rect::from_xywh(
+                    rect.x.round(),
+                    line.y.round() + 1.0,
+                    (BAR_WIDTH * frame.scale).round().max(1.0),
+                    (step - 2.0).max(1.0),
+                )
+            {
+                let paint = solid(frame.theme.color(token));
+                pixmap.fill_rect(bar, &paint, Transform::identity(), None);
+            }
         }
+        (look.top, look.step, look.fit) = (top, step, fit);
+        look.drawn = (start, rows.len());
+        self.paint_label(lines, look, face, rect, fonts, frame, pixmap);
+    }
+
+    /// "12 new" or "Copied", at the edge the newest lines come in at.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "what a draw needs, as the other elements' painters take it"
+    )]
+    fn paint_label(
+        &self,
+        lines: &Lines,
+        look: &mut Look,
+        face: &Face,
+        rect: Px,
+        fonts: &mut Fonts,
+        frame: &Frame<'_>,
+        pixmap: &mut Pixmap,
+    ) {
+        look.label = None;
+        let text = match (lines.copied, lines.new, lines.back) {
+            (true, ..) => "Copied".to_owned(),
+            (_, 0, 0) => return,
+            (_, 0, _) => "Latest".to_owned(),
+            (_, new, _) => format!("{new} new"),
+        };
+        let size = self.size * frame.scale;
+        let old = std::mem::take(&mut look.label_text);
+        look.label_text = shape_all(old, vec![(text, rect.w)], face, size, fonts);
+        let Some(shaped) = look.label_text.first_mut() else {
+            return;
+        };
+        let pad = 6.0 * frame.scale;
+        let (w, h) = (shaped.drawn.0 + 2.0 * pad, self.step_px(frame.scale));
+        let label = Px {
+            x: rect.x + rect.w - w,
+            y: if self.newest_first {
+                rect.y
+            } else {
+                rect.y + rect.h - h
+            },
+            w,
+            h,
+        };
+        if w > rect.w || h > rect.h {
+            return;
+        }
+        if let Some(plate) = rounded_rect(label.x, label.y, w, h, 4.0 * frame.scale) {
+            let paint = solid(frame.theme.color(Token::Accent));
+            pixmap.fill_path(
+                &plate,
+                &paint,
+                FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
+        }
+        let color = frame.theme.color(Token::Bg);
+        draw(
+            fonts,
+            shaped,
+            label,
+            rect,
+            Align::Center,
+            &color.into(),
+            pixmap,
+        );
+        look.label = Some(label);
     }
 }

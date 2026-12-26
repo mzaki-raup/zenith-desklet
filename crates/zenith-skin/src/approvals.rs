@@ -3,7 +3,7 @@
 //! its own and a pack never carries them. What counts is what is both
 //! asked and approved: an ask a skin adds later starts unapproved.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use toml_edit::{DocumentMut, Item};
@@ -52,6 +52,9 @@ pub fn asks(manifest: &Manifest) -> Grants {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Approvals {
     skins: BTreeMap<String, Grants>,
+    /// The log sources the user chose in Settings, by identity
+    /// (docs/specs/log-scroller.md §7).
+    log_sources: BTreeSet<String>,
 }
 
 impl Approvals {
@@ -65,8 +68,19 @@ impl Approvals {
         };
         let doc: DocumentMut = text.parse().map_err(|e| format!("{FILE}: {e}"))?;
         let mut skins = BTreeMap::new();
+        let log_sources = doc
+            .get("log_sources")
+            .and_then(|item| item.get("allowed"))
+            .and_then(Item::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(|v| v.as_str())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
         let Some(table) = doc.get("skin").and_then(Item::as_table_like) else {
-            return Ok(Self::default());
+            return Ok(Self { skins, log_sources });
         };
         for (id, item) in table.iter() {
             let Some(entry) = item.as_table_like().filter(|_| is_id(id)) else {
@@ -98,7 +112,7 @@ impl Approvals {
                 },
             );
         }
-        Ok(Self { skins })
+        Ok(Self { skins, log_sources })
     }
 
     /// Writes `file` whole.
@@ -116,6 +130,14 @@ impl Approvals {
                 given.scripts,
                 list(&given.network),
                 list(&given.providers)
+            ));
+        }
+        if !self.log_sources.is_empty() {
+            // Paths and commands: written by the TOML writer, which knows
+            // what to escape.
+            let list: toml_edit::Array = self.log_sources.iter().map(String::as_str).collect();
+            text.push_str(&format!(
+                "\n# The logs you chose for Log Scrollers.\n[log_sources]\nallowed = {list}\n"
             ));
         }
         std::fs::write(file, text)
@@ -154,6 +176,16 @@ impl Approvals {
         } else {
             self.skins.insert(id.to_owned(), given);
         }
+    }
+
+    /// Whether the user chose the log source with this identity.
+    pub fn allows_log(&self, identity: &str) -> bool {
+        self.log_sources.contains(identity)
+    }
+
+    /// The user chose it.
+    pub fn allow_log(&mut self, identity: String) {
+        self.log_sources.insert(identity);
     }
 
     /// Forgets the skin `id`, as when it is deleted.
@@ -293,5 +325,20 @@ providers = ["cpu", "clipboard"]
         std::fs::write(&file, "[skin.night\n").expect("written");
         assert!(Approvals::load(&file).expect_err("fails").starts_with(FILE));
         let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn a_chosen_log_is_kept_exactly_as_it_was_and_nothing_near_it_is() {
+        let file = std::env::temp_dir().join(format!("zenith-logs-{}.toml", std::process::id()));
+        let odd = r#"command:"C:\Program Files\x.exe" --a "b" # 'c'"#.to_owned();
+        let mut approvals = Approvals::default();
+        approvals.allow_log(odd.clone());
+        approvals.save(&file).expect("saved");
+        let read = Approvals::load(&file).expect("read");
+        assert_eq!(read, approvals);
+        assert!(read.allows_log(&odd));
+        assert!(!read.allows_log(&odd.to_lowercase()));
+        assert!(!read.allows_log("command:"));
+        let _ = std::fs::remove_file(&file);
     }
 }

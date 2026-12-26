@@ -95,7 +95,7 @@ Last updated: 2026-12-25
 | Remaining elements | Completed | FEAT-0050 (2026-12-26): `table`, `console`, `chart` and `anim` built and tested, with the `Table` value; gate green. Seen by the owner in the debug widget on the solid panel; other backgrounds and scales not checked |
 | Zenith Nova built-in skin | In-Progress | FEAT-0051 (2026-12-26): brackets, the play-in, the halo on Transparent and three scanlines, with a switch for each, built and tested; gate green; the owner looked in the running app ("All work"). Not checked: every background over a light and a dark wallpaper; the dock's and the scrollers' look comes with their own items |
 | Spinning outline shapes (Wireframe) | In-Progress | FEAT-0056 (2026-12-26): seven shapes, a speed for each, built; gate green; CPU measured inside DESIGN §14; the owner looked in the running app ("All work"). Not checked: every background; pausing behind a full-screen app and on battery saver is M5's |
-| Log Scroller | Pending |FEAT-0052; the Code Scroller is FEAT-0011 |
+| Log Scroller | In-Progress | FEAT-0052 (2026-12-26): sources, dialog and mouse built; gate green; CPU measured; the owner tried it and said "All work". Level words then coloured as HyperStack does. Not checked: a rotated file in the app, other scales and backgrounds. The Code Scroller is FEAT-0011 |
 | Safe mode | Pending |FEAT-0054 |
 | Dock | Pending |FEAT-0053 |
 

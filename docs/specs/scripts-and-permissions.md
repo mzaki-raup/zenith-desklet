@@ -202,7 +202,7 @@ started from the new files. A changed ask goes through §4.4.
 |---|---|
 | `skins/<id>/skin.toml` | `[[provider]]`, `[permissions]` |
 | `skins/<id>/scripts/*.rhai` | The scripts |
-| `approvals.toml` | What the user allowed, by skin |
+| `approvals.toml` | What the user allowed, by skin; and under `[log_sources]` the logs they chose for a Log Scroller ([log-scroller.md](log-scroller.md) §5) |
 
 `approvals.toml` is written by the save thread, newest only, and read at
 start. A file that does not read approves nothing and says so in a notice;

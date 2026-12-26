@@ -160,9 +160,14 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
         // the host would. A key no provider published would stay "--" for
         // ever, so it fails.
         use zenith_core::value::Value;
-        let Some(seen) = &sampled else {
+        let Some(mut seen) = sampled else {
             return Err("the providers gave nothing to draw".into());
         };
+        // A Log Scroller's lines come from the log feed, not a provider.
+        let lines = "log.lines";
+        if let Some(rows) = zenith_render::widgets::sample("normal", lines) {
+            seen.insert(lines.into(), rows);
+        }
         let mut fonts = zenith_render::Fonts::bundled();
         let theme = zenith_render::Theme::nova();
         let locale = crate::definition_widget::windows_locale();

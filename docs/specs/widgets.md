@@ -46,7 +46,7 @@ One epsilon is used for every key: 0.002.
 The actions are `ToggleMute` and `ChangeVolume`. A definition can't name
 anything else, so a skin never reaches a Windows call of its own.
 
-## 5. The seven
+## 5. The nine
 
 | Widget | Size (DIPs) | Sources and intervals | Shows | Thresholds |
 |---|---|---|---|---|
@@ -57,6 +57,7 @@ anything else, so a skin never reaches a Windows call of its own.
 | System Monitor | 320 × 200 | `cpu`, `memory`, `gpu` 1 s | Three segmented rings, the CPU history, RAM and GPU memory used and total | warn 0.75, crit 0.9 |
 | Disk Space | 300 × (76 + 34 per volume) | `disks` 30 s, `diskio` 1 s | Per volume: letter, label, free of total, a bar; read and write rates with their histories | bar: warn 0.85, crit 0.95 |
 | Wireframe | 200 × 200 | none | A shape's outline, turning: Globe, Cube, Pyramid, Diamond, Icosahedron, Torus or DNA Helix | none |
+| Log Scroller | 420 × 220 | `log`, as lines arrive | The lines of the logs the user chose, in time order, a colour bar for each source | by level: warn, crit |
 | Network | 300 × 160 | `network` 1 s | Down and up rates with their histories, totals, the adapters counted | none |
 
 - **Battery** is left off the desktop when Windows reports no battery.
@@ -105,6 +106,9 @@ anything else, so a skin never reaches a Windows call of its own.
   keeps the size the user gave; a clock's faces are not, and start at their
   own. It never rests while it is shown, so a new desktop does not have
   one: the user adds it.
+- **Log Scroller** (FEAT-0052) is a `console`; what it follows is chosen in
+  Settings and is no setting of the skin ([log-scroller.md](log-scroller.md)).
+  It is not on a new desktop: the user adds it.
 - Deferred by the owner (2026-12-16; the analog face was brought forward on
   2026-12-22): the analog clock face (M3), the Hijri
   date (M4), `.ics` events (M5).

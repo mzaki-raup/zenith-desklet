@@ -22,6 +22,9 @@ pub enum Token {
     Warn,
     /// A value past `crit_at`.
     Crit,
+    /// The word of an information line in a log: a blue, since the accent
+    /// can be any colour.
+    Info,
 }
 
 /// A colour for every token.
@@ -35,6 +38,7 @@ pub struct Theme {
     pub text_dim: Color,
     pub warn: Color,
     pub crit: Color,
+    pub info: Color,
     /// A widget's own frame line: its colour, with how much of it shows
     /// as the alpha, and how thick it is in DIPs. `None` is the theme's
     /// hairline in `panel_line`. Not a token: no element draws with it.
@@ -53,6 +57,7 @@ pub struct Overrides {
     pub text_dim: Option<Color>,
     pub warn: Option<Color>,
     pub crit: Option<Color>,
+    pub info: Option<Color>,
 }
 
 impl Theme {
@@ -68,6 +73,7 @@ impl Theme {
             text_dim: rgb(0x7A8BA8, 1.0),
             warn: rgb(0xFFB020, 1.0),
             crit: rgb(0xFF4D4D, 1.0),
+            info: rgb(0x4FA3F7, 1.0),
             outline: None,
         }
     }
@@ -85,6 +91,7 @@ impl Theme {
             text_dim: rgb(0x56637A, 1.0),
             warn: rgb(0xB86E00, 1.0),
             crit: rgb(0xD12C2C, 1.0),
+            info: rgb(0x1A66C2, 1.0),
             outline: None,
         }
     }
@@ -144,6 +151,7 @@ impl Theme {
             Token::TextDim => self.text_dim,
             Token::Warn => self.warn,
             Token::Crit => self.crit,
+            Token::Info => self.info,
         }
     }
 
@@ -157,6 +165,7 @@ impl Theme {
             text_dim: o.text_dim.unwrap_or(self.text_dim),
             warn: o.warn.unwrap_or(self.warn),
             crit: o.crit.unwrap_or(self.crit),
+            info: o.info.unwrap_or(self.info),
             outline: self.outline,
         }
     }

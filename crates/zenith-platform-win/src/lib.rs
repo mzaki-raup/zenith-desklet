@@ -4,9 +4,11 @@
 
 pub mod appearance;
 pub mod autostart;
+mod clipboard;
 mod composition;
 pub mod console;
 pub mod dialog;
+pub mod eventlog;
 pub mod fonts;
 pub mod heartbeat;
 pub mod image;

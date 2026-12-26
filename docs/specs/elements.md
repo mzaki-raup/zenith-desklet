@@ -257,8 +257,8 @@ the skin; a column the value does not have shows empty cells.
 
 ### 4.15 `console`
 
-Lines of text, newest at the bottom, coloured by level: what a log
-scroller is made of.
+Lines of text, newest at the bottom, the word of each one's level in its
+colour: what a log scroller is made of.
 
 | Field | Meaning | Default |
 |---|---|---|
@@ -266,17 +266,39 @@ scroller is made of.
 | `level` | The column that holds a row's level | `"level"` |
 | `role`, `size` | Font role and size | `widget_mono`, 12 |
 | `line_height` | DIPs from one line to the next | 1.4 × `size` |
-| `color` | The token of a line with no level, or `info` | `text` |
+| `color` | The token of a line, but for its level's word | `text` |
+| `prefix` | `[{ format, setting }, …]`, up to 4: parts before the line, each shown while its switch is on | none |
+| `tint` | The column naming a token that colours the whole line, its level's word too (a highlight) | none |
+| `bar` | The column naming the token of a thin bar at the line's left (which source it is from) | none |
+| `newest_first` | The newest line on top; `true`, `false` or `{ setting = "name" }` | `false` |
 
 - The **last** rows that fit are shown, the newest on the bottom line. The
   line buffer is the value's: at most `Table::MAX_ROWS` rows, and only the
   lines that fit are ever shaped.
-- A row's level is read from its text without regard to case: `error`,
-  `err`, `critical`, `crit`, `fatal` draw in `crit`; `warn`, `warning` in
-  `warn`; `debug`, `trace`, `verbose` in `text_dim`; anything else in
-  `color`.
+- **Only the level's word is coloured**, as HyperStack's log views do
+  (owner, 2026-12-26); the rest of the line is in `color`. In any case:
+
+  | Level | Spellings | Token |
+  |---|---|---|
+  | trace | `trace`, `trc`, `verbose`, `finest` | `text_dim` |
+  | debug | `debug`, `dbg`, `finer`, `fine` | `text_dim` |
+  | info | `info`, `inf`, `information`, `notice` | `info` |
+  | warn | `warn`, `wrn`, `warning` | `warn` |
+  | error | `error`, `err`, `severe` | `crit` |
+  | fatal | `fatal`, `critical`, `crit`, `emergency`, `emerg`, `panic`, `alert` | `crit` |
+
+  The word is the value of a field (`level`, `lvl`, `severity`, `loglevel`,
+  `log_level`, `levelname`, then `=` or `:`), else the first that stands
+  between spaces, brackets, bars or colons. In a row whose `level` column
+  says its level, only a word of that level counts: "error" in an `info`
+  line is prose. A line without such a word has no colour. The list is
+  `zenith_core::loglevel`, and nothing else keeps one.
 - A line too long is cut with an ellipsis; nothing wraps. A line that was
   shown before is not shaped again when the lines move up.
+- **The mouse** (FEAT-0052). The wheel moves three lines a notch through the
+  rows kept. While the pointer is over the widget, or it is scrolled back,
+  the lines stand still; "N new" or "Latest" at the newest edge jumps there
+  when clicked. A click on a line copies it whole, and "Copied" says so.
 - No value, or no rows: nothing.
 
 ### 4.16 `chart`

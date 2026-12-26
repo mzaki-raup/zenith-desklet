@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use zenith_core::value::{Key, Time, Value};
+use zenith_core::value::{Key, Table, Time, Value};
 use zenith_core::widget::WidgetType;
 
 use crate::element::Element;
@@ -113,6 +113,78 @@ impl Definition {
     }
 }
 
+/// Lines as a Log Scroller has them, from two sources, one of them
+/// highlighted.
+fn log_lines() -> Value {
+    let text = |text: &str| Value::Text(Arc::from(text));
+    let rows = [
+        (
+            0,
+            "info",
+            "system",
+            "accent",
+            "[7036] Service Control Manager: The Windows Update service entered the running state.",
+            "",
+        ),
+        (
+            4,
+            "info",
+            "web",
+            "accent_alt",
+            "GET /status 200 in 3 ms",
+            "",
+        ),
+        (
+            9,
+            "warn",
+            "web",
+            "accent_alt",
+            "GET /report 200 in 4210 ms",
+            "",
+        ),
+        (
+            15,
+            "error",
+            "web",
+            "accent_alt",
+            "upstream timed out, trying the next one",
+            "",
+        ),
+        (
+            16,
+            "info",
+            "web",
+            "accent_alt",
+            "backup finished: 128 files",
+            "accent",
+        ),
+        (21, "", "web", "accent_alt", "ready", ""),
+    ];
+    Value::Table(Arc::new(Table {
+        columns: ["time", "level", "tag", "tag_color", "text", "color"]
+            .into_iter()
+            .map(Key::from)
+            .collect(),
+        rows: rows
+            .into_iter()
+            .map(|(second, level, tag, tag_color, line, color)| {
+                vec![
+                    // From 2026-12-19 14:05:00 at UTC+8.
+                    Value::Time(Time {
+                        unix_ms: 1_797_660_300_000 + second * 1000,
+                        offset_minutes: 480,
+                    }),
+                    text(level),
+                    text(tag),
+                    text(tag_color),
+                    text(line),
+                    text(color),
+                ]
+            })
+            .collect(),
+    }))
+}
+
 /// Made-up values to draw a widget with when no provider is asked: the
 /// Widgets page's gallery (`normal`) and the golden images. In `state`: `normal`, `warn`,
 /// `crit` (a load, a full disk, a low battery, a loud sound) or
@@ -192,6 +264,7 @@ pub fn sample(state: &str, key: &str) -> Option<Value> {
         "audio.volume" => Value::Percent(0.4),
         "audio.peak" => Value::Percent(loud),
         "audio.state" => text(if state == "crit" { "muted" } else { "" }),
+        "log.lines" => log_lines(),
         _ => return None,
     })
 }

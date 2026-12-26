@@ -1460,3 +1460,55 @@ poorly supported on Windows MSVC, and it would not run in the gate.
 - "Fuzzed without a crash" (M3's exit criterion 10) means this fuzzing. A
   coverage-guided run under Linux remains possible later and would be a
   new ADR.
+
+## ADR-039 · Patterns in log filters: `regex-lite`
+
+**Status:** Accepted 2026-12-26 (the owner chose text and patterns) · **Milestone:** M3 · **Date:** 2026-12-26
+
+**Context.** The Log Scroller's filters, highlights and custom line formats
+need regular expressions (DESIGN §7.3). Nothing in the workspace has them.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **`regex-lite`** | No dependencies, small, from the authors of `regex`; matching time is bounded by pattern and text, so a pattern can't hang the feed | Slower than `regex`; case folding and classes are ASCII |
+| `regex` | Fast, full Unicode | Several packages and a larger exe |
+| Plain text only | No package | No custom line formats |
+
+**Decision.** `regex-lite`, in `zenith-providers` only. Patterns are at most
+256 characters and compiled once.
+
+**Consequences.** `\w` and ignoring case know ASCII letters only.
+
+## ADR-040 · Log sources: a feed thread, a size check, and child processes for WSL, SSH and commands
+
+**Status:** Accepted 2026-12-26 (the owner asked for WSL, SSH and the like) · **Milestone:** M3 · **Date:** 2026-12-26
+
+**Context.** Log lines arrive when they arrive, not at an interval, and some
+come from another system. DESIGN §7.3 had `command` as later. Windows'
+folder notifications were measured: five writes to a file its writer held
+open gave none; the same writes flushed to disk, or each with its own open
+and close, gave five.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **A `log-feed` thread; a size check twice a second; `wsl.exe` and `ssh.exe` as children** | Misses nothing; uses the user's own SSH keys, config and known hosts; no SSH code in Zenith | Two small checks a second for each followed file, a poll; needs Windows' OpenSSH client |
+| The same with notifications beside the check | Nothing more: the check already sees every write | One more thread and a second way for a line to arrive |
+| Notifications only | Nothing at all when idle | Misses live lines from most servers |
+| An SSH library | No child process | Keys, passwords and host keys become Zenith's to handle; many packages |
+| `\\wsl$\` paths as files | No child | No notifications across it |
+
+**Decision.** The first; one thread a source, each waiting when the feed's
+bounded channel is full, so nothing is dropped. A child is started without a shell, hidden, with no
+input, in a job that ends its tree with Zenith. SSH runs in batch mode.
+Sources are approved by being chosen in Settings and kept in
+`approvals.toml`; a pack never brings a `wsl`, `ssh` or `command` source.
+
+**Consequences.**
+
+- `security.md`'s network rule gains SSH to hosts the user added.
+- `threads-and-scheduling.md` gains the threads, and the size check as its
+  one stated poll.

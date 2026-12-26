@@ -704,7 +704,7 @@ fn made(id: &str, settings: &Settings) -> Definition {
     })
 }
 
-/// The eight built-in widgets, Disk Space with two volumes.
+/// The nine built-in widgets, Disk Space with two volumes.
 fn built_in() -> Vec<Definition> {
     let skin = zenith_skin::built_in().expect("the built-in skin loads");
     skin.value
@@ -853,8 +853,9 @@ fn widgets_reflow_at_their_minimum_default_and_twice_default_size() {
             }
         }
         // The check can fail: at half its minimum, every widget is cramped,
-        // but for the one that has no text to cut.
-        if definition.widget.id.name() == "wireframe" {
+        // but for the one that has no text to cut and the one whose lines
+        // are cut at any size.
+        if ["wireframe", "log-scroller"].contains(&definition.widget.id.name()) {
             continue;
         }
         let (mw, mh) = definition.min_size;

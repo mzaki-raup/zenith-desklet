@@ -26,7 +26,7 @@ use windows::core::{HSTRING, PCWSTR};
 /// fit is reported as "everything may have changed".
 const BUFFER_WORDS: usize = 4096;
 
-fn os_error(e: windows::core::Error) -> io::Error {
+pub(crate) fn os_error(e: windows::core::Error) -> io::Error {
     let hr = e.code().0 as u32;
     if hr & 0xFFFF_0000 == 0x8007_0000 {
         io::Error::from_raw_os_error((hr & 0xFFFF) as i32)
@@ -35,7 +35,7 @@ fn os_error(e: windows::core::Error) -> io::Error {
     }
 }
 
-fn event() -> io::Result<OwnedHandle> {
+pub(crate) fn event() -> io::Result<OwnedHandle> {
     // SAFETY: an unnamed manual-reset event, owned once checked.
     let event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.map_err(os_error)?;
     // SAFETY: a valid handle that nothing else owns.
@@ -49,6 +49,11 @@ pub struct Stopper(Arc<OwnedHandle>);
 impl Stopper {
     pub fn new() -> io::Result<Self> {
         Ok(Self(Arc::new(event()?)))
+    }
+
+    /// For a wait on more than folders.
+    pub(crate) fn raw(&self) -> HANDLE {
+        HANDLE(self.0.as_raw_handle())
     }
 
     pub fn stop(&self) {

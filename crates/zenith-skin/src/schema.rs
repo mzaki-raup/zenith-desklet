@@ -161,7 +161,7 @@ pub(crate) struct Node {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Body {
-    Leaf(Leaf),
+    Leaf(Box<Leaf>),
     Group {
         layout: Layout,
         padding: f32,
@@ -179,6 +179,9 @@ pub(crate) struct Leaf {
     /// A dial's on/off fields that follow a switch: the field, the
     /// setting.
     pub flags: Vec<(&'static str, String)>,
+    /// What a console writes before its line, each with the switch that
+    /// shows it, if it has one.
+    pub prefix: Vec<(String, Option<String>)>,
     /// The number setting a wireframe's speed follows, if it follows one.
     pub speed: Option<String>,
 }

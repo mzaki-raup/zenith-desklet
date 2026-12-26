@@ -517,7 +517,7 @@ fn setting_value(value: &Value) -> Option<Setting> {
     })
 }
 
-fn settings_of(table: &dyn TableLike) -> Option<Setting> {
+pub(crate) fn settings_of(table: &dyn TableLike) -> Option<Setting> {
     table
         .iter()
         .map(|(key, item)| Some((key.to_owned(), setting(item)?)))
@@ -527,7 +527,7 @@ fn settings_of(table: &dyn TableLike) -> Option<Setting> {
 
 /// A setting as the file holds it. A table inside a setting is written
 /// inline, as DESIGN §4.5 shows them.
-fn setting_to_value(setting: &Setting) -> Value {
+pub(crate) fn setting_to_value(setting: &Setting) -> Value {
     match setting {
         Setting::Bool(b) => Value::from(*b),
         Setting::Integer(n) => Value::from(*n),

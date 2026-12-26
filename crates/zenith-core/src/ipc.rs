@@ -20,7 +20,7 @@ use crate::config::{
 use crate::fonts::{EmojiStyle, FontId, InstanceFonts, Role, UserFonts};
 use crate::layout::ZOrder;
 use crate::snap::{Rect, SnapSettings};
-use crate::widget::{OUTLINE_WIDTH_MAX, Outline};
+use crate::widget::{OUTLINE_WIDTH_MAX, Outline, Setting, Settings};
 
 /// The most a frame's body may hold: a snapshot of a large widget.
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
@@ -55,7 +55,9 @@ pub struct Snapshot {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
     /// The settings window's first message: its version.
-    Hello { version: String },
+    Hello {
+        version: String,
+    },
     /// The window shows the Desktop page: send every widget's snapshot,
     /// then each again when it changes.
     Subscribe,
@@ -63,12 +65,21 @@ pub enum Message {
     Unsubscribe,
     /// Put the instance `id` at `rect` (physical pixels): the window is
     /// dragging or resizing it; `done` when the drag has ended, which saves.
-    Place { id: String, rect: Rect, done: bool },
+    Place {
+        id: String,
+        rect: Rect,
+        done: bool,
+    },
     /// One edit to the instance `id`.
-    Change { id: String, change: Change },
+    Change {
+        id: String,
+        change: Change,
+    },
     /// A new instance of the type `type_id`, from the Widgets page's
     /// gallery: always another one, whatever is there already.
-    Add { type_id: String },
+    Add {
+        type_id: String,
+    },
     /// The Widgets page opened: send each type's picture, drawn with made-up
     /// values, as a snapshot named `type:<type id>`.
     Gallery,
@@ -83,11 +94,16 @@ pub enum Message {
     SetRecovery(RecoveryChange),
     /// Write the log `category` at `level` from now on, and save it
     /// (docs/specs/settings-app.md §4.8).
-    SetLogLevels { category: String, level: LogLevel },
+    SetLogLevels {
+        category: String,
+        level: LogLevel,
+    },
     /// Copy the picture at `path` (the user chose it in Windows' Open
     /// dialog) into `wallpapers/` as the backdrop acrylic and Mica blur,
     /// replacing the one before, and use it.
-    ImportBackdrop { path: String },
+    ImportBackdrop {
+        path: String,
+    },
     /// An action on the Skins page.
     Skin(SkinAsk),
     /// An action on the Import / Export page.
@@ -103,16 +119,28 @@ pub enum Message {
     },
     /// The host's answer to `Hello`: its version. A different version from
     /// the window's means one side was updated.
-    Welcome { version: String },
+    Welcome {
+        version: String,
+    },
     /// What the window shows, sent after `Welcome` and after every change.
     State(Box<State>),
     /// An edit the host could not apply, and why, for the page to show.
-    Refused { reason: String },
+    Refused {
+        reason: String,
+    },
     /// The user asked for Settings again: come to the front.
     Focus,
     /// Edit in Settings was chosen in this widget's menu: show the Widgets
     /// page with it selected.
-    Edit { id: String },
+    Edit {
+        id: String,
+    },
+    /// What the Log Scroller `id` follows, for its dialog: answered with
+    /// [`Message::Logs`].
+    AskLogs {
+        id: String,
+    },
+    Logs(Box<LogsInfo>),
     /// Zenith was exited on purpose: the window closes too.
     Exit,
 }
@@ -157,6 +185,10 @@ pub enum Change {
     Switch(String, bool),
     /// One of its type's numbers (`NumberInfo::setting`).
     Number(String, i64),
+    /// A Log Scroller's `sources`, `filters` and `highlights`, all of them
+    /// (docs/specs/log-scroller.md). A source with `approve = true` in its
+    /// table is one the user chose or approved just now.
+    Logs(LogLists),
 }
 
 /// The longest start delay, hang timeout and restart count a message may
@@ -514,6 +546,47 @@ pub struct InstanceInfo {
     pub switches: Vec<SwitchInfo>,
     /// Its type's numbers, as this instance has them.
     pub numbers: Vec<NumberInfo>,
+    /// What it follows, if it is a Log Scroller.
+    pub logs: Option<LogsCount>,
+}
+
+/// How many logs a Log Scroller follows, for its pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LogsCount {
+    pub sources: u8,
+    /// Not opened until the user approves them.
+    pub waiting: u8,
+    /// With something wrong.
+    pub problems: u8,
+}
+
+/// A Log Scroller's `sources`, `filters` and `highlights`. Its `Debug` says
+/// nothing of what is in them: paths, hosts and commands never reach a log.
+#[derive(Clone, PartialEq)]
+pub struct LogLists(pub Settings);
+
+impl std::fmt::Debug for LogLists {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LogLists(..)")
+    }
+}
+
+/// How one source of a Log Scroller is doing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SourceState {
+    Following,
+    Paused,
+    NeedsApproval,
+    Problem(String),
+}
+
+/// What a Log Scroller follows and how each source is doing, in order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LogsInfo {
+    /// The instance's id.
+    pub id: String,
+    pub lists: LogLists,
+    pub states: Vec<SourceState>,
 }
 
 /// An on/off setting of a widget's type: Volume's beep.
@@ -749,6 +822,7 @@ fn encode(message: &Message) -> String {
                     doc["setting"] = value(setting.as_str());
                     ("number", Some(Value::from(*n)))
                 }
+                Change::Logs(settings) => ("logs", Some(settings_value(&settings.0))),
             };
             doc["change"] = value(name);
             if let Some(to) = to {
@@ -999,6 +1073,13 @@ fn encode(message: &Message) -> String {
                     table["switch_on"] =
                         value(Array::from_iter(instance.switches.iter().map(|s| s.on)));
                 }
+                if let Some(logs) = instance.logs {
+                    table["logs"] = value(Array::from_iter([
+                        i64::from(logs.sources),
+                        i64::from(logs.waiting),
+                        i64::from(logs.problems),
+                    ]));
+                }
                 if !instance.numbers.is_empty() {
                     let of = |text: fn(&NumberInfo) -> &str| {
                         value(Array::from_iter(instance.numbers.iter().map(text)))
@@ -1090,12 +1171,83 @@ fn encode(message: &Message) -> String {
             }
             "skin"
         }
+        Message::AskLogs { id } => {
+            doc["id"] = value(id.as_str());
+            "ask-logs"
+        }
+        Message::Logs(logs) => {
+            doc["id"] = value(logs.id.as_str());
+            doc["lists"] = value(settings_value(&logs.lists.0));
+            let state = |state: &SourceState| match state {
+                SourceState::Following => ("following", String::new()),
+                SourceState::Paused => ("paused", String::new()),
+                SourceState::NeedsApproval => ("needs-approval", String::new()),
+                SourceState::Problem(why) => ("problem", why.clone()),
+            };
+            let states: Vec<_> = logs.states.iter().map(state).collect();
+            doc["states"] = value(states.iter().map(|(name, _)| *name).collect::<Array>());
+            doc["notes"] = value(states.iter().map(|(_, why)| why).collect::<Array>());
+            "logs"
+        }
         Message::Exit => "exit",
     };
     // `kind` first, so a message reads well in a log.
     let mut out = format!("kind = \"{kind}\"\n");
     out.push_str(&doc.to_string());
     out
+}
+
+fn settings_value(settings: &Settings) -> Value {
+    crate::layout::setting_to_value(&Setting::Table(settings.clone()))
+}
+
+/// The table of settings `key` holds.
+fn settings_at(table: &Table, key: &str) -> Result<Settings, IpcError> {
+    table
+        .get(key)
+        .and_then(Item::as_table_like)
+        .and_then(crate::layout::settings_of)
+        .and_then(|setting| match setting {
+            Setting::Table(settings) => Some(settings),
+            _ => None,
+        })
+        .ok_or_else(|| missing(key))
+}
+
+/// A Log Scroller's sources, as [`Message::Logs`] holds them.
+fn logs_of(root: &Table) -> Result<LogsInfo, IpcError> {
+    let texts = |key: &str| {
+        root.get(key)
+            .and_then(Item::as_array)
+            .ok_or_else(|| missing(key))?
+            .iter()
+            .map(|v| v.as_str().ok_or_else(|| missing(key)))
+            .collect::<Result<Vec<&str>, IpcError>>()
+    };
+    let (states, notes) = (texts("states")?, texts("notes")?);
+    if states.len() != notes.len() {
+        return Err(missing("notes"));
+    }
+    let states = states
+        .into_iter()
+        .zip(notes)
+        .map(|(state, note)| match state {
+            "following" => Ok(SourceState::Following),
+            "paused" => Ok(SourceState::Paused),
+            "needs-approval" => Ok(SourceState::NeedsApproval),
+            "problem" => Ok(SourceState::Problem(note.into())),
+            _ => Err(missing("states")),
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(LogsInfo {
+        id: root
+            .get("id")
+            .and_then(Item::as_str)
+            .ok_or_else(|| missing("id"))?
+            .into(),
+        lists: LogLists(settings_at(root, "lists")?),
+        states,
+    })
 }
 
 /// A font id that is `default`, a bundled font or an installed family; a
@@ -1189,6 +1341,26 @@ fn log_levels_of(root: &Table) -> Result<Vec<(String, LogLevel)>, IpcError> {
                 .ok_or_else(|| missing("log_levels"))
         })
         .collect()
+}
+
+/// How many logs an instance follows, if it is a Log Scroller.
+fn logs_count(table: &Table) -> Result<Option<LogsCount>, IpcError> {
+    let Some(item) = table.get("logs") else {
+        return Ok(None);
+    };
+    let numbers: Option<Vec<u8>> = item.as_array().and_then(|list| {
+        list.iter()
+            .map(|n| n.as_integer().and_then(|n| u8::try_from(n).ok()))
+            .collect()
+    });
+    match numbers.as_deref() {
+        Some(&[sources, waiting, problems]) => Ok(Some(LogsCount {
+            sources,
+            waiting,
+            problems,
+        })),
+        _ => Err(missing("logs")),
+    }
 }
 
 /// An instance's numbers, none if it has none.
@@ -1447,6 +1619,10 @@ fn decode(text: &str) -> Result<Message, IpcError> {
             version: string(root, "version")?,
         },
         "subscribe" => Message::Subscribe,
+        "ask-logs" => Message::AskLogs {
+            id: string(root, "id")?,
+        },
+        "logs" => Message::Logs(Box::new(logs_of(root)?)),
         "unsubscribe" => Message::Unsubscribe,
         "place" => Message::Place {
             id: string(root, "id")?,
@@ -1533,6 +1709,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     string(root, "setting")?,
                     to.and_then(Item::as_integer).ok_or_else(|| missing("to"))?,
                 ),
+                "logs" => Change::Logs(LogLists(settings_at(root, "to")?)),
                 other => return Err(IpcError::Bad(format!("unknown change `{other}`"))),
             };
             Message::Change {
@@ -1753,6 +1930,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                             .collect()
                     },
                     numbers: numbers(table)?,
+                    logs: logs_count(table)?,
                 });
             }
             let colour = |key: &str| -> Result<Option<Rgb>, IpcError> {
@@ -1968,6 +2146,23 @@ pub fn sample_snapshot() -> Snapshot {
     }
 }
 
+/// What a Log Scroller follows, for those messages.
+fn sample_logs() -> LogLists {
+    let text = |t: &str| Setting::Text(t.into());
+    let source = Settings::from([
+        ("kind".to_owned(), text("command")),
+        ("command".to_owned(), text(r#"cmd /c "echo 'a'" \\ #"#)),
+        ("approve".to_owned(), Setting::Bool(true)),
+    ]);
+    LogLists(Settings::from([
+        (
+            "sources".to_owned(),
+            Setting::List(vec![Setting::Table(source)]),
+        ),
+        ("filters".to_owned(), Setting::List(Vec::new())),
+    ]))
+}
+
 /// One of every message, for the round-trip tests and the self-test.
 pub fn samples() -> Vec<Message> {
     vec![
@@ -2150,6 +2345,23 @@ pub fn samples() -> Vec<Message> {
             id: "wireframe#1".into(),
             change: Change::Number("globe_speed".into(), 12),
         },
+        Message::Change {
+            id: "log-scroller#1".into(),
+            change: Change::Logs(sample_logs()),
+        },
+        Message::AskLogs {
+            id: "log-scroller#1".into(),
+        },
+        Message::Logs(Box::new(LogsInfo {
+            id: "log-scroller#1".into(),
+            lists: sample_logs(),
+            states: vec![
+                SourceState::Following,
+                SourceState::Paused,
+                SourceState::NeedsApproval,
+                SourceState::Problem("\"D:\\a.log\" is not there".into()),
+            ],
+        })),
         Message::State(Box::new(State {
             theme: AppTheme::Light,
             accent_mode: AccentMode::Windows,
@@ -2325,6 +2537,11 @@ pub fn samples() -> Vec<Message> {
                             max: 0,
                         },
                     ],
+                    logs: Some(LogsCount {
+                        sources: 8,
+                        waiting: 2,
+                        problems: 1,
+                    }),
                 },
                 InstanceInfo {
                     id: "volume#1".into(),
@@ -2354,6 +2571,7 @@ pub fn samples() -> Vec<Message> {
                         on: false,
                     }],
                     numbers: Vec::new(),
+                    logs: None,
                 },
             ],
         })),

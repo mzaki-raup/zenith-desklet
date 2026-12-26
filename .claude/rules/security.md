@@ -73,7 +73,10 @@ hostile (DESIGN §6.5):
   added, JAKIM e-Solat prayer times inside Malaysia, public IP and IP
   geolocation when enabled) and the update check.
   HTTPS only, a timeout, and the user can switch each off (Settings → Data &
-  Privacy). Public IP and location are **off** until enabled.
+  Privacy). Public IP and location are **off** until enabled. The one
+  connection that is not HTTPS is Windows' own `ssh.exe`, to a host the user
+  added to a Log Scroller (ADR-040): batch mode, no password, no host key
+  accepted.
 - Every field of an external response is validated. A missing or malformed
   field marks that value unavailable; it never crashes the provider.
 - No telemetry, no analytics, no crash upload.

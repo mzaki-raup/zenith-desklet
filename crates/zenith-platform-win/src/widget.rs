@@ -33,8 +33,12 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::RegisterPowerSettingNotification;
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL,
+    VK_MENU,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE,
     DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowExW, FindWindowW,
@@ -50,10 +54,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetWindowsHookExW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
     TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS,
     WM_APP, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVING, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCRBUTTONUP,
-    WM_NULL, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND,
-    WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CHILD, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVING, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCMOUSELEAVE,
+    WM_NCMOUSEMOVE, WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_RBUTTONUP,
+    WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW,
+    WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, Result, w};
 
@@ -93,6 +98,17 @@ pub trait WidgetContent {
     /// proposes, the work area of the monitor it is on and where the other
     /// widgets on screen are.
     fn snap(&mut self, proposed: PxRect, work_area: PxRect, others: &[PxRect], dpi: u32) -> PxRect;
+    /// The pointer came over the widget, or left it.
+    fn pointer(&mut self, _over: bool) {}
+    /// The wheel turned at `at`, in pixels from the widget's corner: 120 to
+    /// a notch, away from the user positive. Whether the content took it.
+    fn wheel(&mut self, _at: (i32, i32), _delta: i32) -> bool {
+        false
+    }
+    /// A click at `at`, if it is on something of the content's.
+    fn click(&mut self, _at: (i32, i32)) -> Option<Clicked> {
+        None
+    }
     /// Windows' region settings changed.
     fn locale_changed(&mut self);
     /// Windows' colours changed: the accent colour or the app mode. The
@@ -138,6 +154,15 @@ pub trait WidgetContent {
     /// What it is made from changed outside it: be drawn from that from
     /// the next tick.
     fn remake(&mut self) {}
+}
+
+/// What a click on a widget's content asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Clicked {
+    /// Nothing more than to be drawn again.
+    Taken,
+    /// This text on the clipboard.
+    Copy(String),
 }
 
 /// One look out of a few that a widget's content can take: a submenu of
@@ -486,6 +511,8 @@ struct Widget {
     visible: Cell<bool>,
     /// The press now held has moved the widget.
     dragged: Cell<bool>,
+    /// The pointer is over it, and Windows will say when it leaves.
+    pointed: Cell<bool>,
     /// The constant alpha it is shown with, 0–255.
     alpha: Cell<u8>,
     inner: RefCell<Inner>,
@@ -685,6 +712,7 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
         click_through: Cell::new(options.click_through),
         visible: Cell::new(options.visible),
         dragged: Cell::new(false),
+        pointed: Cell::new(false),
         alpha: Cell::new(alpha_of(options.opacity)),
         inner: RefCell::new(Inner {
             content,
@@ -1835,6 +1863,41 @@ extern "system" fn control_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
     }
 }
 
+/// The point a mouse message holds: signed, for a monitor left of or above
+/// the first.
+fn point(lparam: LPARAM) -> (i32, i32) {
+    let at = lparam.0 as u32;
+    (
+        i32::from(at as u16 as i16),
+        i32::from((at >> 16) as u16 as i16),
+    )
+}
+
+/// The same for one that holds a point on the screen, from the widget's
+/// corner.
+fn from_corner(widget: &Widget, lparam: LPARAM) -> (i32, i32) {
+    let (x, y) = point(lparam);
+    let corner = window_rect(widget.hwnd);
+    (x - corner.left, y - corner.top)
+}
+
+/// A press let go on the widget without a drag: its content's, or else the
+/// app's.
+fn clicked(widget: &Widget, at: (i32, i32)) {
+    let taken = widget.inner.borrow_mut().content.click(at);
+    match taken {
+        None => emit(widget, WidgetEvent::Clicked),
+        Some(what) => {
+            if let Clicked::Copy(text) = what
+                && let Err(e) = crate::clipboard::set_text(widget.hwnd, &text)
+            {
+                tracing::warn!(target: "activity", "the line was not copied: {e}");
+            }
+            redraw(widget, false);
+        }
+    }
+}
+
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     // None while the window is being created, and once it is destroyed.
     let Some(widget) = find(hwnd) else {
@@ -1908,27 +1971,63 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             // drag inside this call and returns once the button is up. A
             // press that never moved the widget was a click.
             widget.dragged.set(false);
+            let at = from_corner(widget, lparam);
             // SAFETY: the default handler, which drags the window.
             let result = unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
-            emit(
-                widget,
-                if widget.dragged.get() {
-                    WidgetEvent::Moved
-                } else {
-                    WidgetEvent::Clicked
-                },
-            );
+            if widget.dragged.get() {
+                emit(widget, WidgetEvent::Moved);
+            } else {
+                clicked(widget, at);
+            }
             result
         }
         // Locked, the widget is client area and gets the button itself.
         WM_LBUTTONUP => {
-            emit(widget, WidgetEvent::Clicked);
+            clicked(widget, point(lparam));
+            LRESULT(0)
+        }
+        // Unlocked, a widget is all caption, and the pointer over it is
+        // told as over the frame.
+        WM_MOUSEMOVE | WM_NCMOUSEMOVE => {
+            if !widget.pointed.replace(true) {
+                let mut track = TRACKMOUSEEVENT {
+                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: if msg == WM_NCMOUSEMOVE {
+                        TME_LEAVE | TME_NONCLIENT
+                    } else {
+                        TME_LEAVE
+                    },
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                // SAFETY: a filled-in struct for our own window.
+                if unsafe { TrackMouseEvent(&mut track) }.is_ok() {
+                    widget.inner.borrow_mut().content.pointer(true);
+                    redraw(widget, false);
+                } else {
+                    // Without a leave it would stand still for good.
+                    widget.pointed.set(false);
+                }
+            }
+            // SAFETY: the default handler.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_MOUSELEAVE | WM_NCMOUSELEAVE => {
+            widget.pointed.set(false);
+            widget.inner.borrow_mut().content.pointer(false);
+            redraw(widget, false);
             LRESULT(0)
         }
         WM_MOUSEWHEEL => {
             // The high word of wParam, signed.
             let delta = i32::from((wparam.0 >> 16) as u16 as i16);
-            emit(widget, WidgetEvent::Scrolled(delta));
+            let at = from_corner(widget, lparam);
+            let taken = widget.inner.borrow_mut().content.wheel(at, delta);
+            if taken {
+                redraw(widget, false);
+            } else {
+                emit(widget, WidgetEvent::Scrolled(delta));
+            }
             LRESULT(0)
         }
         WM_MOVING => {

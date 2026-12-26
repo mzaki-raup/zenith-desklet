@@ -193,6 +193,13 @@ impl LogConfig {
     }
 }
 
+/// Who is told each line as it is logged ([`LogHandle::listen`]).
+type Listeners = Arc<Mutex<Vec<SyncSender<(Category, String)>>>>;
+
+/// How many lines wait for a listener: past them it misses some, and
+/// logging never waits.
+const LISTENER_LINES: usize = 1024;
+
 /// The last lines logged, kept in memory for a crash report.
 #[derive(Clone, Default)]
 pub struct Tail(Arc<Mutex<VecDeque<String>>>);
@@ -219,6 +226,7 @@ pub struct LogHandle {
     tx: SyncSender<writer::Msg>,
     tail: Tail,
     levels: Arc<Levels>,
+    listeners: Listeners,
 }
 
 impl LogHandle {
@@ -236,6 +244,17 @@ impl LogHandle {
     /// The recent lines a crash report would carry.
     pub fn tail(&self) -> Tail {
         self.tail.clone()
+    }
+
+    /// Every line logged from now on, with its category, until the receiver
+    /// is dropped.
+    pub fn listen(&self) -> mpsc::Receiver<(Category, String)> {
+        let (tx, rx) = mpsc::sync_channel(LISTENER_LINES);
+        self.listeners
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(tx);
+        rx
     }
 
     /// Uses `levels` from now on. `tracing` remembers whether each log
@@ -269,6 +288,7 @@ pub struct CategoryLayer {
     tail: Tail,
     dropped: Arc<AtomicU64>,
     offset: OffsetSource,
+    listeners: Listeners,
 }
 
 /// Starts the log thread writing into `logs_dir` and returns the layer that
@@ -299,6 +319,7 @@ pub fn build(
         tx: tx.clone(),
         tail: tail.clone(),
         levels: Arc::clone(&levels),
+        listeners: Listeners::default(),
     };
     let layer = CategoryLayer {
         levels,
@@ -306,6 +327,7 @@ pub fn build(
         tail,
         dropped,
         offset,
+        listeners: Arc::clone(&handle.listeners),
     };
     Ok((layer, handle))
 }
@@ -333,6 +355,15 @@ impl CategoryLayer {
     }
 
     fn send(&self, category: Category, text: String) {
+        self.listeners
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|to| {
+                !matches!(
+                    to.try_send((category, text.clone())),
+                    Err(TrySendError::Disconnected(_))
+                )
+            });
         if let Err(TrySendError::Full(_)) = self.tx.try_send(writer::Msg::Line { category, text }) {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
@@ -470,6 +501,24 @@ mod tests {
 
     fn read(dir: &Path, name: &str) -> String {
         fs::read_to_string(dir.join(name)).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_listener_is_told_each_line_and_one_that_is_full_never_holds_up_logging() {
+        let dir = scratch("listen");
+        let (layer, handle) = build(&dir, LogConfig::default(), utc()).unwrap();
+        let heard = handle.listen();
+        let subscriber = tracing_subscriber::registry().with(layer);
+        tracing::subscriber::with_default(subscriber, || {
+            for n in 0..LISTENER_LINES + 10 {
+                info!(target: "activity", "line {n}");
+            }
+        });
+        let lines: Vec<_> = heard.try_iter().collect();
+        assert_eq!(lines.len(), LISTENER_LINES);
+        assert_eq!(lines[0].0, Category::Activity);
+        assert!(lines[0].1.ends_with("line 0"), "{}", lines[0].1);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

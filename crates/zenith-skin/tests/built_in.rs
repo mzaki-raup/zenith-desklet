@@ -1,4 +1,4 @@
-//! The built-in skin, read from its files: the eight widgets, and what
+//! The built-in skin, read from its files: the nine widgets, and what
 //! each is for an instance's settings. What they look like is
 //! `zenith-render`'s golden images.
 
@@ -72,7 +72,7 @@ fn the_table_of_files_is_the_folder() {
 }
 
 #[test]
-fn there_are_eight_built_in_widgets_each_with_its_own_type() {
+fn there_are_nine_built_in_widgets_each_with_its_own_type() {
     let all: Vec<Definition> = widgets().iter().map(|w| plain(&w.id)).collect();
     let ids: Vec<&str> = all.iter().map(|d| d.widget.id.as_str()).collect();
     assert_eq!(
@@ -86,6 +86,7 @@ fn there_are_eight_built_in_widgets_each_with_its_own_type() {
             "zenith-nova/disk-space",
             "zenith-nova/network",
             "zenith-nova/wireframe",
+            "zenith-nova/log-scroller",
         ]
     );
     for definition in &all {

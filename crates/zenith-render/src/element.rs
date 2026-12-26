@@ -21,7 +21,7 @@ mod lists;
 mod shapes;
 mod wireframe;
 
-pub use lists::{Column, Console, DataTable};
+pub use lists::{Clicked, Column, Console, DataTable};
 pub use shapes::{Anim, Brackets, Chart, ChartStyle, Effect, Slice};
 pub use wireframe::{Shape, Wireframe};
 
@@ -483,6 +483,8 @@ struct Node {
     face: Option<Face>,
     /// The cells or lines it last drew, shaped.
     rows: Vec<lists::Shaped>,
+    /// How a console is being looked at.
+    look: lists::Look,
     /// The value an `anim` last saw (`None` before its first draw), and
     /// when the effect it is playing began.
     seen: Option<Option<Value>>,
@@ -491,6 +493,25 @@ struct Node {
     /// when it was last drawn turning.
     turned: f64,
     turned_at: Option<Duration>,
+}
+
+impl Px {
+    fn holds(&self, x: f32, y: f32) -> bool {
+        (self.x..self.x + self.w).contains(&x) && (self.y..self.y + self.h).contains(&y)
+    }
+}
+
+/// Every console under `element`, with what the scene keeps for it.
+fn each_console(element: &Element, node: &mut Node, f: &mut dyn FnMut(&Console, &mut Node)) {
+    match &element.kind {
+        Kind::Group(group) => {
+            for (child, node) in group.children.iter().zip(&mut node.children) {
+                each_console(child, node, f);
+            }
+        }
+        Kind::Console(console) => f(console, node),
+        _ => {}
+    }
 }
 
 /// How an element that shows a value looks. Two that are equal paint the
@@ -506,6 +527,7 @@ enum Shown {
         token: Token,
     },
     Value(Option<Value>),
+    Lines(Option<lists::Lines>),
     /// A chart's shares, in thousandths.
     Shares(Option<Vec<u16>>),
     /// How far through its effect an `anim` is, in ten-thousandths.
@@ -707,6 +729,46 @@ impl Scene {
             }
         }
         put(&mut self.node, furthest(&old.node));
+    }
+
+    /// The pointer came over the widget, or left it: every console stands
+    /// still while it is there.
+    pub fn point(&mut self, over: bool) {
+        each_console(&self.root, &mut self.node, &mut |_, node| {
+            node.look.point(over);
+        });
+    }
+
+    /// The wheel turned at `at` (in pixels of the picture), `lines` towards
+    /// the older ones when the newest are at the bottom: whether a console
+    /// was there to take it.
+    pub fn wheel(&mut self, at: (f32, f32), lines: f32) -> bool {
+        let mut taken = false;
+        each_console(&self.root, &mut self.node, &mut |console, node| {
+            if node.rect.holds(at.0, at.1) {
+                taken = true;
+                let shown = match &node.painted {
+                    Some((_, Shown::Lines(Some(lines)))) => lines.table.rows.len(),
+                    _ => 0,
+                };
+                let older = if console.newest_first { -lines } else { lines };
+                node.look.wheel(older, shown);
+            }
+        });
+        taken
+    }
+
+    /// A click at `at`, in pixels of the picture.
+    pub fn click(&mut self, at: (f32, f32), locale: &Locale) -> Option<Clicked> {
+        let mut clicked = None;
+        each_console(&self.root, &mut self.node, &mut |console, node| {
+            if node.rect.holds(at.0, at.1)
+                && let Some((_, Shown::Lines(Some(lines)))) = &node.painted
+            {
+                clicked = console.click(&mut node.look, lines, at, locale);
+            }
+        });
+        clicked
     }
 
     /// How far in the widget is at this draw.
@@ -1508,7 +1570,13 @@ fn update(
         Kind::Histogram(histogram) => (Shown::Value(value(&histogram.bind)), 0),
         Kind::Image(image) => (Shown::Value(value(&image.bind)), 0),
         Kind::Table(table) => (Shown::Value(value(&table.bind)), 0),
-        Kind::Console(console) => (Shown::Value(value(&console.bind)), 0),
+        Kind::Console(console) => {
+            let latest = match value(&console.bind) {
+                Some(Value::Table(table)) => Some(table),
+                _ => None,
+            };
+            (Shown::Lines(node.look.follow(latest)), 0)
+        }
         Kind::Chart(chart) => (Shown::Shares(chart.shares(frame)), 0),
         Kind::Anim(anim) => {
             let value = value(&anim.bind);
@@ -1780,9 +1848,10 @@ fn paint_dynamic(
                 table.paint_rows(&rows, face, &mut node.rows, rect, fonts, frame, pixmap);
             }
         }
-        (Kind::Console(console), Shown::Value(Some(Value::Table(rows)))) => {
+        (Kind::Console(console), Shown::Lines(Some(lines))) => {
             if let Some(face) = &node.face {
-                console.paint(&rows, face, &mut node.rows, rect, fonts, frame, pixmap);
+                let (look, rows) = (&mut node.look, &mut node.rows);
+                console.paint(&lines, look, face, rows, rect, fonts, frame, pixmap);
             }
         }
         (Kind::Chart(chart), Shown::Shares(Some(shares))) => {
@@ -2000,7 +2069,7 @@ fn paint_text(
         pixmap,
         x.round() as i32,
         y.round() as i32,
-        color,
+        &color.into(),
         clip,
     );
 }
@@ -2208,7 +2277,7 @@ fn paint_dial_numbers(
             pixmap,
             x.round() as i32,
             y.round() as i32,
-            color,
+            &color.into(),
             clip,
         );
     }
@@ -4045,41 +4114,145 @@ mod tests {
     }
 
     #[test]
-    fn a_console_shows_the_newest_lines_at_the_bottom_coloured_by_level() {
-        let newest = [
-            ("one", "info"),
-            ("two", "WARN"),
-            ("three", "error"),
-            ("four", "debug"),
-        ];
-        let mut all = vec![("old", "error"); 6];
+    fn a_console_shows_the_newest_lines_at_the_bottom() {
+        let newest = [("one", ""), ("two", ""), ("three", ""), ("four", "")];
+        let mut all = vec![("old", ""); 6];
         all.extend(newest);
         let shown = draw(console(), &[("t", rows(&all))]);
         assert!(shown == draw(console(), &[("t", rows(&newest))]));
-        // Four lines of 14 from the bottom: 4, 18, 32 and 46.
-        let line = |n: u32| (0, 4 + 14 * n, W, 18 + 14 * n);
-        for (n, token) in [Token::Text, Token::Warn, Token::Crit, Token::TextDim]
-            .into_iter()
-            .enumerate()
-        {
-            assert!(ink(&shown, token, line(n as u32)) > 0, "line {n}");
-            for other in [Token::Text, Token::Warn, Token::Crit] {
+        // Fewer lines than fit still end at the bottom: 32 and 46.
+        let two = draw(console(), &[("t", rows(&newest[..2]))]);
+        assert_eq!(
+            ink(&two, Token::Text, ALL),
+            ink(&two, Token::Text, (0, 32, W, 60))
+        );
+    }
+
+    #[test]
+    fn only_the_word_of_a_line_s_level_is_in_its_colour() {
+        let lines = [
+            ("INFO aaa", "info"),
+            ("a WRN aa", "warn"),
+            ("lvl=err a", "error"),
+            ("aaa [DBG]", "debug"),
+        ];
+        let shown = draw(console(), &[("t", rows(&lines))]);
+        let tokens = [Token::Info, Token::Warn, Token::Crit, Token::TextDim];
+        for (n, token) in tokens.into_iter().enumerate() {
+            let line = (0, 4 + 14 * n as u32, W, 18 + 14 * n as u32);
+            assert!(ink(&shown, token, line) > 0, "line {n}: its word");
+            assert!(ink(&shown, Token::Text, line) > 0, "line {n}: the rest");
+            for other in [Token::Info, Token::Warn, Token::Crit] {
                 if other != token {
-                    assert_eq!(ink(&shown, other, line(n as u32)), 0, "line {n}: {other:?}");
+                    assert_eq!(ink(&shown, other, line), 0, "line {n}: {other:?}");
                 }
             }
         }
-        // Fewer lines than fit still end at the bottom.
-        let two = draw(console(), &[("t", rows(&newest[..2]))]);
-        assert_eq!(ink(&two, Token::Text, ALL), ink(&two, Token::Text, line(2)));
-        assert_eq!(ink(&two, Token::Warn, ALL), ink(&two, Token::Warn, line(3)));
-        // A value with no level column is all in the console's colour.
-        let plain = Value::Table(Arc::new(zenith_core::value::Table {
-            columns: vec![Key::from("name")],
-            rows: vec![vec![Value::Text(Arc::from("error"))]],
+        // The row's level decides: another's word in it is prose, and a row
+        // without one is read from its text.
+        let prose = draw(console(), &[("t", rows(&[("an error", "info")]))]);
+        assert_eq!(ink(&prose, Token::Crit, ALL), 0);
+        let own = draw(console(), &[("t", rows(&[("an error", "")]))]);
+        assert!(ink(&own, Token::Crit, ALL) > 0 && ink(&own, Token::Text, ALL) > 0);
+        // A level with no word in the line colours nothing.
+        let bare = draw(console(), &[("t", rows(&[("aaa", "error")]))]);
+        assert_eq!(ink(&bare, Token::Crit, ALL), 0);
+    }
+
+    /// Three four-line pages of rows named by their number, `from` first.
+    fn numbered(from: u32, to: u32) -> Value {
+        let names: Vec<String> = (from..to).map(|n| n.to_string()).collect();
+        let all: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "info")).collect();
+        rows(&all)
+    }
+
+    #[test]
+    fn a_console_stands_still_under_the_pointer_and_the_wheel_moves_through_it() {
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(console(), &mut fonts, &UserFonts::default());
+        let locale = Locale::fallback();
+        let mut at = |scene: &mut Scene, value: &Value| {
+            show(scene, &mut fonts, &[("t", value.clone())], 0, true).0
+        };
+        let copy = |line: &str| Some(Clicked::Copy(line.to_owned()));
+        // Lines at 4, 18, 32 and 46: the newest is on the last.
+        let (first, last) = ((2.0, 5.0), (2.0, 50.0));
+        let start = at(&mut scene, &numbered(0, 12));
+        assert_eq!(scene.click(last, &locale), copy("11"));
+        scene.point(true);
+        let still = at(&mut scene, &numbered(0, 12));
+        assert!(still == start, "the copied note is gone and nothing moved");
+        // Two more: kept, counted, and not shown.
+        at(&mut scene, &numbered(0, 14));
+        assert_eq!(scene.click(first, &locale), copy("8"));
+        // Three lines a notch is the window's to say; it stops at the oldest.
+        assert!(scene.wheel(first, 3.0));
+        at(&mut scene, &numbered(0, 14));
+        assert_eq!(scene.click(first, &locale), copy("5"));
+        scene.wheel(first, 0.5);
+        scene.wheel(first, 0.5);
+        at(&mut scene, &numbered(0, 14));
+        assert_eq!(scene.click(first, &locale), copy("4"));
+        scene.wheel(first, 100.0);
+        at(&mut scene, &numbered(0, 14));
+        assert_eq!(scene.click(first, &locale), copy("0"));
+        // Scrolled back, leaving does not let it run.
+        scene.point(false);
+        at(&mut scene, &numbered(0, 14));
+        assert_eq!(scene.click(first, &locale), copy("0"));
+        // The label at the bottom right jumps to the newest there is.
+        scene.point(false);
+        at(&mut scene, &numbered(0, 14));
+        assert_eq!(
+            scene.click((W as f32 - 2.0, 50.0), &locale),
+            Some(Clicked::Jumped)
+        );
+        at(&mut scene, &numbered(0, 14));
+        assert_eq!(scene.click(first, &locale), copy("10"));
+        // At the newest, leaving lets it run again.
+        scene.point(false);
+        let run = at(&mut scene, &numbered(0, 16));
+        assert!(run == draw(console(), &[("t", numbered(0, 16))]));
+        // And a turn anywhere else is not the console's.
+        assert!(!scene.wheel((2.0, 1000.0), 3.0));
+    }
+
+    #[test]
+    fn a_console_can_be_newest_first_tinted_barred_and_prefixed() {
+        let mut element = console();
+        let Kind::Console(own) = &mut element.kind else {
+            unreachable!()
+        };
+        own.newest_first = true;
+        own.tint = key("color");
+        own.bar = key("tag");
+        own.prefix = vec![
+            Format::parse("{level}").unwrap(),
+            Format::parse("{color}").unwrap(),
+        ];
+        let text = |t: &str| Value::Text(Arc::from(t));
+        let value = Value::Table(Arc::new(zenith_core::value::Table {
+            columns: ["name", "level", "color", "tag"].map(Key::from).to_vec(),
+            rows: vec![
+                vec![text("old"), text("error"), text("warn"), text("accent")],
+                vec![text("new"), text("info"), text(""), text("")],
+            ],
         }));
-        let plain = draw(console(), &[("t", plain)]);
-        assert!(ink(&plain, Token::Text, ALL) > 0 && ink(&plain, Token::Crit, ALL) == 0);
+        let shown = draw(element.clone(), &[("t", value.clone())]);
+        // The newest on the top line, the tinted one under it.
+        assert!(ink(&shown, Token::Text, (0, 0, W, 14)) > 0);
+        assert!(ink(&shown, Token::Warn, (0, 14, W, 28)) > 0);
+        assert_eq!(ink(&shown, Token::Crit, ALL), 0);
+        assert!(ink(&shown, Token::Accent, (0, 15, 2, 27)) > 0);
+        assert_eq!(ink(&shown, Token::Accent, (0, 0, W, 14)), 0);
+        // A prefix that comes out blank takes no room.
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(element, &mut fonts, &UserFonts::default());
+        show(&mut scene, &mut fonts, &[("t", value)], 0, true);
+        let copied = |line: &str| Some(Clicked::Copy(line.to_owned()));
+        let locale = Locale::fallback();
+        assert_eq!(scene.click((9.0, 5.0), &locale), copied("info new"));
+        assert_eq!(scene.click((9.0, 20.0), &locale), copied("error warn old"));
     }
 
     #[test]

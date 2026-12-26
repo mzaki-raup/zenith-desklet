@@ -226,6 +226,12 @@ piece, and a page uses them instead of laying a row out by hand
   it and to the work area of the monitor the rectangle is on, and the
   preview clamps the same way so the drawing doesn't jump.
 
+- **A Log Scroller's pane** has a Logs section: how many sources it follows,
+  how many wait for approval or have a problem, and **Edit Sources…**, which
+  opens a dialog over the window ([log-scroller.md](log-scroller.md) §3). The
+  dialog asks for the lists with `AskLogs`, is answered with `Logs`, and sends
+  every change at once as `Change::Logs`.
+
 ### 4.3 Widget backgrounds
 
 The background modes of DESIGN §5.1 for every built-in widget, chosen as a

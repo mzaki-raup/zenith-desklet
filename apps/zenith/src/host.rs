@@ -376,6 +376,10 @@ struct HostApp {
     settings: SettingsPipe,
     /// Makes the acrylic, Mica and picture panels.
     backdrops: Backdrops,
+    /// What the Log Scrollers follow; and one of their sources is doing
+    /// something else than the settings window was told.
+    logs: Option<crate::logs::Feeds>,
+    logs_changed: Arc<AtomicBool>,
     /// The data folder.
     data: PathBuf,
     /// The backdrop picture (relative to `data`), why the last one chosen
@@ -542,6 +546,9 @@ impl App for HostApp {
             WidgetEvent::Visible(visible) => {
                 shown.visible = visible;
                 self.scheduler.set_active(WidgetId(key), visible);
+                if let Some(logs) = &self.logs {
+                    logs.show(&shown.placed.id.to_string(), visible);
+                }
                 // Hide All is for now and is not saved; being shown
                 // again undoes a Close, which was.
                 if !visible || shown.placed.visible {
@@ -567,6 +574,9 @@ impl App for HostApp {
                     backdrop::key(&shown.placed.id.to_string()),
                     Value::Unavailable("".into()),
                 )]);
+                if let Some(logs) = &self.logs {
+                    logs.remove(&shown.placed.id.to_string());
+                }
                 self.scheduler.unsubscribe(WidgetId(key));
                 self.instances.remove(WidgetId(key));
                 self.widgets.remove(&key);
@@ -634,7 +644,8 @@ impl App for HostApp {
                 self.config_reloaded();
                 self.skin_news();
                 self.heard_from_settings();
-                if self.backdrops.notes_changed.swap(false, Ordering::AcqRel) {
+                let notes = self.backdrops.notes_changed.swap(false, Ordering::AcqRel);
+                if self.logs_changed.swap(false, Ordering::AcqRel) || notes {
                     self.send_settings_state();
                 }
                 let imported = self
@@ -782,6 +793,73 @@ impl HostApp {
             },
         );
         self.request_backdrop(key);
+        self.follow(key);
+    }
+
+    /// Hands the feed what the widget `key` follows, if it is a Log
+    /// Scroller.
+    fn follow(&self, key: WidgetKey) {
+        let (Some(logs), Some(shown)) = (&self.logs, self.widgets.get(&key)) else {
+            return;
+        };
+        if !follows_logs(&shown.definition) {
+            return;
+        }
+        let id = shown.placed.id.to_string();
+        let config = crate::logs::Config::read(&shown.placed.settings, &|identity| {
+            self.approvals.allows_log(identity)
+        });
+        for why in &config.problems {
+            tracing::warn!(target: "config", "{id}: {why}");
+        }
+        logs.set(&id, config, shown.visible);
+    }
+
+    /// What the widget `key` follows and how it goes, if it is a Log
+    /// Scroller.
+    fn logs_told(&self, shown: &Shown) -> Option<ipc::LogsInfo> {
+        follows_logs(&shown.definition).then(|| {
+            let id = shown.placed.id.to_string();
+            let states = self.logs.as_ref().map(|logs| logs.states(&id));
+            crate::logs::told(&id, &shown.placed.settings, states.unwrap_or_default())
+        })
+    }
+
+    /// The Log Scroller's dialog changed what `key` follows.
+    fn set_logs(&mut self, key: WidgetKey, lists: Settings) {
+        let Some(shown) = self.widgets.get_mut(&key) else {
+            return;
+        };
+        if !follows_logs(&shown.definition) {
+            return;
+        }
+        let (lists, approved) = match crate::logs::chosen(lists) {
+            Ok(chosen) => chosen,
+            Err(reason) => {
+                self.settings.send(Message::Refused { reason });
+                return;
+            }
+        };
+        let placed = &mut shown.placed.settings;
+        placed.retain(|key, _| !crate::logs::LISTS.contains(&key.as_str()));
+        placed.extend(lists);
+        if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
+            instance.settings.clone_from(placed);
+        }
+        if !approved.is_empty() {
+            for identity in approved {
+                self.approvals.allow_log(identity);
+            }
+            let save = Save::Approvals(self.approvals.clone());
+            if self.saver.send.try_send(save).is_err() {
+                tracing::error!(
+                    target: "error",
+                    "what you allowed was not saved: earlier changes are still being written"
+                );
+            }
+        }
+        self.follow(key);
+        self.save_layout();
     }
 
     /// The user's backdrop picture, while acrylic and Mica are to blur it
@@ -793,6 +871,14 @@ impl HostApp {
         let mut sources = crate::providers::system(&self.volume);
         let keys = definition.keys();
         for wanted in &definition.sources {
+            if wanted.kind == zenith_skin::LOG_SOURCE {
+                // Its own lines, which the feed publishes ([`Self::follow`]).
+                if let Some(instance) = self.instances.get_mut(widget) {
+                    let key = crate::logs::key(&instance.id.to_string());
+                    self.bus.subscribe(widget, key, 0.0);
+                }
+                continue;
+            }
             if wanted.kind.contains('/') {
                 // A skin's script (docs/specs/scripts-and-permissions.md).
                 let prefix = format!("{}.", wanted.kind.replace('/', "."));
@@ -1103,6 +1189,9 @@ impl HostApp {
                     backdrop::key(&shown.placed.id.to_string()),
                     Value::Unavailable("".into()),
                 )]);
+                if let Some(logs) = &self.logs {
+                    logs.remove(&shown.placed.id.to_string());
+                }
             }
             self.scheduler.unsubscribe(WidgetId(key));
             self.instances.remove(WidgetId(key));
@@ -1735,6 +1824,15 @@ impl HostApp {
                         self.change(key, change);
                     }
                 }
+                Inbound::Message(Message::AskLogs { id }) => {
+                    let told = self
+                        .key_of(&id)
+                        .and_then(|key| self.widgets.get(&key))
+                        .and_then(|shown| self.logs_told(shown));
+                    if let Some(told) = told {
+                        self.settings.send(Message::Logs(Box::new(told)));
+                    }
+                }
                 Inbound::Message(Message::Add { type_id }) => self.add_new(&type_id),
                 Inbound::Message(Message::Gallery) => self.send_gallery(),
                 Inbound::Message(Message::SetAppearance(change)) => self.set_appearance(change),
@@ -1813,9 +1911,12 @@ impl HostApp {
             ipc::Change::Number(setting, n) => {
                 if self.set_own(key, &setting, Setting::Integer(n)) {
                     widget::change(key, Change::Number(setting, n));
+                    // How many lines are kept is one of them.
+                    self.follow(key);
                     self.save_layout();
                 }
             }
+            ipc::Change::Logs(lists) => self.set_logs(key, lists.0),
             ipc::Change::Duplicate => {
                 self.duplicate(key);
                 self.update_tray();
@@ -2247,6 +2348,16 @@ impl HostApp {
                         max: number.max,
                     })
                     .collect(),
+                logs: self.logs_told(shown).map(|told| {
+                    let count = |is: fn(&ipc::SourceState) -> bool| {
+                        told.states.iter().filter(|s| is(s)).count() as u8
+                    };
+                    ipc::LogsCount {
+                        sources: count(|_| true),
+                        waiting: count(|s| *s == ipc::SourceState::NeedsApproval),
+                        problems: count(|s| matches!(s, ipc::SourceState::Problem(_))),
+                    }
+                }),
             })
             .collect();
         let types = skins::all_types()
@@ -2510,7 +2621,10 @@ fn new_desktop() -> Vec<TypeId> {
     }
     skins::types()
         .into_iter()
-        .filter(|id| id.name() != "wireframe" && (battery || id.name() != "battery"))
+        .filter(|id| {
+            !matches!(id.name(), "wireframe" | "log-scroller")
+                && (battery || id.name() != "battery")
+        })
         .collect()
 }
 
@@ -2543,6 +2657,12 @@ fn size_in_dips(key: WidgetKey) -> Option<(f32, f32)> {
     let (w, h) = ((r.right - r.left) as f32, (r.bottom - r.top) as f32);
     // A hidden widget has not been drawn: its window has no size yet.
     (w > 1.0 && h > 1.0).then(|| ((w / scale).round(), (h / scale).round()))
+}
+
+/// Whether `definition` shows lines the user chooses the logs of.
+fn follows_logs(definition: &Definition) -> bool {
+    let mut sources = definition.sources.iter();
+    sources.any(|s| s.kind == zenith_skin::LOG_SOURCE)
 }
 
 fn shown_z_order(z: layout::ZOrder) -> ZOrder {
@@ -2766,6 +2886,22 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         };
     let (settings, goodbye) = SettingsPipe::start(data);
     let backdrops = Backdrops::start(Arc::clone(&bus));
+    let logs_changed = Arc::new(AtomicBool::new(false));
+    let logs = {
+        let changed = Arc::clone(&logs_changed);
+        crate::logs::Feeds::start(
+            Arc::clone(&bus),
+            log.clone(),
+            Box::new(move || {
+                changed.store(true, Ordering::Release);
+                widget::notify_settings();
+            }),
+        )
+        .inspect_err(|e| {
+            tracing::error!(target: "error", "no log can be followed: its thread could not start: {e}");
+        })
+        .ok()
+    };
     let app = HostApp {
         bus,
         scheduler,
@@ -2786,6 +2922,8 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         volume: audio::Control::default(),
         settings,
         backdrops,
+        logs,
+        logs_changed,
         data: data.to_path_buf(),
         backdrop_picture: loaded.backdrop_picture,
         backdrop_note: None,

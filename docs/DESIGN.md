@@ -199,6 +199,7 @@ theme.accent_alt    → secondary series
 theme.text          → primary text
 theme.text_dim      → labels
 theme.warn / theme.crit → threshold colours
+theme.info          → the word INFO in a log line
 theme.bg            → widget background tint
 theme.font_text / theme.font_display / theme.font_mono → font ids per role (§13.2)
 ```
@@ -661,6 +662,8 @@ The dock lives **alongside** the Windows taskbar and the owner's own FlexTaskbar
 
 ### 7.3 Log Scroller (multi-source)
 
+[specs/log-scroller.md](specs/log-scroller.md) is the spec and refines this section (FEAT-0052, 2026-12-26): choosing a source in Settings approves it, and notifications, the ticker, line wrap and opening Event Viewer come later.
+
 A live, auto-scrolling log view. Add as many as you like, each with its **own sources, filters and look** (see §4.5). One instance can also **merge several sources** into one timeline, with a coloured tag showing where each line came from.
 
 **Sources**
@@ -669,9 +672,11 @@ A live, auto-scrolling log view. Add as many as you like, each with its **own so
 |---|---|---|---|
 | `eventlog` | Any Windows Event Log channel: System, Application, Setup, Windows PowerShell, `Microsoft-Windows-*/Operational` channels, and others | `EvtSubscribe` live subscription, optional XPath query | 🔒 approved once per channel. The Security channel needs Zenith to run as admin, so it's shown as unavailable otherwise. |
 | `zenith` | Zenith's own log categories (activity, error, fetch, animation, ...) | Directly from the in-process log feed, not by reading files | None |
-| `file` | Any text log file chosen by the user (game servers, web servers, app logs) | Tail with `ReadDirectoryChangesW` change notifications; follows log rotation (file truncated or replaced) | 🔒 The file path is chosen by the user in Settings. Skins can't pick files themselves. |
+| `file` | Any text log file chosen by the user (game servers, web servers, app logs) | Its size asked twice a second through the open handle (ADR-040); follows log rotation (file truncated or replaced) | 🔒 The file path is chosen by the user in Settings. Skins can't pick files themselves. |
 | `folder` | The newest file in a folder matching a pattern (`*.log`) | Same as `file`, switches when a newer file appears | 🔒 as above |
-| `command` *(later)* | Output of a command the user enters, for example `docker logs -f web` | Child process, stdout/stderr | 🔒 confirmed by the user when set up; never allowed from imported skins |
+| `wsl` | A file inside a WSL distro | `wsl.exe` running `tail -F` | 🔒 as `file`; never from a pack |
+| `ssh` | A file on another machine | Windows' `ssh.exe` running `tail -F`, with the user's own keys and config, never a password | 🔒 as `file`; never from a pack |
+| `command` | What any program prints, for example `docker logs -f web` | Child process without a shell, stdout and stderr | 🔒 as `file`; never from a pack |
 
 **Per-instance settings**
 
@@ -679,7 +684,7 @@ A live, auto-scrolling log view. Add as many as you like, each with its **own so
 - **Filters:** minimum level, include/exclude text or regex, event IDs or providers (Event Log), and per-source rules.
 - **Parsing:** `auto` (detects common timestamp + level formats), `plain`, `json` lines, or a custom regex with named groups `time`, `level`, `source`, `message`.
 - **Display:**
-  - Colour by level, using the theme's `text_dim`, `accent`, `warn` and `crit` tokens.
+  - Only the level's word is coloured, using the theme's `text_dim`, `info`, `warn` and `crit` tokens (elements.md §4.15).
   - Columns: time, level, source, message, with time format and line wrap options.
   - Max lines kept (default 500).
   - Scroll mode: newest at the bottom (console), newest at the top (feed), or ticker.
@@ -692,7 +697,7 @@ A live, auto-scrolling log view. Add as many as you like, each with its **own so
 
 **Cost**
 
-Every source is event-driven (no polling). A quiet log uses no CPU. A very busy source is rate-limited to a set number of redraws per second (default 10), with lines batched between redraws, so a noisy server log can't make the widget expensive.
+Every source is event-driven, but for a size check twice a second on each followed file, because Windows does not report writes to a file its writer keeps open (ADR-040). A quiet log uses next to no CPU. A very busy source is rate-limited to a set number of redraws per second (default 10), with lines batched between redraws, so a noisy server log can't make the widget expensive.
 
 ### 7.4 Prayer Times: sources and fallback
 
@@ -755,7 +760,7 @@ The user chooses files and folders in Settings, never a skin, as for the Log Scr
 | **Speed** | Smooth Scroll: 0.5 to 30 lines per second. Typewriter: 10 to 400 characters per second. A slider with a number field. | 3 lines/s · 60 chars/s |
 | **Review Pauses** | Off, or "human-like": dwell for a moment at blank lines, function and block starts and comments, as if reading; a small random variation in pace | Off |
 | **Start At** | Top, a random line, or where it stopped last time (saved with the instance when it pauses and when Zenith exits, not on every line) | Top |
-| **Language** | Auto (from the file extension), a named language, or Plain | Auto |
+| **Language** | Auto (from the file's extension or name; without a known one, and for pasted text, from its first lines: a `#!` line, `<?xml`, or the words and marks a language is known by), a named language, or Plain | Auto |
 | **Display** | Line numbers, current-line highlight band, wrap or truncate, top and bottom fade, font size, tab width | Line numbers and fade on |
 | **When Hovered** | Keep scrolling, or pause until the mouse leaves | Pause |
 | **Frame Rate** | 10 to 60 fps | 30 fps |
@@ -1176,6 +1181,7 @@ An **original** neon/HUD aesthetic in the spirit of sci-fi Rainmeter suites. It 
 | `warn` | `#FFB020` | Thresholds |
 | `crit` | `#FF4D4D` | Thresholds |
 | `ok` | `#2EF2A0` | Healthy status |
+| `info` | `#4FA3F7` (blue; `#1A66C2` on light) | The word of an information line in a log |
 
 Preset accent swaps: **Cyan** (default) · **Plasma Violet** · **Solar Amber** · **Matrix Green** · **Crimson** · **Ice White** · **Follow Windows**.
 
@@ -1336,6 +1342,7 @@ Built in FEAT-0021 for the elements; how a change is told, what is painted again
 | Per-widget redraw (180×180) | < 1 ms CPU |
 | Code Scroller while scrolling (one 400×300 instance, 30 fps) | < 1.5 % CPU (4-core); 0 % when paused, hidden or at the end of One Round (§7.5) |
 | Wireframe while turning (one 200×200 instance, 30 fps) | < 1.5 % CPU (4-core), as the Code Scroller; 0 % when hidden or standing still ([specs/elements.md](specs/elements.md) §4.22) |
+| Log Scroller (one 420×220 instance) | < 0.5 % CPU (4-core) however fast lines come; ~0 % when none do ([specs/log-scroller.md](specs/log-scroller.md) §6) |
 | Settings process RAM (while open) | < 120 MB; 0 when closed |
 | Startup to widgets visible | < 300 ms (cached layouts and cached values) |
 | Supervisor RAM | < 3 MB, ~0 % CPU |

@@ -16,6 +16,7 @@ pub mod cpu;
 pub mod diskio;
 pub mod disks;
 pub mod gpu;
+pub mod logs;
 pub mod memory;
 pub mod network;
 pub mod time;

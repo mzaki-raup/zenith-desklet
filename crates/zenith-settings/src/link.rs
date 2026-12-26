@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eframe::egui;
-use zenith_core::ipc::{self, Frame, IpcError, Message, Snapshot, State};
+use zenith_core::ipc::{self, Frame, IpcError, LogsInfo, Message, Snapshot, State};
 
 use crate::{Connect, Link, WindowCall};
 
@@ -52,6 +52,9 @@ pub struct Shared {
     /// The answer to the Import / Export page's last ask, until the page
     /// has taken it.
     pub pack_done: Option<PackDone>,
+    /// The answer to the Log Scroller dialog's last ask, until it has
+    /// taken it.
+    pub logs: Option<LogsInfo>,
     /// Where to send a message while connected.
     outbox: Option<SyncSender<Message>>,
 }
@@ -226,6 +229,7 @@ fn read_until_gone(
             Message::Focus => (calls.raise)(),
             Message::Edit { id } => window.set(|s| s.edit = Some(id)),
             Message::Exit => return true,
+            Message::Logs(logs) => window.set(|s| s.logs = Some(*logs)),
             Message::Refused { reason } => {
                 tracing::warn!(target: "activity", "settings: Zenith refused a change: {reason}");
                 window.set(|s| s.refused = Some(reason));
@@ -255,6 +259,7 @@ fn read_until_gone(
             | Message::SetLogLevels { .. }
             | Message::Add { .. }
             | Message::Gallery
+            | Message::AskLogs { .. }
             | Message::ImportBackdrop { .. }
             | Message::Skin(_)
             | Message::Pack(_) => {

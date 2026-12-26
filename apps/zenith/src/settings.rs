@@ -12,7 +12,7 @@ use zenith_core::ipc;
 use zenith_platform_win::ipc::{Pipe, session_id};
 use zenith_platform_win::widget::PxRect;
 use zenith_platform_win::{fonts, instance, wallpaper};
-use zenith_settings::{Folder, Link, Options, WINDOW_TITLE};
+use zenith_settings::{Folder, Link, LogList, Options, WINDOW_TITLE};
 
 pub fn run(data: &Path) -> ExitCode {
     let name = ipc::pipe_name(session_id(), data);
@@ -112,6 +112,15 @@ pub fn run(data: &Path) -> ExitCode {
         }),
         pick_pack: Box::new(|answer| {
             zenith_platform_win::dialog::pick_pack(WINDOW_TITLE.to_string(), answer);
+        }),
+        pick_log: Box::new(|folder, answer| {
+            zenith_platform_win::dialog::pick_log(WINDOW_TITLE.to_string(), folder, answer);
+        }),
+        list_logs: Arc::new(|what| match what {
+            LogList::Channels => {
+                zenith_platform_win::eventlog::channels().map_err(|e| e.to_string())
+            }
+            LogList::Distros => crate::logs::distros(),
         }),
         skins_dir: data.join(crate::skins::SKINS_FOLDER),
         preview_backdrop: {

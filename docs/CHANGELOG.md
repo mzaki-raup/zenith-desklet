@@ -10,6 +10,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: a Log Scroller widget: Zenith's own log, Windows event logs, files, the newest file in a folder, a file in WSL, a file over SSH and what a command prints, merged into one timeline by time, with filters, highlight rules and a least level for each source (FEAT-0052)
+- Added: Settings → Desktop → Edit Sources…, the dialog for a Log Scroller's sources, filters and highlights; a log is opened only after it is chosen or approved there, kept under `[log_sources]` in `approvals.toml` (FEAT-0052)
+- Added: the mouse on a Log Scroller: the wheel scrolls, the lines stand still under the pointer, a click copies a line, and Latest jumps to the newest (FEAT-0052)
+- Added: `prefix`, `tint`, `bar` and `newest_first` on a skin's `console`, and the `log` source (FEAT-0052)
+- Changed: a pack leaves out the logs a Log Scroller follows unless paths are included, and an import never brings one that starts a program (FEAT-0052)
+- Changed: in a console and the Log Scroller only the word of a line's level is coloured, with HyperStack's colours and all its spellings, wherever the word stands in the line; INFO is a blue, the new `info` theme token (FEAT-0052)
+- Changed: a log line's level is trace, debug, info, warn, error or fatal, and is also read from `level=…` and from a marked word further on, so a least level catches those lines (FEAT-0052)
+- Docs: specs/log-scroller.md, ADR-039 and ADR-040 (FEAT-0052)
 - Changed: Zenith Nova's widgets have corner brackets, and Battery, Volume and Calendar a thin line that crosses them once when their value changes (FEAT-0051)
 - Added: a widget plays in when it first appears: numbers count up, meters fill and the brackets draw in, over 450 ms; off with Animation Effects (FEAT-0051)
 - Changed: on the Transparent background everything in a widget has a soft dark halo, so it stays readable over a light wallpaper (FEAT-0051)

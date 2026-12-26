@@ -585,6 +585,24 @@ fn settle(
         if review.kind != Kind::Settings {
             mark_imported(&folder.join("skin.toml")).map_err(|e| failed(&id, e))?;
         }
+        // Its Log Scrollers never bring a program to run; the rest wait
+        // for the user's approval.
+        let layout = folder.join(layout::LAYOUT_FILE);
+        if layout.exists() {
+            let clean = edited(&layout, |doc| {
+                keep_log_sources(doc, &["zenith", "eventlog", "file", "folder"]);
+            });
+            match clean {
+                Some(clean) => fs::write(&layout, clean),
+                None => {
+                    out.notices.push(format!(
+                        "{name}'s widgets were left out: its layout.toml does not read."
+                    ));
+                    fs::remove_file(&layout)
+                }
+            }
+            .map_err(|e| failed(&id, e))?;
+        }
         // Its backdrop picture, if the pack brought it and it is one.
         let look = folder.join(config::LOOK_FILE);
         if let Some(picture) = picture_of(&look) {
@@ -794,6 +812,42 @@ fn edited(file: &Path, change: impl FnOnce(&mut toml_edit::DocumentMut)) -> Opti
     Some(doc.to_string())
 }
 
+/// Leaves out of a layout the log sources that `keep` says no to, by their
+/// `kind` (docs/specs/log-scroller.md §7). Anything of a kind it does not
+/// know is one of them.
+fn keep_log_sources(doc: &mut toml_edit::DocumentMut, keep: &[&str]) {
+    let Some(instances) = doc
+        .get_mut("instance")
+        .and_then(toml_edit::Item::as_array_of_tables_mut)
+    else {
+        return;
+    };
+    for instance in instances.iter_mut() {
+        let Some(settings) = instance
+            .get_mut("settings")
+            .and_then(toml_edit::Item::as_table_like_mut)
+        else {
+            continue;
+        };
+        let kept = |kind: Option<&str>| kind.is_some_and(|kind| keep.contains(&kind));
+        match settings.get_mut("sources") {
+            Some(toml_edit::Item::Value(toml_edit::Value::Array(list))) => {
+                list.retain(|source| {
+                    let table = source.as_inline_table();
+                    kept(table.and_then(|t| t.get("kind")).and_then(|k| k.as_str()))
+                });
+            }
+            Some(toml_edit::Item::ArrayOfTables(list)) => {
+                list.retain(|table| kept(table.get("kind").and_then(|k| k.as_str())));
+            }
+            Some(_) => {
+                settings.remove("sources");
+            }
+            None => {}
+        }
+    }
+}
+
 /// Removes every key of [`USER_PATHS`] from `item` and the tables in it.
 fn drop_user_paths(item: &mut toml_edit::Item) {
     if let Some(list) = item.as_array_of_tables_mut() {
@@ -928,6 +982,7 @@ fn write_pack(part: &Path, from: &ExportFrom<'_>, ids: &[String]) -> io::Result<
             let layout = edited(&folder.join(layout::LAYOUT_FILE), |doc| {
                 if !from.paths {
                     drop_user_paths(doc.as_item_mut());
+                    keep_log_sources(doc, &["zenith"]);
                 }
             });
             if let Some(layout) = layout {
@@ -1129,6 +1184,74 @@ mod tests {
                 .exists()
         );
         fs::remove_dir_all(&data).expect("removed");
+    }
+
+    /// Every kind of log source, written both ways TOML allows.
+    const LOGS: &str = r#"
+[[instance]]
+id = "log-scroller#1"
+type = "zenith-nova/log-scroller"
+[instance.settings]
+sources = [
+    { kind = "zenith" }, { kind = "file", path = 'D:\web.log' },
+    { kind = "command", command = "calc" }, { kind = "new-kind" }, "text",
+]
+
+[[instance]]
+id = "log-scroller#2"
+type = "zenith-nova/log-scroller"
+[[instance.settings.sources]]
+kind = "eventlog"
+channel = "System"
+[[instance.settings.sources]]
+kind = "wsl"
+path = "/a"
+[[instance.settings.sources]]
+kind = "ssh"
+host = "web"
+path = "/a"
+
+[[instance]]
+id = "log-scroller#3"
+type = "zenith-nova/log-scroller"
+settings = { sources = { kind = "command", command = "calc" } }
+"#;
+
+    #[test]
+    fn a_pack_never_brings_a_log_source_that_starts_a_program() {
+        let from = home("logs-from");
+        let file = from
+            .join(SKINS_FOLDER)
+            .join("mine")
+            .join(layout::LAYOUT_FILE);
+        fs::write(&file, LOGS).expect("written");
+        let kinds = |file: &Path| -> Vec<String> {
+            let text = fs::read_to_string(file).expect("read");
+            [
+                "zenith", "file", "folder", "eventlog", "wsl", "ssh", "command", "new-kind",
+            ]
+            .into_iter()
+            .filter(|kind| text.contains(&format!("kind = \"{kind}\"")))
+            .map(str::to_owned)
+            .collect()
+        };
+        for (paths, wanted) in [
+            (false, &["zenith"][..]),
+            (true, &["zenith", "file", "eventlog"]),
+        ] {
+            // Even one that was exported with everything in it.
+            let pack = exported(&from, Kind::SkinLayout, false, paths);
+            let to = scratch("logs-to");
+            import(&pack.file, &to, Choice::Replace, &go()).expect("imported");
+            let arrived = to.join(SKINS_FOLDER).join("mine").join(layout::LAYOUT_FILE);
+            assert_eq!(kinds(&arrived), wanted);
+            assert!(!fs::read_to_string(&arrived).expect("read").contains("calc"));
+            // The one exported from is as it was.
+            assert_eq!(fs::read_to_string(&file).expect("read"), LOGS);
+            fs::remove_file(&pack.file).expect("removed");
+            fs::remove_dir_all(&to).expect("removed");
+        }
+        fs::remove_dir_all(&from).expect("removed");
     }
 
     #[test]

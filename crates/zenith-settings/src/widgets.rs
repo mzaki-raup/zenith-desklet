@@ -418,6 +418,7 @@ mod tests {
             choice: None,
             switches: Vec::new(),
             numbers: Vec::new(),
+            logs: None,
         }
     }
 

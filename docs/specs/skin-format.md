@@ -116,7 +116,10 @@ animate = { ease = "out-cubic", ms = 150 }
 - **`[[source]]`** — a provider the widget wants: `type` is a built-in
   provider's name (docs/specs/providers.md) and `interval` a duration
   (`66ms`, `1s`, `30s`, `1h`). An unknown `type` is an error. The scheduler
-  still owns the timing and the provider's own floor.
+  still owns the timing and the provider's own floor. `log` alone has no
+  `interval`: it gives the widget the lines of the logs the user chose for it,
+  under the key `log.lines` ([log-scroller.md](log-scroller.md)). A skin can't
+  say which logs, and a script can't read them.
 - **`on_click`, `on_scroll`** — one of the host's actions by name:
   `toggle-mute`, `change-volume`. An unknown one is an error.
 
@@ -160,7 +163,7 @@ no padding unless it writes one. The built-in widgets write 12. A padding
 the user sets per widget in Settings is FEAT-0055.
 
 - **A colour is a theme token by name** — `bg`, `panel_line`, `accent`,
-  `accent_alt`, `text`, `text_dim`, `warn`, `crit` (DESIGN §4.4). A hex
+  `accent_alt`, `text`, `text_dim`, `warn`, `crit`, `info` (DESIGN §4.4). A hex
   colour is an error: the look belongs to the theme.
 - **A font is a role** — `widget_text`, `widget_display`, `widget_mono`,
   `dock_labels`, as `config.toml` names them — and optionally a font id
@@ -351,7 +354,7 @@ folder.
 - **Done:** the `zenith-skin` crate — `load_manifest`, `load_widget`,
   `Widget::resolve`, `Widget::definition`, `Widget::keys`, the limits, errors
   by file and line and warnings for unknown keys — and the built-in skin's
-  eight files under `skins/zenith-nova/`, embedded in the crate.
+  files under `skins/zenith-nova/`, embedded in the crate.
 - **Done:** the app draws from the files. `zenith_render::Definition` is
   plain data that `Widget::definition` makes for an instance's settings; the
   host, the widget's menu, the settings pipe, the Widgets gallery, the

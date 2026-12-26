@@ -16,6 +16,7 @@ HTTP call look tidier. `deny.toml` bans `tokio` outright.
 | **Worker pool** (2–4) | Network fetches, disk scans, Event Log reads, file tails, icon extraction, image decode. |
 | **IPC thread** | The named-pipe server for the settings process and the supervisor heartbeat. |
 | **Log thread** | Writes log lines from a bounded channel (DESIGN §12.3). |
+| **`log-feed`**, and one thread a source | A Log Scroller's lines (ADR-040). The sources wait when its bounded channel is full; they stop while the widget is hidden. |
 
 ## The scheduler owns provider timing
 
@@ -32,7 +33,9 @@ HTTP call look tidier. `deny.toml` bans `tokio` outright.
   doubles intervals.
 - Event-driven sources (Event Log subscriptions, file tails, power and audio
   notifications, window events for the dock) are **not** polled. Use the
-  Windows notification, and log if one has to fall back to polling.
+  Windows notification, and log if one has to fall back to polling. A followed
+  log file is the exception: its size is asked twice a second, because Windows
+  doesn't report writes to a file its writer keeps open (ADR-040).
 
 ## Into the UI thread
 

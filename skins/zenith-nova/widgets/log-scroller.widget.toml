@@ -1,0 +1,90 @@
+# Which logs it follows, and its filters and highlight rules, are the user's
+# to choose in Settings and are not settings of the skin
+# (docs/specs/log-scroller.md).
+[widget]
+name        = "Log Scroller"
+description = "Event logs, files and what programs print, in one timeline"
+size        = [420, 220]
+min_size    = [200, 80]
+
+[[source]]
+type = "log"
+
+[[setting]]
+key     = "lines"
+type    = "number"
+title   = "Lines Kept"
+min     = 50
+max     = 1000
+default = 500
+
+[[setting]]
+key     = "newest_first"
+type    = "switch"
+title   = "Newest First"
+default = false
+
+[[setting]]
+key     = "show_time"
+type    = "switch"
+title   = "Show Time"
+default = true
+
+[[setting]]
+key     = "show_level"
+type    = "switch"
+title   = "Show Level"
+default = true
+
+[[setting]]
+key     = "show_source"
+type    = "switch"
+title   = "Show Source"
+default = false
+
+[[setting]]
+key     = "brackets"
+type    = "switch"
+title   = "Corner Brackets"
+default = true
+
+# Read by Zenith itself: the dark edge a widget has on the Transparent
+# background.
+[[setting]]
+key     = "halo"
+type    = "switch"
+title   = "Halo on Transparent"
+default = true
+
+# The frame every Zenith Nova widget has: corner brackets around the whole
+# widget (DESIGN §13.3), under what the widget shows.
+[[element]]
+id      = "frame"
+type    = "layers"
+padding = 0
+
+[[element]]
+in   = "frame"
+when = { brackets = true }
+type = "brackets"
+
+[[element]]
+id      = "body"
+in      = "frame"
+type    = "layers"
+padding = 12
+
+[[element]]
+in           = "body"
+type         = "console"
+bind         = "log.lines"
+size         = 11
+bar          = "tag_color"
+tint         = "color"
+newest_first = { setting = "newest_first" }
+prefix       = [
+    { format = "{time:time}", setting = "show_time" },
+    { format = "{level}", setting = "show_level" },
+    { format = "{tag}", setting = "show_source" },
+]
+format       = "{text}"

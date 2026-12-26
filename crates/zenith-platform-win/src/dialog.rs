@@ -11,7 +11,8 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
+    FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog,
+    SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
 use windows::core::{HSTRING, w};
@@ -28,11 +29,22 @@ pub fn pick_pack(owner: String, answer: impl FnOnce(Option<PathBuf>) + Send + 's
     pick(owner, What::Pack, answer);
 }
 
+/// The same for a log a Log Scroller is to follow, or a folder of them.
+pub fn pick_log(
+    owner: String,
+    folder: bool,
+    answer: impl FnOnce(Option<PathBuf>) + Send + 'static,
+) {
+    pick(owner, if folder { What::Folder } else { What::Log }, answer);
+}
+
 /// What the dialog is to choose.
 #[derive(Clone, Copy)]
 enum What {
     Picture,
     Pack,
+    Log,
+    Folder,
 }
 
 fn pick(owner: String, what: What, answer: impl FnOnce(Option<PathBuf>) + Send + 'static) {
@@ -67,19 +79,30 @@ fn show(owner: &str, what: What) -> Option<PathBuf> {
                     w!("Zenith Desklet Packs (*.zdpack)"),
                     w!("*.zdpack"),
                 ),
+                What::Log => (
+                    w!("Choose a Log"),
+                    w!("Logs (*.log, *.txt)"),
+                    w!("*.log;*.txt"),
+                ),
+                What::Folder => (w!("Choose a Folder of Logs"), w!(""), w!("")),
             };
             dialog.SetTitle(title)?;
-            dialog.SetFileTypes(&[
-                COMDLG_FILTERSPEC {
-                    pszName: name,
-                    pszSpec: spec,
-                },
-                COMDLG_FILTERSPEC {
-                    pszName: w!("All Files"),
-                    pszSpec: w!("*.*"),
-                },
-            ])?;
-            dialog.SetOptions(dialog.GetOptions()? | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM)?;
+            let kind = if matches!(what, What::Folder) {
+                FOS_PICKFOLDERS
+            } else {
+                dialog.SetFileTypes(&[
+                    COMDLG_FILTERSPEC {
+                        pszName: name,
+                        pszSpec: spec,
+                    },
+                    COMDLG_FILTERSPEC {
+                        pszName: w!("All Files"),
+                        pszSpec: w!("*.*"),
+                    },
+                ])?;
+                FOS_FILEMUSTEXIST
+            };
+            dialog.SetOptions(dialog.GetOptions()? | kind | FOS_FORCEFILESYSTEM)?;
             let parent = FindWindowW(None, &HSTRING::from(owner)).ok();
             // Cancel is an error here; it is no choice, not a failure.
             if dialog.Show(parent).is_err() {

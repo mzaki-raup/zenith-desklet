@@ -16,8 +16,9 @@ enough to work from. For every area without one, DESIGN.md is the spec.
 | [packs.md](packs.md) | Packs (FEAT-0048): the `.zdpack` file, what an export carries and leaves out, the checks before anything is written, the review dialog, extraction and cancel |
 | [scripts-and-permissions.md](scripts-and-permissions.md) | Scripts and permissions (FEAT-0047): a skin's scripted providers, what a script may call, the limits, what a skin must declare, and how the user approves it |
 | [hot-reload.md](hot-reload.md) | Hot reload of skins and `config.toml`: what is watched, from a save to the desktop, a broken edit, Zenith's own saves |
-| [widgets.md](widgets.md) | The seven built-in widgets as definitions: what each shows and asks for, click and wheel, the start layout, their golden images |
+| [log-scroller.md](log-scroller.md) | The Log Scroller (FEAT-0052): its sources, lines, filters and highlights, the mouse, the feed's threads, approval and what a pack leaves out |
+| [widgets.md](widgets.md) | The nine built-in widgets as definitions: what each shows and asks for, click and wheel, the start layout, their golden images |
 
 Likely first specs, in roadmap order: `widget-engine.md` (M1),
 `supervisor.md` (M1), `settings-app.md` (M2), `skins-and-packs.md` (M3),
-`dock.md` (M3), `log-scroller.md` (M3), `updater.md` (M4).
+`dock.md` (M3), `updater.md` (M4).

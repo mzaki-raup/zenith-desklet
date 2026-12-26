@@ -20,7 +20,7 @@ use zenith_core::value::{Key, Value};
 use zenith_core::widget::{Outline, Setting, Settings};
 use zenith_platform_win::appearance;
 use zenith_platform_win::system;
-use zenith_platform_win::widget::{Choice, Frame, PxRect, Tick, WidgetContent};
+use zenith_platform_win::widget::{Choice, Clicked, Frame, PxRect, Tick, WidgetContent};
 use zenith_render::{ClockEvent, Definition, Fonts, FrameClock, Scene, Theme, Token};
 
 /// DESIGN §13.4.
@@ -45,7 +45,12 @@ const APPEAR: Duration = Duration::from_millis(450);
 pub struct DefinitionWidget {
     /// The instance's id (`clock#1`), for the animation log.
     id: String,
+    /// Where the feed publishes this instance's own log lines, which its
+    /// definition calls `log.lines`.
+    lines: Key,
     bus: Arc<Bus>,
+    /// The pointer is over it.
+    pointed: bool,
     /// One set of loaded fonts for every widget.
     fonts: Rc<RefCell<Fonts>>,
     user_fonts: UserFonts,
@@ -159,6 +164,8 @@ impl DefinitionWidget {
             background: Rc::new(Cell::new(appearance.background)),
             panel_opacity: Rc::new(Cell::new(None)),
             backdrop: Key::from(""),
+            lines: Key::from(""),
+            pointed: false,
             global: Rc::new(Cell::new(appearance)),
             bus,
             fonts,
@@ -190,6 +197,7 @@ impl DefinitionWidget {
     /// Names it in the animation log by its instance's id (`clock#1`)
     /// rather than its type's.
     pub fn named(mut self, id: String) -> Self {
+        self.lines = crate::logs::key(&id);
         self.id = id;
         self
     }
@@ -335,6 +343,7 @@ impl DefinitionWidget {
             &self.own_fonts.borrow().1,
         );
         scene.turn_on_from(&self.scene);
+        scene.point(self.pointed);
         self.scene = scene;
     }
 }
@@ -542,7 +551,12 @@ impl WidgetContent for DefinitionWidget {
         self.dimmed = dimmed;
         let scale = dpi as f32 / 96.0;
         let bus = &self.bus;
-        let values = |key: &str| bus.get(key);
+        let lines = &self.lines;
+        // A widget has no log lines but its own.
+        let values = |key: &str| match key.starts_with(crate::logs::PREFIX) {
+            true => bus.get(lines),
+            false => bus.get(key),
+        };
         let (width, height) = self.size();
         let mode = self.background.get();
         let made = match mode {
@@ -664,6 +678,26 @@ impl WidgetContent for DefinitionWidget {
             right: to.right,
             bottom: to.bottom,
         }
+    }
+
+    fn pointer(&mut self, over: bool) {
+        self.pointed = over;
+        self.scene.point(over);
+    }
+
+    fn wheel(&mut self, at: (i32, i32), delta: i32) -> bool {
+        // Three lines a notch, away from the user towards what is above.
+        let lines = delta as f32 / 120.0 * 3.0;
+        self.scene.wheel((at.0 as f32, at.1 as f32), lines)
+    }
+
+    fn click(&mut self, at: (i32, i32)) -> Option<Clicked> {
+        self.scene
+            .click((at.0 as f32, at.1 as f32), &self.locale)
+            .map(|clicked| match clicked {
+                zenith_render::Clicked::Jumped => Clicked::Taken,
+                zenith_render::Clicked::Copy(line) => Clicked::Copy(line),
+            })
     }
 
     fn locale_changed(&mut self) {

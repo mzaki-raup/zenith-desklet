@@ -15,6 +15,7 @@ use zenith_render::{
     Image, Kind, Layout, Length, Shape, Slice, Text, Thresholds, Token, Wireframe,
 };
 
+use crate::built_in::LOG_SOURCE;
 use crate::resolve::{SMALLEST, Sub, build_leaf};
 use crate::schema::{
     Body, Each, Leaf, Loaded, Manifest, Node, Permissions, ProviderSpec, Repeat, Resize,
@@ -219,6 +220,7 @@ const TOKENS: &[(&str, Token)] = &[
     ("text_dim", Token::TextDim),
     ("warn", Token::Warn),
     ("crit", Token::Crit),
+    ("info", Token::Info),
 ];
 
 const ACTIONS: &[(&str, Action)] = &[
@@ -234,6 +236,9 @@ const DIRECTIONS: &[(&str, Direction)] = &[
 ];
 
 const EASES: &[(&str, Ease)] = &[("linear", Ease::Linear), ("out-cubic", Ease::OutCubic)];
+
+/// The most parts a console writes before its line.
+const MAX_PREFIX: usize = 4;
 
 /// The text sizes a table or a console may have, in DIPs.
 const TEXT_SIZES: std::ops::RangeInclusive<f32> = 4.0..=200.0;
@@ -584,13 +589,14 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
     let kind = reader
         .text(cx, "type")?
         .ok_or_else(|| cx.err(line, "an element needs a type"))?;
-    let mut leaf = Leaf {
+    let mut leaf = Box::new(Leaf {
         kind: Kind::Image(Image::default()),
         bind: reader.text(cx, "bind")?.map(str::to_owned),
         format: None,
         flags: Vec::new(),
+        prefix: Vec::new(),
         speed: None,
-    };
+    });
     let padded = std::cell::Cell::new(false);
     let group = |layout, reader: &mut Reader, cx: &Cx| -> Result<Body, SkinError> {
         let padding = reader.number(cx, "padding")?;
@@ -768,6 +774,24 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             (console.size, console.line_height) =
                 text_rows(cx, &mut reader, "line_height", console.size)?;
             console.color = reader.token(cx, "color")?.unwrap_or(console.color);
+            console.tint = reader.text(cx, "tint")?.map(Key::from);
+            console.bar = reader.text(cx, "bar")?.map(Key::from);
+            switchable(
+                cx,
+                &mut reader,
+                "newest_first",
+                &mut console.newest_first,
+                &mut leaf.flags,
+            )?;
+            if reader.table.contains_key("prefix") {
+                for mut part in inline_tables(cx, &mut reader, "prefix", MAX_PREFIX)? {
+                    leaf.prefix.push((
+                        part.need(cx, "format")?.to_owned(),
+                        part.text(cx, "setting")?.map(str::to_owned),
+                    ));
+                    part.finish(cx);
+                }
+            }
             leaf.kind = Kind::Console(console);
             Body::Leaf(leaf)
         }
@@ -1070,9 +1094,14 @@ impl Checker<'_> {
     /// Builds `leaf` once for every turn its repeat can have, so nothing
     /// fails later.
     fn leaf(&self, leaf: &Leaf, repeat: Option<&Repeat>, line: usize) -> Result<(), SkinError> {
-        for (field, setting) in &leaf.flags {
+        let prefixes = leaf
+            .prefix
+            .iter()
+            .filter_map(|(_, setting)| Some((&"prefix", setting.as_ref()?)));
+        let flags = leaf.flags.iter().map(|(field, setting)| (field, setting));
+        for (field, setting) in flags.chain(prefixes) {
             let switch = self.settings.iter().any(|spec| {
-                &spec.key == setting && matches!(spec.kind, SettingKind::Switch { .. })
+                spec.key == *setting && matches!(spec.kind, SettingKind::Switch { .. })
             });
             if !switch {
                 return Err(self.cx.err(
@@ -1260,8 +1289,13 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
         if !held && !scripted && !host.providers.contains(&kind) {
             return Err(cx.err(line, format!("{kind} is not a provider Zenith has")));
         }
-        let interval = duration(reader.need(&cx, "interval")?)
-            .ok_or_else(|| cx.err(line, "interval must be a time like 66ms, 1s, 5m or 1h"))?;
+        // A widget's own log lines come when they are written.
+        let interval = if kind == LOG_SOURCE {
+            Duration::ZERO
+        } else {
+            duration(reader.need(&cx, "interval")?)
+                .ok_or_else(|| cx.err(line, "interval must be a time like 66ms, 1s, 5m or 1h"))?
+        };
         reader.finish(&mut cx);
         if held {
             cx.warnings.push(format!(

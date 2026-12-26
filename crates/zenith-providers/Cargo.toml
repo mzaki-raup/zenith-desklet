@@ -7,6 +7,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Log filters and line formats (ADR-039).
+regex-lite = "0.1.9"
 zenith-core = { path = "../zenith-core" }
 
 [lints]

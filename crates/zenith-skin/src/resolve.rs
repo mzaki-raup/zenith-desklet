@@ -96,6 +96,18 @@ pub(crate) fn build_leaf(
             if let Some(format) = &leaf.format {
                 console.format = Format::parse(&filled(format)?).map_err(|e| e.to_string())?;
             }
+            for (_, setting) in &leaf.flags {
+                console.newest_first = value(setting) == Some(Setting::Bool(true));
+            }
+            for (format, setting) in &leaf.prefix {
+                let format = Format::parse(&filled(format)?).map_err(|e| e.to_string())?;
+                let on = setting
+                    .as_ref()
+                    .is_none_or(|key| value(key) == Some(Setting::Bool(true)));
+                if on {
+                    console.prefix.push(format);
+                }
+            }
         }
         Kind::Chart(chart) => {
             for slice in &mut chart.slices {

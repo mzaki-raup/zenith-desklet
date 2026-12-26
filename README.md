@@ -34,10 +34,12 @@ what is in it ([how](docs/specs/packs.md)). Nothing is released yet.
 
 What runs today (`ZenithDesklet.exe`):
 
-- **Eight widgets** — Clock (digital, analog or a ring of seconds), Calendar,
+- **Nine widgets** — Clock (digital, analog or a ring of seconds), Calendar,
   Volume, Battery (on a PC that has one), System Monitor, Disk Space,
-  Network and Wireframe (a globe, a cube or another outline shape that keeps
-  turning; add it from Settings). Their places are saved in `layout.toml` and come back at the next
+  Network, Wireframe (a globe, a cube or another outline shape that keeps
+  turning) and Log Scroller (Windows event logs, files, a file in WSL or on a
+  server you reach by SSH, or what any command prints, in one timeline); add
+  the last two from Settings. Their places are saved in `layout.toml` and come back at the next
   start.
 - **A supervisor** that starts them, and starts them again after a crash or a
   hang.

@@ -62,10 +62,12 @@ impl ScriptHost for Fns {
 }
 
 /// The providers a script may read: those its skin `listed`, less the
-/// sensitive ones the user has not `approved`.
+/// sensitive ones the user has not `approved`. Never a widget's log lines:
+/// the user chose those for the widget, not for a skin's code.
 pub fn readable(listed: &[String], approved: &[String]) -> Vec<String> {
     listed
         .iter()
+        .filter(|name| *name != zenith_skin::LOG_SOURCE)
         .filter(|name| !zenith_skin::SENSITIVE.contains(&name.as_str()) || approved.contains(name))
         .cloned()
         .collect()
