@@ -187,6 +187,8 @@ OmniToaster file or id, that is where it was learned.
 - **Prove a folder writable by writing to it, with a probe name unique per call.** A fixed probe name made two threads resolving at once report "Access is denied" (os error 5) as "not writable". Use `<name>-<pid>-<counter>` and delete it on success.
 
 ## Testing
+- **A fuzzer that passes may be testing nothing.** The first mutator changed bytes anywhere, and 96 % of its inputs died in the TOML parser or the zip reader, so five clean minutes said little about our own checks. Count how many inputs get past the first check and assert the mix (`ACCEPTED` in `tests/fuzz.rs`); change TOML as TOML (a value, a key, a table) and build zips rather than flipping their bytes.
+- **A fuzz input must come from the folder it claims.** `load_manifest` compares the id with the folder's name first, so every manifest given the folder `fuzz` was refused at once and nothing behind that check ran.
 - **A flaky test is a failure you have not localised yet.** The first red run was the honest one.
 - **Clippy denies a float literal close to π or e, in tests too** (`approx_constant`): `3.14159` and `2.71828` as sample numbers fail the gate. Pick another number (FEAT-0020).
 - **`tracing` remembers per call site whether anyone listens, for the whole process.** A test counting log lines under `with_default` saw 0 when another test's thread reached the same `warn!` first with no subscriber. Tests that reach a counted log line take turns on one mutex (`zenith-render` text tests, FEAT-0019).

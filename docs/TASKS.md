@@ -1231,15 +1231,20 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
   - Still the owner's (spec §10): whether Replace is offered for a skin of the user's own, as built; whether Zenith Nova itself can be exported, as built it cannot.
 
 ### FEAT-0049 · Fuzzing the importer and the TOML loader
-- **State:** Pending · **Spec:** docs/DESIGN.md §16; .claude/rules/testing.md · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/DESIGN.md §16; .claude/rules/testing.md · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Depends on:** FEAT-0045, FEAT-0048
-- [ ] Fuzz targets for the skin loader and the pack importer, with a seed corpus from the built-in skin and a sample pack; how they are run (nightly toolchain or a property test on stable) decided in an ADR
+- [x] Fuzz targets for the skin loader and the pack importer, with a seed corpus from the built-in skin and a sample pack; how they are run (nightly toolchain or a property test on stable) decided in an ADR
 - [ ] Each crash found becomes a test before its fix
-- [ ] Test: the targets run for a fixed time without a crash, and the corpus runs in the ordinary test suite
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] Docs: DESIGN §16 · DECISIONS · CHANGELOG · CHECKLIST · GOTCHAS
+- [x] Test: the targets run for a fixed time without a crash, and the corpus runs in the ordinary test suite
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Docs: DESIGN §16 · DECISIONS · CHANGELOG · CHECKLIST · GOTCHAS
 - **Notes:** Part of exit criterion 10. No App box: nothing to see on screen.
+  - 2026-12-26, built. The owner chose a seeded mutator on stable with no new package (ADR-038), and added the script sandbox as a third target, which DESIGN §16 lists and this item did not.
+  - **The "each crash found" box is open because no crash was found**; the place for one is there (`what_was_found_stays_fixed`, `tests/corpus/found/`).
+  - Timed run, 300 s a target, debug build: 351,103 changed skin and settings files (136,615 taken as good), 23,755 packs (3,994 imported), 168,585 scripts (92,199 samples that gave values), no failure. The short run in the ordinary tests is 4,000 files, 300 packs and 1,500 scripts on a fixed seed.
+  - What a clean run does and does not say: the fuzzing is not coverage-guided, so it covers what a changed corpus reaches. The first version of the mutator had 96 % of its inputs refused by the TOML parser or the zip reader; its clean five minutes were thrown away and the mutator rewritten (GOTCHAS, Testing). No bug was planted to prove it can find one.
+  - Gate (2026-12-26): fmt, clippy, tests (487 passed), deny and the self-test all exit 0, with `--locked`.
 
 ### FEAT-0050 · Elements: `table`, `console`, `chart` and `anim`
 - **State:** Pending · **Spec:** docs/specs/elements.md; docs/DESIGN.md §4, §13 · **Milestone:** M3

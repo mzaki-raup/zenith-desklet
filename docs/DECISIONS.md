@@ -1414,3 +1414,49 @@ the one thing Zenith reads that a stranger made as a whole archive.
   names the entry and the limit.
 - Moved to Accepted when the tests of the item's Test box pass.
 
+## ADR-038 · Fuzzing on stable with a seeded mutator of our own, in the ordinary tests
+
+**Status:** Accepted 2026-12-26 (the owner chose it; built in FEAT-0049) · **Milestone:** M3 · **Date:** 2026-12-26
+
+**Context.** DESIGN §16 says `cargo fuzz` for the importer, the TOML loader
+and the Rhai host functions. This machine, and both CI runners, have the
+stable toolchain only; `cargo fuzz` needs nightly and libFuzzer, which is
+poorly supported on Windows MSVC, and it would not run in the gate.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **A seeded mutator in `zenith-skin/tests/fuzz.rs`, no new package** | Runs on stable, on Windows, in `cargo test` on both forges; the same inputs every time, so a failure repeats; nothing for `cargo deny` to review | Not coverage-guided: it finds what a changed corpus reaches, not what a search for new branches would |
+| `proptest` | Shrinks a failing input | About ten packages in the lock file; still not coverage-guided |
+| `cargo fuzz` on nightly | Coverage-guided, the strongest | A second toolchain; may only run under Linux or WSL; outside the gate, so it would run when somebody remembers |
+
+**Decision.**
+
+- One test file, three targets: the loaders (`load_manifest`,
+  `load_widget` and what is made of a widget, and `config::load` and
+  `layout::load` for the files a pack brings), the pack importer
+  (`inspect` then `import` into a data folder), and the script sandbox
+  (compile, then three samples).
+- The corpus is the built-in skin's files, `tests/corpus/`, and a pack of
+  each kind exported in the test. Inputs are changed as bytes, as TOML (a
+  value, a key, a line, a whole table), and for packs by building a zip
+  whose entry names are put together from hostile parts.
+- A target must do more than not panic: a loader's error names its file
+  and a line of it; an import leaves nothing outside the data folder,
+  never changes `approvals.toml`, lands files only where a pack's may go,
+  and when refused or cancelled leaves the folder as it was; a script's
+  sample ends in time and inside the limits on what it publishes.
+- A short run of each target is an ordinary test with a fixed seed, and
+  asserts that it took some inputs as good and refused some. The timed
+  runs are ignored tests (`ZENITH_FUZZ_SECONDS`, `ZENITH_FUZZ_SEED`).
+- An input that fails is written to the temp folder and named. It goes
+  into `tests/corpus/found/` and `what_was_found_stays_fixed` before its
+  fix.
+
+**Consequences.**
+
+- DESIGN §16's fuzzing line changes with this ADR.
+- "Fuzzed without a crash" (M3's exit criterion 10) means this fuzzing. A
+  coverage-guided run under Linux remains possible later and would be a
+  new ADR.

@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Tests: fuzzing of what reads a stranger's files. A seeded mutator changes the built-in skin's files, sample settings and exported packs, and the loaders, the pack importer and the script sandbox must answer with a value or an error, write nothing outside the data folder and stay inside their limits. A short run is in the ordinary tests; five minutes of each found nothing (FEAT-0049, ADR-038)
 - Added: Settings → Import / Export. A skin, a skin with your layout, or all settings export as one `.zdpack` file in `exports/`; the backdrop picture and paths outside the data folder go along only when ticked, and approvals and fonts from Windows never do (FEAT-0048, CR-0003, ADR-037)
 - Added: import of a `.zdpack`: the whole pack is checked before anything is written (sizes, every file's name and place, only the kinds of file a skin uses), a review dialog shows what it is, what it asks for and every file, and a skin with an id you have is replaced or kept beside yours as you choose; a backup merges or restores your settings; an import can be cancelled and then changes nothing (FEAT-0048)
 - Added: an imported skin is read-only: it is listed as Imported, cannot be renamed, can be deleted, and the first change while it is current goes to a copy of your own (CR-0003, FEAT-0048)

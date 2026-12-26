@@ -271,7 +271,8 @@ message.
   hand-encoded like the rest. The review does not cross the pipe: a
   message is at most 64 KiB and a pack may list 2,000 files.
 - `zenith-settings`: `packs.rs`, the page and the dialog.
-- FEAT-0049 fuzzes `inspect` and the name check.
+- FEAT-0049 fuzzes `inspect` and `import` (ADR-038): changed packs and
+  packs built with hostile names, each held to §4.3 and §4.5.
 
 ## 10. Open questions
 
@@ -303,7 +304,8 @@ the owner said to take the app check as passed.
 
 Not tested: an entry whose real size is larger than the pack declares. The
 extraction counts the bytes itself and stops at the limit; no test builds
-such a zip. FEAT-0049 fuzzes the importer.
+such a zip by hand. The fuzzing (FEAT-0049) overwrites the sizes a zip
+declares among its changes and found nothing in 23,755 packs.
 
 Known and left as it was: there is one backdrop picture file at a time in
 `wallpapers/` (choosing a new one removes the one before), so two skins

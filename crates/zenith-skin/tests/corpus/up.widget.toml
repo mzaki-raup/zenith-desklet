@@ -1,0 +1,30 @@
+[widget]
+name = "Up"
+description = "Uptime"
+size = [200, 80]
+
+[[source]]
+type = "mine/up"
+interval = "1s"
+
+[[source]]
+type = "cpu"
+interval = "2s"
+
+[[element]]
+id = "face"
+type = "layers"
+padding = 12
+
+[[element]]
+in = "face"
+type = "text"
+format = "Up {}"
+bind = "mine.up.seconds"
+
+[[element]]
+in = "face"
+type = "text"
+y = "50%"
+format = "{:.0}"
+bind = "cpu.total"

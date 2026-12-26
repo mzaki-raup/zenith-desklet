@@ -1,0 +1,15 @@
+[skin]
+format = 1
+id = "mine"
+name = "Mine"
+author = "Somebody"
+version = "1.0"
+
+[permissions]
+network = ["api.example.com"]
+providers = ["location"]
+
+[[provider]]
+id = "up"
+script = "scripts/up.rhai"
+interval = "1s"

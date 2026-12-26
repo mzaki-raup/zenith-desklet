@@ -1,0 +1,15 @@
+[appearance]
+accent_mode = "fixed"
+accent = "#18BCCF"
+secondary_mode = "auto"
+harmony = "nova"
+secondary = "#B44CFF"
+text_mode = "theme"
+text = "#E6F1FF"
+label_mode = "auto"
+label = "#7A8BA8"
+background = "solid"
+opacity = 100
+backdrop = "windows"
+backdrop_behind_icons = false
+backdrop_area = "work"

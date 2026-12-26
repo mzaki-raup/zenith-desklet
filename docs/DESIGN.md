@@ -1383,7 +1383,8 @@ zenith-desklet/
 - **Supervisor tests:** a test host that panics, hangs or exits on command, to check restart, backoff, hang detection, safe mode after a crash loop, clean exit, and update rollback.
 - **Logging tests:** category routing, level changes at runtime, rotation, and redaction of IPs, coordinates and query strings.
 - **Perf smoke test:** see §14.
-- **Fuzzing (`cargo fuzz`):**
+- **Fuzzing** (a seeded mutator on stable, in the ordinary tests; ADR-038, `crates/zenith-skin/tests/fuzz.rs`):
   - The `.zdpack` importer
-  - The TOML loader
-  - Rhai host functions
+  - The TOML loaders: a skin's manifest and widgets, `config.toml`, a look and a layout
+  - The script sandbox and its host functions
+  - A timed run of each is an ignored test: `ZENITH_FUZZ_SECONDS=300 cargo test -p zenith-skin --test fuzz -- --ignored`

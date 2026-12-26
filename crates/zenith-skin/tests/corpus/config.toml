@@ -1,0 +1,11 @@
+[skin]
+current = "mine"
+
+[general]
+start_with_windows = false
+snap = true
+
+[logging]
+level = "info"
+max_file = "2MB"
+redact = true
