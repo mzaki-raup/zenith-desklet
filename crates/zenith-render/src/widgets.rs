@@ -83,6 +83,9 @@ pub struct Definition {
     /// The text values the widget is made from (Disk Space's drive
     /// letters): when one changes, the widget is made again.
     pub rebuilt_on: Vec<Key>,
+    /// Drawn with a halo when it has no panel: its `halo` switch, and on
+    /// for a widget that has none (docs/specs/elements.md §4.20).
+    pub halo: bool,
 }
 
 impl Definition {

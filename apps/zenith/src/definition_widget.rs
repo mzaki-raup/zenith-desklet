@@ -35,6 +35,10 @@ const FLASHES: u32 = 3;
 /// count.
 pub type Shared<T> = Rc<RefCell<(u64, T)>>;
 
+/// How long a widget plays in for when its window first draws
+/// (docs/specs/elements.md §4.19).
+const APPEAR: Duration = Duration::from_millis(450);
+
 pub struct DefinitionWidget {
     /// The instance's id (`clock#1`), for the animation log.
     id: String,
@@ -67,7 +71,10 @@ pub struct DefinitionWidget {
     theme: Theme,
     locale: Locale,
     /// The user's setting and Windows' "Animation effects", both on.
+    /// Meters move, and effects play: the user's switches and Windows'
+    /// "Animation effects", all on.
     animations: bool,
+    effects: bool,
     /// What the scene's time and the frame clock's are counted from.
     started: Instant,
     clock: FrameClock,
@@ -126,7 +133,11 @@ impl DefinitionWidget {
         snap: SnapSettings,
     ) -> Self {
         let began = Instant::now();
-        let scene = Scene::new(definition.root.clone(), &mut fonts.borrow_mut(), user_fonts);
+        let mut scene = Scene::new(definition.root.clone(), &mut fonts.borrow_mut(), user_fonts);
+        let moves = appearance.animations && system::animations_enabled();
+        if moves && appearance.motion.appear {
+            scene.appear(APPEAR);
+        }
         tracing::info!(
             target: "perf",
             "{} built in {} ms",
@@ -162,7 +173,8 @@ impl DefinitionWidget {
             outline: None,
             theme: instance_theme(&appearance, accent, None, None, None),
             locale: windows_locale(),
-            animations: appearance.animations && system::animations_enabled(),
+            animations: moves && appearance.motion.meters,
+            effects: moves && appearance.motion.effects,
             started: Instant::now(),
             clock: FrameClock::new(FRAMES_PER_SECOND),
             snap,
@@ -391,6 +403,8 @@ pub fn thumbnail(
             now: Duration::ZERO,
             animations: false,
             picture: None,
+            halo: false,
+            effects: false,
         },
         (width * scale).round() as u32,
         (height * scale).round() as u32,
@@ -497,7 +511,9 @@ impl WidgetContent for DefinitionWidget {
             // A new theme draws the static layer again in the scene.
             self.appearance = global;
             self.theme = self.own_theme();
-            self.animations = global.animations && system::animations_enabled();
+            let moves = global.animations && system::animations_enabled();
+            self.animations = moves && global.motion.meters;
+            self.effects = moves && global.motion.effects;
         }
         let began = self.started.elapsed();
         self.follow_fonts();
@@ -548,6 +564,8 @@ impl WidgetContent for DefinitionWidget {
                 now: began,
                 animations: self.animations,
                 picture,
+                halo: self.definition.halo && matches!(mode, Background::Transparent),
+                effects: self.effects,
             },
             (width * scale).round() as u32,
             (height * scale).round() as u32,
@@ -735,7 +753,9 @@ impl WidgetContent for DefinitionWidget {
     }
 
     fn animations_changed(&mut self) {
-        let animations = self.appearance.animations && system::animations_enabled();
+        let moves = self.appearance.animations && system::animations_enabled();
+        self.effects = moves && self.appearance.motion.effects;
+        let animations = moves && self.appearance.motion.meters;
         if animations != self.animations {
             self.animations = animations;
             tracing::info!(

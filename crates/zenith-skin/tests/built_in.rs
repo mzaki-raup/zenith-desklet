@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use zenith_core::widget::{Setting, Settings};
-use zenith_render::{Action, Definition, Element, Kind, Token};
+use zenith_render::{Action, ArcMeter, Definition, Element, Kind, Token};
 use zenith_skin::{BUILT_IN_ID, Widget, built_in, built_in_files};
 
 fn widgets() -> Vec<Widget> {
@@ -151,11 +151,14 @@ fn a_clocks_settings_choose_its_face_its_date_its_numbers_and_its_second_hand() 
         assert_eq!(looks.options.len(), 3);
         assert_eq!(looks.options[i], (face.to_owned(), name.to_owned()));
         assert!(dated(&with));
-        // Only the dial has numbers, marks and a second hand to switch.
+        // Only the dial has numbers, marks and a second hand to switch;
+        // every face has the frame's two after its own.
         let names: Vec<&str> = with.switches.iter().map(|s| s.setting.as_str()).collect();
+        let (own, frame) = names.split_at(names.len() - 2);
+        assert_eq!(frame, ["brackets", "halo"]);
         match face {
-            "analog" => assert_eq!(names, ["date", "numbers", "marks", "second_hand"]),
-            _ => assert_eq!(names, ["date"]),
+            "analog" => assert_eq!(own, ["date", "numbers", "marks", "second_hand"]),
+            _ => assert_eq!(own, ["date"]),
         }
         // Without the date it is shorter by the date's line, at its
         // minimum too, and the date is gone.
@@ -250,20 +253,47 @@ fn only_the_volume_widget_acts_on_a_click_or_the_wheel() {
     let volume = plain("volume");
     assert_eq!(volume.on_click, Some(Action::ToggleMute));
     assert_eq!(volume.on_scroll, Some(Action::ChangeVolume));
-    assert_eq!(volume.switches.len(), 1);
-    assert_eq!(volume.switches[0].setting, "beep");
+    // Its own switch, then the two every Zenith Nova widget has.
+    let names: Vec<&str> = volume.switches.iter().map(|s| s.setting.as_str()).collect();
+    assert_eq!(names, ["beep", "brackets", "halo"]);
     assert!(volume.switches[0].default);
 }
 
 #[test]
 fn the_battery_warns_as_it_runs_low() {
-    let Kind::Group(group) = plain("battery").root.kind else {
-        panic!("a group");
-    };
-    let Kind::Arc(arc) = &group.children[0].kind else {
-        panic!("an arc first");
-    };
+    // The ring is the first thing in the face, which sits in the skin's
+    // bracket frame.
+    fn first_arc(element: &Element) -> Option<&ArcMeter> {
+        match &element.kind {
+            Kind::Arc(arc) => Some(arc),
+            Kind::Group(group) => group.children.iter().find_map(first_arc),
+            _ => None,
+        }
+    }
+    let battery = plain("battery");
+    let arc = first_arc(&battery.root).expect("a ring");
     assert_eq!(arc.thresholds.token(0.5, Token::Accent), Token::Accent);
     assert_eq!(arc.thresholds.token(0.15, Token::Accent), Token::Warn);
     assert_eq!(arc.thresholds.token(0.05, Token::Accent), Token::Crit);
+}
+
+#[test]
+fn every_widget_can_hide_its_brackets_and_its_halo() {
+    let has_brackets = |root: &Element| any(root, &|kind| matches!(kind, Kind::Brackets(_)));
+    for widget in widgets() {
+        let made = |settings: &[(&str, bool)]| {
+            let settings: Settings = settings
+                .iter()
+                .map(|(key, on)| ((*key).to_owned(), Setting::Bool(*on)))
+                .collect();
+            widget.definition(BUILT_IN_ID, &settings, &|_| None)
+        };
+        // Both are there until switched off, each by its own switch.
+        let plain = made(&[]);
+        assert!(has_brackets(&plain.root) && plain.halo, "{}", widget.id);
+        let bare = made(&[("brackets", false)]);
+        assert!(!has_brackets(&bare.root) && bare.halo, "{}", widget.id);
+        let flat = made(&[("halo", false)]);
+        assert!(has_brackets(&flat.root) && !flat.halo, "{}", widget.id);
+    }
 }

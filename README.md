@@ -49,7 +49,8 @@ What runs today (`ZenithDesklet.exe`):
     duplicate or remove; up to five of each.
   - **Appearance** — the accent (your own or Windows'), a secondary colour,
     text colours, the background and opacity of every widget, your own
-    backdrop picture, the app theme and a font for each role.
+    backdrop picture, which animations play, the app theme and a font for
+    each role.
   - **Startup & Recovery** — Start with Windows, the session, restarts after
     a crash, and the crash reports.
   - **Logs** — every log live, filtered by category, level, widget and text;

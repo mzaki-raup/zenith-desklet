@@ -466,6 +466,51 @@ pub fn is_backdrop_picture(text: &str) -> bool {
 /// The opacities a widget may have, in percent.
 pub const OPACITY: RangeInclusive<u8> = 10..=100;
 
+/// Which of the things that move are on, each under the one switch for
+/// all of them (`animations`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Motion {
+    /// Meters move to a new value instead of jumping to it.
+    pub meters: bool,
+    /// A widget plays in when it first appears.
+    pub appear: bool,
+    /// The scanline on a change and a skin's other one-shot effects.
+    pub effects: bool,
+}
+
+impl Default for Motion {
+    fn default() -> Self {
+        Self {
+            meters: true,
+            appear: true,
+            effects: true,
+        }
+    }
+}
+
+impl Motion {
+    /// The four switches as one number, the one for all first.
+    pub fn bits(self, all: bool) -> i64 {
+        i64::from(all)
+            | i64::from(self.meters) << 1
+            | i64::from(self.appear) << 2
+            | i64::from(self.effects) << 3
+    }
+
+    /// The switches [`Self::bits`] wrote.
+    pub fn from_bits(bits: i64) -> (bool, Self) {
+        let on = |n: u32| bits >> n & 1 == 1;
+        (
+            on(0),
+            Self {
+                meters: on(1),
+                appear: on(2),
+                effects: on(3),
+            },
+        )
+    }
+}
+
 /// `[appearance]`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Appearance {
@@ -485,8 +530,11 @@ pub struct Appearance {
     pub label_mode: LabelMode,
     pub label: Rgb,
     pub theme: AppTheme,
-    /// Off, and meters jump to their values instead of moving there.
+    /// Off, and nothing moves: meters jump to their values, a widget is
+    /// complete when it appears and no effect plays.
     pub animations: bool,
+    /// The same, one by one.
+    pub motion: Motion,
     /// Each widget's background unless it has its own.
     pub background: Background,
     /// Each widget's opacity in percent ([`OPACITY`]) unless it has its own.
@@ -517,6 +565,7 @@ impl Default for Appearance {
             label: NOVA_LABEL,
             theme: AppTheme::Dark,
             animations: true,
+            motion: Motion::default(),
             background: Background::Solid,
             opacity: 100,
             backdrop: Backdrop::Windows,
@@ -1148,6 +1197,18 @@ fn read_appearance(
             None => warn(item, "animations is not true or false; using true".into()),
         }
     }
+    for (key, part) in [
+        ("animate_meters", &mut appearance.motion.meters),
+        ("animate_appear", &mut appearance.motion.appear),
+        ("animate_effects", &mut appearance.motion.effects),
+    ] {
+        if let Some(item) = table.get(key) {
+            match item.as_bool() {
+                Some(on) => *part = on,
+                None => warn(item, format!("{key} is not true or false; using true")),
+            }
+        }
+    }
     if let Some(item) = table.get("background") {
         match item.as_str().and_then(Background::parse) {
             Some(background) => appearance.background = background,
@@ -1222,6 +1283,9 @@ fn read_appearance(
             "label",
             "theme",
             "animations",
+            "animate_meters",
+            "animate_appear",
+            "animate_effects",
             "background",
             "opacity",
             "backdrop",
@@ -1311,6 +1375,22 @@ pub fn save_theme(path: &Path, theme: AppTheme) -> Result<(), ConfigError> {
     save_value(path, "appearance", "theme", Value::from(theme.as_str()))
 }
 
+/// Writes the switch for everything that moves and the three under it
+/// into `[appearance]` in `path`, and leaves the rest of the file as it
+/// was.
+pub fn save_animations(path: &Path, all: bool, motion: Motion) -> Result<(), ConfigError> {
+    save_values(
+        path,
+        "appearance",
+        vec![
+            ("animations", Value::from(all)),
+            ("animate_meters", Value::from(motion.meters)),
+            ("animate_appear", Value::from(motion.appear)),
+            ("animate_effects", Value::from(motion.effects)),
+        ],
+    )
+}
+
 /// Writes what the Appearance page sets in `[appearance]` — the accent mode
 /// and colour, the secondary colour's mode, harmony and colour, the default
 /// background and opacity, and the theme — into
@@ -1361,7 +1441,13 @@ pub fn save_look_appearance(path: &Path, appearance: &Appearance) -> Result<(), 
 
 /// The keys of `[appearance]` and of `[fonts]` that stay the app's when
 /// the rest is a skin's.
-const APP_APPEARANCE: [&str; 2] = ["theme", "animations"];
+const APP_APPEARANCE: [&str; 5] = [
+    "theme",
+    "animations",
+    "animate_meters",
+    "animate_appear",
+    "animate_effects",
+];
 const APP_FONTS: [&str; 2] = ["settings", "use_my_fonts_in_every_skin"];
 
 /// Writes the skin's part of `[fonts]` — the widget and dock roles and
@@ -1409,7 +1495,10 @@ pub fn remove_look(path: &Path) -> Result<(), ConfigError> {
         return Ok(());
     };
     let mut doc: DocumentMut = text.parse().map_err(|e| malformed(&file, &text, &e))?;
-    for (section, kept) in [("appearance", APP_APPEARANCE), ("fonts", APP_FONTS)] {
+    for (section, kept) in [
+        ("appearance", &APP_APPEARANCE[..]),
+        ("fonts", &APP_FONTS[..]),
+    ] {
         let Some(table) = doc.get_mut(section).and_then(Item::as_table_like_mut) else {
             continue;
         };
@@ -1442,9 +1531,11 @@ impl Loaded {
         fonts: &UserFonts,
     ) -> Self {
         let (theme, animations) = (self.appearance.theme, self.appearance.animations);
+        let motion = self.appearance.motion;
         self.appearance = Appearance {
             theme,
             animations,
+            motion,
             ..*appearance
         };
         self.backdrop_picture = backdrop_picture.map(str::to_owned);
@@ -1766,6 +1857,7 @@ mod tests {
                 label: Rgb(0x7A, 0x8B, 0xA8),
                 theme: AppTheme::Dark,
                 animations: true,
+                motion: Motion::default(),
                 background: Background::Solid,
                 opacity: 100,
                 backdrop: Backdrop::Windows,
@@ -1965,6 +2057,7 @@ pause_fullscreen = true
                 label: Rgb(0x9C, 0x8A, 0x6B),
                 theme: AppTheme::System,
                 animations: false,
+                motion: Motion::default(),
                 background: Background::Mica,
                 opacity: 80,
                 backdrop: Backdrop::Picture,
@@ -2072,6 +2165,48 @@ pause_fullscreen = true
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, [CONFIG_FILE]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_animation_switches_are_saved_together_and_stay_the_apps() {
+        let (dir, file) = scratch("save-motion");
+        let before = "[appearance]\naccent = \"#B44CFF\"\nanimate_appear = \"yes\"\n";
+        fs::write(&file, before).unwrap();
+        let loaded = load(&file).unwrap();
+        assert_eq!(loaded.appearance.motion, Motion::default());
+        assert_eq!(
+            loaded.warnings,
+            ["config.toml, line 3: [appearance] animate_appear is not true or false; using true"]
+        );
+        let motion = Motion {
+            meters: true,
+            appear: false,
+            effects: false,
+        };
+        save_animations(&file, true, motion).unwrap();
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "[appearance]\naccent = \"#B44CFF\"\nanimate_appear = false\nanimations = true\nanimate_meters = true\nanimate_effects = false\n"
+        );
+        let loaded = load(&file).unwrap();
+        assert_eq!(
+            (loaded.appearance.animations, loaded.appearance.motion),
+            (true, motion)
+        );
+        // A skin's look replaces neither, and none of them goes into one.
+        let kept = loaded
+            .clone()
+            .with_look(&Appearance::default(), None, &UserFonts::default());
+        assert_eq!(kept.appearance.motion, motion);
+        for all in [false, true] {
+            assert_eq!(Motion::from_bits(motion.bits(all)), (all, motion));
+        }
+        assert!(
+            appearance_values(&loaded.appearance)
+                .iter()
+                .all(|(key, _)| !key.starts_with("animat"))
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 

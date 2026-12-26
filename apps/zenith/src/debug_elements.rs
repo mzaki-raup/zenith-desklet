@@ -464,6 +464,8 @@ impl WidgetContent for DebugElements {
                 now: began,
                 animations: self.animations,
                 picture: None,
+                halo: self.transparent,
+                effects: self.animations,
             },
             (SIZE.0 * scale).round() as u32,
             (SIZE.1 * scale).round() as u32,

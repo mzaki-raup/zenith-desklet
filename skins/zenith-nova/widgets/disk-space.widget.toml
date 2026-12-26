@@ -17,8 +17,35 @@ interval = "1s"
 each = "disks.letters"
 add  = [0, 34]
 
+[[setting]]
+key     = "brackets"
+type    = "switch"
+title   = "Corner Brackets"
+default = true
+
+# Read by Zenith itself: the dark edge a widget has on the Transparent
+# background.
+[[setting]]
+key     = "halo"
+type    = "switch"
+title   = "Halo on Transparent"
+default = true
+
+# The frame every Zenith Nova widget has: corner brackets around the whole
+# widget (DESIGN §13.3), under what the widget shows.
+[[element]]
+id      = "frame"
+type    = "layers"
+padding = 0
+
+[[element]]
+in   = "frame"
+when = { brackets = true }
+type = "brackets"
+
 [[element]]
 id      = "rows"
+in      = "frame"
 type    = "column"
 padding = 12
 gap     = 8

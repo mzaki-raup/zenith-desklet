@@ -62,9 +62,36 @@ min_size = [170, 186]
 when = { date = false }
 add  = [0, -24]
 
+[[setting]]
+key     = "brackets"
+type    = "switch"
+title   = "Corner Brackets"
+default = true
+
+# Read by Zenith itself: the dark edge a widget has on the Transparent
+# background.
+[[setting]]
+key     = "halo"
+type    = "switch"
+title   = "Halo on Transparent"
+default = true
+
+# The frame every Zenith Nova widget has: corner brackets around the whole
+# widget (DESIGN §13.3), under what the widget shows.
+[[element]]
+id      = "frame"
+type    = "layers"
+padding = 0
+
+[[element]]
+in   = "frame"
+when = { brackets = true }
+type = "brackets"
+
 # The analog face: a dial with hour marks and three hands.
 [[element]]
 id      = "analog"
+in      = "frame"
 when    = { face = "analog" }
 type    = "column"
 padding = 12
@@ -92,6 +119,7 @@ align  = "center"
 # minute turns over.
 [[element]]
 id      = "ring"
+in      = "frame"
 when    = { face = "ring" }
 type    = "column"
 padding = 12
@@ -142,6 +170,8 @@ align  = "center"
 # The digital face: the time in the display font.
 [[element]]
 id      = "digital"
+in      = "frame"
+when    = { face = "digital" }
 type    = "column"
 padding = 12
 gap     = 4

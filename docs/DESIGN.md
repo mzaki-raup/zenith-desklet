@@ -856,7 +856,10 @@ text        = "#E6F1FF"        # the main text colour in custom mode
 label_mode  = "auto"           # auto | theme | custom: labels, units and captions (text_dim); auto is the main text dimmed
 label       = "#7A8BA8"        # the label text colour in custom mode
 theme       = "dark"           # dark | light | system: Zenith's menus and the settings window; widgets keep their skin's palette
-animations  = true             # false: meters jump to their values. Windows' "Animation effects" off does the same
+animations  = true             # false: nothing moves. Windows' "Animation effects" off does the same
+animate_meters  = true         # false: meters jump to their values
+animate_appear  = true         # false: a widget is complete when it appears, with no play-in
+animate_effects = true         # false: no scanline and no other one-shot effect (specs/elements.md §4.21)
 backdrop    = "windows"        # windows | picture: what acrylic and Mica blur (§5.1); Windows' wallpaper is never changed
 backdrop_picture = "wallpapers/dunes.jpg"   # the picture, relative to the data folder; only a file in wallpapers/ is read
 backdrop_behind_icons = false  # true: the picture across the desktop goes behind the desktop icons, not in front of them (ADR-022)
@@ -1307,9 +1310,10 @@ Arabic a skin chooses to show.
 
 - 1–2 px strokes with a soft glow. A glow is blurred once and cached, so it isn't recomputed every frame: a label's is part of the static layer, and a meter's is the cached blur of its whole shape, of which each draw shows the share along the lit part ([specs/elements.md](specs/elements.md) §4.10).
 - **Segmented arcs** (gaps every 7.5°) and corner-bracket frames `⌜ ⌝ ⌞ ⌟`.
-- Thin scanline sweep on update. It's subtle and runs at most once per value change.
+- Thin scanline sweep on update. It's subtle and runs at most once per value change, and only in widgets whose value changes now and then (battery, volume, disk space, the calendar's day): one that changes every second would keep the frame clock running most of the time (§14), so System Monitor, Network and the clock have none (FEAT-0051).
 - Tabular numerals, so digits don't jitter.
-- A boot animation when a widget first appears: lines draw in and numbers count up (300–600 ms, can be turned off).
+- A boot animation when a widget first appears: the corner brackets draw in, numbers count up and meters fill (450 ms; off with the animation switches). Built in the renderer for every skin ([specs/elements.md](specs/elements.md) §4.19).
+- With no panel (the Transparent background) everything gets a soft dark halo, so the look stays readable over a light wallpaper ([specs/elements.md](specs/elements.md) §4.20).
 
 ### 13.4 Rendering optimisations that the look relies on
 

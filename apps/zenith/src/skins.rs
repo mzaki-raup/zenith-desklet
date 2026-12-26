@@ -430,6 +430,7 @@ pub fn missing(type_id: &TypeId, why: &str) -> Definition {
         Some(Element::new(Kind::Text(text)))
     };
     Definition {
+        halo: true,
         widget: WidgetType {
             id: type_id.clone(),
             title: "Missing Widget".into(),

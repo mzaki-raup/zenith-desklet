@@ -77,6 +77,8 @@ OmniToaster file or id, that is where it was learned.
 - **Clippy must pass with `-D warnings` on every crate, including Linux.** Only `zenith-platform-win` may hold Windows-only code.
 
 ## Widget Windows and Rendering
+- **An element laid over a whole widget makes every change under it repaint the whole widget**, because a painted leaf spreads to every leaf its rectangle touches. An effect that is not playing must report an empty rectangle (`anim`, `brackets` after the play-in), or a full-size scanline costs a full redraw each second (FEAT-0051).
+- **A blur's halo does not reach its nominal distance at corners, and its faintest pixels round their colour to nothing.** A test that asked for the dark colour in every pixel within 3 of a bar failed on both. Assert that nothing lies beyond the reach and that the edge beside the shape is strong (FEAT-0051).
 - **A window larger than 16,384 pixels in either direction can crash in the graphics driver** (`0xc000041d` in the Intel OpenGL driver, seen in OmniToaster's egui window). Clamp any size that comes from outside — a skin, a layout file, a resize message.
 - **Broadcast messages never reach a message-only window.** `WM_TIMECHANGE`, `WM_POWERBROADCAST` and `WM_SETTINGCHANGE` go to top-level windows; an `HWND_MESSAGE` window waits for ever without an error. Use a hidden zero-sized `WS_POPUP` top-level window on its own thread for system events.
 - **A Rust exe is a console program unless it says otherwise.** Set `#![windows_subsystem = "windows"]` for release builds only, attach to the parent console for `--version`/`--help`/`--self-test`, and show startup failures in a message box when there is no console.
@@ -188,6 +190,7 @@ OmniToaster file or id, that is where it was learned.
 - **Prove a folder writable by writing to it, with a probe name unique per call.** A fixed probe name made two threads resolving at once report "Access is denied" (os error 5) as "not writable". Use `<name>-<pid>-<counter>` and delete it on success.
 
 ## Testing
+- **Retaking the golden images rewrites every file, also the ones that did not change.** After FEAT-0051 git listed 21 element images as changed whose pixels were identical: only the PNG encoding differed. Before a commit, compare each with the committed one (`magick compare -metric AE`) and `git checkout` those with no pixel changed, so the diff shows what really looks different.
 - **The renderer tests' `count` only sees solid pixels (alpha over 250), so thin text counts as nothing.** An assertion that "no text of this colour is here" passed for the wrong reason and one that compared it with `ink` failed. Use `ink` (half covered or more) for text and `count` for filled shapes (FEAT-0050).
 - **A lone element in a skin file is not the widget's root: the loader puts it in a group for the panel's padding.** A test that matched `root.kind` against the element found a group. Unwrap the one child first (FEAT-0050).
 - **A fuzzer that passes may be testing nothing.** The first mutator changed bytes anywhere, and 96 % of its inputs died in the TOML parser or the zip reader, so five clean minutes said little about our own checks. Count how many inputs get past the first check and assert the mix (`ACCEPTED` in `tests/fuzz.rs`); change TOML as TOML (a value, a key, a table) and build zips rather than flipping their bytes.

@@ -10,6 +10,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Changed: Zenith Nova's widgets have corner brackets, and Battery, Volume and Calendar a thin line that crosses them once when their value changes (FEAT-0051)
+- Added: a widget plays in when it first appears: numbers count up, meters fill and the brackets draw in, over 450 ms; off with Animation Effects (FEAT-0051)
+- Changed: on the Transparent background everything in a widget has a soft dark halo, so it stays readable over a light wallpaper (FEAT-0051)
+- Added: a `brackets` element for skins (FEAT-0051)
+- Added: every Zenith Nova widget has a Corner Brackets switch and a Halo on Transparent switch, both on by default (FEAT-0051)
+- Added: Settings → Appearance → Animations: Animation Effects, and under it Meter Movement, Widget Play-In and Scanline and Effects, saved as `animations`, `animate_meters`, `animate_appear` and `animate_effects` in `config.toml` (FEAT-0051)
+- Docs: the README's picture of the built-in widgets shows the corner brackets (FEAT-0051)
+- Docs: FEAT-0056 filed for spinning outline shapes (a globe, a cube), to be built after FEAT-0051
+- Docs: elements.md §4.18–§4.20 and DESIGN §13.3, with the owner's four answers of 2026-12-26 on Zenith Nova's look (FEAT-0051)
 - Added: four elements a skin can use: `table` (rows and columns under a header), `console` (lines of text, newest at the bottom, coloured by level), `chart` (pie, donut or stacked bar of slices listed in the skin) and `anim` (a pulse, sweep, scanline or turn that plays once when its value changes and stops). Rows travel as one new value, `Table`, which a skin's script can publish as an array of maps (FEAT-0050)
 - Docs: elements.md §4.13–§4.17, DESIGN §4.1 and §4.3 (a chart's slices each name their key; an `anim` never loops), skin-format.md and the scripts spec, with the owner's four answers of 2026-12-26 (FEAT-0050)
 - Tests: fuzzing of what reads a stranger's files. A seeded mutator changes the built-in skin's files, sample settings and exported packs, and the loaders, the pack importer and the script sandbox must answer with a value or an error, write nothing outside the data folder and stay inside their limits. A short run is in the ordinary tests; five minutes of each found nothing (FEAT-0049, ADR-038)

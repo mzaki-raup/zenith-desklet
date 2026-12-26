@@ -21,7 +21,7 @@ mod lists;
 mod shapes;
 
 pub use lists::{Column, Console, DataTable};
-pub use shapes::{Anim, Chart, ChartStyle, Effect, Slice};
+pub use shapes::{Anim, Brackets, Chart, ChartStyle, Effect, Slice};
 
 /// A distance: device-independent pixels, or a part of the parent's width
 /// (for x and w) or height (for y and h).
@@ -120,6 +120,7 @@ pub enum Kind {
     Console(Console),
     Chart(Chart),
     Anim(Anim),
+    Brackets(Brackets),
     Group(Group),
 }
 
@@ -440,6 +441,11 @@ pub struct Frame<'a> {
     /// its frame line, and stretched while a new one for a new size is
     /// being made. A different picture draws the static layer again.
     pub picture: Option<&'a Arc<ImageRef>>,
+    /// A soft dark edge around everything drawn, for a widget with no
+    /// panel (docs/specs/elements.md §4.20).
+    pub halo: bool,
+    /// Off, and no `anim` plays (the user's Scanline and Effects switch).
+    pub effects: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -599,6 +605,12 @@ struct Layers {
     /// The picture the panel was drawn from, held so a new one is never
     /// taken for it.
     picture: Option<Arc<ImageRef>>,
+    /// `frame` with its halo under it, when one is asked for: what is
+    /// shown then.
+    haloed: Option<Pixmap>,
+    /// Whether the static layer was drawn while the widget was appearing:
+    /// its brackets were left to the growing ones.
+    appearing: bool,
 }
 
 /// What [`Scene::render`] made.
@@ -620,7 +632,15 @@ pub struct Scene {
     layers: Option<Layers>,
     static_builds: u32,
     leaves: Vec<Leaf>,
+    /// How long the widget plays in for when it first draws, and when
+    /// that was (docs/specs/elements.md §4.19).
+    appear: Option<Duration>,
+    began: Option<Duration>,
 }
+
+/// How far in a widget that is appearing is (0–1), eased; `None` once it
+/// is in.
+type Boot = Option<f32>;
 
 impl Scene {
     /// Loads the fonts the texts in `root` use (DESIGN §13.2: the
@@ -644,7 +664,28 @@ impl Scene {
             layers: None,
             static_builds: 0,
             leaves: Vec::new(),
+            appear: None,
+            began: None,
         }
+    }
+
+    /// Plays the widget in over `length` from its first draw: for a
+    /// widget's own window, never for a picture of one, and only asked for
+    /// when the user's switches allow it.
+    pub fn appear(&mut self, length: Duration) {
+        self.appear = Some(length);
+    }
+
+    /// How far in the widget is at this draw.
+    fn boot(&mut self, frame: &Frame<'_>) -> Boot {
+        let length = self.appear?;
+        let began = *self.began.get_or_insert(frame.now);
+        let t = frame.now.saturating_sub(began).as_secs_f32() / length.as_secs_f32().max(0.001);
+        if t >= 1.0 {
+            self.appear = None;
+            return None;
+        }
+        Some(Ease::OutCubic.at(t))
     }
 
     /// Every key the scene shows, each once: what its widget subscribes to.
@@ -671,6 +712,28 @@ impl Scene {
         width: u32,
         height: u32,
     ) -> Option<Drawn<'_>> {
+        // While it appears, every number and percent is that far on its
+        // way from nothing.
+        let boot = self.boot(frame);
+        let counting = |key: &str| match ((frame.values)(key), boot) {
+            (Some(Value::Number(n)), Some(k)) => Some(Value::Number(n * f64::from(k))),
+            (Some(Value::Percent(p)), Some(k)) => Some(Value::Percent(p * k)),
+            (value, _) => value,
+        };
+        let counted = Frame {
+            theme: frame.theme,
+            locale: frame.locale,
+            values: &counting,
+            scale: frame.scale,
+            background: frame.background,
+            radius: frame.radius,
+            now: frame.now,
+            animations: frame.animations,
+            picture: frame.picture,
+            halo: frame.halo,
+            effects: frame.effects,
+        };
+        let frame = &counted;
         prepare(&self.root, &mut self.node, fonts, frame);
         let all = Px {
             x: 0.0,
@@ -688,18 +751,23 @@ impl Scene {
                 && l.theme == *frame.theme
                 && l.background == background
                 && l.radius == frame.radius
+                && l.appearing == boot.is_some()
                 && match (&l.picture, frame.picture) {
                     (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                     (a, b) => a.is_none() && b.is_none(),
                 }
         }) && !static_moved(&self.root, &self.node);
         if !fresh {
-            let (mut statics, shown) = match self.layers.take().filter(fits) {
-                Some(layers) => (layers.statics, layers.frame),
-                None => (Pixmap::new(width, height)?, Pixmap::new(width, height)?),
+            let (mut statics, shown, haloed) = match self.layers.take().filter(fits) {
+                Some(layers) => (layers.statics, layers.frame, layers.haloed),
+                None => (
+                    Pixmap::new(width, height)?,
+                    Pixmap::new(width, height)?,
+                    None,
+                ),
             };
             paint_background(&mut statics, frame);
-            paint_static(&self.root, &mut self.node, fonts, frame, &mut statics);
+            paint_static(&self.root, &mut self.node, fonts, frame, boot, &mut statics);
             self.static_builds += 1;
             tracing::debug!(
                 target: "render",
@@ -713,6 +781,8 @@ impl Scene {
                 background,
                 radius: frame.radius,
                 picture: frame.picture.cloned(),
+                haloed,
+                appearing: boot.is_some(),
             });
         }
         self.leaves.clear();
@@ -721,10 +791,12 @@ impl Scene {
             &self.root,
             &mut self.node,
             frame,
+            boot,
             (width, height),
             &mut self.leaves,
             &mut animating,
         );
+        animating |= boot.is_some();
         let layers = self.layers.as_mut()?;
         let changed = if fresh {
             spread(&mut self.leaves);
@@ -757,8 +829,28 @@ impl Scene {
                 &mut 0,
             );
         }
+        // The halo is made again where the picture was, and as far around
+        // as it reaches; all of it when there was none.
+        let mut changed = changed;
+        if !frame.halo {
+            layers.haloed = None;
+        } else {
+            let whole = Bounds::of(all, 0, width, height);
+            let again = match &layers.haloed {
+                Some(_) => changed,
+                None => Some(whole),
+            };
+            if layers.haloed.is_none() {
+                layers.haloed = Some(Pixmap::new(width, height)?);
+            }
+            if let (Some(haloed), Some(again)) = (&mut layers.haloed, again) {
+                let reach = (HALO_REACH * frame.scale).ceil().max(1.0) as i32;
+                let dark = frame.theme.color(Token::Bg).to_color_u8();
+                changed = Some(halo(&layers.frame, haloed, again, reach, dark));
+            }
+        }
         Some(Drawn {
-            pixmap: &layers.frame,
+            pixmap: layers.haloed.as_ref().unwrap_or(&layers.frame),
             changed: changed.map(|c| {
                 (
                     c.left as u32,
@@ -970,6 +1062,7 @@ fn collect_keys(element: &Element, keys: &mut Vec<Key>) {
         Kind::Table(table) => &table.bind,
         Kind::Console(console) => &console.bind,
         Kind::Anim(anim) => &anim.bind,
+        Kind::Brackets(_) => &None,
         Kind::Chart(chart) => {
             keys.extend(chart.slices.iter().map(|slice| slice.bind.clone()));
             &None
@@ -1176,6 +1269,7 @@ fn paint_static(
     node: &mut Node,
     fonts: &mut Fonts,
     frame: &Frame<'_>,
+    boot: Boot,
     pixmap: &mut Pixmap,
 ) {
     let rect = node.rect;
@@ -1190,7 +1284,7 @@ fn paint_static(
     match &element.kind {
         Kind::Group(group) => {
             for (child, node) in group.children.iter().zip(&mut node.children) {
-                paint_static(child, node, fonts, frame, pixmap);
+                paint_static(child, node, fonts, frame, boot, pixmap);
             }
         }
         Kind::Text(text) if is_label(element) => {
@@ -1256,6 +1350,12 @@ fn paint_static(
                 table.paint_header(face, rect, fonts, frame, pixmap);
             }
         }
+        // While the widget appears they are drawn growing, over this layer.
+        Kind::Brackets(brackets) => {
+            if room && boot.is_none() {
+                brackets.paint(1.0, rect, frame, pixmap);
+            }
+        }
         Kind::Chart(chart) => {
             node.static_rect = Some(rect);
             if room {
@@ -1318,6 +1418,7 @@ fn update(
     element: &Element,
     node: &mut Node,
     frame: &Frame<'_>,
+    boot: Boot,
     size: (u32, u32),
     leaves: &mut Vec<Leaf>,
     animating: &mut bool,
@@ -1326,7 +1427,7 @@ fn update(
     let (shown, pad) = match &element.kind {
         Kind::Group(group) => {
             for (child, node) in group.children.iter().zip(&mut node.children) {
-                update(child, node, frame, size, leaves, animating);
+                update(child, node, frame, boot, size, leaves, animating);
             }
             return;
         }
@@ -1368,12 +1469,15 @@ fn update(
         Kind::Anim(anim) => {
             let value = value(&anim.bind);
             // A first value appears without it; only a change plays.
-            let start = match &node.seen {
-                None => anim.appear,
-                Some(was) => was.is_some() && value.is_some() && *was != value,
+            // The counting of a widget that is appearing is no change of
+            // its value: all that plays then is `appear`.
+            let start = match (&node.seen, boot) {
+                (None, _) => anim.appear,
+                (Some(_), Some(_)) => false,
+                (Some(was), None) => was.is_some() && value.is_some() && *was != value,
             };
-            node.seen = Some(value);
-            if !frame.animations {
+            node.seen = Some(value.filter(|_| boot.is_none()));
+            if !frame.effects {
                 node.play = None;
             } else if start {
                 node.play = Some(frame.now);
@@ -1387,6 +1491,7 @@ fn update(
             }
             (Shown::Anim(through.map(|t| (t * 10_000.0) as u16)), 0)
         }
+        Kind::Brackets(_) => (Shown::Anim(boot.map(|k| (k * 10_000.0) as u16)), 0),
     };
     *animating |= node.tween.is_some() || node.play.is_some();
     let dirty = !node
@@ -1396,8 +1501,12 @@ fn update(
     if dirty {
         node.painted = Some((node.rect, shown));
     }
+    // An effect that is not playing covers nothing: what is under it is
+    // not painted again with every value around it.
+    let nothing = matches!(node.painted, Some((_, Shown::Anim(None)))) && !dirty;
+    let area = if nothing { Px::default() } else { node.rect };
     leaves.push(Leaf {
-        bounds: Bounds::of(node.rect, pad, size.0, size.1),
+        bounds: Bounds::of(area, pad, size.0, size.1),
         dirty,
     });
 }
@@ -1439,6 +1548,76 @@ fn restore(statics: &Pixmap, shown: &mut Pixmap, bounds: Bounds) {
         shown.data_mut()[row + from..row + to]
             .copy_from_slice(&statics.data()[row + from..row + to]);
     }
+}
+
+/// DIPs a halo reaches around what it is the edge of.
+const HALO_REACH: f32 = 3.0;
+/// How dark a halo is where it is darkest (of 255), and how much a pixel's
+/// blurred coverage counts for: a thin line still gets a clear edge.
+const HALO_ALPHA: u32 = 200;
+const HALO_GAIN: u32 = 3;
+
+/// Writes `shown` into `haloed` with a soft edge of `dark` under it
+/// (docs/specs/elements.md §4.20), for `again` and `reach` pixels around
+/// it; returns the part written.
+fn halo(
+    shown: &Pixmap,
+    haloed: &mut Pixmap,
+    again: Bounds,
+    reach: i32,
+    dark: tiny_skia::ColorU8,
+) -> Bounds {
+    let (width, height) = (shown.width() as i32, shown.height() as i32);
+    let grown = |b: Bounds| Bounds {
+        left: (b.left - reach).max(0),
+        top: (b.top - reach).max(0),
+        right: (b.right + reach).min(width),
+        bottom: (b.bottom + reach).min(height),
+    };
+    // What is written, and the coverage that can reach into it.
+    let out = grown(again);
+    let read = grown(out);
+    if out.is_empty() {
+        return out;
+    }
+    let (w, h) = (
+        (read.right - read.left) as usize,
+        (read.bottom - read.top) as usize,
+    );
+    let stride = width as usize * 4;
+    let mut coverage = vec![0u8; w * h];
+    for y in 0..h {
+        let row = (read.top as usize + y) * stride + read.left as usize * 4;
+        for x in 0..w {
+            coverage[y * w + x] = shown.data()[row + x * 4 + 3];
+        }
+    }
+    let mut other = vec![0u8; w * h];
+    let radius = (reach as usize / 2).max(1);
+    for _ in 0..2 {
+        box_blur(&coverage, &mut other, h, w, w, 1, radius);
+        box_blur(&other, &mut coverage, w, h, 1, w, radius);
+    }
+    let from = shown.data();
+    let to = haloed.data_mut();
+    for y in out.top..out.bottom {
+        for x in out.left..out.right {
+            let at = y as usize * stride + x as usize * 4;
+            let edge = coverage[(y - read.top) as usize * w + (x - read.left) as usize];
+            let edge = (u32::from(edge) * HALO_GAIN).min(255) * HALO_ALPHA / 255;
+            // The picture over the edge, both with their alpha in them.
+            let under = edge * (255 - u32::from(from[at + 3])) / 255;
+            for (channel, dark) in [dark.red(), dark.green(), dark.blue()]
+                .into_iter()
+                .enumerate()
+            {
+                let c = u32::from(from[at + channel]) + u32::from(dark) * under / 255;
+                to[at + channel] = c.min(255) as u8;
+            }
+            to[at + 3] = (u32::from(from[at + 3]) + under).min(255) as u8;
+        }
+    }
+    out
 }
 
 /// Paints the listed elements that must be painted, in the tree's order.
@@ -1551,6 +1730,9 @@ fn paint_dynamic(
         }
         (Kind::Chart(chart), Shown::Shares(Some(shares))) => {
             chart.paint_slices(&shares, rect, frame, pixmap);
+        }
+        (Kind::Brackets(brackets), Shown::Anim(Some(grown))) => {
+            brackets.paint(f32::from(grown) / 10_000.0, rect, frame, pixmap);
         }
         (Kind::Anim(anim), Shown::Anim(Some(through))) => {
             anim.paint(f32::from(through) / 10_000.0, rect, frame, pixmap);
@@ -2447,6 +2629,18 @@ mod tests {
         ms: u64,
         animations: bool,
     ) -> (Pixmap, Option<Changed>, bool) {
+        show_with(scene, fonts, values, ms, animations, false)
+    }
+
+    /// [`show`], with a halo or without.
+    fn show_with(
+        scene: &mut Scene,
+        fonts: &mut Fonts,
+        values: &[(&str, Value)],
+        ms: u64,
+        animations: bool,
+        halo: bool,
+    ) -> (Pixmap, Option<Changed>, bool) {
         let theme = Theme::nova();
         let locale = Locale::fallback();
         let lookup = |key: &str| {
@@ -2468,6 +2662,8 @@ mod tests {
                     now: Duration::from_millis(ms),
                     animations,
                     picture: None,
+                    halo,
+                    effects: animations,
                 },
                 W,
                 H,
@@ -3202,6 +3398,8 @@ mod tests {
                     now: Duration::ZERO,
                     animations: true,
                     picture: None,
+                    halo: false,
+                    effects: true,
                 },
                 W,
                 H,
@@ -3231,6 +3429,8 @@ mod tests {
                     now: Duration::ZERO,
                     animations: true,
                     picture: None,
+                    halo: false,
+                    effects: true,
                 },
                 W,
                 H,
@@ -3329,6 +3529,8 @@ mod tests {
                         now: Duration::ZERO,
                         animations: true,
                         picture: None,
+                        halo: false,
+                        effects: true,
                     },
                     width,
                     H,
@@ -3367,6 +3569,8 @@ mod tests {
                         now: Duration::ZERO,
                         animations: false,
                         picture: Some(picture),
+                        halo: false,
+                        effects: true,
                     },
                     W,
                     H,
@@ -3999,6 +4203,184 @@ mod tests {
             &UserFonts::default(),
         );
         assert!(!show(&mut scene, &mut fonts, &[], 0, true).2);
+    }
+
+    /// Brackets over the whole canvas with a bar in the middle of it.
+    fn bracketed() -> Element {
+        Element::new(Kind::Group(Group {
+            children: vec![
+                Element::new(Kind::Bar(Bar {
+                    bind: key("a"),
+                    radius: Some(0.0),
+                    ..Bar::default()
+                }))
+                .at(dip(20.0, 25.0, 80.0, 10.0)),
+                Element::new(Kind::Brackets(Brackets {
+                    thickness: 2.0,
+                    color: Token::Warn,
+                    ..Brackets::default()
+                })),
+            ],
+            ..Group::default()
+        }))
+    }
+
+    #[test]
+    fn brackets_mark_the_four_corners_and_are_not_drawn_again_with_a_value() {
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(bracketed(), &mut fonts, &UserFonts::default());
+        let value = |a: f32| [("a", Value::Percent(a))];
+        let (first, _, moving) = show(&mut scene, &mut fonts, &value(0.5), 0, true);
+        assert!(!moving);
+        // Two arms of 10 by 2 at each corner, sharing a 2 by 2 square,
+        // 6 from each edge.
+        assert_eq!(count(&first, Token::Warn), 4 * 36);
+        for (x, y) in [(6, 6), (104, 6), (6, 52), (104, 52)] {
+            assert_eq!(
+                ink(&first, Token::Warn, (x, y, x + 10, y + 2)),
+                20,
+                "{x},{y}"
+            );
+        }
+        assert_eq!(ink(&first, Token::Warn, (6, 6, 8, 16)), 20);
+        assert_eq!(ink(&first, Token::Warn, (112, 44, 114, 54)), 20);
+        // The bar changing paints the bar's own rectangle and no more.
+        let (_, changed, _) = show(&mut scene, &mut fonts, &value(0.7), 0, true);
+        assert_eq!(changed, Some((20, 25, 80, 10)));
+        assert_eq!(scene.static_builds(), 1);
+    }
+
+    #[test]
+    fn a_widget_that_appears_counts_up_draws_its_brackets_in_and_stops() {
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(bracketed(), &mut fonts, &UserFonts::default());
+        scene.appear(Duration::from_millis(400));
+        let value = [("a", Value::Percent(0.5))];
+        let mut at = |scene: &mut Scene, ms: u64, animations: bool| {
+            let (pixmap, _, moving) = show(scene, &mut fonts, &value, ms, animations);
+            (
+                count(&pixmap, Token::Accent),
+                count(&pixmap, Token::Warn),
+                moving,
+            )
+        };
+        // It starts whenever its first draw is, from nothing.
+        assert_eq!(at(&mut scene, 1000, true), (0, 0, true));
+        let (bar, marks, moving) = at(&mut scene, 1100, true);
+        assert!(
+            moving && (1..400).contains(&bar) && (1..144).contains(&marks),
+            "{bar} {marks}"
+        );
+        let (more, grown, _) = at(&mut scene, 1300, true);
+        assert!(more > bar && grown > marks);
+        // In: half of the bar's 80 by 10, the whole brackets, and no
+        // frame asked for. The static layer was drawn once more, to take
+        // the brackets.
+        assert_eq!(at(&mut scene, 1400, true), (400, 144, false));
+        assert_eq!(scene.static_builds(), 2);
+        assert_eq!(at(&mut scene, 9000, true), (400, 144, false));
+        assert_eq!(scene.static_builds(), 2);
+
+        // A scene nobody asked to play in is complete in its first frame:
+        // whether to ask is the host's, from the user's switches.
+        let mut still = Scene::new(bracketed(), &mut fonts, &UserFonts::default());
+        let (pixmap, _, moving) = show(&mut still, &mut fonts, &value, 0, true);
+        assert_eq!(
+            (
+                count(&pixmap, Token::Accent),
+                count(&pixmap, Token::Warn),
+                moving
+            ),
+            (400, 144, false)
+        );
+    }
+
+    #[test]
+    fn an_anim_does_not_take_a_widget_appearing_for_a_change() {
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(
+            anim(Effect::Scanline, false),
+            &mut fonts,
+            &UserFonts::default(),
+        );
+        scene.appear(Duration::from_millis(400));
+        let mut moving =
+            |n: f64, ms: u64| show(&mut scene, &mut fonts, &[("a", Value::Number(n))], ms, true).2;
+        // Moving while it appears, for the counting; then still, with the
+        // value as it is.
+        assert!(moving(8.0, 0) && moving(8.0, 200));
+        assert!(!moving(8.0, 400) && !moving(8.0, 500));
+        // A real change plays it, once.
+        assert!(moving(9.0, 600) && moving(9.0, 800));
+        assert!(!moving(9.0, 1000));
+    }
+
+    #[test]
+    fn a_clear_background_gets_a_dark_halo_only_where_something_changed() {
+        let two = || {
+            let bar = |bind: &str, y: f32| {
+                Element::new(Kind::Bar(Bar {
+                    bind: key(bind),
+                    radius: Some(0.0),
+                    ..Bar::default()
+                }))
+                .at(dip(20.0, y, 60.0, 6.0))
+            };
+            Element::new(Kind::Group(Group {
+                children: vec![bar("a", 10.0), bar("b", 40.0)],
+                ..Group::default()
+            }))
+        };
+        let mut fonts = Fonts::bundled();
+        let mut plain = Scene::new(two(), &mut fonts, &UserFonts::default());
+        let (bare, _, _) = show(&mut plain, &mut fonts, &percents(1.0, 1.0), 0, true);
+        let mut scene = Scene::new(two(), &mut fonts, &UserFonts::default());
+        let (haloed, changed, _) =
+            show_with(&mut scene, &mut fonts, &percents(1.0, 1.0), 0, true, true);
+        assert_eq!(changed, Some((0, 0, W, H)));
+        let dark = Theme::nova().color(Token::Bg).to_color_u8();
+        for y in 0..H {
+            for x in 0..W {
+                let (was, is) = (bare.pixel(x, y).unwrap(), haloed.pixel(x, y).unwrap());
+                if was.alpha() == 255 {
+                    // What was drawn is as it was.
+                    assert_eq!(was, is, "{x},{y}");
+                    continue;
+                }
+                // Around it, the dark colour and nothing else, and none
+                // of it beyond its reach.
+                if is.alpha() > 0 {
+                    let near =
+                        (17..83).contains(&x) && ((7..19).contains(&y) || (37..49).contains(&y));
+                    assert!(near, "{x},{y}: {is:?}");
+                    // (A faint pixel's colour is rounded down with its
+                    // alpha, never up past the dark colour.)
+                    let c = is.demultiply();
+                    assert!(
+                        c.red() <= dark.red() + 2
+                            && c.green() <= dark.green() + 2
+                            && c.blue() <= dark.blue() + 2,
+                        "{x},{y}: {c:?}"
+                    );
+                }
+            }
+        }
+        // Right beside the bar the edge is strong.
+        assert!(haloed.pixel(50, 9).unwrap().alpha() > 120);
+        // Nothing changing makes nothing; one bar changing makes its own
+        // rectangle again, and its reach around it.
+        let (_, changed, _) = show_with(&mut scene, &mut fonts, &percents(1.0, 1.0), 0, true, true);
+        assert_eq!(changed, None);
+        let (stepped, changed, _) =
+            show_with(&mut scene, &mut fonts, &percents(1.0, 0.5), 0, true, true);
+        assert_eq!(changed, Some((17, 37, 66, 12)));
+        // In steps or at once, the picture is the same.
+        let mut fresh = Scene::new(two(), &mut fonts, &UserFonts::default());
+        let (once, _, _) = show_with(&mut fresh, &mut fonts, &percents(1.0, 0.5), 0, true, true);
+        assert!(stepped == once);
+        // Not asked for any more, it is gone.
+        let (back, _, _) = show(&mut scene, &mut fonts, &percents(1.0, 0.5), 0, true);
+        assert!(back.pixel(50, 9).unwrap().alpha() == 0);
     }
 
     #[test]

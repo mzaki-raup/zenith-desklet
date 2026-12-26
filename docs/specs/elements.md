@@ -11,7 +11,8 @@ out. This spec says what they are, what each one's definition holds, how they ar
 they draw for each kind of value. It is the shape M3's TOML loader will
 produce, so the names here are the names a skin will use.
 
-`chart`, `table`, `console` and `anim` came in M3 (FEAT-0050, §4.13–§4.17).
+`chart`, `table`, `console` and `anim` came in M3 (FEAT-0050, §4.13–§4.17),
+and `brackets`, a widget appearing and the halo (FEAT-0051, §4.18–§4.20).
 Not here: `map` (M4, with the widget that needs it); widget types, instances and their windows (FEAT-0022); the
 built-in widgets made of these elements (FEAT-0024).
 
@@ -326,6 +327,77 @@ loops, so the frame clock always stops and idle stays at about 0 % CPU).
   on which the last one ends.
 - With animations off (§4.10) it never plays and never draws.
 
+### 4.18 `brackets`
+
+Four corner marks, each two short lines meeting at a corner of the
+element's area (DESIGN §13.3). A skin puts one over its widget in a
+`layers` root.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `length` | 10 | Each arm's length in DIPs, never more than half the area |
+| `thickness` | 1.5 | The line's thickness in DIPs |
+| `inset` | 6 | DIPs from the area's edge, so a rounded panel's corner is cleared |
+| `color` | `accent` | A theme token |
+
+No bind. It is drawn once and not again, except while its widget is
+appearing (§4.19), when its arms grow from the corners.
+
+Each Zenith Nova widget has a **Corner Brackets** switch, on by default
+(owner, 2026-12-26): a `[[setting]]` with the key `brackets`, and
+`when = { brackets = true }` on the element. It is the skin's own switch,
+like any other, shown with the widget's settings and in its menu.
+
+### 4.19 A widget appearing
+
+When a widget's window first draws, and animations are on, the widget
+plays in for 450 ms (owner, 2026-12-26; DESIGN §13.3's boot animation):
+every number and percent it shows counts up from nothing to its value,
+so texts count and meters fill; `brackets` draw in; an `anim` with
+`appear` plays. It is the host that asks (`Scene::appear`), for every
+skin; a scene drawn for a picture (the gallery, a golden image, the
+self-test) never plays in. The frame clock runs for those 450 ms and
+stops. The host does not ask when animations are off, or when the user's
+**Widget Play-In** switch is (§4.21): the widget is then complete in its
+first frame. An `anim` does not take the counting for a
+change of its value: after the widget is in, its first real change plays
+it.
+
+### 4.20 The halo on a clear background
+
+A widget with no panel (the Transparent background) is drawn with a soft
+dark edge around everything in it, so light text and thin lines stay
+readable over a light wallpaper (owner, 2026-12-26). The frame asks for it
+(`Frame.halo`). The edge is the picture's own coverage blurred over
+3 DIPs, in the `bg` token's colour, under the picture; nothing of the
+picture itself changes colour. It is made again only for the part of the
+picture that was painted again, grown by its reach, so a widget whose
+values do not change makes none.
+
+Each widget can go without it (owner, 2026-12-26): a switch setting with
+the key `halo` is read by the host itself, as Volume's `beep` is, and a
+widget drawn with it off has no halo on any background. A widget with no
+such setting has the halo. Every Zenith Nova widget has the switch,
+**Halo on Transparent**, on by default; the resolver puts what it says in
+the definition (`Definition.halo`).
+
+### 4.21 What moves, and its switches
+
+Everything that moves is one of three kinds, and each has a switch in
+Settings → Appearance → Animations, all on by default, under the one
+switch for all of them (owner, 2026-12-26). They are the app's, not a
+skin's: `config.toml` keeps them and no skin's look replaces them.
+
+| Switch | `[appearance]` key | Off means |
+|---|---|---|
+| Animation Effects | `animations` | Nothing moves, whatever the three below say; Windows' own "Animation effects" off does the same |
+| Meter Movement | `animate_meters` | A bar, ring, dial or graph jumps to a new value |
+| Widget Play-In | `animate_appear` | A widget is complete in its first frame (§4.19) |
+| Scanline and Effects | `animate_effects` | No `anim` plays (§4.17): `Frame.effects` |
+
+A change is live: the widgets draw again with it. A widget already on the
+desktop does not play in again when Widget Play-In is switched on.
+
 ## 5. Data
 
 None yet. Definitions are built in code until M3's loader; no `config.toml`
@@ -469,3 +541,20 @@ FEAT-0050 (2026-12-26): §4.13–§4.17, read from a skin's TOML and, for the
 - Seen by the owner (2026-12-26) in the debug widget
   (`ZENITH_DEBUG_ELEMENTS=1`) on the solid panel at this desk's scale; no
   built-in widget uses them yet. Other backgrounds and scales: not checked.
+
+FEAT-0051 (2026-12-26): §4.18–§4.21.
+
+- Tested: the brackets' four corners to the pixel, and a value beside them
+  not painting them again; a widget appearing from nothing to complete in
+  its time, the static layer drawn once more at the end, complete at once
+  with animations off; an `anim` not taking the counting for a change; the
+  halo around what is drawn and not beyond its reach, the picture itself
+  unchanged, made again only for what changed, and the same in steps as at
+  once.
+- An effect that is not playing (`anim`, the brackets once in) covers
+  nothing, so one laid over a whole widget does not make every value under
+  it paint the whole widget again.
+- The per-widget Corner Brackets and Halo on Transparent switches, and the
+  Animations switches (§4.21), saved and sent over the pipe: tested. The
+  owner tried them in the running app on 2026-12-26 ("All work"). Not
+  checked: the halo on every widget over a light and a dark wallpaper.

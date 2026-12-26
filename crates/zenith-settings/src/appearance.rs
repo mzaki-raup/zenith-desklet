@@ -282,6 +282,43 @@ pub fn ui(
                     }
                 }
             });
+            card(ui, "Animations", |ui| {
+                let (mut all, mut motion) = (state.animations, state.motion);
+                form::field_grid(ui, "animations", form::LABEL_WIDTH, |ui| {
+                    form::control_row(ui, |ui| {
+                        ui.checkbox(&mut all, "Animation Effects");
+                    });
+                    form::row_hint(
+                        ui,
+                        "Everything that moves. Windows' own Animation Effects setting also turns it all off.",
+                    );
+                    for (on, name, hint) in [
+                        (
+                            &mut motion.meters,
+                            "Meter Movement",
+                            "Bars, rings and dials glide to a new value instead of jumping.",
+                        ),
+                        (
+                            &mut motion.appear,
+                            "Widget Play-In",
+                            "When a widget appears its numbers count up and its brackets draw in.",
+                        ),
+                        (
+                            &mut motion.effects,
+                            "Scanline and Effects",
+                            "The line that crosses a widget when its value changes, and a skin's other short effects.",
+                        ),
+                    ] {
+                        form::control_row(ui, |ui| {
+                            ui.add_enabled(all, egui::Checkbox::new(on, name));
+                        });
+                        form::row_hint(ui, hint);
+                    }
+                });
+                if (all, motion) != (state.animations, state.motion) {
+                    asks.push(AppearanceChange::Animations(all, motion));
+                }
+            });
             card(ui, "App Theme", |ui| {
                 let mut theme = state.theme;
                 form::field_grid(ui, "app theme", form::LABEL_WIDTH, |ui| {

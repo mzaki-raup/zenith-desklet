@@ -8,8 +8,35 @@ min_size    = [190, 180]
 type     = "calendar"
 interval = "1h"
 
+[[setting]]
+key     = "brackets"
+type    = "switch"
+title   = "Corner Brackets"
+default = true
+
+# Read by Zenith itself: the dark edge a widget has on the Transparent
+# background.
+[[setting]]
+key     = "halo"
+type    = "switch"
+title   = "Halo on Transparent"
+default = true
+
+# The frame every Zenith Nova widget has: corner brackets around the whole
+# widget (DESIGN §13.3), under what the widget shows.
+[[element]]
+id      = "frame"
+type    = "layers"
+padding = 0
+
+[[element]]
+in   = "frame"
+when = { brackets = true }
+type = "brackets"
+
 [[element]]
 id      = "rows"
+in      = "frame"
 type    = "column"
 padding = 12
 gap     = 6
@@ -80,3 +107,13 @@ size   = 12
 color  = "accent"
 role   = "widget_display"
 align  = "center"
+
+# Over everything, a thin line crosses the widget once when its value
+# changes.
+[[element]]
+in        = "frame"
+type      = "anim"
+effect    = "scanline"
+bind      = "calendar.title"
+thickness = 1
+ms        = 500

@@ -325,3 +325,54 @@ impl Anim {
         }
     }
 }
+
+/// Four corner marks around the element's area.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Brackets {
+    /// Each arm's length in DIPs.
+    pub length: f32,
+    /// The line's thickness in DIPs.
+    pub thickness: f32,
+    /// DIPs from the area's edge.
+    pub inset: f32,
+    pub color: Token,
+}
+
+impl Default for Brackets {
+    fn default() -> Self {
+        Self {
+            length: 10.0,
+            thickness: 1.5,
+            inset: 6.0,
+            color: Token::Accent,
+        }
+    }
+}
+
+impl Brackets {
+    /// The marks with their arms `grown` of the way out (0–1).
+    pub(super) fn paint(&self, grown: f32, rect: Px, frame: &Frame<'_>, pixmap: &mut Pixmap) {
+        let inset = (self.inset * frame.scale).round();
+        let (w, h) = (rect.w - 2.0 * inset, rect.h - 2.0 * inset);
+        let thick = (self.thickness * frame.scale).round().max(1.0);
+        let arm = ((self.length * frame.scale).min(w / 2.0).min(h / 2.0) * grown).round();
+        if arm < thick || w <= 0.0 || h <= 0.0 {
+            return;
+        }
+        let (left, top) = ((rect.x + inset).round(), (rect.y + inset).round());
+        let (right, bottom) = (left + w.round(), top + h.round());
+        let paint = solid(frame.theme.color(self.color));
+        // At each corner, one arm along the top or bottom edge and one
+        // along the side.
+        for (x, across) in [(left, 1.0), (right, -1.0)] {
+            for (y, down) in [(top, 1.0), (bottom, -1.0)] {
+                let (x0, y0) = (x.min(x + across * arm), y.min(y + down * arm));
+                let flat = Rect::from_xywh(x0, y.min(y + down * thick), arm, thick);
+                let tall = Rect::from_xywh(x.min(x + across * thick), y0, thick, arm);
+                for part in [flat, tall].into_iter().flatten() {
+                    pixmap.fill_rect(part, &paint, Transform::identity(), None);
+                }
+            }
+        }
+    }
+}

@@ -103,6 +103,7 @@ pub(crate) fn build_leaf(
             }
         }
         Kind::Anim(anim) => anim.bind = bind,
+        Kind::Brackets(_) => {}
         Kind::Group(_) => {}
     }
     Ok(kind)
@@ -244,7 +245,10 @@ impl Widget {
                 SettingKind::Choice { .. } => None,
             })
             .collect();
+        // Any widget may carry a `halo` switch; one without it has the halo.
+        let halo = self.value(settings, "halo") != Some(Setting::Bool(false));
         Definition {
+            halo,
             widget: WidgetType {
                 id: TypeId::new(&format!("{skin}/{}", self.id)),
                 title: self.name.clone(),

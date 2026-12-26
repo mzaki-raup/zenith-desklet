@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
 use crate::config::{
-    AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, LogLevel,
+    AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, LogLevel, Motion,
     OPACITY, Recovery, Rgb, SecondaryMode, Startup, TextMode,
 };
 use crate::fonts::{EmojiStyle, FontId, InstanceFonts, Role, UserFonts};
@@ -216,6 +216,8 @@ pub enum AppearanceChange {
     Theme(AppTheme),
     /// What acrylic and Mica blur.
     Backdrop(Backdrop),
+    /// The switch for everything that moves, and the three under it.
+    Animations(bool, Motion),
     /// The backdrop picture across the desktop is behind the desktop icons.
     BackdropBehindIcons(bool),
     /// The part of each monitor the backdrop picture fills.
@@ -247,6 +249,9 @@ pub struct State {
     /// the data folder) and why it can't be used, if it can't.
     pub backdrop: Backdrop,
     pub backdrop_behind_icons: bool,
+    /// Whether anything moves, and which of the things that do.
+    pub animations: bool,
+    pub motion: Motion,
     pub backdrop_area: BackdropArea,
     pub backdrop_picture: Option<String>,
     pub backdrop_note: Option<String>,
@@ -753,6 +758,9 @@ fn encode(message: &Message) -> String {
                 AppearanceChange::BackdropBehindIcons(on) => {
                     ("backdrop-behind-icons", Value::from(*on))
                 }
+                AppearanceChange::Animations(all, motion) => {
+                    ("animations", Value::from(motion.bits(*all)))
+                }
                 AppearanceChange::BackdropArea(a) => ("backdrop-area", Value::from(a.as_str())),
             };
             doc["set"] = value(name);
@@ -819,6 +827,7 @@ fn encode(message: &Message) -> String {
             doc["opacity"] = value(i64::from(state.opacity));
             doc["backdrop"] = value(state.backdrop.as_str());
             doc["backdrop_behind_icons"] = value(state.backdrop_behind_icons);
+            doc["animations"] = value(state.motion.bits(state.animations));
             doc["backdrop_area"] = value(state.backdrop_area.as_str());
             if let Some(picture) = &state.backdrop_picture {
                 doc["backdrop_picture"] = value(picture.as_str());
@@ -1147,6 +1156,14 @@ fn log_levels_of(root: &Table) -> Result<Vec<(String, LogLevel)>, IpcError> {
                 .ok_or_else(|| missing("log_levels"))
         })
         .collect()
+}
+
+/// The state's animation switches, as [`Motion::bits`] wrote them.
+fn moving(table: &Table) -> Result<i64, IpcError> {
+    table
+        .get("animations")
+        .and_then(Item::as_integer)
+        .ok_or_else(|| missing("animations"))
 }
 
 fn boolean(table: &Table, key: &str) -> Result<bool, IpcError> {
@@ -1498,6 +1515,11 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 "backdrop-behind-icons" => AppearanceChange::BackdropBehindIcons(
                     to.and_then(Item::as_bool).ok_or_else(|| missing("to"))?,
                 ),
+                "animations" => {
+                    let bits = to.and_then(Item::as_integer).ok_or_else(|| missing("to"))?;
+                    let (all, motion) = Motion::from_bits(bits);
+                    AppearanceChange::Animations(all, motion)
+                }
                 "backdrop-area" => AppearanceChange::BackdropArea(
                     BackdropArea::parse(text()?).ok_or_else(|| missing("to"))?,
                 ),
@@ -1692,6 +1714,8 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 backdrop: Backdrop::parse(&string(root, "backdrop")?)
                     .ok_or_else(|| missing("backdrop"))?,
                 backdrop_behind_icons: boolean(root, "backdrop_behind_icons")?,
+                animations: Motion::from_bits(moving(root)?).0,
+                motion: Motion::from_bits(moving(root)?).1,
                 backdrop_area: BackdropArea::parse(&string(root, "backdrop_area")?)
                     .ok_or_else(|| missing("backdrop_area"))?,
                 backdrop_picture: text_of(root, "backdrop_picture"),
@@ -1992,6 +2016,14 @@ pub fn samples() -> Vec<Message> {
         Message::SetAppearance(AppearanceChange::Theme(AppTheme::Light)),
         Message::SetAppearance(AppearanceChange::Backdrop(Backdrop::Picture)),
         Message::SetAppearance(AppearanceChange::BackdropBehindIcons(true)),
+        Message::SetAppearance(AppearanceChange::Animations(
+            false,
+            Motion {
+                meters: false,
+                appear: true,
+                effects: false,
+            },
+        )),
         Message::SetAppearance(AppearanceChange::BackdropArea(BackdropArea::Screen)),
         Message::SetFonts(FontsChange::Role(
             Role::WidgetDisplay,
@@ -2054,6 +2086,11 @@ pub fn samples() -> Vec<Message> {
             opacity: 80,
             backdrop: Backdrop::Picture,
             backdrop_behind_icons: true,
+            animations: true,
+            motion: Motion {
+                appear: false,
+                ..Motion::default()
+            },
             backdrop_area: BackdropArea::Screen,
             backdrop_picture: Some("wallpapers/dunes.jpg".into()),
             backdrop_note: Some("The picture could not be read".into()),
@@ -2237,6 +2274,8 @@ pub fn samples() -> Vec<Message> {
             opacity: 100,
             backdrop: Backdrop::Windows,
             backdrop_behind_icons: false,
+            animations: false,
+            motion: Motion::default(),
             backdrop_area: BackdropArea::Work,
             backdrop_picture: None,
             backdrop_note: None,

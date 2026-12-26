@@ -93,7 +93,7 @@ Last updated: 2026-12-25
 | Rhai sandbox and permissions | Completed | FEAT-0047 (2026-12-26): scripted providers under limits, `[permissions]`, approvals on the Skins page. `http_get` checks its rules and fetches from M4. The app check is the owner's word |
 | `.zdpack` export and import | Completed | FEAT-0048 (2026-12-26): export of a skin, a skin with its layout or all settings; import checked whole before anything is written, with the review dialog; imported skins read-only. The app check was **not made**: the owner said to take it as passed. Fuzzed in FEAT-0049 (2026-12-26, ADR-038): a seeded mutator on stable in the ordinary tests, and five minutes of each target (351,103 files, 23,755 packs, 168,585 scripts) without a failure; not coverage-guided |
 | Remaining elements | Completed | FEAT-0050 (2026-12-26): `table`, `console`, `chart` and `anim` built and tested, with the `Table` value; gate green. Seen by the owner in the debug widget on the solid panel; other backgrounds and scales not checked |
-| Zenith Nova built-in skin | Pending |FEAT-0051 |
+| Zenith Nova built-in skin | In-Progress | FEAT-0051 (2026-12-26): brackets, the play-in, the halo on Transparent and three scanlines, with a switch for each, built and tested; gate green; the owner looked in the running app ("All work"). Not checked: every background over a light and a dark wallpaper; the dock's and the scrollers' look comes with their own items |
 | Log Scroller | Pending |FEAT-0052; the Code Scroller is FEAT-0011 |
 | Safe mode | Pending |FEAT-0054 |
 | Dock | Pending |FEAT-0053 |

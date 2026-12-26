@@ -10,9 +10,9 @@ use zenith_core::format::Format;
 use zenith_core::value::Key;
 use zenith_core::widget::Setting;
 use zenith_render::{
-    Action, Align, Anim, Animate, ArcMeter, Area, Bar, Chart, ChartStyle, Column, Console,
-    DataTable, Dial, Direction, Ease, Effect, Fit, Glow, Graph, GraphStyle, Histogram, Image, Kind,
-    Layout, Length, Slice, Text, Thresholds, Token,
+    Action, Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Chart, ChartStyle, Column,
+    Console, DataTable, Dial, Direction, Ease, Effect, Fit, Glow, Graph, GraphStyle, Histogram,
+    Image, Kind, Layout, Length, Slice, Text, Thresholds, Token,
 };
 
 use crate::resolve::{SMALLEST, Sub, build_leaf};
@@ -754,6 +754,18 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             leaf.kind = Kind::Chart(chart);
             Body::Leaf(leaf)
         }
+        "brackets" => {
+            if leaf.bind.is_some() {
+                return Err(cx.err(line, "brackets show no value: they have no bind"));
+            }
+            let mut brackets = Brackets::default();
+            brackets.length = reader.dips(cx, "length", brackets.length)?;
+            brackets.thickness = reader.dips(cx, "thickness", brackets.thickness)?;
+            brackets.inset = reader.dips(cx, "inset", brackets.inset)?;
+            brackets.color = reader.token(cx, "color")?.unwrap_or(brackets.color);
+            leaf.kind = Kind::Brackets(brackets);
+            Body::Leaf(leaf)
+        }
         "anim" => {
             let effects = [
                 ("pulse", Effect::Pulse),
@@ -784,7 +796,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
                 line,
                 format!(
                     "{other} is not an element: text, bar, arc, dial, graph, histogram, image, \
-                     table, console, chart, anim, row, column, grid or layers"
+                     table, console, chart, anim, brackets, row, column, grid or layers"
                 ),
             ));
         }
@@ -1788,6 +1800,23 @@ mod tests {
             let e = error(&format!("[[element]]\n{body}"));
             assert!(e.message.contains(message), "{body}: {}", e.message);
         }
+    }
+
+    #[test]
+    fn brackets_load_with_their_defaults_and_take_no_bind() {
+        let Kind::Brackets(brackets) = only("type = \"brackets\"\n") else {
+            panic!("not brackets");
+        };
+        assert_eq!(brackets, Brackets::default());
+        let Kind::Brackets(brackets) = only(
+            "type = \"brackets\"\nlength = 14\nthickness = 1\ninset = 3\ncolor = \"accent_alt\"\n",
+        ) else {
+            panic!("not brackets");
+        };
+        assert_eq!((brackets.length, brackets.thickness), (14.0, 1.0));
+        assert_eq!((brackets.inset, brackets.color), (3.0, Token::AccentAlt));
+        let e = error("[[element]]\ntype = \"brackets\"\nbind = \"cpu.total\"\n");
+        assert!(e.message.contains("they have no bind"), "{}", e.message);
     }
 
     #[test]

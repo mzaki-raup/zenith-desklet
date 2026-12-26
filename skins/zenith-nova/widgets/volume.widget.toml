@@ -16,8 +16,35 @@ type    = "switch"
 title   = "Beep When the Wheel Changes the Volume"
 default = true
 
+[[setting]]
+key     = "brackets"
+type    = "switch"
+title   = "Corner Brackets"
+default = true
+
+# Read by Zenith itself: the dark edge a widget has on the Transparent
+# background.
+[[setting]]
+key     = "halo"
+type    = "switch"
+title   = "Halo on Transparent"
+default = true
+
+# The frame every Zenith Nova widget has: corner brackets around the whole
+# widget (DESIGN §13.3), under what the widget shows.
+[[element]]
+id      = "frame"
+type    = "layers"
+padding = 0
+
+[[element]]
+in   = "frame"
+when = { brackets = true }
+type = "brackets"
+
 [[element]]
 id      = "rows"
+in      = "frame"
 type    = "column"
 padding = 12
 gap     = 8
@@ -75,3 +102,13 @@ color   = "accent_alt"
 warn_at = 0.8
 crit_at = 0.95
 glow    = { radius = 6, strength = 0.6 }
+
+# Over everything, a thin line crosses the widget once when its value
+# changes.
+[[element]]
+in        = "frame"
+type      = "anim"
+effect    = "scanline"
+bind      = "audio.volume"
+thickness = 1
+ms        = 500

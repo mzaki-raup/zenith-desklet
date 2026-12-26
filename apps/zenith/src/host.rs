@@ -15,8 +15,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use zenith_core::bus::{Bus, WidgetId};
 use zenith_core::config::{
-    self, AppTheme, Appearance, Backdrop, BackdropArea, Background, LogLevel, Logging, OPACITY,
-    Recovery, Rgb, Startup,
+    self, AppTheme, Appearance, Backdrop, BackdropArea, Background, LogLevel, Logging, Motion,
+    OPACITY, Recovery, Rgb, Startup,
 };
 use zenith_core::fonts::{FontId, InstanceFonts, Role, UserFonts};
 use zenith_core::ipc::{self, AppearanceChange, InstanceInfo, Message, Snapshot, State};
@@ -102,6 +102,7 @@ struct Shown {
 /// What the saver thread is asked to write.
 enum Save {
     Theme(AppTheme),
+    Animations(bool, Motion),
     StartWithWindows(bool),
     /// Whatever [`LayoutSaver::latest`] holds.
     Layout,
@@ -1252,8 +1253,9 @@ impl HostApp {
             applied += 1;
         }
         // No page sets this one: the widgets read it as they draw.
-        if old.animations != now.animations {
+        if old.animations != now.animations || old.motion != now.motion {
             self.appearance.animations = now.animations;
+            self.appearance.motion = now.motion;
             self.global.set(self.appearance);
             for &key in self.widgets.keys() {
                 widget::change(key, Change::Redraw);
@@ -2076,6 +2078,10 @@ impl HostApp {
                 self.request_wallpaper_backdrops();
                 self.show_desktop_backdrop();
             }
+            AppearanceChange::Animations(all, motion) => {
+                self.appearance.animations = all;
+                self.appearance.motion = motion;
+            }
             AppearanceChange::Theme(theme) => {
                 self.appearance.theme = theme;
                 let menus = menu_theme(theme);
@@ -2095,6 +2101,19 @@ impl HostApp {
         }
         if self.from_file {
             // Read from the file: not written back.
+        } else if let AppearanceChange::Animations(all, motion) = change {
+            // The app's, like the theme: no skin holds them.
+            if self
+                .saver
+                .send
+                .try_send(Save::Animations(all, motion))
+                .is_err()
+            {
+                tracing::error!(
+                    target: "error",
+                    "the animation switches were not saved: earlier changes are still being written"
+                );
+            }
         } else if let AppearanceChange::Theme(theme) = change {
             // The theme is the app's, not the skin's.
             if self.saver.send.try_send(Save::Theme(theme)).is_err() {
@@ -2231,6 +2250,8 @@ impl HostApp {
             opacity: self.appearance.opacity,
             backdrop: self.appearance.backdrop,
             backdrop_behind_icons: self.appearance.backdrop_behind_icons,
+            animations: self.appearance.animations,
+            motion: self.appearance.motion,
             backdrop_area: self.appearance.backdrop_area,
             backdrop_picture: self.backdrop_picture.clone(),
             backdrop_note: self.backdrop_note.clone(),
@@ -2972,7 +2993,8 @@ fn draws_again(change: &AppearanceChange) -> bool {
         | AppearanceChange::Text(_)
         | AppearanceChange::LabelMode(_)
         | AppearanceChange::Label(_)
-        | AppearanceChange::Background(_) => true,
+        | AppearanceChange::Background(_)
+        | AppearanceChange::Animations(..) => true,
         // Opacity is shown again as it is, the theme is the menus', and
         // a new backdrop makes the panels again by itself.
         AppearanceChange::Opacity(_)
@@ -3058,6 +3080,18 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                 // Every save but the layout's writes `config.toml`.
                 let writes_config = matches!(&asked, Ok(save) if !matches!(save, Save::Layout));
                 match asked {
+                    Ok(Save::Animations(all, motion)) => {
+                        match config::save_animations(&files.config, all, motion) {
+                            Ok(()) => tracing::info!(
+                                target: "config",
+                                "saved [appearance] animations = {all} and the three under it"
+                            ),
+                            Err(e) => tracing::error!(
+                                target: "error",
+                                "the animation switches were not saved: {e}"
+                            ),
+                        }
+                    }
                     Ok(Save::Theme(theme)) => match config::save_theme(&files.config, theme) {
                         Ok(()) => tracing::info!(
                             target: "config",
@@ -3852,8 +3886,9 @@ mod tests {
     fn volume_beeps_unless_its_own_setting_says_no() {
         let type_id = TypeId::new("zenith-nova/volume");
         let volume = definition_of(&type_id, &Settings::new()).expect("a volume widget");
+        // (After it come the two every Zenith Nova widget has.)
         assert_eq!(
-            volume.switches,
+            volume.switches[..1],
             [Switch {
                 setting: "beep".into(),
                 title: "Beep When the Wheel Changes the Volume".into(),
