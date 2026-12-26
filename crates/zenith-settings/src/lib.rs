@@ -12,6 +12,7 @@ mod form;
 mod link;
 mod logs;
 mod look;
+mod packs;
 mod pages;
 mod place;
 mod skins;
@@ -104,6 +105,10 @@ pub struct Options {
     pub close: WindowCall,
     /// Choose Picture… on the Desktop page's row and the Appearance page.
     pub pick_picture: PickPicture,
+    /// Choose Pack… on the Import / Export page.
+    pub pick_pack: PickPicture,
+    /// `skins/` in the data folder, for the review of a pack.
+    pub skins_dir: PathBuf,
     /// The backdrop under the Desktop page's monitors.
     pub preview_backdrop: PreviewBackdrop,
     /// The crash reports, and opening one or their folder, for the
@@ -123,6 +128,8 @@ enum Picking {
     Widget(String),
     /// The backdrop acrylic and Mica blur.
     Backdrop,
+    /// A pack to import.
+    Pack,
 }
 
 /// The files of an installed font family, from the platform layer.
@@ -141,6 +148,8 @@ pub fn run(options: Options) -> Result<(), String> {
         raise,
         close,
         pick_picture,
+        pick_pack,
+        skins_dir,
         preview_backdrop,
         list_crashes,
         open_crash,
@@ -181,6 +190,8 @@ pub fn run(options: Options) -> Result<(), String> {
             Ok(Box::new(SettingsApp {
                 font_picker: FontPicker::new(locate_fonts, list_fonts, font_id),
                 pick_picture,
+                pick_pack,
+                packs: packs::PacksPage::new(skins_dir),
                 preview_backdrop,
                 backdrop_for: None,
                 backdrop_send,
@@ -228,6 +239,8 @@ struct SettingsApp {
     /// The window had the focus last frame.
     focused: bool,
     pick_picture: PickPicture,
+    pick_pack: PickPicture,
+    packs: packs::PacksPage,
     /// The Open dialog is up.
     picking: bool,
     /// The dialog's answers: what it was for and the file chosen.
@@ -378,6 +391,10 @@ impl eframe::App for SettingsApp {
         while let Ok((target, path)) = self.picked.try_recv() {
             self.picking = false;
             let Some(path) = path else { continue };
+            if matches!(target, Picking::Pack) {
+                self.packs.chosen(path, ui.ctx());
+                continue;
+            }
             let path = path.to_string_lossy().into_owned();
             self.send(match target {
                 Picking::Widget(id) => Message::Change {
@@ -385,9 +402,12 @@ impl eframe::App for SettingsApp {
                     change: Change::BackgroundImage(path),
                 },
                 Picking::Backdrop => Message::ImportBackdrop { path },
+                // Taken above.
+                Picking::Pack => continue,
             });
         }
         let mut pick_backdrop = false;
+        let mut pick_pack = false;
         let mut asks = Vec::new();
         let mut appearance: Vec<AppearanceChange> = Vec::new();
         let mut fonts: Vec<FontsChange> = Vec::new();
@@ -463,6 +483,23 @@ impl eframe::App for SettingsApp {
                     refused.as_deref(),
                     &mut startup,
                 );
+            } else if self.page == Page::ImportExport {
+                let done = self
+                    .shared
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .pack_done
+                    .take();
+                let logs = &self.logs;
+                self.packs.ui(
+                    ui,
+                    state.as_ref().filter(|_| connected),
+                    done,
+                    self.picking,
+                    &|| logs.open_exports(),
+                    &mut startup,
+                    &mut pick_pack,
+                );
             } else if self.page == Page::Logs {
                 self.logs
                     .ui(ui, state.as_ref().filter(|_| connected), &mut startup);
@@ -494,6 +531,9 @@ impl eframe::App for SettingsApp {
         }
         if pick_backdrop {
             self.pick(&ctx, Picking::Backdrop);
+        }
+        if pick_pack {
+            self.pick(&ctx, Picking::Pack);
         }
         for ask in asks {
             match ask {
@@ -546,7 +586,12 @@ impl SettingsApp {
         let send = self.picked_send.clone();
         let wake = ctx.clone();
         self.picking = true;
-        (self.pick_picture)(Box::new(move |path| {
+        let dialog = if matches!(target, Picking::Pack) {
+            &self.pick_pack
+        } else {
+            &self.pick_picture
+        };
+        dialog(Box::new(move |path| {
             // The window is gone if this fails: nothing to tell.
             let _ = send.send((target, path));
             wake.request_repaint();

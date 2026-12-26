@@ -82,7 +82,13 @@ impl SkinsPage {
                     match column {
                         0 => name(ui, skin),
                         1 => {
-                            ui.label(if skin.read_only { "Built-In" } else { "Yours" });
+                            ui.label(if skin.imported {
+                                "Imported"
+                            } else if skin.read_only {
+                                "Built-In"
+                            } else {
+                                "Yours"
+                            });
                         }
                         3 => {
                             if skin.current {
@@ -215,7 +221,7 @@ fn actions(ui: &mut egui::Ui, skin: &SkinInfo, asks: &mut Vec<Message>) -> Optio
     if form::icon_button(ui, !skin.read_only, icon::EDIT, "Rename").clicked() {
         open = Some(Dialog::Rename(skin.id.clone(), skin.name.clone()));
     }
-    if form::icon_button(ui, !skin.read_only, icon::REMOVE, "Delete").clicked() {
+    if form::icon_button(ui, !skin.read_only || skin.imported, icon::REMOVE, "Delete").clicked() {
         open = Some(Dialog::Delete(skin.id.clone()));
     }
     ui.add_enabled_ui(!skin.current, |ui| {

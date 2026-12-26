@@ -38,7 +38,7 @@ or `layout.toml`: the host owns both files and is their only writer.
 remembered in `config.toml` `[settings_window]`), minimum 860 × 560. A sidebar
 lists all ten pages of DESIGN §9 in its order. The five M2 builds are
 Desktop, Widgets, Appearance, Startup & Recovery and Logs; the other five —
-Skins, Import / Export (M3), Data & Privacy, Updates (M4) and About (M5) —
+Skins, Import / Export ([packs.md](packs.md)), Data & Privacy, Updates (M4) and About (M5) —
 are listed too and show one sentence saying which milestone brings them
 (owner, 2026-12-20). They hold no controls. Since CR-0003 (2026-12-25) the
 Skins page is built: [skins-hold-the-look.md](skins-hold-the-look.md) §3,

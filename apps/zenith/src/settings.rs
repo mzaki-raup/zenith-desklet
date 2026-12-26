@@ -110,6 +110,10 @@ pub fn run(data: &Path) -> ExitCode {
         pick_picture: Box::new(|answer| {
             zenith_platform_win::dialog::pick_picture(WINDOW_TITLE.to_string(), answer);
         }),
+        pick_pack: Box::new(|answer| {
+            zenith_platform_win::dialog::pick_pack(WINDOW_TITLE.to_string(), answer);
+        }),
+        skins_dir: data.join(crate::skins::SKINS_FOLDER),
         preview_backdrop: {
             let data = data.to_path_buf();
             Arc::new(move |works, picture, area| {

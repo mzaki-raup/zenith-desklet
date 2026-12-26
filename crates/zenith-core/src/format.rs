@@ -220,6 +220,13 @@ fn write_value(out: &mut String, value: &Value, spec: &Spec, locale: &Locale) ->
     true
 }
 
+/// A size in bytes as text, as a widget writes one: `512 B`, `1.50 KB`.
+pub fn bytes_text(bytes: u64) -> String {
+    let mut out = String::new();
+    write_bytes(&mut out, bytes as f64);
+    out
+}
+
 /// Binary units with three significant digits: `512 B`, `1.50 KB`,
 /// `12.3 GB`.
 fn write_bytes(out: &mut String, bytes: f64) {

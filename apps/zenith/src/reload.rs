@@ -58,6 +58,12 @@ impl OwnSaves {
         }
     }
 
+    /// What is in the file now is not Zenith's own: a pack's `config.toml`
+    /// is read like a hand edit.
+    pub fn forget(&self) {
+        self.0.store(0, Ordering::Release);
+    }
+
     /// Whether `bytes` are what Zenith last wrote.
     pub fn are(&self, bytes: &[u8]) -> bool {
         self.0.load(Ordering::Acquire) == Self::hash(bytes)

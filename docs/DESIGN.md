@@ -62,7 +62,7 @@
 | Scripting | **`rhai`** (sandboxed, pure Rust, operation and memory limits) | `mlua` (Lua, faster, but needs a C dependency and more sandbox work), WASM (later) | Safe by default, no FFI, easy to embed. |
 | HTTP | `ureq` (blocking, small) on worker threads | `reqwest` + `tokio` | Avoids pulling a full async runtime into the always-on host. |
 | Feeds | `feed-rs` | — | RSS and Atom parsing. |
-| Packaging | `zip`, `sha2` | — | `.zdpack` import and export. |
+| Packaging | `zip` | `sha2` and a hash inside the pack (ADR-037) | `.zdpack` import and export. |
 | Update signature | `minisign-verify` | ed25519 crates directly | Small, auditable, verify-only. |
 | Logging | `tracing` + `tracing-subscriber` (one file layer per log category, see §12) + `tracing-appender` for rolling files | `log` + `flexi_logger` | Structured, filterable by category and level, with per-widget spans. |
 | Crash capture | `std::panic::set_hook` + `backtrace`; optional minidump through `MiniDumpWriteDump` (`windows` crate) | `sentry` (needs a server, sends data out) | Local only, no telemetry. |
@@ -520,21 +520,24 @@ Imported skins are **untrusted**.
 
 ### 6.6 Export and import (`.zdpack`)
 
-A `.zdpack` is a zip:
+[specs/packs.md](specs/packs.md) is the spec (FEAT-0048, ADR-037). In short,
+a `.zdpack` is a zip:
 
 ```
-manifest.toml        # pack type (skin | layout | settings | bundle), app version, created, sha256 of contents
-skin/...             # optional: full skin folder
-layout.toml          # optional: every widget instance with its positions/sizes/locks/overrides/settings (monitor-relative %, not pixels)
-settings.toml        # optional: global theme/accent, behaviours (no secrets, no machine-specific paths)
+manifest.toml        # [pack] format = 1, kind (skin | skin-layout | settings), app version, created
+skins/<id>/...       # one skin, or every skin of the user's: skin.toml, look.toml, layout.toml, widgets/, scripts/, assets/
+config.toml          # kind settings only
+wallpapers/...       # backdrop pictures, when the user included them
 ```
 
-- **Export options:**
+- **Export options**, written to `exports/`:
   - *Skin only*: for sharing.
   - *Skin + my layout*: "my desktop".
   - *All settings*: backup and migration.
-- **Import:** the user chooses to merge or replace. Positions are stored as a **monitor index plus a percentage**, so they map sensibly onto a different screen setup.
-- **Versioning:** `manifest.format = 1`. The importer migrates older formats forward.
+  The backdrop picture and paths outside the data folder are left out unless ticked. Approvals and fonts from Windows are never in a pack.
+- **Import:** the pack is checked whole before anything is written (sizes, every entry's name, only the places above), then the review dialog shows what it is, what it asks for and every file. A skin with an id the user has is replaced or kept beside it, as the user chooses; a backup is merged or restores `config.toml` too. Nothing is approved by importing.
+- **Positions** are stored as a **monitor index plus a percentage**, so they map sensibly onto a different screen setup.
+- **Versioning:** `[pack] format = 1`. The importer migrates older formats forward and refuses a newer one.
 
 ---
 

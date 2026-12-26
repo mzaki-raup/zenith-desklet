@@ -3008,6 +3008,7 @@ dependencies = [
  "toml_edit",
  "zenith-core",
  "zenith-render",
+ "zip",
 ]
 
 [[package]]

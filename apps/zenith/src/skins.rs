@@ -290,6 +290,7 @@ pub fn list(
         id: zenith_skin::BUILT_IN_ID.to_owned(),
         name: store::BUILT_IN_NAME.to_owned(),
         read_only: true,
+        imported: false,
         current: current == zenith_skin::BUILT_IN_ID,
         note: None,
         asks: SkinGrants::default(),
@@ -305,6 +306,10 @@ pub fn list(
             .as_ref()
             .map(zenith_skin::approvals::asks)
             .unwrap_or_default();
+        let imported = folder
+            .manifest
+            .as_ref()
+            .is_some_and(|manifest| manifest.imported);
         all.push(SkinInfo {
             granted: shown(approvals.granted(&folder.id, &asks)),
             asks: shown(asks),
@@ -312,7 +317,8 @@ pub fn list(
                 .manifest
                 .as_ref()
                 .map_or_else(|| folder.id.clone(), |manifest| manifest.name.clone()),
-            read_only: store::is_read_only(&folder.id),
+            read_only: store::is_read_only(&folder.id) || imported,
+            imported,
             current: folder.id == current,
             note: folder
                 .errors

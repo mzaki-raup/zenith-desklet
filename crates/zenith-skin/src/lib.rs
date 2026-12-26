@@ -11,6 +11,7 @@ mod resolve;
 mod schema;
 
 pub mod approvals;
+pub mod pack;
 pub mod script;
 pub mod store;
 

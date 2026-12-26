@@ -147,6 +147,11 @@ impl LogsPage {
 
     /// The page is no longer the one shown: the thread ends and the lines
     /// go; opening it again starts from the newest lines.
+    /// Opens `exports/` in File Explorer.
+    pub fn open_exports(&self) -> Result<(), String> {
+        (self.open)(Folder::Exports)
+    }
+
     pub fn closed(&mut self) {
         if self.tail.take().is_some() {
             self.lines.clear();

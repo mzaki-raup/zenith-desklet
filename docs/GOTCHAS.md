@@ -114,6 +114,8 @@ OmniToaster file or id, that is where it was learned.
 - **A Transparent widget is drawn with radius 0, which also drops the frame line.** Anything drawn with the panel's frame (an own outline) has to keep the radius there, or it silently draws nothing (FEAT-0042).
 
 ## Settings App (egui)
+- **A pipe message's fields share one table with its `kind`.** `ipc.rs` writes each message as flat TOML whose `kind` key names the message, so a field also called `kind` is a duplicate key and the message does not decode. Only the round-trip test caught it (`Pack`'s kind is written as `pack`). Add every new message to `sample_messages`.
+- **A pipe message is at most 64 KiB.** A pack's review (up to 2,000 file names) does not fit, so the settings process reads the pack itself for the review instead of being sent it. Size a new message against `MAX_MESSAGE` before designing it as one.
 - **egui fixes a horizontal row's height when the row opens.** Set the field height before the row, or the label sits high.
 - **`ui.horizontal` opens as high as `spacing.interact_size.y`**, so raising that to give every input one height also made each line of the Logs view 32 px high. Set `interact_size.y` back to the text's row height inside a view whose rows are lines of text (`logs::view`).
 - **egui's `Grid` gives every row at least `interact_size.y` too.** A hint on a row of its own floated in a 32 px row until `form::field_grid` set `min_row_height(0.0)`; the label cell (`form::label`) is what keeps a control's row a field high.
@@ -140,6 +142,8 @@ OmniToaster file or id, that is where it was learned.
 - **`panic = "abort"` in a profile would silently end fault isolation**: `catch_unwind` catches nothing then. The release profile must not set it.
 
 ## Skins, Scripts and Packs
+- **A skin's id is written inside its own files.** A layout names its widget types `<id>/<widget>`, a widget asks for `<id>/<script>` and binds `<id>.<script>.<key>`. A copy under a new id that copies the files as they are loads none of its scripted widgets: Duplicate did exactly that. Every copy goes through `store::copy_skin`, which rewrites them (`reid`).
+- **A layout's `pos` is percentages written as text** (`pos = ["50%", "50%"]`). Two bare numbers read as 0 with a warning, so a test fixture written that way passes a "loads" check and fails a position check.
 - **Rhai's `set_max_map_size` does not stop a map that grows by index.** `m[key] = value` in a loop passes the limit; only a map literal and some built-ins are checked. Don't count on it as a memory cap: the operation limit bounds one sample, and what a script keeps between samples is measured by the host (`script.rs`, `MAX_STATE`).
 - **A Rhai function cannot see the script's variables.** A `fn sample()` cannot reach a `let` outside it, so state kept "at the top of the file" is not there. The script is the body of one sample, and what lasts lives in the `state` map the host keeps.
 - **serde reads a struct from a JSON array as well as from an object**, and `deny_unknown_fields` doesn't stop it. Where a field must be a table or object, check the shape first.

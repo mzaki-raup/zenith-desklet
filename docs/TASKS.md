@@ -1161,18 +1161,18 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
   - FEAT-0045 on the forges, 2026-12-25: `7ea446f` green on Forgejo (run 58, 5m36s) and on GitHub (run 51734961476, started by hand).
 
 ### CR-0003 · The look lives in skins: one is current, edits save to it, and skins are made, duplicated and deleted
-- **State:** In-Progress · **Spec:** docs/specs/skins-hold-the-look.md; docs/DESIGN.md §6 (skins), §8.2–§8.3 (what `config.toml` and `layout.toml` hold), §9 (a Skins page; the Appearance page edits the current skin), §10 (built-in skin updates); docs/specs/settings-app.md · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/skins-hold-the-look.md; docs/DESIGN.md §6 (skins), §8.2–§8.3 (what `config.toml` and `layout.toml` hold), §9 (a Skins page; the Appearance page edits the current skin), §10 (built-in skin updates); docs/specs/settings-app.md · **Milestone:** M3
 - **Source:** the owner, 2026-12-23: widgets and appearance (backdrop, colours, fonts and so on) belong under skins; the default skin is what is built now; a new skin is made from scratch or by duplicating one; one skin is current and changes save to it automatically; any skin can be deleted except the one that comes with the app. Filed for M3 on the owner's word the same day
 - **Depends on:** FEAT-0045, FEAT-0033, FEAT-0034, FEAT-0038, FEAT-0039, FEAT-0042
 - [x] Spec first: which settings are the skin's (the look: accent, secondary and text colours, fonts, backdrop, default background and opacity, glow, widget definitions, each widget's own style) and which stay the app's (Start with Windows, recovery, logging, privacy switches, snapping, the Settings window's own theme); DESIGN §6, §8 and §9 changed to say so; an ADR for the storage change
 - [x] One skin is current, named in `config.toml`; a change to the look made in Settings is saved to that skin's files, through the save thread, newest only
 - [x] A skin holds the layout too — which widgets are placed, where, and each one's settings — so making a skin current rearranges the desktop; switching offers **Keep My Layout**, which takes the new skin's look and leaves the widgets where they are (owner, 2026-12-23)
 - [x] A Skins page: the skins listed with the current one marked; New (from scratch), Duplicate, Rename, Make Current, Delete (asked first; never offered for the built-in skin)
-- [ ] The built-in skin is read-only: the first change to the look while it is current makes "Zenith Nova (Custom)" and switches to it, so an update can replace Zenith Nova and "back to default" is always there; an imported skin is read-only the same way and edited through a copy (ROADMAP question 19, answered by the owner 2026-12-25: both through a copy)
+- [x] The built-in skin is read-only: the first change to the look while it is current makes "Zenith Nova (Custom)" and switches to it, so an update can replace Zenith Nova and "back to default" is always there; an imported skin is read-only the same way and edited through a copy (ROADMAP question 19, answered by the owner 2026-12-25: both through a copy)
 - [x] The first run of this version moves today's `[appearance]` and `[fonts]` and each widget's own style into a first custom skin, once, with the old files kept in `session/last-good/`
-- [ ] Export of an edited skin drops or asks about what is personal: the backdrop picture, a log file's path, dock items (DESIGN §6.6)
+- [x] Export of an edited skin drops or asks about what is personal: the backdrop picture, a log file's path, dock items (DESIGN §6.6)
 - [x] Test: the split of settings between skin and app; the move from today's files, run twice; a change saved to the current skin and to no other; Delete refused for the built-in skin; a skin folder that fails to read falls back to the built-in one with a message
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [x] App: `--data-dir ./tmp-data` — duplicate Zenith Nova, change its accent, font and backdrop, switch back and forth and see each look whole; restart and see the current skin kept; delete the copy; see Delete missing for Zenith Nova
 - [x] Docs: DESIGN §6, §8, §9, §10 · specs · PROPOSAL · README · CHANGELOG · CHECKLIST · DECISIONS
 - **Notes:** Today the look is spread over `config.toml` (`[appearance]`, `[fonts]`) and `layout.toml` (each widget's own colours, fonts, face, outline), and the widget definitions are compiled in; M3 already makes skins folders under `skins/`, so this changes where M2's settings are kept, not what they do. The owner answered ROADMAP question 18 on 2026-12-23: a skin holds the layout too. Question 19 is still the owner's to decide before the spec is written: whether an imported skin, and the built-in one, is read-only and edited through a copy. My view, given to the owner on 2026-12-23: a skin holds the look and not the app's behaviour; the built-in skin is edited through a copy; a skin holds the layout too, with a "Keep My Layout" choice when switching.
@@ -1184,6 +1184,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
   - Boxes left open after step 2, and why. The read-only box: built and tried for Zenith Nova; an imported skin cannot exist until FEAT-0048. The export box: FEAT-0048, on the owner's word. The App box: a change of font and of backdrop carried across a switch was not asked of the owner, only the accent and a drag; and Delete for Zenith Nova is shown disabled, not missing, as the layout standard has it. The Gate box: ticked only when the item closes. The Docs box: PROPOSAL, CHECKLIST and DESIGN §6 and §10 are not yet changed. Also not done: the self-test reading the current skin's files. The first-run box is ticked with the old files kept in `session/before-skins/`, not `session/last-good/` as the box says (the spec's choice, noted above). The Test box: every part has its test but one — "a change saved to the current skin and to no other" has no test of its own yet, only the app check.
   - Later the same day: that test is written (`a_change_is_saved_to_the_current_skin_and_to_no_other`, in the host), so the Test box is ticked; `--self-test` reads the current skin's `look.toml` and `layout.toml`, run on a plain folder and on `tmp-data/skins-move`, whose current skin is the user's, both passing; DESIGN §3, §6 and §10, PROPOSAL and the checklist are changed, so the Docs box is ticked for what is built (export's own docs come with FEAT-0048). Gate: fmt, clippy `-D warnings`, 453 tests passed and none failed, deny and the self-test clean; the Gate box waits for the item to close. Still open: the read-only box and the export box (FEAT-0048), and in the App box a font and a backdrop carried across a switch.
   - The same day the owner changed a widget font and the backdrop on one skin, switched to another with Use Its Layout and back, and said both were kept ("Yes, both kept"); I did not see the screen. The App box is ticked on the owner's word for all of it, with one difference from its wording: Delete for Zenith Nova is shown disabled, not missing. The item stays In-Progress for the export box and the imported-skin half of the read-only box (FEAT-0048), and the Gate box with them.
+  - 2026-12-26, closed with FEAT-0048: an imported skin is read-only and edited through a copy, and export leaves out the backdrop picture and paths outside the data folder unless ticked (dock items and tailed log files join `USER_PATHS` in `pack.rs` when they exist). Both by test; neither seen in the app (FEAT-0048's Notes). Gate green the same day.
 
 ### FEAT-0047 · Rhai sandbox, scripted providers and the permission manifest
 - **State:** Completed · **Spec:** docs/DESIGN.md §6.5; .claude/rules/security.md; docs/specs/skin-format.md; docs/specs/scripts-and-permissions.md · **Milestone:** M3
@@ -1208,19 +1209,26 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
   - Still the owner's to answer (spec §10): one tick for a skin's scripts or one for each script; retry with backoff or stay stopped.
 
 ### FEAT-0048 · `.zdpack` export and import with the review dialog
-- **State:** Pending · **Spec:** docs/DESIGN.md §6.5, §6.6; .claude/rules/security.md · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/DESIGN.md §6.5, §6.6; .claude/rules/security.md; docs/specs/packs.md · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Depends on:** FEAT-0045, CR-0003
-- [ ] Spec and ADR first: the pack format (`manifest.format = 1`), the size limits, the zip dependency
-- [ ] Export: Skin Only, Skin + My Layout, All Settings (with the backdrop picture in `wallpapers/`, FEAT-0038); paths outside the data folder left out unless Include is ticked; no font copied from Windows
-- [ ] Import: size limits before extraction; every entry path normalised; `..`, absolute paths, drive letters and device names rejected; hashing and extraction on a worker thread, cancellable
-- [ ] The review dialog: the manifest, the permissions and the file list shown before anything is extracted; Merge or Replace
-- [ ] Positions map onto a different monitor layout (monitor index plus percentage)
-- [ ] Test: zip-slip, a device name and an oversize entry rejected, with where files land asserted; export then import on a different monitor layout; a cancelled import leaves nothing behind; user paths dropped
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Spec and ADR first: the pack format (`manifest.format = 1`), the size limits, the zip dependency
+- [x] Export: Skin Only, Skin + My Layout, All Settings (with the backdrop picture in `wallpapers/`, FEAT-0038); paths outside the data folder left out unless Include is ticked; no font copied from Windows
+- [x] Import: size limits before extraction; every entry path normalised; `..`, absolute paths, drive letters and device names rejected; hashing and extraction on a worker thread, cancellable
+- [x] The review dialog: the manifest, the permissions and the file list shown before anything is extracted; Merge or Replace
+- [x] Positions map onto a different monitor layout (monitor index plus percentage)
+- [x] Test: zip-slip, a device name and an oversize entry rejected, with where files land asserted; export then import on a different monitor layout; a cancelled import leaves nothing behind; user paths dropped
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — export each kind, import each into a fresh folder, read the dialog, cancel one half-way
-- [ ] Docs: spec · DESIGN §6.6 · DECISIONS · README · CHANGELOG · CHECKLIST
+- [x] Docs: spec · DESIGN §6.6 · DECISIONS · README · CHANGELOG · CHECKLIST
 - **Notes:** Exit criterion 4.
+  - 2026-12-26, started: the spec (docs/specs/packs.md) and ADR-037 (Proposed) are written, nothing built. The owner's answers the same day: an export is written to `exports/` and shown in Explorer; a skin with an id the user has is replaced or kept beside it, chosen each time; for an All Settings pack Merge adds its skins and pictures and Replace also restores `config.toml`; what a skin asks for is shown in the review dialog and approved later under Skins, Permissions. The spec's own choices, for the owner to overrule: no hash in the manifest and no `sha2` (the box says "hashing"; ADR-037 says why not); the limits' numbers and the list of extensions a pack may carry (§4.3); extraction to `session/import/` first; the page is Import / Export, not the Skins page. The Opus advisor named in the workflow was not available in this session, so the plan was not put to it.
+  - 2026-12-26, built. **The App box is open: nobody saw it.** The build ran on `tmp-data\skins-fresh` with a list of things to try, and the owner answered "assume all work" and closed the item on that. What stands in for it is tests, which the App box does not accept as proof.
+  - Changed from the box's wording: no hashing (ADR-037); the work is done by the host's save thread, not a worker of its own, so no save runs while a pack is moved in, and the review is read by the settings process because a pipe message holds 64 KiB (spec §6, §9). Cancel is a flag the save thread looks at between files and blocks.
+  - Gate (2026-12-26): fmt, clippy, tests, deny and the self-test all exit 0, with `--locked`.
+  - Not tested: an entry larger than the pack declares (the counter is there; no test builds such a zip). Left for FEAT-0049's fuzzing.
+  - Found on the way and fixed here, with a test: Duplicate did not copy a skin's scripts or assets. Found and left: one backdrop picture file at a time in `wallpapers/`, shared by every skin.
+  - Still the owner's (spec §10): whether Replace is offered for a skin of the user's own, as built; whether Zenith Nova itself can be exported, as built it cannot.
 
 ### FEAT-0049 · Fuzzing the importer and the TOML loader
 - **State:** Pending · **Spec:** docs/DESIGN.md §16; .claude/rules/testing.md · **Milestone:** M3

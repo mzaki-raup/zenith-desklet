@@ -30,6 +30,9 @@ pub struct Manifest {
     pub name: String,
     pub version: Option<String>,
     pub author: Option<String>,
+    /// It came from a pack: read-only, a change goes to a copy
+    /// (docs/specs/skins-hold-the-look.md §4.2).
+    pub imported: bool,
     pub permissions: Permissions,
     /// The scripted providers it brings (`[[provider]]`).
     pub providers: Vec<ProviderSpec>,

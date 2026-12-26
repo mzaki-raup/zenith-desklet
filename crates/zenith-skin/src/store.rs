@@ -10,7 +10,7 @@ use zenith_core::{config, layout, session};
 
 use crate::built_in::BUILT_IN_ID;
 use crate::folder::MAX_WIDGETS;
-use crate::load::{MAX_FILE, is_id};
+use crate::load::{MAX_FILE, is_id, load_manifest};
 
 /// The folder of the data folder that holds the skins.
 pub const SKINS_FOLDER: &str = "skins";
@@ -25,10 +25,25 @@ pub const BEFORE_FOLDER: &str = "before-skins";
 /// The most copies of one skin [`make_custom`] numbers.
 const MAX_COPIES: u32 = 99;
 
-/// Whether the skin `id` is never written to: the built-in one. (An
-/// imported one joins it with FEAT-0048.)
+/// Whether the skin `id` is the built-in one: never written to, renamed
+/// or deleted.
 pub fn is_read_only(id: &str) -> bool {
     id == BUILT_IN_ID
+}
+
+/// Whether the skin `id` under `skins` came from a pack: its look and its
+/// layout are never written to, though it can be deleted.
+pub fn is_imported(skins: &Path, id: &str) -> bool {
+    let Some(file) = folder(skins, id).map(|folder| folder.join("skin.toml")) else {
+        return false;
+    };
+    let small = std::fs::symlink_metadata(&file)
+        .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_FILE as u64);
+    small
+        && std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|text| load_manifest(id, "skin.toml", &text).ok())
+            .is_some_and(|loaded| loaded.value.imported)
 }
 
 /// The folder of the skin `id` under `skins`, if `id` can be a skin's:
@@ -70,6 +85,15 @@ pub fn make_custom(skins: &Path, of_id: &str, of_name: &str) -> io::Result<(Stri
                 format!("{of_name} (Custom {n})"),
             )
         };
+        if of_id != BUILT_IN_ID {
+            // An imported skin: everything it has goes into the copy.
+            if list_names(skins).contains(&name) {
+                continue;
+            }
+            let id = free_id(skins, &name)?;
+            copy_skin(skins, of_id, &id, &name)?;
+            return Ok((id, name));
+        }
         if skins.join(&id).exists() {
             continue;
         }
@@ -94,7 +118,7 @@ pub fn valid_name(name: &str) -> Option<String> {
 
 /// An id made from `name` that no folder under `skins` has: lower case,
 /// `-` for anything else, then `-2`, `-3` when taken.
-fn free_id(skins: &Path, name: &str) -> io::Result<String> {
+pub(crate) fn free_id(skins: &Path, name: &str) -> io::Result<String> {
     let mut base = String::new();
     for c in name.chars() {
         if c.is_ascii_alphanumeric() {
@@ -144,31 +168,123 @@ fn copy_file(from: &Path, to: &Path) -> io::Result<bool> {
     std::fs::copy(from, to).map(|_| true)
 }
 
-/// A copy of the skin `from`, shown as `from_name`, under "<Name> Copy"
-/// (§4.6): its look, its layout and its own widget files. The copy is the
-/// user's whatever the original was. Gives its id and name.
-pub fn duplicate(skins: &Path, from: &str, from_name: &str) -> io::Result<(String, String)> {
-    let name: String = format!("{from_name} Copy").chars().take(NAME_MAX).collect();
-    let id = free_id(skins, &name)?;
-    make(skins, &id, &name)?;
-    let (Some(source), to) = (
-        folder(skins, from).filter(|_| from != BUILT_IN_ID),
-        skins.join(&id),
-    ) else {
-        // The built-in skin: its look is the default and its layout the
-        // starting one, which is what a skin with neither file has.
-        return Ok((id, name));
+/// The names of the skins under `skins`, as their `skin.toml` gives them.
+fn list_names(skins: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(skins) else {
+        return Vec::new();
     };
-    copy_file(&source.join(config::LOOK_FILE), &to.join(config::LOOK_FILE))?;
-    // The skin's own widget types are the copy's own now.
-    let layout_file = source.join(layout::LAYOUT_FILE);
-    if std::fs::symlink_metadata(&layout_file)
-        .is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE as u64)
-    {
-        let text = std::fs::read_to_string(&layout_file)?;
-        let text = text.replace(&format!("type = \"{from}/"), &format!("type = \"{id}/"));
-        std::fs::write(to.join(layout::LAYOUT_FILE), text)?;
+    entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let id = entry.file_name().to_string_lossy().into_owned();
+            let text = std::fs::read_to_string(entry.path().join("skin.toml")).ok()?;
+            Some(load_manifest(&id, "skin.toml", &text).ok()?.value.name)
+        })
+        .collect()
+}
+
+/// `text` of one of a skin's files with the skin's id `old` written as
+/// `new`: the widget types of a layout and the scripts a widget asks for
+/// (`"old/…`), and the keys of its scripted `providers` (`old.<id>.…`).
+pub(crate) fn reid(text: &str, old: &str, new: &str, providers: &[String]) -> String {
+    let mut text = text
+        .replace(&format!("\"{old}/"), &format!("\"{new}/"))
+        .replace(&format!("'{old}/"), &format!("'{new}/"));
+    for provider in providers {
+        let (from, to) = (format!("{old}.{provider}."), format!("{new}.{provider}."));
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(&from) {
+            // Not the tail of a longer name.
+            let whole = !rest[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+            out.push_str(&rest[..at]);
+            out.push_str(if whole { &to } else { &from });
+            rest = &rest[at + from.len()..];
+        }
+        out.push_str(rest);
+        text = out;
     }
+    text
+}
+
+/// The most levels of folders under a skin's `assets/` that are copied.
+const MAX_DEPTH: usize = 6;
+
+/// Copies the regular files under `from` to `to`, folders too, down to
+/// `depth` levels. A link is never followed and a file over
+/// [`crate::pack::MAX_ENTRY`] is left out.
+fn copy_tree(from: &Path, to: &Path, depth: usize) -> io::Result<()> {
+    let Ok(entries) = std::fs::read_dir(from) else {
+        return Ok(());
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        let target = to.join(entry.file_name());
+        if meta.is_dir() && depth > 0 {
+            copy_tree(&entry.path(), &target, depth - 1)?;
+        } else if meta.is_file() && meta.len() <= crate::pack::MAX_ENTRY {
+            std::fs::create_dir_all(to)?;
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Makes the skin `id`, named `name`, a copy of the folder skin `from`
+/// under the same `skins`: its `skin.toml` with the new id and name and
+/// never `imported`, its look, its layout, its own widget files, its
+/// scripts and its assets, each naming the copy where it named `from`.
+/// The copy has no approvals: its scripts wait for the user again.
+pub(crate) fn copy_skin(skins: &Path, from: &str, id: &str, name: &str) -> io::Result<()> {
+    let (source, to) = (skins.join(from), skins.join(id));
+    make(skins, id, name)?;
+    let mut providers = Vec::new();
+    let manifest = source.join("skin.toml");
+    let reads = std::fs::symlink_metadata(&manifest)
+        .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_FILE as u64);
+    if let Some(mut doc) = reads
+        .then(|| std::fs::read_to_string(&manifest).ok())
+        .flatten()
+        .and_then(|text| text.parse::<toml_edit::DocumentMut>().ok())
+    {
+        if let Some(list) = doc
+            .get("provider")
+            .and_then(toml_edit::Item::as_array_of_tables)
+        {
+            providers = list
+                .iter()
+                .filter_map(|table| table.get("id")?.as_str().map(str::to_owned))
+                .collect();
+        }
+        if let Some(skin) = doc
+            .get_mut("skin")
+            .and_then(toml_edit::Item::as_table_like_mut)
+        {
+            skin.insert("id", toml_edit::value(id));
+            skin.insert("name", toml_edit::value(name));
+            skin.remove("imported");
+            std::fs::write(to.join("skin.toml"), doc.to_string())?;
+        }
+    }
+    copy_file(&source.join(config::LOOK_FILE), &to.join(config::LOOK_FILE))?;
+    // The skin's own widget types and scripts are the copy's own now.
+    let renamed = |file: &Path, target: &Path| -> io::Result<()> {
+        if std::fs::symlink_metadata(file).is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE as u64)
+        {
+            let text = std::fs::read_to_string(file)?;
+            std::fs::write(target, reid(&text, from, id, &providers))?;
+        }
+        Ok(())
+    };
+    renamed(
+        &source.join(layout::LAYOUT_FILE),
+        &to.join(layout::LAYOUT_FILE),
+    )?;
     if let Ok(entries) = std::fs::read_dir(source.join("widgets")) {
         let mut names: Vec<_> = entries
             .filter_map(Result::ok)
@@ -181,11 +297,28 @@ pub fn duplicate(skins: &Path, from: &str, from_name: &str) -> io::Result<(Strin
             std::fs::create_dir_all(to.join("widgets"))?;
         }
         for name in names {
-            copy_file(
+            renamed(
                 &source.join("widgets").join(&name),
                 &to.join("widgets").join(&name),
             )?;
         }
+    }
+    copy_tree(&source.join("scripts"), &to.join("scripts"), 0)?;
+    copy_tree(&source.join("assets"), &to.join("assets"), MAX_DEPTH)
+}
+
+/// A copy of the skin `from`, shown as `from_name`, under "<Name> Copy"
+/// (§4.6): everything [`copy_skin`] copies. The copy is the user's
+/// whatever the original was. Gives its id and name.
+pub fn duplicate(skins: &Path, from: &str, from_name: &str) -> io::Result<(String, String)> {
+    let name: String = format!("{from_name} Copy").chars().take(NAME_MAX).collect();
+    let id = free_id(skins, &name)?;
+    if from == BUILT_IN_ID || folder(skins, from).is_none() {
+        // The built-in skin: its look is the default and its layout the
+        // starting one, which is what a skin with neither file has.
+        make(skins, &id, &name)?;
+    } else {
+        copy_skin(skins, from, &id, &name)?;
     }
     Ok((id, name))
 }
@@ -195,6 +328,11 @@ pub fn rename(skins: &Path, id: &str, name: &str) -> io::Result<()> {
     let name = valid_name(name).ok_or_else(|| refused("A skin's name is 1 to 40 characters."))?;
     if is_read_only(id) {
         return Err(refused(format!("{BUILT_IN_NAME} keeps its name.")));
+    }
+    if is_imported(skins, id) {
+        return Err(refused(
+            "An imported skin keeps its name. Duplicate it to have one of your own.",
+        ));
     }
     let file = folder(skins, id)
         .ok_or_else(|| refused(format!("{id} cannot be a skin's id")))?
@@ -285,6 +423,79 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
         std::fs::create_dir_all(&data).expect("made");
         data
+    }
+
+    #[test]
+    fn a_copy_of_a_skin_with_scripts_names_itself_and_loads() {
+        let data = scratch("scripted");
+        let skins = data.join(SKINS_FOLDER);
+        let skin = skins.join("mine");
+        for sub in ["widgets", "scripts", "assets"] {
+            std::fs::create_dir_all(skin.join(sub)).expect("made");
+        }
+        let write =
+            |file: &str, text: &str| std::fs::write(skin.join(file), text).expect("written");
+        write(
+            "skin.toml",
+            "[skin]\nformat = 1\nid = \"mine\"\nname = \"Mine\"\nimported = true\n\n[[provider]]\nid = \"up\"\nscript = \"scripts/up.rhai\"\ninterval = \"1s\"\n",
+        );
+        write(
+            "widgets/up.widget.toml",
+            "[widget]\nname = \"Up\"\ndescription = \"Uptime\"\nsize = [200, 80]\n\n[[source]]\ntype = \"mine/up\"\ninterval = \"1s\"\n\n[[element]]\ntype = \"text\"\nformat = \"Up {}\"\nbind = \"mine.up.seconds\"\n",
+        );
+        write("scripts/up.rhai", "#{ seconds: 1 }");
+        write("assets/hello.txt", "hello");
+        write(
+            "layout.toml",
+            "[[instance]]\nid = \"up#1\"\ntype = \"mine/up\"\nmonitor = 0\npos = [1.0, 2.0]\n",
+        );
+        assert!(is_imported(&skins, "mine"));
+        assert!(rename(&skins, "mine", "Other").is_err());
+
+        let (copy, name) = duplicate(&skins, "mine", "Mine").expect("copied");
+        assert_eq!((copy.as_str(), name.as_str()), ("mine-copy", "Mine Copy"));
+        assert!(!is_imported(&skins, &copy));
+        let folder = crate::load_folder(&skins.join(&copy));
+        assert!(folder.errors.is_empty(), "{:?}", folder.errors);
+        assert_eq!(folder.scripts[0].name, "mine-copy/up");
+        assert_eq!(folder.widgets.len(), 1);
+        let widget = std::fs::read_to_string(skins.join(&copy).join("widgets/up.widget.toml"))
+            .expect("read");
+        assert!(
+            widget.contains("bind = \"mine-copy.up.seconds\""),
+            "{widget}"
+        );
+        assert!(skins.join(&copy).join("assets/hello.txt").is_file());
+        let layout = std::fs::read_to_string(skins.join(&copy).join("layout.toml")).expect("read");
+        assert!(layout.contains("type = \"mine-copy/up\""), "{layout}");
+
+        // The copy made when an imported skin is changed: numbered, never
+        // written over, and everything with it.
+        let first = make_custom(&skins, "mine", "Mine").expect("made");
+        assert_eq!(
+            first,
+            ("mine-custom".to_owned(), "Mine (Custom)".to_owned())
+        );
+        let second = make_custom(&skins, "mine", "Mine").expect("made");
+        assert_eq!(second.1, "Mine (Custom 2)");
+        assert!(crate::load_folder(&skins.join(&first.0)).errors.is_empty());
+        // An imported skin can be deleted.
+        delete(&skins, "mine").expect("deleted");
+        std::fs::remove_dir_all(&data).expect("removed");
+    }
+
+    #[test]
+    fn an_id_is_rewritten_only_where_it_is_the_skins() {
+        let providers = ["up".to_owned()];
+        assert_eq!(
+            reid(
+                "type = \"a/up\" bind = \"a.up.x\" {a.up.y} xa.up.z a.other.x 'a/w'",
+                "a",
+                "b",
+                &providers
+            ),
+            "type = \"b/up\" bind = \"b.up.x\" {b.up.y} xa.up.z a.other.x 'b/w'"
+        );
     }
 
     const LAYOUT: &str =

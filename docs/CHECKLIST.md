@@ -89,9 +89,9 @@ Last updated: 2026-12-25
 
 | Item | State | Notes |
 |---|---|---|
-| Skin schema, validation, hot reload | In-Progress | FEAT-0045: the built-in widgets are read from TOML and drawn from it, golden images unchanged (2026-12-25), and other skin folders are read, with a Missing Widget panel for a type that did not load; seen in the running app by the owner. FEAT-0045 Completed. Hot reload of skins and `config.toml` is built (FEAT-0046), checked from the logs and, for the skin half, on screen by the owner. Hot reload is FEAT-0046; skins holding the look is CR-0003: the storage, the Skins page and switching are built and were tried in the running app by the owner (2026-12-25); CR-0003 stays In-Progress until an edited skin can be exported (FEAT-0048) |
+| Skin schema, validation, hot reload | Completed | FEAT-0045: the built-in widgets are read from TOML and drawn from it, golden images unchanged (2026-12-25), and other skin folders are read, with a Missing Widget panel for a type that did not load; seen in the running app by the owner. FEAT-0045 Completed. Hot reload of skins and `config.toml` is built (FEAT-0046), checked from the logs and, for the skin half, on screen by the owner. Hot reload is FEAT-0046; skins holding the look is CR-0003: the storage, the Skins page and switching are built and were tried in the running app by the owner (2026-12-25); CR-0003 was closed on 2026-12-26 with FEAT-0048's export and read-only imported skins, by test and not seen in the app |
 | Rhai sandbox and permissions | Completed | FEAT-0047 (2026-12-26): scripted providers under limits, `[permissions]`, approvals on the Skins page. `http_get` checks its rules and fetches from M4. The app check is the owner's word |
-| `.zdpack` export and import | Pending |FEAT-0048; fuzzing is FEAT-0049 |
+| `.zdpack` export and import | Completed | FEAT-0048 (2026-12-26): export of a skin, a skin with its layout or all settings; import checked whole before anything is written, with the review dialog; imported skins read-only. The app check was **not made**: the owner said to take it as passed. Fuzzing is FEAT-0049 |
 | Remaining elements | Pending |FEAT-0050 |
 | Zenith Nova built-in skin | Pending |FEAT-0051 |
 | Log Scroller | Pending |FEAT-0052; the Code Scroller is FEAT-0011 |

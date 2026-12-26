@@ -124,13 +124,27 @@ enum Save {
     Skin(ipc::SkinAsk),
     /// `approvals.toml`, as it is now.
     Approvals(zenith_skin::approvals::Approvals),
+    /// An export or an import, after whatever is still to be saved: on
+    /// this thread, so no save runs while a pack is moved in.
+    Pack(ipc::PackAsk),
 }
 
 /// What the saver tells the UI thread about the skins.
 enum SkinNews {
     /// The user's own copy of a read-only skin was made at the first
-    /// change, and is current.
-    Copied { id: String, name: String },
+    /// change, and is current. `of` is the name of the one copied.
+    Copied {
+        id: String,
+        name: String,
+        of: String,
+    },
+    /// What came of an export or an import, for the page.
+    Pack {
+        ok: bool,
+        exported: bool,
+        text: String,
+        notes: Vec<String>,
+    },
     /// Another skin is current.
     Switched(Box<Switched>),
     /// What was asked could not be done, for the Skins page to say.
@@ -398,6 +412,8 @@ struct HostApp {
     approvals: zenith_skin::approvals::Approvals,
     /// The skins the user was told are waiting for an approval, this run.
     waiting: std::collections::BTreeSet<String>,
+    /// Raised to stop the import the saver is doing.
+    pack_cancel: Arc<AtomicBool>,
     /// `layout.toml` could not be read, so it is not written either: a
     /// hand edit gone wrong is the user's to mend, not ours to replace.
     frozen: bool,
@@ -1019,13 +1035,23 @@ impl HostApp {
         }
         for one in news {
             match one {
-                SkinNews::Copied { id, name } => {
+                SkinNews::Copied { id, name, of } => {
                     self.skin = id;
                     self.notify(&format!(
-                        "{} stays as it came. Your changes are saved to a skin of your own: {name}.",
-                        zenith_skin::store::BUILT_IN_NAME
+                        "{of} stays as it came. Your changes are saved to a skin of your own: {name}."
                     ));
                 }
+                SkinNews::Pack {
+                    ok,
+                    exported,
+                    text,
+                    notes,
+                } => self.settings.send(Message::PackDone {
+                    ok,
+                    exported,
+                    text,
+                    notes,
+                }),
                 SkinNews::Refused(reason) => self.settings.send(Message::Refused { reason }),
                 SkinNews::Switched(to) => self.skin_switched(*to),
             }
@@ -1121,6 +1147,35 @@ impl HostApp {
         if self.saver.send.try_send(Save::Skin(ask)).is_err() {
             self.settings.send(Message::Refused {
                 reason: "Zenith is still saving earlier changes. Try again in a moment.".into(),
+            });
+        }
+    }
+
+    /// The Import / Export page asked for something
+    /// (docs/specs/packs.md): done by the saver, so nothing is saved
+    /// while a pack is moved in. Cancel only raises the flag it looks at.
+    fn pack_ask(&mut self, ask: ipc::PackAsk) {
+        match &ask {
+            ipc::PackAsk::Cancel => {
+                tracing::info!(target: "activity", "settings: cancel the import");
+                self.pack_cancel.store(true, Ordering::Release);
+                return;
+            }
+            ipc::PackAsk::Import { replace, .. } => {
+                tracing::info!(target: "activity", "settings: import a pack (replace: {replace})");
+            }
+            ipc::PackAsk::Export { kind, skin, .. } => {
+                tracing::info!(target: "activity", "settings: export {} {skin}", kind.as_str());
+            }
+        }
+        self.pack_cancel.store(false, Ordering::Release);
+        let exported = matches!(ask, ipc::PackAsk::Export { .. });
+        if self.saver.send.try_send(Save::Pack(ask)).is_err() {
+            self.settings.send(Message::PackDone {
+                ok: false,
+                exported,
+                text: "Zenith is still saving earlier changes. Try again in a moment.".into(),
+                notes: Vec::new(),
             });
         }
     }
@@ -1645,6 +1700,7 @@ impl HostApp {
                 }
                 Inbound::Message(Message::ImportBackdrop { path }) => self.import_backdrop(path),
                 Inbound::Message(Message::Skin(ask)) => self.skin_ask(ask),
+                Inbound::Message(Message::Pack(ask)) => self.pack_ask(ask),
                 Inbound::Message(other) => tracing::warn!(
                     target: "error",
                     "settings: {other:?} is not a message for Zenith; ignored"
@@ -2599,10 +2655,18 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
             || zenith_skin::BUILT_IN_ID.to_owned(),
             |name| name.to_string_lossy().into_owned(),
         );
+    // An imported skin is read, never written: the first change makes a
+    // copy of it (docs/specs/skins-hold-the-look.md §4.3).
+    let skin_from = (skin_folder.is_some()
+        && zenith_skin::store::is_imported(&data.join(skins::SKINS_FOLDER), &current_skin))
+    .then(|| current_skin.clone());
+    let pack_cancel = Arc::new(AtomicBool::new(false));
     let (saver, saver_thread) = start_saver(SaverFiles {
         config: config_file,
         skins: data.join(skins::SKINS_FOLDER),
-        skin: skin_folder,
+        skin: skin_folder.filter(|_| skin_from.is_none()),
+        from: skin_from,
+        cancel: Arc::clone(&pack_cancel),
         news: Arc::default(),
         values: values_file,
         last_good,
@@ -2678,6 +2742,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         skin: current_skin,
         approvals,
         waiting: std::collections::BTreeSet::new(),
+        pack_cancel,
         frozen,
         #[cfg(debug_assertions)]
         debug_first,
@@ -2934,6 +2999,11 @@ struct SaverFiles {
     /// The current skin's folder, where the look and the layout are
     /// written; `None` while a read-only skin is current.
     skin: Option<PathBuf>,
+    /// The imported skin that is current, while `skin` is `None`; the
+    /// built-in one is when both are.
+    from: Option<String>,
+    /// Raised by the UI thread to stop an import.
+    cancel: Arc<AtomicBool>,
     /// See [`LayoutSaver::news`].
     news: Arc<Mutex<Vec<SkinNews>>>,
     /// `session/values.bin`; `None` when the session is not restored.
@@ -3025,6 +3095,11 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                                 "what you allowed was not saved: {e}"
                             ),
                         }
+                    }
+                    Ok(Save::Pack(ask)) => {
+                        write_appearance(&mut files, &appearance);
+                        write_layout(&mut files, &latest);
+                        pack_ask(&mut files, ask);
                     }
                     Ok(Save::Skin(ask)) => {
                         // What was changed until now belongs to the skin
@@ -3133,7 +3208,14 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
 fn own_skin(files: &mut SaverFiles) -> Option<PathBuf> {
     if files.skin.is_none() {
         use zenith_skin::store;
-        match store::make_custom(&files.skins, zenith_skin::BUILT_IN_ID, store::BUILT_IN_NAME) {
+        let (of_id, of) = match &files.from {
+            Some(id) => (id.clone(), skin_name(&files.skins, id)),
+            None => (
+                zenith_skin::BUILT_IN_ID.to_owned(),
+                store::BUILT_IN_NAME.to_owned(),
+            ),
+        };
+        match store::make_custom(&files.skins, &of_id, &of) {
             Ok((id, name)) => {
                 if let Err(e) = config::save_current_skin(&files.config, &id) {
                     tracing::error!(target: "error", "the current skin was not saved: {e}");
@@ -3141,8 +3223,7 @@ fn own_skin(files: &mut SaverFiles) -> Option<PathBuf> {
                 files.own.wrote(&files.config);
                 tracing::info!(
                     target: "skin",
-                    "{} is read-only: changes are saved to a new skin, {name} ({}/{id})",
-                    store::BUILT_IN_NAME,
+                    "{of} is read-only: changes are saved to a new skin, {name} ({}/{id})",
                     store::SKINS_FOLDER
                 );
                 files
@@ -3152,9 +3233,11 @@ fn own_skin(files: &mut SaverFiles) -> Option<PathBuf> {
                     .push(SkinNews::Copied {
                         id: id.clone(),
                         name,
+                        of,
                     });
                 widget::notify_settings();
                 files.skin = Some(files.skins.join(id));
+                files.from = None;
             }
             Err(e) => {
                 tracing::error!(target: "error", "a skin of your own could not be made: {e}");
@@ -3229,7 +3312,10 @@ fn switch(files: &mut SaverFiles, id: &str, keep_layout: bool) -> SkinNews {
         tracing::error!(target: "error", "the current skin was not saved: {e}");
     }
     files.own.wrote(&files.config);
-    files.skin = folder;
+    // Read from its folder, and never written there if it came in a pack.
+    let imported = folder.is_some() && store::is_imported(&files.skins, id);
+    files.skin = folder.filter(|_| !imported);
+    files.from = imported.then(|| id.to_owned());
     tracing::info!(target: "skin", "the current skin is now {id}");
     SkinNews::Switched(Box::new(Switched {
         id: id.to_owned(),
@@ -3257,8 +3343,9 @@ fn skin_ask(files: &mut SaverFiles, ask: ipc::SkinAsk) {
         // Done on the UI thread, which has the approvals.
         ipc::SkinAsk::Approve { .. } => Ok(()),
         ipc::SkinAsk::Delete { id } => {
-            let is_current =
-                store::folder(&files.skins, &id).is_some_and(|f| files.skin.as_ref() == Some(&f));
+            let is_current = files.from.as_deref() == Some(id.as_str())
+                || store::folder(&files.skins, &id)
+                    .is_some_and(|f| files.skin.as_ref() == Some(&f));
             if is_current {
                 news.push(switch(files, zenith_skin::BUILT_IN_ID, false));
             }
@@ -3269,6 +3356,157 @@ fn skin_ask(files: &mut SaverFiles, ask: ipc::SkinAsk) {
         tracing::error!(target: "skin", "{e}");
         news.push(SkinNews::Refused(e.to_string()));
     }
+    files
+        .news
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .extend(news);
+    widget::notify_settings();
+}
+
+/// The id of the skin that is current.
+fn current_id(files: &SaverFiles) -> String {
+    files
+        .skin
+        .as_ref()
+        .and_then(|folder| folder.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .or_else(|| files.from.clone())
+        .unwrap_or_else(|| zenith_skin::BUILT_IN_ID.to_owned())
+}
+
+/// Exports or imports a pack (docs/specs/packs.md), on this thread so no
+/// save runs meanwhile, and leaves what came of it for the UI thread. A
+/// skin that was current and was replaced is read again; a backup that
+/// brought `config.toml` makes its skin current, and the rest of that
+/// file is applied as a hand edit is.
+fn pack_ask(files: &mut SaverFiles, ask: ipc::PackAsk) {
+    use zenith_skin::pack;
+    let Some(data) = files.skins.parent().map(Path::to_path_buf) else {
+        return;
+    };
+    let mut news = Vec::new();
+    let (ok, exported, text, notes) = match ask {
+        ipc::PackAsk::Cancel => return,
+        ipc::PackAsk::Export {
+            kind,
+            skin,
+            picture,
+            paths,
+        } => {
+            let now = zenith_log::LocalTime::new(
+                std::time::SystemTime::now(),
+                (crate::startup::offset_source())(),
+            );
+            let created = now.rfc3339().chars().take(16).collect::<String>();
+            let done = pack::export(&pack::ExportFrom {
+                data: &data,
+                kind,
+                skin: (!skin.is_empty()).then_some(skin.as_str()),
+                picture,
+                paths,
+                app: crate::VERSION,
+                created: &created.replace('T', " "),
+                stamp: &now.file_stamp(),
+            });
+            match done {
+                Ok(done) => {
+                    let name = done
+                        .file
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    tracing::info!(target: "skin", "exported exports/{name}");
+                    for left in &done.left_out {
+                        tracing::warn!(target: "skin", "left out of the pack: {left}");
+                    }
+                    (
+                        true,
+                        true,
+                        format!("Exported to exports/{name}."),
+                        done.left_out,
+                    )
+                }
+                Err(e) => {
+                    tracing::error!(target: "error", "the pack was not exported: {e}");
+                    (
+                        false,
+                        true,
+                        format!("The pack was not exported: {e}"),
+                        Vec::new(),
+                    )
+                }
+            }
+        }
+        ipc::PackAsk::Import { path, replace } => {
+            let choice = if replace {
+                pack::Choice::Replace
+            } else {
+                pack::Choice::KeepBoth
+            };
+            match pack::import(Path::new(&path), &data, choice, &files.cancel) {
+                Ok(got) => {
+                    let current = current_id(files);
+                    let mut notes = got.notices;
+                    if got.config {
+                        let id = config::load(&files.config)
+                            .ok()
+                            .and_then(|loaded| loaded.skin)
+                            .unwrap_or_else(|| zenith_skin::BUILT_IN_ID.to_owned());
+                        news.push(switch(files, &id, false));
+                        // The pack's file, not ours: the watcher reads the
+                        // rest of it as it reads a hand edit.
+                        files.own.forget();
+                        notes.push(
+                            "Your settings were replaced. The ones before are in session/before-import."
+                                .into(),
+                        );
+                    } else if got.skins.iter().any(|(id, _)| *id == current) {
+                        news.push(switch(files, &current, false));
+                    }
+                    let names: Vec<&str> =
+                        got.skins.iter().map(|(_, name)| name.as_str()).collect();
+                    tracing::info!(target: "skin", "imported a pack: {}", names.join(", "));
+                    for note in &notes {
+                        tracing::info!(target: "skin", "import: {note}");
+                    }
+                    (
+                        true,
+                        false,
+                        format!(
+                            "Imported: {}. Make one current under Skins.",
+                            names.join(", ")
+                        ),
+                        notes,
+                    )
+                }
+                Err(pack::Stopped::Cancelled) => {
+                    tracing::info!(target: "skin", "the import was cancelled");
+                    (
+                        false,
+                        false,
+                        "Import cancelled. Nothing was changed.".into(),
+                        Vec::new(),
+                    )
+                }
+                Err(pack::Stopped::Refused(why)) => {
+                    tracing::warn!(target: "skin", "a pack was not imported: {why}");
+                    (
+                        false,
+                        false,
+                        format!("This pack was not imported: {why}"),
+                        Vec::new(),
+                    )
+                }
+            }
+        }
+    };
+    news.push(SkinNews::Pack {
+        ok,
+        exported,
+        text,
+        notes,
+    });
     files
         .news
         .lock()
@@ -3427,6 +3665,8 @@ mod tests {
             config: data.join(config::CONFIG_FILE),
             skins: skins_folder.clone(),
             skin: Some(skins_folder.join("day")),
+            from: None,
+            cancel: Arc::default(),
             news: Arc::default(),
             values: None,
             last_good: data.join("last-good"),
@@ -3463,6 +3703,129 @@ mod tests {
         assert!(config.contains("current = \"night\""), "{config}");
         assert!(!config.contains("opacity"), "{config}");
         let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn an_imported_skin_is_never_written_and_replacing_the_current_one_reads_it_again() {
+        let home = std::env::temp_dir().join(format!("zenith-pack-host-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        // Somebody's data folder, with a skin exported from it.
+        let theirs = home.join("theirs");
+        let their_skins = theirs.join(skins::SKINS_FOLDER);
+        zenith_skin::store::make(&their_skins, "night", "Night").expect("made");
+        std::fs::write(
+            their_skins.join("night").join(config::LOOK_FILE),
+            "[appearance]\nopacity = 55\n",
+        )
+        .expect("written");
+        let saver = |data: &Path, skin: Option<PathBuf>| SaverFiles {
+            config: data.join(config::CONFIG_FILE),
+            skins: data.join(skins::SKINS_FOLDER),
+            skin,
+            from: None,
+            cancel: Arc::default(),
+            news: Arc::default(),
+            values: None,
+            last_good: data.join("last-good"),
+            own: crate::reload::OwnSaves::default(),
+            keep: Vec::new(),
+            bus: Arc::new(Bus::new(Box::new(|| true))),
+        };
+        let said = |files: &SaverFiles| -> Vec<(bool, String)> {
+            let mut news = files.news.lock().expect("not poisoned");
+            news.drain(..)
+                .filter_map(|one| match one {
+                    SkinNews::Pack { ok, text, .. } => Some((ok, text)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut from = saver(&theirs, Some(their_skins.join("night")));
+        pack_ask(
+            &mut from,
+            ipc::PackAsk::Export {
+                kind: ipc::PackKind::SkinLayout,
+                skin: "night".into(),
+                picture: false,
+                paths: false,
+            },
+        );
+        let exported = said(&from);
+        assert!(exported[0].0, "{exported:?}");
+        let pack = std::fs::read_dir(theirs.join("exports"))
+            .expect("is there")
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| path.extension().is_some_and(|e| e == "zdpack"))
+            .expect("a pack was written to exports/");
+
+        // Imported here, where no skin is the user's yet.
+        let mine = home.join("mine");
+        let my_skins = mine.join(skins::SKINS_FOLDER);
+        let mut files = saver(&mine, None);
+        let import = |files: &mut SaverFiles, replace| {
+            pack_ask(
+                files,
+                ipc::PackAsk::Import {
+                    path: pack.to_string_lossy().into_owned(),
+                    replace,
+                },
+            );
+        };
+        import(&mut files, false);
+        assert!(said(&files)[0].0);
+        assert!(zenith_skin::store::is_imported(&my_skins, "night"));
+        // Importing makes nothing current.
+        assert!(files.skin.is_none() && files.from.is_none());
+
+        // Made current, it is read from its folder and not written there:
+        // the first change goes to a copy, which becomes current.
+        assert!(matches!(
+            switch(&mut files, "night", false),
+            SkinNews::Switched(_)
+        ));
+        assert_eq!(
+            (files.skin.clone(), files.from.as_deref()),
+            (None, Some("night"))
+        );
+        let wanted = Mutex::new(Some(Appearance {
+            opacity: 80,
+            ..Appearance::default()
+        }));
+        write_appearance(&mut files, &wanted);
+        let opacity_of = |id: &str| {
+            config::load(&my_skins.join(id).join(config::LOOK_FILE))
+                .expect("reads")
+                .appearance
+                .opacity
+        };
+        assert_eq!(opacity_of("night"), 55);
+        assert_eq!(opacity_of("night-custom"), 80);
+        assert_eq!(files.skin, Some(my_skins.join("night-custom")));
+        assert_eq!(files.from, None);
+
+        // The imported one made current again, then replaced by the pack:
+        // it is read again, so the desktop does not keep the old one.
+        let _ = switch(&mut files, "night", false);
+        files.news.lock().expect("not poisoned").clear();
+        import(&mut files, true);
+        let news = std::mem::take(&mut *files.news.lock().expect("not poisoned"));
+        assert!(
+            news.iter()
+                .any(|one| matches!(one, SkinNews::Switched(to) if to.id == "night")),
+            "the replaced current skin is read again"
+        );
+        assert!(mine.join("session/before-import/skins/night").is_dir());
+        // A cancelled import says so and changes nothing.
+        files.cancel.store(true, Ordering::Release);
+        import(&mut files, false);
+        let cancelled = said(&files);
+        assert!(
+            !cancelled[0].0 && cancelled[0].1.contains("cancelled"),
+            "{cancelled:?}"
+        );
+        assert!(!my_skins.join("night-2").exists());
+        let _ = std::fs::remove_dir_all(home);
     }
 
     #[test]

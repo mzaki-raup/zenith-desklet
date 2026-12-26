@@ -1367,3 +1367,50 @@ untrusted, the user's own included (owner, 2026-12-25).
   have one.
 - Moved to Accepted when the limits' tests pass and the feature list above
   is confirmed against the crate as built.
+
+## ADR-037 · The `.zdpack` format, read with the `zip` crate under limits, and no hash inside it
+
+**Status:** Accepted 2026-12-26 (built in FEAT-0048; the item's tests pass) · **Milestone:** M3 · **Date:** 2026-12-26
+
+**Context.** FEAT-0048 builds pack export and import
+([specs/packs.md](specs/packs.md)). DESIGN §6.6 sketched the file before
+skins held the look (ADR-035) and named `sha2` beside `zip` (§2). A pack is
+the one thing Zenith reads that a stranger made as a whole archive.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **`zip` to read as well as write, our own checks before any byte is written, no hash** | The crate is in the tree and reviewed for writing (ADR-032); the zip's CRC of each entry already catches damage; no new package | The checks are ours to get right: the spec lists them and FEAT-0049 fuzzes them |
+| The same, with `sha2` and a hash of the contents in `manifest.toml` | What DESIGN §6.6 said | A hash kept inside the file it covers proves nothing about who made it, and whoever changes the file changes the hash; a new dependency for no check a user can rely on. `sha2` comes with the updater (M4), where the hash is published apart from the file |
+| The crate's own `extract` into the folder | Least code | It decides the paths; the rules here (device names, extensions, places, sizes) are stricter than its own |
+
+**Decision.**
+
+- The file is the layout of specs/packs.md §4.1: `manifest.toml` with
+  `[pack] format = 1`, `skins/<id>/…`, and for a backup `config.toml` and
+  `wallpapers/`. It replaces DESIGN §6.6's sketch.
+- `zenith-skin` takes `zip` with the line `zenith-log` has (ADR-032) and
+  uses it to write and to **read**. No encryption
+  and no compression but deflate and stored: the build has no other.
+- Nothing is extracted by the crate. Every entry's name passes one check
+  function, the sizes pass the limits of §4.3 before anything is written,
+  and each entry is read through a counter that does not trust the size the
+  zip declares.
+- No hash in the manifest and no `sha2` until the updater.
+- Extraction goes to `session/import/` and is renamed into `skins/` when
+  whole; what a Replace removes goes to `session/before-import/`.
+- The host gets no new thread: its save thread does an export and an
+  import, so no save runs while a pack is moved in. The settings process
+  checks a chosen pack for the review on a `pack-check` thread, which only
+  reads, as `log-export` does there.
+- A pack never carries approvals (ADR-036), and a skin from a skin pack is
+  marked `imported = true` by the importer, never by the pack.
+
+**Consequences.**
+
+- DESIGN §2's packaging row and §6.6 change with this ADR.
+- The limits are numbers a user can meet (a 21 MiB picture); the refusal
+  names the entry and the limit.
+- Moved to Accepted when the tests of the item's Test box pass.
+

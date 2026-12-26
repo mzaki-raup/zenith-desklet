@@ -10,6 +10,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: Settings → Import / Export. A skin, a skin with your layout, or all settings export as one `.zdpack` file in `exports/`; the backdrop picture and paths outside the data folder go along only when ticked, and approvals and fonts from Windows never do (FEAT-0048, CR-0003, ADR-037)
+- Added: import of a `.zdpack`: the whole pack is checked before anything is written (sizes, every file's name and place, only the kinds of file a skin uses), a review dialog shows what it is, what it asks for and every file, and a skin with an id you have is replaced or kept beside yours as you choose; a backup merges or restores your settings; an import can be cancelled and then changes nothing (FEAT-0048)
+- Added: an imported skin is read-only: it is listed as Imported, cannot be renamed, can be deleted, and the first change while it is current goes to a copy of your own (CR-0003, FEAT-0048)
+- Fixed: Duplicate left a skin's scripts and assets behind, so a copy of a skin with scripted widgets did not load them; a copy now carries everything and names itself where its files named the original (FEAT-0048)
+- Docs: the spec for packs ([specs/packs.md](specs/packs.md)) and ADR-037 (the `.zdpack` format, read under limits, no hash inside it), with the owner's four answers of 2026-12-26; DESIGN §2 and §6.6 follow; nothing built yet (FEAT-0048)
 - Added: a skin can carry Rhai scripts as data sources of its own (`[[provider]]` in `skin.toml`, asked for as `<skin id>/<id>`), run in a sandbox on a worker thread under operation, depth, size and time limits; a script that hits one is stopped and logged under `skin`, and its values show as unavailable (FEAT-0047, ADR-036)
 - Added: `[permissions]` in `skin.toml` is enforced: a skin's scripts, each network host and each sensitive provider are off until allowed in Settings → Skins → Permissions; what you allow is kept in `approvals.toml`, and a tray notification says when a skin on the desktop is waiting (FEAT-0047)
 - Changed: `[permissions]` takes `network`, `providers` and each sensitive provider by name; a skin's `scripts/` folder is read, no longer warned about as "not read yet" (FEAT-0047)

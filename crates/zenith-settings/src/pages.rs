@@ -66,7 +66,7 @@ impl Page {
                 "Your skins: make one current, and make, duplicate, rename and delete them."
             }
             Self::ImportExport => {
-                "Coming later (milestone M3): export a skin, a layout or all settings, and import them with a review of what they ask for."
+                "Export a skin, a skin with your layout or all settings as a pack, and import one after a review of what is in it."
             }
             Self::DataPrivacy => {
                 "Coming later (milestone M4): network, public IP and location switches, feeds, weather units and prayer times."

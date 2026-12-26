@@ -90,6 +90,17 @@ pub enum Message {
     ImportBackdrop { path: String },
     /// An action on the Skins page.
     Skin(SkinAsk),
+    /// An action on the Import / Export page.
+    Pack(PackAsk),
+    /// What came of the last [`Message::Pack`]: `text` for the page's
+    /// status line, `notes` for what was left out or renamed. `exported`
+    /// tells an export's answer from an import's.
+    PackDone {
+        ok: bool,
+        exported: bool,
+        text: String,
+        notes: Vec<String>,
+    },
     /// The host's answer to `Hello`: its version. A different version from
     /// the window's means one side was updated.
     Welcome { version: String },
@@ -271,6 +282,8 @@ pub struct SkinInfo {
     pub name: String,
     /// Never written to: a change while it is current goes to a copy.
     pub read_only: bool,
+    /// It came from a pack: read-only, and it can be deleted.
+    pub imported: bool,
     pub current: bool,
     /// What is wrong with one of its files, if something is.
     pub note: Option<String>,
@@ -333,6 +346,57 @@ impl SkinGrants {
             providers: list("providers"),
         }
     }
+}
+
+/// What a pack carries (docs/specs/packs.md §4.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackKind {
+    /// One skin, without where its widgets are.
+    Skin,
+    /// One skin with its layout.
+    SkinLayout,
+    /// Every skin of the user's and `config.toml`.
+    Settings,
+}
+
+impl PackKind {
+    pub const ALL: [Self; 3] = [Self::Skin, Self::SkinLayout, Self::Settings];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Skin => "skin",
+            Self::SkinLayout => "skin-layout",
+            Self::Settings => "settings",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == text)
+    }
+}
+
+/// The most notes a [`Message::PackDone`] carries, and the longest one:
+/// a message is at most [`MAX_MESSAGE`] bytes.
+pub const PACK_NOTES: usize = 40;
+pub const PACK_NOTE_MAX: usize = 300;
+
+/// What the Import / Export page asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PackAsk {
+    /// Write a pack to `exports/`. `skin` is the skin's id, empty for
+    /// [`PackKind::Settings`].
+    Export {
+        kind: PackKind,
+        skin: String,
+        picture: bool,
+        paths: bool,
+    },
+    /// Import the pack at `path`, which the user chose and reviewed.
+    /// With `replace` a skin with an id the user has is replaced, and a
+    /// backup's `config.toml` is taken; without, both are kept.
+    Import { path: String, replace: bool },
+    /// Stop the import under way.
+    Cancel,
 }
 
 /// What the Skins page asks for.
@@ -830,6 +894,7 @@ fn encode(message: &Message) -> String {
                 table["id"] = value(skin.id.as_str());
                 table["name"] = value(skin.name.as_str());
                 table["read_only"] = value(skin.read_only);
+                table["imported"] = value(skin.imported);
                 table["current"] = value(skin.current);
                 if let Some(note) = &skin.note {
                     table["note"] = value(note.as_str());
@@ -917,6 +982,45 @@ fn encode(message: &Message) -> String {
         Message::Edit { id } => {
             doc["id"] = value(id.as_str());
             "edit"
+        }
+        Message::Pack(ask) => {
+            let what = match ask {
+                PackAsk::Export {
+                    kind,
+                    skin,
+                    picture,
+                    paths,
+                } => {
+                    doc["pack"] = value(kind.as_str());
+                    doc["skin"] = value(skin.as_str());
+                    doc["picture"] = value(*picture);
+                    doc["paths"] = value(*paths);
+                    "export"
+                }
+                PackAsk::Import { path, replace } => {
+                    doc["path"] = value(path.as_str());
+                    doc["replace"] = value(*replace);
+                    "import"
+                }
+                PackAsk::Cancel => "cancel",
+            };
+            doc["do"] = value(what);
+            "pack"
+        }
+        Message::PackDone {
+            ok,
+            exported,
+            text,
+            notes,
+        } => {
+            doc["ok"] = value(*ok);
+            doc["exported"] = value(*exported);
+            doc["text"] = value(text.as_str());
+            doc["notes"] =
+                value(Array::from_iter(notes.iter().take(PACK_NOTES).map(
+                    |note| note.chars().take(PACK_NOTE_MAX).collect::<String>(),
+                )));
+            "pack-done"
         }
         Message::Skin(ask) => {
             let (what, id, name, keep) = match ask {
@@ -1429,6 +1533,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     id: string(table, "id")?,
                     name: string(table, "name")?,
                     read_only: boolean(table, "read_only")?,
+                    imported: boolean(table, "imported")?,
                     current: boolean(table, "current")?,
                     note: table.get("note").and_then(Item::as_str).map(str::to_string),
                     asks: SkinGrants::read(table, "asks_"),
@@ -1687,6 +1792,40 @@ fn decode(text: &str) -> Result<Message, IpcError> {
         "focus" => Message::Focus,
         "edit" => Message::Edit {
             id: string(root, "id")?,
+        },
+        "pack" => {
+            let what = string(root, "do")?;
+            Message::Pack(match what.as_str() {
+                "export" => PackAsk::Export {
+                    kind: PackKind::parse(&string(root, "pack")?)
+                        .ok_or_else(|| IpcError::Bad("unknown pack kind".into()))?,
+                    skin: string(root, "skin")?,
+                    picture: boolean(root, "picture")?,
+                    paths: boolean(root, "paths")?,
+                },
+                "import" => PackAsk::Import {
+                    path: string(root, "path")?,
+                    replace: boolean(root, "replace")?,
+                },
+                "cancel" => PackAsk::Cancel,
+                other => return Err(IpcError::Bad(format!("unknown pack action `{other}`"))),
+            })
+        }
+        "pack-done" => Message::PackDone {
+            ok: boolean(root, "ok")?,
+            exported: boolean(root, "exported")?,
+            text: string(root, "text")?,
+            notes: root
+                .get("notes")
+                .and_then(Item::as_array)
+                .map(|array| {
+                    array
+                        .iter()
+                        .filter_map(|v| v.as_str())
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
         },
         "skin" => {
             let what = string(root, "do")?;
@@ -1985,6 +2124,7 @@ pub fn samples() -> Vec<Message> {
                     id: "zenith-nova".into(),
                     name: "Zenith Nova".into(),
                     read_only: true,
+                    imported: false,
                     current: false,
                     note: None,
                     asks: SkinGrants::default(),
@@ -1994,6 +2134,7 @@ pub fn samples() -> Vec<Message> {
                     id: "night".into(),
                     name: "Night".into(),
                     read_only: false,
+                    imported: true,
                     current: true,
                     note: Some("skins/night/look.toml, line 2: not a colour".into()),
                     asks: SkinGrants {
@@ -2140,6 +2281,23 @@ pub fn samples() -> Vec<Message> {
                 providers: Vec::new(),
             },
         }),
+        Message::Pack(PackAsk::Export {
+            kind: PackKind::SkinLayout,
+            skin: "night".into(),
+            picture: true,
+            paths: false,
+        }),
+        Message::Pack(PackAsk::Import {
+            path: r"D:\Downloads\night.zdpack".into(),
+            replace: true,
+        }),
+        Message::Pack(PackAsk::Cancel),
+        Message::PackDone {
+            ok: true,
+            exported: false,
+            text: "Imported: Night.".into(),
+            notes: vec!["pic.bmp is not a PNG or JPEG picture and was left out.".into()],
+        },
         Message::Exit,
     ]
 }

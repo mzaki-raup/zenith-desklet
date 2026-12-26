@@ -19,7 +19,9 @@ backdrop and layout are kept in a skin: Settings → Skins lists them, makes,
 duplicates, renames and deletes them, and switches between them. A skin can
 carry sandboxed Rhai scripts as data sources of its own
 ([how](docs/specs/scripts-and-permissions.md)); none runs until you allow it
-under Settings → Skins → Permissions. Nothing is released yet.
+under Settings → Skins → Permissions. A skin, a skin with your layout, or
+all your settings export as one `.zdpack` file and import after a review of
+what is in it ([how](docs/specs/packs.md)). Nothing is released yet.
 
 | Milestone | What it brings | State |
 |---|---|---|

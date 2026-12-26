@@ -20,6 +20,16 @@ const RETRY: Duration = Duration::from_secs(1);
 /// Messages waiting to be written; a drag sends one a frame.
 const OUTBOX: usize = 64;
 
+/// Zenith's answer to an export or an import.
+pub struct PackDone {
+    pub ok: bool,
+    /// An export's answer, not an import's.
+    pub exported: bool,
+    pub text: String,
+    /// What was left out or renamed.
+    pub notes: Vec<String>,
+}
+
 /// What the pipe thread has heard, for the UI thread to show.
 #[derive(Default)]
 pub struct Shared {
@@ -39,6 +49,9 @@ pub struct Shared {
     /// The widget whose Edit in Settings was chosen, until the window has
     /// shown it.
     pub edit: Option<String>,
+    /// The answer to the Import / Export page's last ask, until the page
+    /// has taken it.
+    pub pack_done: Option<PackDone>,
     /// Where to send a message while connected.
     outbox: Option<SyncSender<Message>>,
 }
@@ -217,6 +230,19 @@ fn read_until_gone(
                 tracing::warn!(target: "activity", "settings: Zenith refused a change: {reason}");
                 window.set(|s| s.refused = Some(reason));
             }
+            Message::PackDone {
+                ok,
+                exported,
+                text,
+                notes,
+            } => window.set(|s| {
+                s.pack_done = Some(PackDone {
+                    ok,
+                    exported,
+                    text,
+                    notes,
+                });
+            }),
             Message::Hello { .. }
             | Message::Subscribe
             | Message::Unsubscribe
@@ -230,7 +256,8 @@ fn read_until_gone(
             | Message::Add { .. }
             | Message::Gallery
             | Message::ImportBackdrop { .. }
-            | Message::Skin(_) => {
+            | Message::Skin(_)
+            | Message::Pack(_) => {
                 tracing::warn!(target: "error", "settings: the host sent {message:?}; ignored");
             }
         }

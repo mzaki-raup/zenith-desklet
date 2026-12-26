@@ -20,15 +20,31 @@ use windows::core::{HSTRING, w};
 /// pictures Zenith decodes, and calls `answer` with the file chosen, or
 /// `None` if the user cancelled or the dialog could not open (logged).
 pub fn pick_picture(owner: String, answer: impl FnOnce(Option<PathBuf>) + Send + 'static) {
+    pick(owner, What::Picture, answer);
+}
+
+/// The same for a pack to import (docs/specs/packs.md §3).
+pub fn pick_pack(owner: String, answer: impl FnOnce(Option<PathBuf>) + Send + 'static) {
+    pick(owner, What::Pack, answer);
+}
+
+/// What the dialog is to choose.
+#[derive(Clone, Copy)]
+enum What {
+    Picture,
+    Pack,
+}
+
+fn pick(owner: String, what: What, answer: impl FnOnce(Option<PathBuf>) + Send + 'static) {
     let spawned = std::thread::Builder::new()
         .name("file-dialog".into())
-        .spawn(move || answer(show(&owner)));
+        .spawn(move || answer(show(&owner, what)));
     if let Err(e) = spawned {
         tracing::error!(target: "error", "the file dialog's thread could not start: {e}");
     }
 }
 
-fn show(owner: &str) -> Option<PathBuf> {
+fn show(owner: &str, what: What) -> Option<PathBuf> {
     // SAFETY: COM in a single-threaded apartment on this thread, which the
     // dialog needs, left when done; the filter strings are 'static; the
     // path Windows returns is freed once, after it is copied.
@@ -40,11 +56,23 @@ fn show(owner: &str) -> Option<PathBuf> {
         let chosen = (|| -> windows::core::Result<Option<PathBuf>> {
             let dialog: IFileOpenDialog =
                 CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-            dialog.SetTitle(w!("Choose a Picture"))?;
+            let (title, name, spec) = match what {
+                What::Picture => (
+                    w!("Choose a Picture"),
+                    w!("Pictures (PNG, JPEG, BMP, GIF)"),
+                    w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif"),
+                ),
+                What::Pack => (
+                    w!("Choose a Pack"),
+                    w!("Zenith Desklet Packs (*.zdpack)"),
+                    w!("*.zdpack"),
+                ),
+            };
+            dialog.SetTitle(title)?;
             dialog.SetFileTypes(&[
                 COMDLG_FILTERSPEC {
-                    pszName: w!("Pictures (PNG, JPEG, BMP, GIF)"),
-                    pszSpec: w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif"),
+                    pszName: name,
+                    pszSpec: spec,
                 },
                 COMDLG_FILTERSPEC {
                     pszName: w!("All Files"),

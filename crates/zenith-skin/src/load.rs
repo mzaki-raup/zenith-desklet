@@ -1154,6 +1154,7 @@ pub fn load_manifest(folder: &str, file: &str, text: &str) -> Result<Loaded<Mani
     let name = skin.need(&cx, "name")?.to_owned();
     let version = skin.text(&cx, "version")?.map(str::to_owned);
     let author = skin.text(&cx, "author")?.map(str::to_owned);
+    let imported = skin.flag(&cx, "imported")?.unwrap_or(false);
     if let Some(engine) = skin.text(&cx, "engine")? {
         match engine_met(engine) {
             Some(true) => {}
@@ -1256,6 +1257,7 @@ pub fn load_manifest(folder: &str, file: &str, text: &str) -> Result<Loaded<Mani
             name,
             version,
             author,
+            imported,
             permissions,
             providers,
         },

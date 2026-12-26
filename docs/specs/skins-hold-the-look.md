@@ -140,8 +140,7 @@ Skins page.
 
 An export of a skin leaves out, or asks about, what is personal: the
 backdrop picture, a tailed log file's path, dock items (DESIGN §6.6). Built
-with the pack export (FEAT-0048); this item stays open until then (owner,
-2026-12-25).
+with the pack export (FEAT-0048): [packs.md](packs.md) §4.2.
 
 ## 5. Data
 
@@ -237,4 +236,6 @@ folder happen on that worker too. Nothing here runs while nothing changes.
   `layout.toml` when the skin is the user's: a file that does not read
   fails it, a skin that is gone passes with a warning, as the app shows the
   built-in skin then.
-- **Not yet:** the copy of an imported skin and export (§4.9, FEAT-0048).
+- **Done (2026-12-26, FEAT-0048):** an imported skin is read-only and its
+  first change makes a full copy; export leaves out what is personal
+  unless ticked ([packs.md](packs.md) §4.2, §4.5).
