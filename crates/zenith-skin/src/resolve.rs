@@ -120,6 +120,10 @@ pub(crate) fn build_leaf(
                 wireframe.speed = n as f32;
             }
         }
+        Kind::Code(code) => {
+            code.bind = bind;
+            code.follow(value);
+        }
         Kind::Brackets(_) => {}
         Kind::Group(_) => {}
     }
@@ -231,25 +235,28 @@ impl Widget {
     ) -> Definition {
         let resolved = self.resolve(settings, text);
         let applies = |spec: &&SettingSpec| self.applies(spec, settings);
-        let looks = self
-            .settings
-            .iter()
-            .filter(applies)
-            .find_map(|spec| match &spec.kind {
-                SettingKind::Choice { options, .. } => {
-                    let now = self.value(settings, &spec.key);
-                    Some(Looks {
-                        title: spec.title.clone(),
-                        setting: spec.key.clone(),
-                        options: options.clone(),
-                        current: options
-                            .iter()
-                            .position(|(value, _)| Some(Setting::Text(value.clone())) == now)
-                            .unwrap_or_default(),
-                    })
-                }
-                SettingKind::Switch { .. } | SettingKind::Number { .. } => None,
-            });
+        let mut choices =
+            self.settings
+                .iter()
+                .filter(applies)
+                .filter_map(|spec| match &spec.kind {
+                    SettingKind::Choice { options, .. } => {
+                        let now = self.value(settings, &spec.key);
+                        Some(Looks {
+                            title: spec.title.clone(),
+                            setting: spec.key.clone(),
+                            options: options.clone(),
+                            current: options
+                                .iter()
+                                .position(|(value, _)| Some(Setting::Text(value.clone())) == now)
+                                .unwrap_or_default(),
+                        })
+                    }
+                    SettingKind::Switch { .. } | SettingKind::Number { .. } => None,
+                });
+        // The first is the widget's look, in its menu too.
+        let looks = choices.next();
+        let choices = choices.collect();
         let switches = self
             .settings
             .iter()
@@ -312,6 +319,7 @@ impl Widget {
             on_click: self.on_click,
             on_scroll: self.on_scroll,
             looks,
+            choices,
             description: self.description.clone(),
             switches,
             numbers,

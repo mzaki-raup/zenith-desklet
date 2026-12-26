@@ -38,6 +38,16 @@ pub fn pick_log(
     pick(owner, if folder { What::Folder } else { What::Log }, answer);
 }
 
+/// The same for a text a Code Scroller is to play, or a folder of them.
+pub fn pick_text(
+    owner: String,
+    folder: bool,
+    answer: impl FnOnce(Option<PathBuf>) + Send + 'static,
+) {
+    let what = if folder { What::Texts } else { What::Text };
+    pick(owner, what, answer);
+}
+
 /// What the dialog is to choose.
 #[derive(Clone, Copy)]
 enum What {
@@ -45,6 +55,8 @@ enum What {
     Pack,
     Log,
     Folder,
+    Text,
+    Texts,
 }
 
 fn pick(owner: String, what: What, answer: impl FnOnce(Option<PathBuf>) + Send + 'static) {
@@ -85,9 +97,17 @@ fn show(owner: &str, what: What) -> Option<PathBuf> {
                     w!("*.log;*.txt"),
                 ),
                 What::Folder => (w!("Choose a Folder of Logs"), w!(""), w!("")),
+                What::Text => (
+                    w!("Choose a File to Play"),
+                    w!("Text and Code"),
+                    w!(
+                        "*.txt;*.md;*.log;*.json;*.toml;*.yaml;*.yml;*.xml;*.html;*.css;*.js;*.ts;*.rs;*.c;*.h;*.cpp;*.hpp;*.cs;*.java;*.kt;*.go;*.py;*.ps1;*.sh;*.sql;*.ini"
+                    ),
+                ),
+                What::Texts => (w!("Choose a Folder to Play"), w!(""), w!("")),
             };
             dialog.SetTitle(title)?;
-            let kind = if matches!(what, What::Folder) {
+            let kind = if matches!(what, What::Folder | What::Texts) {
                 FOS_PICKFOLDERS
             } else {
                 dialog.SetFileTypes(&[

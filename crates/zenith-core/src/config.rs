@@ -478,6 +478,8 @@ pub struct Motion {
     pub effects: bool,
     /// Outline shapes turn, for as long as they are shown.
     pub shapes: bool,
+    /// Code Scrollers glide and type; otherwise they turn pages.
+    pub code: bool,
 }
 
 impl Default for Motion {
@@ -487,18 +489,20 @@ impl Default for Motion {
             appear: true,
             effects: true,
             shapes: true,
+            code: true,
         }
     }
 }
 
 impl Motion {
-    /// The five switches as one number, the one for all first.
+    /// The six switches as one number, the one for all first.
     pub fn bits(self, all: bool) -> i64 {
         i64::from(all)
             | i64::from(self.meters) << 1
             | i64::from(self.appear) << 2
             | i64::from(self.effects) << 3
             | i64::from(self.shapes) << 4
+            | i64::from(self.code) << 5
     }
 
     /// The switches [`Self::bits`] wrote.
@@ -511,6 +515,7 @@ impl Motion {
                 appear: on(2),
                 effects: on(3),
                 shapes: on(4),
+                code: on(5),
             },
         )
     }
@@ -1207,6 +1212,7 @@ fn read_appearance(
         ("animate_appear", &mut appearance.motion.appear),
         ("animate_effects", &mut appearance.motion.effects),
         ("animate_shapes", &mut appearance.motion.shapes),
+        ("animate_code", &mut appearance.motion.code),
     ] {
         if let Some(item) = table.get(key) {
             match item.as_bool() {
@@ -1293,6 +1299,7 @@ fn read_appearance(
             "animate_appear",
             "animate_effects",
             "animate_shapes",
+            "animate_code",
             "background",
             "opacity",
             "backdrop",
@@ -1395,6 +1402,7 @@ pub fn save_animations(path: &Path, all: bool, motion: Motion) -> Result<(), Con
             ("animate_appear", Value::from(motion.appear)),
             ("animate_effects", Value::from(motion.effects)),
             ("animate_shapes", Value::from(motion.shapes)),
+            ("animate_code", Value::from(motion.code)),
         ],
     )
 }
@@ -1449,13 +1457,14 @@ pub fn save_look_appearance(path: &Path, appearance: &Appearance) -> Result<(), 
 
 /// The keys of `[appearance]` and of `[fonts]` that stay the app's when
 /// the rest is a skin's.
-const APP_APPEARANCE: [&str; 6] = [
+const APP_APPEARANCE: [&str; 7] = [
     "theme",
     "animations",
     "animate_meters",
     "animate_appear",
     "animate_effects",
     "animate_shapes",
+    "animate_code",
 ];
 const APP_FONTS: [&str; 2] = ["settings", "use_my_fonts_in_every_skin"];
 
@@ -2193,11 +2202,12 @@ pause_fullscreen = true
             appear: false,
             effects: false,
             shapes: true,
+            code: false,
         };
         save_animations(&file, true, motion).unwrap();
         assert_eq!(
             fs::read_to_string(&file).unwrap(),
-            "[appearance]\naccent = \"#B44CFF\"\nanimate_appear = false\nanimations = true\nanimate_meters = true\nanimate_effects = false\nanimate_shapes = true\n"
+            "[appearance]\naccent = \"#B44CFF\"\nanimate_appear = false\nanimations = true\nanimate_meters = true\nanimate_effects = false\nanimate_shapes = true\nanimate_code = false\n"
         );
         let loaded = load(&file).unwrap();
         assert_eq!(

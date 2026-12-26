@@ -309,6 +309,11 @@ pub fn ui(
                             "Outline shapes keep turning. Off, they stand still and cost nothing.",
                         ),
                         (
+                            &mut motion.code,
+                            "Scrolling Code",
+                            "Code Scrollers glide and type. Off, they turn a page every few seconds.",
+                        ),
+                        (
                             &mut motion.effects,
                             "Scanline and Effects",
                             "The line that crosses a widget when its value changes, and a skin's other short effects.",

@@ -416,6 +416,7 @@ skin's: `config.toml` keeps them and no skin's look replaces them.
 | Meter Movement | `animate_meters` | A bar, ring, dial or graph jumps to a new value |
 | Widget Play-In | `animate_appear` | A widget is complete in its first frame (§4.19) |
 | Spinning Shapes | `animate_shapes` | A `wireframe` stands still where it is (§4.22): `Frame.turning` |
+| Scrolling Code | `animate_code` | A `code` turns pages instead of scrolling (§4.23): `Frame.scrolling` |
 | Scanline and Effects | `animate_effects` | No `anim` plays (§4.17): `Frame.effects` |
 
 A change is live: the widgets draw again with it. A widget already on the
@@ -461,6 +462,31 @@ FEAT-0056).
   with the area.
 - The pause behind a full-screen app and battery saver's lower rate are
   M5's (ROADMAP) and have to cover this element.
+
+### 4.23 `code`
+
+Lines of a `Table` that play by themselves (code-scroller.md, FEAT-0011).
+
+| Field | Meaning | Default |
+|---|---|---|
+| `bind` | A table with `seq`, `number`, `text`, `spans`, `kind` (code-scroller.md §3) | — (needed) |
+
+- **Everything else is the widget's own settings**, by their names:
+  `motion`, `speed`, `typing`, `fps`, `font_size`, and the switches
+  `numbers`, `band`, `wrap`, `fade`, `pauses`, `hover_pause`, `scanlines`,
+  `glow` (code-scroller.md §4). One the widget does not have keeps its
+  default.
+- `spans` colours a line: a number of bytes and a letter, one after another:
+  `k` keyword, `t` type, `f` function, `s` string, `n` number, `c` comment,
+  `d` dim, `i` `w` `e` a log's levels, any other plain.
+- **It keeps moving**, at `fps`, and is the second element that does
+  (§4.22). A line is made into a picture once; a frame copies pictures.
+- **It asks for no frame** when it is paused, at its end, under the pointer
+  (with `hover_pause`), dwelling at a line, hidden, and with animations or
+  the Scrolling Code switch (§4.21) off. Then, and for a change of speed it
+  shows for a moment, it asks once for the time it is to go on
+  (`Drawn.wake`).
+- With nothing allowed to scroll it turns a page every 6 seconds.
 
 ## 5. Data
 

@@ -34,12 +34,13 @@ what is in it ([how](docs/specs/packs.md)). Nothing is released yet.
 
 What runs today (`ZenithDesklet.exe`):
 
-- **Nine widgets** — Clock (digital, analog or a ring of seconds), Calendar,
+- **Ten widgets** — Clock (digital, analog or a ring of seconds), Calendar,
   Volume, Battery (on a PC that has one), System Monitor, Disk Space,
   Network, Wireframe (a globe, a cube or another outline shape that keeps
-  turning) and Log Scroller (Windows event logs, files, a file in WSL or on a
-  server you reach by SSH, or what any command prints, in one timeline); add
-  the last two from Settings. Their places are saved in `layout.toml` and come back at the next
+  turning), Log Scroller (Windows event logs, files, a file in WSL or on a
+  server you reach by SSH, or what any command prints, in one timeline) and
+  Code Scroller (a file, a folder or a pasted text that types and scrolls by
+  itself in an editor's colours); add the last three from Settings. Their places are saved in `layout.toml` and come back at the next
   start.
 - **A supervisor** that starts them, and starts them again after a crash or a
   hang.
@@ -106,9 +107,6 @@ What is planned, and how far it has got, is in
   safe mode if one skin keeps crashing it.
 - **Logs by category** — activity, errors, data fetch, animation and more —
   with an in-app viewer. Nothing is ever uploaded.
-- **A Code Scroller** that rolls through any text, source code or file — even
-  a huge one — like a hacker reviewing code: continuously or one round, smooth
-  or typed out, at the speed you set.
 - **Prayer times** from JAKIM e-Solat inside Malaysia, with a cached and a
   calculated fallback, and calculated anywhere else; no sound.
 - **Fonts:** JetBrains Mono, Fira Code and BitstromWera Nerd Fonts, Orbitron

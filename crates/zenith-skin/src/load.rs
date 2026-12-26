@@ -10,12 +10,12 @@ use zenith_core::format::Format;
 use zenith_core::value::Key;
 use zenith_core::widget::Setting;
 use zenith_render::{
-    Action, Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Chart, ChartStyle, Column,
+    Action, Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Chart, ChartStyle, Code, Column,
     Console, DataTable, Dial, Direction, Ease, Effect, Fit, Glow, Graph, GraphStyle, Histogram,
     Image, Kind, Layout, Length, Shape, Slice, Text, Thresholds, Token, Wireframe,
 };
 
-use crate::built_in::LOG_SOURCE;
+use crate::built_in::{CODE_SOURCE, LOG_SOURCE};
 use crate::resolve::{SMALLEST, Sub, build_leaf};
 use crate::schema::{
     Body, Each, Leaf, Loaded, Manifest, Node, Permissions, ProviderSpec, Repeat, Resize,
@@ -31,6 +31,8 @@ const MAX_ELEMENTS: usize = 1024;
 const MAX_DEPTH: usize = 16;
 const MAX_REPEAT: i64 = 256;
 const MAX_LIST: usize = 16;
+/// The most settings of a widget, and options of a choice.
+const MAX_SETTINGS: usize = 32;
 /// The panel's corner radius when a widget gives none.
 const RADIUS: f32 = 10.0;
 
@@ -220,6 +222,12 @@ const TOKENS: &[(&str, Token)] = &[
     ("text_dim", Token::TextDim),
     ("warn", Token::Warn),
     ("crit", Token::Crit),
+    ("code_keyword", Token::CodeKeyword),
+    ("code_type", Token::CodeType),
+    ("code_function", Token::CodeFunction),
+    ("code_string", Token::CodeString),
+    ("code_number", Token::CodeNumber),
+    ("code_comment", Token::CodeComment),
     ("info", Token::Info),
 ];
 
@@ -857,6 +865,13 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             leaf.kind = Kind::Wireframe(wireframe);
             Body::Leaf(leaf)
         }
+        "code" => {
+            // How it plays follows the widget's own settings, by name.
+            let mut code = Code::default();
+            code.role = role(cx, &mut reader)?.unwrap_or(code.role);
+            leaf.kind = Kind::Code(code);
+            Body::Leaf(leaf)
+        }
         "anim" => {
             let effects = [
                 ("pulse", Effect::Pulse),
@@ -887,7 +902,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
                 line,
                 format!(
                     "{other} is not an element: text, bar, arc, dial, graph, histogram, image, \
-                     table, console, chart, anim, brackets, wireframe, row, column, grid or layers"
+                     table, console, chart, anim, brackets, wireframe, code, row, column, grid or layers"
                 ),
             ));
         }
@@ -1177,8 +1192,8 @@ fn setting(cx: &mut Cx, mut reader: Reader) -> Result<SettingSpec, SkinError> {
                 let text = |key| table.get(key).and_then(|v| v.as_str()).ok_or_else(wrong);
                 options.push((text("value")?.to_owned(), text("name")?.to_owned()));
             }
-            if options.is_empty() || options.len() > MAX_LIST {
-                return Err(cx.err(line, "a choice needs from 1 to 16 options"));
+            if options.is_empty() || options.len() > MAX_SETTINGS {
+                return Err(cx.err(line, "a choice needs from 1 to 32 options"));
             }
             if !options.iter().any(|(value, _)| value == &default) {
                 return Err(cx.err(
@@ -1289,8 +1304,8 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
         if !held && !scripted && !host.providers.contains(&kind) {
             return Err(cx.err(line, format!("{kind} is not a provider Zenith has")));
         }
-        // A widget's own log lines come when they are written.
-        let interval = if kind == LOG_SOURCE {
+        // A widget's own lines come when they are written, or needed.
+        let interval = if [LOG_SOURCE, CODE_SOURCE].contains(&kind) {
             Duration::ZERO
         } else {
             duration(reader.need(&cx, "interval")?)
@@ -1320,8 +1335,8 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
         }
         settings.push(spec);
     }
-    if sources.len() > MAX_LIST || settings.len() > MAX_LIST {
-        return Err(cx.err(1, "more than 16 sources or settings"));
+    if sources.len() > MAX_LIST || settings.len() > MAX_SETTINGS {
+        return Err(cx.err(1, "more than 16 sources or 32 settings"));
     }
 
     let mut sizes = Vec::new();

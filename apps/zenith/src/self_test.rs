@@ -163,10 +163,11 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
         let Some(mut seen) = sampled else {
             return Err("the providers gave nothing to draw".into());
         };
-        // A Log Scroller's lines come from the log feed, not a provider.
-        let lines = "log.lines";
-        if let Some(rows) = zenith_render::widgets::sample("normal", lines) {
-            seen.insert(lines.into(), rows);
+        // A scroller's lines come from its feed, not a provider.
+        for lines in ["log.lines", "code.lines"] {
+            if let Some(rows) = zenith_render::widgets::sample("normal", lines) {
+                seen.insert(lines.into(), rows);
+            }
         }
         let mut fonts = zenith_render::Fonts::bundled();
         let theme = zenith_render::Theme::nova();
@@ -214,6 +215,7 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
                         halo: false,
                         effects: false,
                         turning: false,
+                        scrolling: false,
                     },
                     width as u32,
                     height as u32,

@@ -600,7 +600,10 @@ impl Console {
             let color = frame.theme.color(tint.unwrap_or(self.color));
             let ink = Ink {
                 color,
-                word: word.map(|(at, token)| (at, frame.theme.color(token))),
+                parts: word
+                    .map(|(at, token)| (at, frame.theme.color(token)))
+                    .into_iter()
+                    .collect(),
             };
             draw(fonts, shaped, line, rect, Align::Start, &ink, pixmap);
             if let Some(token) = named_token(cell(bar))

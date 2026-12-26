@@ -10,6 +10,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: a Code Scroller widget: plays through a file, a folder of files, a pasted text or a built-in sample by itself, typed, scrolling, or both at once, with the language found out and coloured as an editor does, and any other file as a hex dump (FEAT-0011)
+- Added: the Code Scroller's mouse and menu: a click pauses, the wheel scrolls while it stands, Ctrl + wheel changes the speed, a double click opens the file after asking once (FEAT-0011)
+- Added: Settings → Desktop → Choose What to Play…, and Settings → Appearance → Animations → Scrolling Code, saved as `animate_code` in `config.toml` (FEAT-0011)
+- Added: a `code` element, the `code` source and the `code_*` colour tokens for skins; a widget may have 32 settings (FEAT-0011)
+- Changed: a pack leaves out the file or folder a Code Scroller plays unless paths are included, and carries a pasted text (FEAT-0011)
+- Docs: specs/code-scroller.md and ADR-041 (FEAT-0011)
 - Added: a Log Scroller widget: Zenith's own log, Windows event logs, files, the newest file in a folder, a file in WSL, a file over SSH and what a command prints, merged into one timeline by time, with filters, highlight rules and a least level for each source (FEAT-0052)
 - Added: Settings → Desktop → Edit Sources…, the dialog for a Log Scroller's sources, filters and highlights; a log is opened only after it is chosen or approved there, kept under `[log_sources]` in `approvals.toml` (FEAT-0052)
 - Added: the mouse on a Log Scroller: the wheel scrolls, the lines stand still under the pointer, a click copies a line, and Latest jumps to the newest (FEAT-0052)

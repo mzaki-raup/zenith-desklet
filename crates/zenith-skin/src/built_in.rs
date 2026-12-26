@@ -10,12 +10,25 @@ pub const BUILT_IN_ID: &str = "zenith-nova";
 /// The source of the lines a Log Scroller follows: its own, by what the
 /// user chose for it (docs/specs/log-scroller.md).
 pub const LOG_SOURCE: &str = "log";
+/// The source of a Code Scroller: the lines of the text the user chose for
+/// it (docs/specs/code-scroller.md).
+pub const CODE_SOURCE: &str = "code";
 
 /// The providers that come with Zenith, by name: what a `[[source]]` may
 /// ask for (docs/specs/providers.md). The app checks that it has each.
 pub const PROVIDERS: &[&str] = &[
-    "time", "calendar", "audio", "battery", "cpu", "memory", "gpu", "disks", "diskio", "network",
+    "time",
+    "calendar",
+    "audio",
+    "battery",
+    "cpu",
+    "memory",
+    "gpu",
+    "disks",
+    "diskio",
+    "network",
     LOG_SOURCE,
+    CODE_SOURCE,
 ];
 
 const MANIFEST: &str = include_str!("../../../skins/zenith-nova/skin.toml");
@@ -53,6 +66,10 @@ const WIDGETS: &[(&str, &str)] = &[
     (
         "widgets/wireframe.widget.toml",
         include_str!("../../../skins/zenith-nova/widgets/wireframe.widget.toml"),
+    ),
+    (
+        "widgets/code-scroller.widget.toml",
+        include_str!("../../../skins/zenith-nova/widgets/code-scroller.widget.toml"),
     ),
     (
         "widgets/log-scroller.widget.toml",

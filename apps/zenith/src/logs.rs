@@ -17,7 +17,7 @@ use zenith_core::widget::{Setting, Settings};
 use zenith_platform_win::watch::Stopper;
 use zenith_platform_win::{eventlog, process, system};
 use zenith_providers::logs::{
-    Format, Kind, Level, Line, LineReader, MAX_SOURCES, Rule, Source, Tail, Timeline, View,
+    Format, Kind, Level, Line, LineReader, MAX_SOURCES, Rule, Source, Tail, Timeline, View, matches,
 };
 
 /// The least time between two redraws of one widget's lines.
@@ -779,30 +779,6 @@ fn newest(folder: &Path, pattern: &str) -> io::Result<Option<PathBuf>> {
         }
     }
     Ok(best.map(|(_, path)| path))
-}
-
-/// `*` for any text and `?` for one character, as in Explorer.
-fn matches(pattern: &str, name: &str) -> bool {
-    let (p, n): (Vec<char>, Vec<char>) = (pattern.chars().collect(), name.chars().collect());
-    let (mut i, mut j) = (0, 0);
-    // Where the last `*` was, and how much of the name it has taken.
-    let mut star: Option<(usize, usize)> = None;
-    while j < n.len() {
-        if p.get(i) == Some(&'*') {
-            star = Some((i, j));
-            i += 1;
-        } else if p.get(i).is_some_and(|c| *c == '?' || *c == n[j]) {
-            i += 1;
-            j += 1;
-        } else if let Some((at, taken)) = star {
-            star = Some((at, taken + 1));
-            i = at + 1;
-            j = taken + 1;
-        } else {
-            return false;
-        }
-    }
-    p[i..].iter().all(|c| *c == '*')
 }
 
 /// Runs the program that prints `kind`'s lines, again and again.

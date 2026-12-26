@@ -17,10 +17,12 @@ use zenith_core::value::{ImageRef, Key, Value};
 use crate::text::{Face, Fonts, Line, over};
 use crate::theme::{Theme, Thresholds, Token};
 
+mod code;
 mod lists;
 mod shapes;
 mod wireframe;
 
+pub use code::{Code, Motion, Playing};
 pub use lists::{Clicked, Column, Console, DataTable};
 pub use shapes::{Anim, Brackets, Chart, ChartStyle, Effect, Slice};
 pub use wireframe::{Shape, Wireframe};
@@ -124,6 +126,7 @@ pub enum Kind {
     Anim(Anim),
     Brackets(Brackets),
     Wireframe(Wireframe),
+    Code(Code),
     Group(Group),
 }
 
@@ -452,6 +455,9 @@ pub struct Frame<'a> {
     /// Off, and a `wireframe` stands still where it is (the user's
     /// Spinning Shapes switch).
     pub turning: bool,
+    /// Off, and a `code` shows a page at a time (the user's Scrolling Code
+    /// switch).
+    pub scrolling: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -493,6 +499,8 @@ struct Node {
     /// when it was last drawn turning.
     turned: f64,
     turned_at: Option<Duration>,
+    /// How far a `code` has got.
+    code: Option<Box<code::State>>,
 }
 
 impl Px {
@@ -510,6 +518,19 @@ fn each_console(element: &Element, node: &mut Node, f: &mut dyn FnMut(&Console, 
             }
         }
         Kind::Console(console) => f(console, node),
+        _ => {}
+    }
+}
+
+/// Every `code` under `element`, with what the scene keeps for it.
+fn each_code(element: &Element, node: &mut Node, f: &mut dyn FnMut(&Code, &mut Node)) {
+    match &element.kind {
+        Kind::Group(group) => {
+            for (child, node) in group.children.iter().zip(&mut node.children) {
+                each_code(child, node, f);
+            }
+        }
+        Kind::Code(code) => f(code, node),
         _ => {}
     }
 }
@@ -534,6 +555,8 @@ enum Shown {
     Anim(Option<u16>),
     /// How far round a wireframe is, in 65,536ths of a turn.
     Turn(u16),
+    /// How often a `code` has looked different.
+    Code(u32),
 }
 
 /// A meter on its way from one part of its range to another.
@@ -658,6 +681,12 @@ pub struct Drawn<'a> {
     /// A wireframe is turning, which half the frames are enough for
     /// (docs/specs/elements.md §4.22).
     pub turning: bool,
+    /// A `code` moves, at this many frames a second.
+    pub rate: Option<u32>,
+    /// Nothing moves until then, and something is to be drawn again.
+    pub wake: Option<Duration>,
+    /// How its `code` is doing, once there is something to show.
+    pub playing: Option<Playing>,
 }
 
 /// A tree of elements, ready to draw. It keeps the shaped texts, the
@@ -729,6 +758,35 @@ impl Scene {
             }
         }
         put(&mut self.node, furthest(&old.node));
+        fn code(node: &Node) -> Option<&code::State> {
+            let own = node.code.as_deref();
+            own.or_else(|| node.children.iter().find_map(code))
+        }
+        if let Some(old) = code(&old.node) {
+            each_code(&self.root, &mut self.node, &mut |_, node| {
+                if let Some(state) = &mut node.code {
+                    state.go_on_from(old);
+                }
+            });
+        }
+    }
+
+    /// Every `code` pauses, or goes on; whether they are paused now.
+    pub fn toggle_pause(&mut self) -> bool {
+        let mut paused = false;
+        each_code(&self.root, &mut self.node, &mut |_, node| {
+            paused |= node.code.as_mut().is_some_and(|state| state.toggle());
+        });
+        paused
+    }
+
+    /// Every `code` shows `text` for a moment.
+    pub fn say(&mut self, text: &str) {
+        each_code(&self.root, &mut self.node, &mut |_, node| {
+            if let Some(state) = &mut node.code {
+                state.say(text);
+            }
+        });
     }
 
     /// The pointer came over the widget, or left it: every console stands
@@ -736,6 +794,11 @@ impl Scene {
     pub fn point(&mut self, over: bool) {
         each_console(&self.root, &mut self.node, &mut |_, node| {
             node.look.point(over);
+        });
+        each_code(&self.root, &mut self.node, &mut |_, node| {
+            if let Some(state) = &mut node.code {
+                state.point(over);
+            }
         });
     }
 
@@ -753,6 +816,12 @@ impl Scene {
                 };
                 let older = if console.newest_first { -lines } else { lines };
                 node.look.wheel(older, shown);
+            }
+        });
+        each_code(&self.root, &mut self.node, &mut |code, node| {
+            let here = node.rect.holds(at.0, at.1);
+            if let Some(state) = node.code.as_mut().filter(|_| here) {
+                taken |= state.turn(code, lines);
             }
         });
         taken
@@ -828,6 +897,7 @@ impl Scene {
             halo: frame.halo,
             effects: frame.effects,
             turning: frame.turning,
+            scrolling: frame.scrolling,
         };
         let frame = &counted;
         prepare(&self.root, &mut self.node, fonts, frame);
@@ -883,6 +953,19 @@ impl Scene {
         }
         self.leaves.clear();
         let mut moving = Moving::default();
+        let mut going = code::Going::default();
+        let mut playing = None;
+        each_code(&self.root, &mut self.node, &mut |code, node| {
+            if let (Some(state), Some(face)) = (&mut node.code, &node.face) {
+                let one = code.advance(state, face, node.rect, fonts, frame);
+                playing = playing.or(state.playing());
+                going.rate = going.rate.max(one.rate);
+                going.wake = match (going.wake, one.wake) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    (a, b) => a.or(b),
+                };
+            }
+        });
         update(
             &self.root,
             &mut self.node,
@@ -957,6 +1040,9 @@ impl Scene {
             }),
             animating: moving.animating,
             turning: moving.turning,
+            rate: going.rate,
+            wake: going.wake,
+            playing,
         })
     }
 }
@@ -1000,6 +1086,11 @@ fn build(
         Kind::Table(DataTable { role, .. }) | Kind::Console(Console { role, .. }) => {
             let id = user_fonts.resolve(*role, None, own.for_role(*role), None);
             node.face = Some(fonts.face(&id, *role));
+        }
+        Kind::Code(code) => {
+            let id = user_fonts.resolve(code.role, None, own.for_role(code.role), None);
+            node.face = Some(fonts.face(&id, code.role));
+            node.code = Some(Box::default());
         }
         _ => {}
     }
@@ -1159,6 +1250,7 @@ fn collect_keys(element: &Element, keys: &mut Vec<Key>) {
         Kind::Table(table) => &table.bind,
         Kind::Console(console) => &console.bind,
         Kind::Anim(anim) => &anim.bind,
+        Kind::Code(code) => &code.bind,
         Kind::Brackets(_) | Kind::Wireframe(_) => &None,
         Kind::Chart(chart) => {
             keys.extend(chart.slices.iter().map(|slice| slice.bind.clone()));
@@ -1604,6 +1696,10 @@ fn update(
             (Shown::Anim(through.map(|t| (t * 10_000.0) as u16)), 0)
         }
         Kind::Brackets(_) => (Shown::Anim(boot.map(|k| (k * 10_000.0) as u16)), 0),
+        Kind::Code(_) => {
+            let changes = node.code.as_ref().map_or(0, |state| state.changes);
+            (Shown::Code(changes), 0)
+        }
         Kind::Wireframe(wireframe) => {
             let turning = frame.turning && wireframe.speed > 0.0;
             // Counted from draw to draw, so it goes on from where it
@@ -1862,6 +1958,11 @@ fn paint_dynamic(
         }
         (Kind::Wireframe(wireframe), Shown::Turn(round)) => {
             wireframe.paint(f32::from(round) / 65_536.0, rect, frame, pixmap);
+        }
+        (Kind::Code(code), Shown::Code(_)) => {
+            if let Some(state) = &mut node.code {
+                code.paint(state, rect, fonts, frame, pixmap);
+            }
         }
         (Kind::Anim(anim), Shown::Anim(Some(through))) => {
             anim.paint(f32::from(through) / 10_000.0, rect, frame, pixmap);
@@ -2794,6 +2895,7 @@ mod tests {
                     halo,
                     effects: animations,
                     turning: animations,
+                    scrolling: animations,
                 },
                 W,
                 H,
@@ -3531,6 +3633,7 @@ mod tests {
                     halo: false,
                     effects: true,
                     turning: true,
+                    scrolling: true,
                 },
                 W,
                 H,
@@ -3563,6 +3666,7 @@ mod tests {
                     halo: false,
                     effects: true,
                     turning: true,
+                    scrolling: true,
                 },
                 W,
                 H,
@@ -3664,6 +3768,7 @@ mod tests {
                         halo: false,
                         effects: true,
                         turning: true,
+                        scrolling: true,
                     },
                     width,
                     H,
@@ -3705,6 +3810,7 @@ mod tests {
                         halo: false,
                         effects: true,
                         turning: true,
+                        scrolling: true,
                     },
                     W,
                     H,
@@ -4383,6 +4489,7 @@ mod tests {
                         halo: false,
                         effects: true,
                         turning,
+                        scrolling: true,
                     },
                     W,
                     H,
@@ -4731,5 +4838,262 @@ mod tests {
         box_blur(&to, &mut down, 9, 3, 1, 9, 1);
         assert_eq!(&down[..9], &[0, 0, 0, 28, 28, 28, 0, 0, 0]);
         assert_eq!(down.iter().map(|&v| u32::from(v)).sum::<u32>(), 252);
+    }
+
+    /// `n` lines of code, numbered from 1, as rows from `seq` on; the last
+    /// is the end marker when asked for.
+    fn code_rows(seq: u64, n: u64, ends: bool) -> Value {
+        use zenith_core::value::Table;
+        let rows = (0..n).map(|i| {
+            let end = ends && i + 1 == n;
+            vec![
+                Value::Number((seq + i) as f64),
+                if end {
+                    Value::Text("".into())
+                } else {
+                    Value::Number((i + 1) as f64)
+                },
+                Value::Text(if end { "-- end --" } else { "let abc" }.into()),
+                Value::Text(if end { "" } else { "3k4p" }.into()),
+                Value::Text(if end { "end" } else { "" }.into()),
+            ]
+        });
+        Value::Table(Arc::new(Table {
+            columns: ["seq", "number", "text", "spans", "kind"]
+                .map(Into::into)
+                .into(),
+            rows: rows.collect(),
+        }))
+    }
+
+    /// A `code` over the whole canvas: 60 lines a minute, 10 characters a
+    /// second, so one line is typed in a second.
+    fn code_scene(fonts: &mut Fonts, code: Code) -> Scene {
+        let root = Element::new(Kind::Code(Code {
+            bind: key("a"),
+            fade: false,
+            ..code
+        }));
+        Scene::new(root, fonts, &UserFonts::default())
+    }
+
+    /// What a draw of a `code` said: its rate, whether it is to be woken,
+    /// how it plays, and whether it drew.
+    type Played = (Option<u32>, Option<Duration>, Option<Playing>, bool);
+
+    fn play(
+        scene: &mut Scene,
+        fonts: &mut Fonts,
+        rows: &Value,
+        ms: u64,
+        scrolling: bool,
+    ) -> Played {
+        let lookup = |_: &str| Some(rows.clone());
+        let drawn = scene
+            .render(
+                fonts,
+                &Frame {
+                    theme: &Theme::nova(),
+                    locale: &Locale::fallback(),
+                    values: &lookup,
+                    scale: 1.0,
+                    background: Color::TRANSPARENT,
+                    radius: 0.0,
+                    now: Duration::from_millis(ms),
+                    animations: true,
+                    picture: None,
+                    halo: false,
+                    effects: true,
+                    turning: false,
+                    scrolling,
+                },
+                W,
+                H,
+            )
+            .unwrap();
+        (
+            drawn.rate,
+            drawn.wake,
+            drawn.playing,
+            drawn.changed.is_some(),
+        )
+    }
+
+    #[test]
+    fn code_glides_at_its_pace_and_pauses_without_a_frame() {
+        let mut fonts = Fonts::bundled();
+        let smooth = Code {
+            motion: Motion::Smooth,
+            speed: 60.0,
+            ..Code::default()
+        };
+        let mut scene = code_scene(&mut fonts, smooth);
+        let rows = code_rows(0, 100, false);
+        for ms in (0..=5000).step_by(100) {
+            let (rate, ..) = play(&mut scene, &mut fonts, &rows, ms, true);
+            assert_eq!(rate, Some(30));
+        }
+        // A line a second.
+        let (.., playing, _) = play(&mut scene, &mut fonts, &rows, 5100, true);
+        assert_eq!(playing.map(|p| p.top), Some(5));
+
+        assert!(scene.toggle_pause());
+        play(&mut scene, &mut fonts, &rows, 5200, true);
+        let paused = Playing {
+            top: 5,
+            paused: true,
+            ended: false,
+        };
+        assert_eq!(
+            play(&mut scene, &mut fonts, &rows, 9000, true),
+            (None, None, Some(paused), false)
+        );
+        // The wheel moves it then, both ways, and not past the start.
+        assert!(scene.wheel((50.0, 30.0), 3.0));
+        let (rate, _, playing, drew) = play(&mut scene, &mut fonts, &rows, 9100, true);
+        assert_eq!((rate, playing.map(|p| p.top), drew), (None, Some(2), true));
+        assert!(scene.wheel((50.0, 30.0), 30.0));
+        let (.., playing, _) = play(&mut scene, &mut fonts, &rows, 9200, true);
+        assert_eq!(playing.map(|p| p.top), Some(0));
+        // Going on, it takes no jump for the time it stood.
+        assert!(!scene.toggle_pause());
+        let (rate, _, playing, _) = play(&mut scene, &mut fonts, &rows, 60_000, true);
+        assert_eq!((rate, playing.map(|p| p.top)), (Some(30), Some(0)));
+        assert!(!scene.wheel((50.0, 30.0), 3.0), "it moves by itself");
+    }
+
+    #[test]
+    fn code_stands_still_under_the_pointer_when_it_is_to() {
+        for (hover_pause, still) in [(true, None), (false, Some(30))] {
+            let mut fonts = Fonts::bundled();
+            let mut scene = code_scene(
+                &mut fonts,
+                Code {
+                    hover_pause,
+                    ..Code::default()
+                },
+            );
+            let rows = code_rows(0, 100, false);
+            play(&mut scene, &mut fonts, &rows, 0, true);
+            scene.point(true);
+            assert_eq!(play(&mut scene, &mut fonts, &rows, 50, true).0, still);
+            scene.point(false);
+            let (rate, ..) = play(&mut scene, &mut fonts, &rows, 100, true);
+            assert_eq!(rate, Some(30));
+        }
+    }
+
+    #[test]
+    fn code_is_typed_a_character_at_a_time() {
+        for motion in [Motion::Typewriter, Motion::Both] {
+            let mut fonts = Fonts::bundled();
+            let mut scene = code_scene(
+                &mut fonts,
+                Code {
+                    motion,
+                    speed: 600.0,
+                    typing: 10.0,
+                    numbers: false,
+                    ..Code::default()
+                },
+            );
+            let rows = code_rows(0, 100, false);
+            let mut wide = Vec::new();
+            for ms in (0..=700).step_by(100) {
+                play(&mut scene, &mut fonts, &rows, ms, true);
+                let all = &scene.layers.as_ref().expect("drawn").frame;
+                wide.push(all.pixels().iter().filter(|p| p.alpha() > 0).count());
+            }
+            assert!(wide[0] < wide[7], "{motion:?}: {wide:?}");
+            // The first screen is typed before the page moves at all.
+            let (.., playing, _) = play(&mut scene, &mut fonts, &rows, 800, true);
+            assert_eq!(playing.map(|p| p.top), Some(0), "{motion:?}");
+            for ms in (900..=20_000).step_by(100) {
+                play(&mut scene, &mut fonts, &rows, ms, true);
+            }
+            let (.., playing, _) = play(&mut scene, &mut fonts, &rows, 20_100, true);
+            // A line a second, over three on the screen.
+            let top = playing.expect("plays").top;
+            assert!((14..=19).contains(&top), "{motion:?}: {top}");
+        }
+    }
+
+    #[test]
+    fn code_stops_at_the_end_of_one_round_and_starts_with_new_rows() {
+        for motion in [Motion::Smooth, Motion::Both, Motion::Typewriter] {
+            let mut fonts = Fonts::bundled();
+            let mut scene = code_scene(
+                &mut fonts,
+                Code {
+                    motion,
+                    speed: 600.0,
+                    typing: 400.0,
+                    ..Code::default()
+                },
+            );
+            let rows = code_rows(0, 12, true);
+            for ms in (0..=6000).step_by(50) {
+                play(&mut scene, &mut fonts, &rows, ms, true);
+            }
+            let (rate, wake, playing, drew) = play(&mut scene, &mut fonts, &rows, 6100, true);
+            assert_eq!((rate, wake, drew), (None, None, false), "{motion:?}");
+            assert!(playing.is_some_and(|p| p.ended), "{motion:?}: {playing:?}");
+            // Started again: rows it has not seen.
+            let again = code_rows(500, 12, true);
+            let (rate, _, playing, _) = play(&mut scene, &mut fonts, &again, 7000, true);
+            let playing = playing.expect("plays");
+            assert_eq!(
+                (rate, playing.top, playing.ended),
+                (Some(30), 500, false),
+                "{motion:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn code_turns_a_page_when_nothing_may_scroll() {
+        let mut fonts = Fonts::bundled();
+        let mut scene = code_scene(&mut fonts, Code::default());
+        let rows = code_rows(0, 100, false);
+        let (rate, wake, ..) = play(&mut scene, &mut fonts, &rows, 0, false);
+        assert_eq!((rate, wake), (None, Some(Duration::from_secs(6))));
+        let (.., drew) = play(&mut scene, &mut fonts, &rows, 3000, false);
+        assert!(!drew);
+        let (rate, wake, playing, drew) = play(&mut scene, &mut fonts, &rows, 6000, false);
+        assert!(rate.is_none() && wake.is_some() && drew);
+        assert!(playing.is_some_and(|p| p.top == 3), "{playing:?}");
+    }
+
+    #[test]
+    fn code_goes_on_where_it_was_in_a_scene_made_again() {
+        let mut fonts = Fonts::bundled();
+        let smooth = Code {
+            motion: Motion::Smooth,
+            speed: 600.0,
+            ..Code::default()
+        };
+        let mut scene = code_scene(&mut fonts, smooth.clone());
+        let rows = code_rows(0, 100, false);
+        for ms in (0..=2000).step_by(100) {
+            play(&mut scene, &mut fonts, &rows, ms, true);
+        }
+        scene.toggle_pause();
+        let (.., was, _) = play(&mut scene, &mut fonts, &rows, 2100, true);
+        assert!(was.is_some_and(|p| p.top > 15), "{was:?}");
+        let mut other = code_scene(
+            &mut fonts,
+            Code {
+                size: 14.0,
+                ..smooth
+            },
+        );
+        other.turn_on_from(&scene);
+        // What was changed is said for a moment, and then is gone.
+        other.say("90");
+        let (rate, wake, now, _) = play(&mut other, &mut fonts, &rows, 2200, true);
+        assert_eq!((rate, now), (None, was));
+        assert_eq!(wake, Some(Duration::from_millis(1200)));
+        let (_, wake, _, drew) = play(&mut other, &mut fonts, &rows, 3400, true);
+        assert_eq!((wake, drew), (None, true));
     }
 }

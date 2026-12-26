@@ -10,10 +10,10 @@ pub mod theme;
 pub mod widgets;
 
 pub use element::{
-    Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Chart, ChartStyle, Clicked, Column,
+    Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Chart, ChartStyle, Clicked, Code, Column,
     Console, DataTable, Dial, Direction, Drawn, Ease, Effect, Element, Fit, Frame, Glow, Graph,
-    GraphStyle, Group, Histogram, Image, Kind, Layout, Length, Scene, Shape, Slice, Text,
-    Wireframe, outline,
+    GraphStyle, Group, Histogram, Image, Kind, Layout, Length, Motion, Playing, Scene, Shape,
+    Slice, Text, Wireframe, outline,
 };
 pub use frame_clock::{ClockEvent, FrameClock};
 pub use text::{Face, FontNotice, Fonts, Line, LocateSystemFont};

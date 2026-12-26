@@ -1512,3 +1512,30 @@ Sources are approved by being chosen in Settings and kept in
 - `security.md`'s network rule gains SSH to hosts the user added.
 - `threads-and-scheduling.md` gains the threads, and the size check as its
   one stated poll.
+
+## ADR-041 · The Code Scroller reads on a thread of its own, and colours code itself
+
+**Status:** Accepted 2026-12-27 · **Milestone:** M3 · **Date:** 2026-12-27
+
+**Context.** DESIGN §7.5 planned a `textfile` provider that the scheduler
+wakes when the widget publishes how far it has read. Providers sample at an
+interval and are shared; this text has one reader, one place, and is needed
+when a page moves.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **A thread a widget, asleep until its page has moved** | One place for the open file, its decoder and the open comment; no polling; nothing runs while the page stands | One more sleeping thread for each Code Scroller (5 at most) |
+| The provider with a `consumed` value | No new thread | A provider that reads what a widget writes, against the rule that neither knows the other; work at an interval |
+| `syntect` for the colours | Every language | A large dependency for an effect |
+
+**Decision.** The first, with a small tokeniser in `zenith-providers`.
+
+**Consequences.**
+
+- `threads-and-scheduling.md` gains the thread.
+- The tokeniser is for the eye: it does not parse, and an unusual line may be
+  coloured wrongly.
+- `layout.toml` may hold a `source` and a `place`; packs carry pasted texts
+  under `widgets/`; `approvals.toml` gains `[opened_files]`.

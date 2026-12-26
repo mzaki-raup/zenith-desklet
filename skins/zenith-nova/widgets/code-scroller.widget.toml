@@ -1,0 +1,212 @@
+# What it plays, and the pasted text, are the user's to choose in Settings
+# and are not settings of the skin (docs/specs/code-scroller.md). Its `code`
+# element follows the settings below by their names; `mode`, `start`,
+# `language`, `hex` and `tab` are how its text is read.
+[widget]
+name        = "Code Scroller"
+description = "Plays through source code or any file, like a hacker's screen"
+size        = [400, 300]
+min_size    = [160, 80]
+
+[[source]]
+type = "code"
+
+[[setting]]
+key     = "motion"
+type    = "choice"
+title   = "Motion"
+default = "both"
+options = [
+    { value = "both", name = "Type and Scroll" },
+    { value = "smooth", name = "Smooth Scroll" },
+    { value = "typewriter", name = "Typewriter" },
+]
+
+[[setting]]
+key     = "mode"
+type    = "choice"
+title   = "Mode"
+default = "continuous"
+options = [
+    { value = "continuous", name = "Continuous" },
+    { value = "once", name = "One Round" },
+]
+
+[[setting]]
+key     = "speed"
+type    = "number"
+title   = "Scroll Speed"
+min     = 30
+max     = 1800
+default = 180
+unit    = " lines/min"
+
+[[setting]]
+key     = "typing"
+type    = "number"
+title   = "Typing Speed"
+min     = 10
+max     = 400
+default = 60
+unit    = " chars/s"
+
+[[setting]]
+key     = "start"
+type    = "choice"
+title   = "Start At"
+default = "top"
+options = [
+    { value = "top", name = "Top" },
+    { value = "random", name = "A Random Line" },
+    { value = "resume", name = "Where It Stopped" },
+]
+
+[[setting]]
+key     = "language"
+type    = "choice"
+title   = "Language"
+default = "auto"
+options = [
+    { value = "auto", name = "Detect" },
+    { value = "plain", name = "Plain Text" },
+    { value = "c", name = "C and C++" },
+    { value = "csharp", name = "C#" },
+    { value = "css", name = "CSS" },
+    { value = "go", name = "Go" },
+    { value = "ini", name = "INI" },
+    { value = "java", name = "Java and Kotlin" },
+    { value = "javascript", name = "JavaScript and TypeScript" },
+    { value = "json", name = "JSON" },
+    { value = "log", name = "Log" },
+    { value = "markdown", name = "Markdown" },
+    { value = "powershell", name = "PowerShell" },
+    { value = "python", name = "Python" },
+    { value = "rust", name = "Rust" },
+    { value = "shell", name = "Shell" },
+    { value = "sql", name = "SQL" },
+    { value = "toml", name = "TOML" },
+    { value = "markup", name = "XML and HTML" },
+    { value = "yaml", name = "YAML" },
+]
+
+[[setting]]
+key     = "hex"
+type    = "choice"
+title   = "Hex View"
+default = "auto"
+options = [
+    { value = "auto", name = "When Not Text" },
+    { value = "always", name = "Always" },
+    { value = "never", name = "Never" },
+]
+
+[[setting]]
+key     = "font_size"
+type    = "number"
+title   = "Text Size"
+min     = 8
+max     = 24
+default = 11
+
+[[setting]]
+key     = "tab"
+type    = "number"
+title   = "Tab Width"
+min     = 1
+max     = 8
+default = 4
+unit    = " spaces"
+
+[[setting]]
+key     = "fps"
+type    = "number"
+title   = "Frame Rate"
+min     = 10
+max     = 60
+default = 30
+unit    = " fps"
+
+[[setting]]
+key     = "numbers"
+type    = "switch"
+title   = "Line Numbers"
+default = true
+
+[[setting]]
+key     = "band"
+type    = "switch"
+title   = "Mark the Line Being Read"
+default = false
+
+[[setting]]
+key     = "wrap"
+type    = "switch"
+title   = "Wrap Long Lines"
+default = false
+
+[[setting]]
+key     = "fade"
+type    = "switch"
+title   = "Fade the Edges"
+default = true
+
+[[setting]]
+key     = "pauses"
+type    = "switch"
+title   = "Review Pauses"
+default = false
+
+[[setting]]
+key     = "hover_pause"
+type    = "switch"
+title   = "Pause When Hovered"
+default = true
+
+[[setting]]
+key     = "scanlines"
+type    = "switch"
+title   = "Scanlines"
+default = false
+
+[[setting]]
+key     = "glow"
+type    = "switch"
+title   = "Glow"
+default = false
+
+[[setting]]
+key     = "brackets"
+type    = "switch"
+title   = "Corner Brackets"
+default = true
+
+# Read by Zenith itself: the dark edge a widget has on the Transparent
+# background.
+[[setting]]
+key     = "halo"
+type    = "switch"
+title   = "Halo on Transparent"
+default = true
+
+# The frame every Zenith Nova widget has: corner brackets around the whole
+# widget (DESIGN §13.3), under what the widget shows.
+[[element]]
+id      = "frame"
+type    = "layers"
+padding = 0
+
+[[element]]
+in   = "frame"
+when = { brackets = true }
+type = "brackets"
+
+[[element]]
+id      = "body"
+in      = "frame"
+type    = "layers"
+padding = 12
+
+[[element]]
+in   = "body"
+type = "code"
+bind = "code.lines"

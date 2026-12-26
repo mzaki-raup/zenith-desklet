@@ -70,6 +70,8 @@ pub enum Ask {
     PickPicture(String),
     /// Edit Sources… for the Log Scroller with this id, called this.
     EditLogs(String, String),
+    /// Choose What to Play… for the Code Scroller with this id, called this.
+    EditCode(String, String, zenith_core::ipc::CodeInfo),
 }
 
 impl DesktopPage {
@@ -566,6 +568,22 @@ impl DesktopPage {
                     }
                     ui.end_row();
                 }
+                for choice in &instance.choices {
+                    form::label(ui, choice.title.as_str());
+                    let mut current = usize::from(choice.current);
+                    egui::ComboBox::from_id_salt((&choice.setting, &instance.id))
+                        .width(CONTROL_WIDTH)
+                        .selected_text(choice.options.get(current).map_or("", String::as_str))
+                        .show_ui(ui, |ui| {
+                            for (i, option) in choice.options.iter().enumerate() {
+                                ui.selectable_value(&mut current, i, option.as_str());
+                            }
+                        });
+                    if current != usize::from(choice.current) {
+                        change(asks, Change::Option(choice.setting.clone(), current as u8));
+                    }
+                    ui.end_row();
+                }
                 // Its type's numbers: a wireframe's Speed.
                 for number in &instance.numbers {
                     form::label(ui, number.title.as_str());
@@ -594,6 +612,20 @@ impl DesktopPage {
             form::hint(ui, &crate::log_sources::summary(logs));
             if form::button(ui, icon::EDIT, "Edit Sources…").clicked() {
                 asks.push(Ask::EditLogs(instance.id.clone(), self.name(instance)));
+            }
+        }
+        if let Some(code) = &instance.code {
+            form::subsection(ui, "Plays");
+            form::hint(ui, &crate::code_source::summary(code));
+            if !code.approved {
+                form::warning(
+                    ui,
+                    "This came with a pack and is not opened until you choose it.",
+                );
+            }
+            if form::button(ui, icon::EDIT, "Choose What to Play…").clicked() {
+                let name = self.name(instance);
+                asks.push(Ask::EditCode(instance.id.clone(), name, code.clone()));
             }
         }
         form::subsection(ui, "Colours");

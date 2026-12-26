@@ -7,6 +7,7 @@
 
 mod backdrop;
 mod cli;
+mod code;
 #[cfg(debug_assertions)]
 mod debug_elements;
 #[cfg(debug_assertions)]

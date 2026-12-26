@@ -12,6 +12,7 @@ use zenith_core::value::{Key, Value};
 pub mod audio;
 pub mod battery;
 pub mod calendar;
+pub mod code;
 pub mod cpu;
 pub mod diskio;
 pub mod disks;

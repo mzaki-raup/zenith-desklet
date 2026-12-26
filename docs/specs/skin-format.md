@@ -119,7 +119,9 @@ animate = { ease = "out-cubic", ms = 150 }
   still owns the timing and the provider's own floor. `log` alone has no
   `interval`: it gives the widget the lines of the logs the user chose for it,
   under the key `log.lines` ([log-scroller.md](log-scroller.md)). A skin can't
-  say which logs, and a script can't read them.
+  say which logs, and a script can't read them. `code` is the same for the
+  text the user chose, under `code.lines`
+  ([code-scroller.md](code-scroller.md)).
 - **`on_click`, `on_scroll`** — one of the host's actions by name:
   `toggle-mute`, `change-volume`. An unknown one is an error.
 
@@ -144,7 +146,7 @@ and the first whose `when` holds is the widget's.
 
 `type` is one of the element kinds of [elements.md](elements.md) — `text`,
 `bar`, `arc`, `dial`, `graph`, `histogram`, `image`, `table`, `console`,
-`chart`, `anim`, `brackets`, `wireframe` — or a group by its
+`chart`, `anim`, `brackets`, `wireframe`, `code` — or a group by its
 layout: `row`, `column`, `grid` (with `columns`) or `layers` (children one
 over another). Every other key is that element's own field from
 elements.md §4, under the name it has there (`bind`, `format`, `size`,
@@ -163,7 +165,9 @@ no padding unless it writes one. The built-in widgets write 12. A padding
 the user sets per widget in Settings is FEAT-0055.
 
 - **A colour is a theme token by name** — `bg`, `panel_line`, `accent`,
-  `accent_alt`, `text`, `text_dim`, `warn`, `crit`, `info` (DESIGN §4.4). A hex
+  `accent_alt`, `text`, `text_dim`, `warn`, `crit`, `info`, `code_keyword`,
+  `code_type`, `code_function`, `code_string`, `code_number`, `code_comment`
+  (DESIGN §4.4, §13.1). A hex
   colour is an error: the look belongs to the theme.
 - **A font is a role** — `widget_text`, `widget_display`, `widget_mono`,
   `dock_labels`, as `config.toml` names them — and optionally a font id
@@ -178,7 +182,7 @@ A `[[setting]]` is something each instance of the widget can set, kept in
 | `type` | Extra keys | Shown as |
 |---|---|---|
 | `switch` | `default` (true or false) | A checkbox in the widget's pane |
-| `choice` | `options = [{ value = "digital", name = "Digital" }, ...]`, `default` | A dropdown in the pane and a submenu in the widget's right-click menu |
+| `choice` | `options = [{ value = "digital", name = "Digital" }, ...]`, `default` | A dropdown in the pane; the first one also a submenu in the widget's right-click menu |
 | `number` | `min`, `max`, `default` (whole numbers, `min` below `max`), `unit` (written after it; optional) | A slider in the pane. A value outside the bounds is the default |
 
 `title` is the control's label, in Title Case. A setting may carry a `when`
@@ -202,6 +206,9 @@ needs more is a script's job, later.
 A wireframe's `speed` may follow a `number` setting the same way:
 `speed = { setting = "globe_speed" }`. The setting's bounds must lie within
 what the field takes.
+
+A `code` element takes every setting it knows by its name, without being told
+(elements.md §4.23).
 
 A dial's on/off fields (`seconds`, `marks`, `numbers`) may follow a switch
 instead of being written out: `seconds = { setting = "second_hand" }`.
@@ -259,7 +266,7 @@ size that `[[resize]]` takes below it is raised to it.
 | Skins under `skins/` | 32 (the first 32 folders by name) |
 | Elements in a widget, after `repeat` | 1,024 |
 | Depth of groups | 16 |
-| Sources | 16 · Settings 16 · Options in a choice 16 |
+| Sources | 16 · Settings 32 · Options in a choice 32 |
 
 Past a limit is an error for that file, but for the two counts of files
 and folders, which are a warning. A file is size-checked before it is read,

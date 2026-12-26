@@ -36,29 +36,29 @@ use windows::Win32::System::Power::RegisterPowerSettingNotification;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL,
-    VK_MENU,
+    GetAsyncKeyState, GetDoubleClickTime, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
+    TrackMouseEvent, VK_CONTROL, VK_MENU,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE,
     DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowExW, FindWindowW,
-    GWL_EXSTYLE, GWLP_HWNDPARENT, GetCursorPos, GetMessageW, GetWindowLongPtrW, GetWindowRect,
-    HC_ACTION, HHOOK, HTCAPTION, HTCLIENT, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW,
-    IDYES, IsWindow, KillTimer, LoadCursorW, MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND,
-    MB_TOPMOST, MB_YESNO, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
-    MONITORINFOF_PRIMARY, MSG, MSLLHOOKSTRUCT, MessageBoxW, PBT_APMPOWERSTATUSCHANGE,
-    PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE, PostMessageW, PostQuitMessage, RegisterClassW,
-    RegisterWindowMessageW, SC_MINIMIZE, SMTO_NORMAL, SPI_SETDESKWALLPAPER, SPI_SETWORKAREA,
-    SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SendMessageTimeoutW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    SetWindowsHookExW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-    TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS,
-    WM_APP, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVING, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCMOUSELEAVE,
-    WM_NCMOUSEMOVE, WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_RBUTTONUP,
-    WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW,
-    WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    GWL_EXSTYLE, GWLP_HWNDPARENT, GetCursorPos, GetMessageTime, GetMessageW, GetWindowLongPtrW,
+    GetWindowRect, HC_ACTION, HHOOK, HTCAPTION, HTCLIENT, HWND_BOTTOM, HWND_NOTOPMOST,
+    HWND_TOPMOST, IDC_ARROW, IDYES, IsWindow, KillTimer, LoadCursorW, MB_DEFBUTTON2,
+    MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MF_CHECKED, MF_GRAYED, MF_POPUP,
+    MF_SEPARATOR, MF_STRING, MONITORINFOF_PRIMARY, MSG, MSLLHOOKSTRUCT, MessageBoxW,
+    PBT_APMPOWERSTATUSCHANGE, PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE, PostMessageW,
+    PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SC_MINIMIZE, SMTO_NORMAL,
+    SPI_SETDESKWALLPAPER, SPI_SETWORKAREA, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TrackPopupMenu, TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow,
+    WH_MOUSE_LL, WINDOWPOS, WM_APP, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_ENDSESSION, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVING, WM_NCHITTEST,
+    WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCRBUTTONUP, WM_NULL,
+    WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND,
+    WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CHILD, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, Result, w};
 
@@ -151,6 +151,24 @@ pub trait WidgetContent {
     fn set_switch(&mut self, _setting: &str, _on: bool) {}
     /// The same for one of its numbers.
     fn set_number(&mut self, _setting: &str, _n: i64) {}
+    /// The same for a choice other than [`Self::choice`]: `value` is what
+    /// the setting is written as.
+    fn set_option(&mut self, _setting: &str, _value: &str) {}
+    /// What this content can be asked to do, first in its menu: each is
+    /// known by its place in the list.
+    fn commands(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Do its part of the command numbered `n`; the app then hears of it.
+    fn command(&mut self, _n: usize) {}
+    /// A second click right after the first: the command it is, if any.
+    fn double_click(&mut self, _at: (i32, i32)) -> Option<usize> {
+        None
+    }
+    /// The wheel turned with Ctrl held: the command it is, if any.
+    fn ctrl_wheel(&mut self, _delta: i32) -> Option<usize> {
+        None
+    }
     /// What it is made from changed outside it: be drawn from that from
     /// the next tick.
     fn remake(&mut self) {}
@@ -163,6 +181,8 @@ pub enum Clicked {
     Taken,
     /// This text on the clipboard.
     Copy(String),
+    /// One of its [`WidgetContent::commands`].
+    Command(usize),
 }
 
 /// One look out of a few that a widget's content can take: a submenu of
@@ -237,6 +257,8 @@ pub enum Change {
     Switch(String, bool),
     /// One of its content's numbers.
     Number(String, i64),
+    /// One of its content's other choices: the setting and its value.
+    Option(String, String),
     /// Percent; the picture is shown again as it is, not drawn again.
     Opacity(u8),
     /// Something the content draws from changed outside it (its
@@ -292,6 +314,9 @@ pub enum WidgetEvent {
     /// An option of its content's [`Choice`] was chosen in its menu; the
     /// content has taken it already.
     Chose(usize),
+    /// One of its content's [`WidgetContent::commands`] was asked for; the
+    /// content has done its part.
+    Command(usize),
     /// A new frame was presented; reported only while
     /// [`report_presents`] is on.
     Presented,
@@ -429,6 +454,8 @@ static DIRTY_TARGET: AtomicUsize = AtomicUsize::new(0);
 static REPORT_PRESENTS: AtomicBool = AtomicBool::new(false);
 
 const TICK: usize = 1;
+/// `MK_CONTROL`: Ctrl was held.
+const MK_CONTROL: usize = 0x0008;
 const WM_APP_COMMAND: u32 = WM_APP + 1;
 const WM_APP_DIRTY: u32 = WM_APP + 2;
 const WM_APP_SETTINGS: u32 = WM_APP + 3;
@@ -441,6 +468,8 @@ const CMD_DUPLICATE: usize = 6;
 const CMD_REMOVE: usize = 7;
 const CMD_CLOSE: usize = 8;
 const CMD_EDIT_IN_SETTINGS: usize = 9;
+/// The first of the content's own commands; there is room for 50.
+const CMD_OWN: usize = 50;
 /// The first option of the content's [`Choice`]; the others follow it.
 const CMD_CHOICE: usize = 100;
 
@@ -511,6 +540,8 @@ struct Widget {
     visible: Cell<bool>,
     /// The press now held has moved the widget.
     dragged: Cell<bool>,
+    /// When and where the last click was, for a double click while locked.
+    last_click: Cell<Option<(i32, (i32, i32))>>,
     /// The pointer is over it, and Windows will say when it leaves.
     pointed: Cell<bool>,
     /// The constant alpha it is shown with, 0–255.
@@ -712,6 +743,7 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
         click_through: Cell::new(options.click_through),
         visible: Cell::new(options.visible),
         dragged: Cell::new(false),
+        last_click: Cell::new(None),
         pointed: Cell::new(false),
         alpha: Cell::new(alpha_of(options.opacity)),
         inner: RefCell::new(Inner {
@@ -936,6 +968,12 @@ pub fn change(key: WidgetKey, change: Change) {
         }
         Change::Number(setting, n) => {
             widget.inner.borrow_mut().content.set_number(&setting, n);
+            redraw(&widget, true);
+        }
+        Change::Option(setting, value) => {
+            let mut inner = widget.inner.borrow_mut();
+            inner.content.set_option(&setting, &value);
+            drop(inner);
             redraw(&widget, true);
         }
         Change::Remake => {
@@ -1552,6 +1590,18 @@ fn show_menu(widget: &Widget) {
             let _ = DestroyMenu(menu);
             return;
         };
+        let own = widget.inner.borrow().content.commands();
+        for (n, command) in own.iter().enumerate() {
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                CMD_OWN + n,
+                &HSTRING::from(command.as_str()),
+            );
+        }
+        if !own.is_empty() {
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+        }
         let _ = AppendMenuW(menu, MF_STRING | check(locked), CMD_LOCK, w!("Lock"));
         let through_flags = MF_STRING
             | check(click_through)
@@ -1665,6 +1715,10 @@ fn run_command(widget: &Widget, cmd: usize) {
             }
             return;
         }
+        own @ CMD_OWN..CMD_CHOICE => {
+            command(widget, own - CMD_OWN);
+            return;
+        }
         option if option >= CMD_CHOICE => {
             let option = option - CMD_CHOICE;
             widget.inner.borrow_mut().content.choose(option);
@@ -1676,6 +1730,13 @@ fn run_command(widget: &Widget, cmd: usize) {
     emit(widget, event);
 }
 
+/// The content does its part of its command `n`, and the app the rest.
+fn command(widget: &Widget, n: usize) {
+    widget.inner.borrow_mut().content.command(n);
+    redraw(widget, false);
+    emit(widget, WidgetEvent::Command(n));
+}
+
 /// Takes the widget off the desktop for good; the user has said so.
 fn remove(widget: &Widget) {
     emit(widget, WidgetEvent::Removed);
@@ -1685,12 +1746,17 @@ fn remove(widget: &Widget) {
 }
 
 /// Asks whether the widget the user knows as `label` is to go for good.
-/// No is the default button. The box has no owner: a widget pinned to the
-/// desktop would keep it under every other window.
 fn confirm_remove(label: &str) -> bool {
-    let text = HSTRING::from(format!(
+    ask(&format!(
         "Remove \"{label}\" from the desktop? Its own settings go with it."
-    ));
+    ))
+}
+
+/// Asks the user `question` in a box, and waits for the answer: whether it
+/// was Yes. No is the default button. The box has no owner: a widget pinned
+/// to the desktop would keep it under every other window.
+pub fn ask(question: &str) -> bool {
+    let text = HSTRING::from(question);
     // SAFETY: a message box with text that lives through the call.
     let answer = unsafe {
         MessageBoxW(
@@ -1887,6 +1953,7 @@ fn clicked(widget: &Widget, at: (i32, i32)) {
     let taken = widget.inner.borrow_mut().content.click(at);
     match taken {
         None => emit(widget, WidgetEvent::Clicked),
+        Some(Clicked::Command(n)) => command(widget, n),
         Some(what) => {
             if let Clicked::Copy(text) = what
                 && let Err(e) = crate::clipboard::set_text(widget.hwnd, &text)
@@ -1896,6 +1963,16 @@ fn clicked(widget: &Widget, at: (i32, i32)) {
             redraw(widget, false);
         }
     }
+}
+
+/// A second click at `at` right after one: whether the content has a
+/// command for it, which is then done.
+fn double_clicked(widget: &Widget, at: (i32, i32)) -> bool {
+    let asked = widget.inner.borrow_mut().content.double_click(at);
+    if let Some(n) = asked {
+        command(widget, n);
+    }
+    asked.is_some()
 }
 
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -1983,9 +2060,24 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         }
         // Locked, the widget is client area and gets the button itself.
         WM_LBUTTONUP => {
-            clicked(widget, point(lparam));
+            let at = point(lparam);
+            // SAFETY: queries with no arguments.
+            let (now, within) = unsafe { (GetMessageTime(), GetDoubleClickTime()) };
+            let second = widget.last_click.take().is_some_and(|(then, was)| {
+                now.wrapping_sub(then) as u32 <= within
+                    && (at.0 - was.0).abs() <= 4
+                    && (at.1 - was.1).abs() <= 4
+            });
+            if !second {
+                widget.last_click.set(Some((now, at)));
+            }
+            if !(second && double_clicked(widget, at)) {
+                clicked(widget, at);
+            }
             LRESULT(0)
         }
+        // Unlocked, Windows itself tells the second press.
+        WM_NCLBUTTONDBLCLK if double_clicked(widget, from_corner(widget, lparam)) => LRESULT(0),
         // Unlocked, a widget is all caption, and the pointer over it is
         // told as over the frame.
         WM_MOUSEMOVE | WM_NCMOUSEMOVE => {
@@ -2021,6 +2113,14 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         WM_MOUSEWHEEL => {
             // The high word of wParam, signed.
             let delta = i32::from((wparam.0 >> 16) as u16 as i16);
+            // The low word says which keys were held.
+            if wparam.0 & MK_CONTROL != 0 {
+                let asked = widget.inner.borrow_mut().content.ctrl_wheel(delta);
+                if let Some(n) = asked {
+                    command(widget, n);
+                    return LRESULT(0);
+                }
+            }
             let at = from_corner(widget, lparam);
             let taken = widget.inner.borrow_mut().content.wheel(at, delta);
             if taken {

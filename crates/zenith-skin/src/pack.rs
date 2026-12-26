@@ -14,6 +14,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use toml_edit::TableLike;
 use zenith_core::{config, layout, session};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -54,6 +55,10 @@ pub const BEFORE_FOLDER: &str = "before-import";
 /// The keys of a layout that hold a path the user chose outside the data
 /// folder.
 const USER_PATHS: &[&str] = &["background_image"];
+/// Where pasted texts are, in the data folder and in a pack.
+const TEXTS: &str = "widgets";
+/// The largest pasted text (docs/specs/code-scroller.md §3).
+const MAX_TEXT: u64 = 48 << 10;
 /// The most levels of folders walked under a skin's folder.
 const MAX_DEPTH: usize = 6;
 
@@ -71,6 +76,8 @@ pub enum Place<'a> {
     },
     /// `wallpapers/<file>`.
     Wallpaper(&'a str),
+    /// `widgets/<hash>.txt`: a text pasted into a Code Scroller.
+    Text(&'a str),
 }
 
 /// `name` for a message: it is a stranger's text.
@@ -135,6 +142,7 @@ pub fn check_name(name: &str) -> Result<Place<'_>, String> {
         [config::WALLPAPERS, file] if PICTURES.contains(&kind.as_str()) => {
             Ok(Place::Wallpaper(file))
         }
+        [TEXTS, file] if is_text(file) => Ok(Place::Text(file)),
         [SKINS_FOLDER, id, first, more @ ..] if is_id(id) && *id != BUILT_IN_ID => {
             let folder = matches!(*first, "widgets" | "scripts" | "assets") && !more.is_empty();
             let file = more.is_empty()
@@ -179,7 +187,16 @@ pub struct Review {
     pub config: bool,
 }
 
+/// Whether `file` is what a pasted text's file is called.
+fn is_text(file: &str) -> bool {
+    let hash = file.strip_suffix(".txt").unwrap_or_default();
+    hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn limit_of(name: &str) -> u64 {
+    if name.starts_with("widgets/") {
+        return MAX_TEXT;
+    }
     if extension(name).as_deref() == Some("toml") {
         MAX_TOML
     } else {
@@ -257,7 +274,7 @@ fn open(pack: &Path, skins: &Path) -> Result<(Review, ZipArchive<File>), String>
             Place::Skin { id, .. } => {
                 ids.insert(id.to_owned());
             }
-            Place::Wallpaper(_) => {}
+            Place::Wallpaper(_) | Place::Text(_) => {}
         }
         if !seen.insert(name.to_lowercase()) {
             return Err(format!("{}: it is in the pack twice", shown(&name)));
@@ -643,6 +660,15 @@ fn settle(
         }
         arriving.push((id, name, replaces));
     }
+    // Named by what they hold: one that is there already is the same.
+    let texts = data.join(TEXTS);
+    for (name, _) in &review.files {
+        if let Ok(Place::Text(file)) = check_name(name)
+            && !texts.join(file).exists()
+        {
+            moves.push((staging.join(TEXTS).join(file), texts.join(file)));
+        }
+    }
     let config_file = data.join(config::CONFIG_FILE);
     let new_config = staging.join(config::CONFIG_FILE);
     let takes_config = review.config && choice == Choice::Replace;
@@ -680,9 +706,10 @@ fn settle(
     }
     for (from, to) in moves {
         if !to.exists() {
-            fs::create_dir_all(&wallpapers)
+            let folder = to.parent().unwrap_or(data);
+            fs::create_dir_all(folder)
                 .and_then(|()| fs::copy(&from, &to).map(drop))
-                .map_err(|e| partly(&out, config::WALLPAPERS, e))?;
+                .map_err(|e| partly(&out, "a picture or a text", e))?;
         }
     }
     if takes_config {
@@ -848,6 +875,42 @@ fn keep_log_sources(doc: &mut toml_edit::DocumentMut, keep: &[&str]) {
     }
 }
 
+/// Calls `f` with each widget's own settings in a layout.
+fn each_settings(doc: &mut toml_edit::DocumentMut, f: &mut dyn FnMut(&mut dyn TableLike)) {
+    let instances = doc
+        .get_mut("instance")
+        .and_then(toml_edit::Item::as_array_of_tables_mut);
+    for instance in instances.into_iter().flat_map(|list| list.iter_mut()) {
+        let settings = instance.get_mut("settings");
+        if let Some(settings) = settings.and_then(toml_edit::Item::as_table_like_mut) {
+            f(settings);
+        }
+    }
+}
+
+/// Leaves out of a layout the files and folders its Code Scrollers play,
+/// and where each stopped, which names one.
+fn drop_code_paths(doc: &mut toml_edit::DocumentMut) {
+    each_settings(doc, &mut |settings| {
+        settings.remove("place");
+        let source = settings.get("source").and_then(|s| s.as_table_like());
+        if source.is_some_and(|source| source.contains_key("path")) {
+            settings.remove("source");
+        }
+    });
+}
+
+/// The pasted texts a layout's Code Scrollers play.
+fn texts_of(doc: &mut toml_edit::DocumentMut) -> BTreeSet<String> {
+    let mut texts = BTreeSet::new();
+    each_settings(doc, &mut |settings| {
+        let source = settings.get("source").and_then(|s| s.as_table_like());
+        let file = source.and_then(|s| s.get("file")).and_then(|f| f.as_str());
+        texts.extend(file.filter(|file| is_text(file)).map(str::to_owned));
+    });
+    texts
+}
+
 /// Removes every key of [`USER_PATHS`] from `item` and the tables in it.
 fn drop_user_paths(item: &mut toml_edit::Item) {
     if let Some(list) = item.as_array_of_tables_mut() {
@@ -948,6 +1011,7 @@ fn write_pack(part: &Path, from: &ExportFrom<'_>, ids: &[String]) -> io::Result<
     );
     pack.add(MANIFEST, manifest.as_bytes())?;
     let mut pictures = BTreeSet::new();
+    let mut texts = BTreeSet::new();
     for id in ids {
         let folder = from.data.join(SKINS_FOLDER).join(id);
         let name = |rest: &str| format!("{SKINS_FOLDER}/{id}/{rest}");
@@ -983,7 +1047,9 @@ fn write_pack(part: &Path, from: &ExportFrom<'_>, ids: &[String]) -> io::Result<
                 if !from.paths {
                     drop_user_paths(doc.as_item_mut());
                     keep_log_sources(doc, &["zenith"]);
+                    drop_code_paths(doc);
                 }
+                texts.append(&mut texts_of(doc));
             });
             if let Some(layout) = layout {
                 pack.add(&name(layout::LAYOUT_FILE), layout.as_bytes())?;
@@ -997,6 +1063,12 @@ fn write_pack(part: &Path, from: &ExportFrom<'_>, ids: &[String]) -> io::Result<
         pack.add_file(
             &format!("{}/{picture}", config::WALLPAPERS),
             &from.data.join(config::WALLPAPERS).join(&picture),
+        )?;
+    }
+    for text in texts {
+        pack.add_file(
+            &format!("{TEXTS}/{text}"),
+            &from.data.join(TEXTS).join(&text),
         )?;
     }
     if from.kind == Kind::Settings {
@@ -1099,6 +1171,13 @@ mod tests {
             check_name("wallpapers/a.PNG"),
             Ok(Place::Wallpaper("a.PNG"))
         );
+        assert_eq!(
+            check_name("widgets/0123456789abcdef.txt"),
+            Ok(Place::Text("0123456789abcdef.txt"))
+        );
+        for bad in ["widgets/a.txt", "widgets/0123456789abcdef.exe"] {
+            assert!(check_name(bad).is_err(), "{bad}");
+        }
         assert_eq!(
             check_name("skins/mine/assets/fonts/a.ttf"),
             Ok(Place::Skin {
@@ -1248,6 +1327,51 @@ settings = { sources = { kind = "command", command = "calc" } }
             assert!(!fs::read_to_string(&arrived).expect("read").contains("calc"));
             // The one exported from is as it was.
             assert_eq!(fs::read_to_string(&file).expect("read"), LOGS);
+            fs::remove_file(&pack.file).expect("removed");
+            fs::remove_dir_all(&to).expect("removed");
+        }
+        fs::remove_dir_all(&from).expect("removed");
+    }
+
+    #[test]
+    fn a_pack_brings_a_pasted_text_but_not_the_file_a_code_scroller_plays() {
+        let from = home("code-from");
+        let text = "0123456789abcdef.txt";
+        fs::create_dir_all(from.join(TEXTS)).expect("made");
+        fs::write(from.join(TEXTS).join(text), "fn a() {}").expect("written");
+        let layout = format!(
+            "[[instance]]\nid = \"code-scroller#1\"\n\
+             settings = {{ start = \"resume\", place = {{ file = 'C:\\me\\a.rs', byte = 1 }}, \
+             source = {{ kind = \"file\", path = 'C:\\me\\a.rs' }} }}\n\
+             [[instance]]\nid = \"code-scroller#2\"\n\
+             [instance.settings]\nsource = {{ kind = \"text\", file = \"{text}\" }}\n\
+             [[instance]]\nid = \"code-scroller#3\"\n\
+             [instance.settings]\nsource = {{ kind = \"text\", file = \"../config.toml\" }}\n"
+        );
+        let file = from
+            .join(SKINS_FOLDER)
+            .join("mine")
+            .join(layout::LAYOUT_FILE);
+        fs::write(&file, layout).expect("written");
+        for paths in [false, true] {
+            let pack = exported(&from, Kind::SkinLayout, false, paths);
+            let to = scratch("code-to");
+            import(&pack.file, &to, Choice::Replace, &go()).expect("imported");
+            let arrived = to.join(SKINS_FOLDER).join("mine").join(layout::LAYOUT_FILE);
+            let arrived = fs::read_to_string(arrived).expect("read");
+            assert_eq!(arrived.contains("a.rs"), paths, "{arrived}");
+            assert!(arrived.contains(text) && arrived.contains("resume"));
+            let landed: Vec<_> = fs::read_dir(to.join(TEXTS))
+                .expect("made")
+                .map(|entry| entry.expect("read").file_name())
+                .collect();
+            assert_eq!(landed, [text]);
+            let landed = to.join(TEXTS).join(text);
+            assert_eq!(fs::read_to_string(&landed).expect("read"), "fn a() {}");
+            // One that is there already is left as it is.
+            fs::write(&landed, "mine").expect("written");
+            import(&pack.file, &to, Choice::Replace, &go()).expect("imported");
+            assert_eq!(fs::read_to_string(&landed).expect("read"), "mine");
             fs::remove_file(&pack.file).expect("removed");
             fs::remove_dir_all(&to).expect("removed");
         }

@@ -25,6 +25,25 @@ pub enum Token {
     /// The word of an information line in a log: a blue, since the accent
     /// can be any colour.
     Info,
+    /// The parts of source code, as an editor colours them: they do not
+    /// follow the accent (docs/specs/code-scroller.md §5).
+    CodeKeyword,
+    CodeType,
+    CodeFunction,
+    CodeString,
+    CodeNumber,
+    CodeComment,
+}
+
+/// The colours of the `code_*` tokens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CodeColors {
+    pub keyword: Color,
+    pub kind: Color,
+    pub function: Color,
+    pub string: Color,
+    pub number: Color,
+    pub comment: Color,
 }
 
 /// A colour for every token.
@@ -39,6 +58,7 @@ pub struct Theme {
     pub warn: Color,
     pub crit: Color,
     pub info: Color,
+    pub code: CodeColors,
     /// A widget's own frame line: its colour, with how much of it shows
     /// as the alpha, and how thick it is in DIPs. `None` is the theme's
     /// hairline in `panel_line`. Not a token: no element draws with it.
@@ -58,6 +78,7 @@ pub struct Overrides {
     pub warn: Option<Color>,
     pub crit: Option<Color>,
     pub info: Option<Color>,
+    pub code: Option<CodeColors>,
 }
 
 impl Theme {
@@ -74,6 +95,14 @@ impl Theme {
             warn: rgb(0xFFB020, 1.0),
             crit: rgb(0xFF4D4D, 1.0),
             info: rgb(0x4FA3F7, 1.0),
+            code: CodeColors {
+                keyword: rgb(0xC792EA, 1.0),
+                kind: rgb(0x4EC9B0, 1.0),
+                function: rgb(0x82AAFF, 1.0),
+                string: rgb(0xA5D66F, 1.0),
+                number: rgb(0xF78C6C, 1.0),
+                comment: rgb(0x6F7F9C, 1.0),
+            },
             outline: None,
         }
     }
@@ -92,6 +121,14 @@ impl Theme {
             warn: rgb(0xB86E00, 1.0),
             crit: rgb(0xD12C2C, 1.0),
             info: rgb(0x1A66C2, 1.0),
+            code: CodeColors {
+                keyword: rgb(0x8E24AA, 1.0),
+                kind: rgb(0x00796B, 1.0),
+                function: rgb(0x1E5BC6, 1.0),
+                string: rgb(0x3E7B1F, 1.0),
+                number: rgb(0xB5490B, 1.0),
+                comment: rgb(0x68758B, 1.0),
+            },
             outline: None,
         }
     }
@@ -152,6 +189,12 @@ impl Theme {
             Token::Warn => self.warn,
             Token::Crit => self.crit,
             Token::Info => self.info,
+            Token::CodeKeyword => self.code.keyword,
+            Token::CodeType => self.code.kind,
+            Token::CodeFunction => self.code.function,
+            Token::CodeString => self.code.string,
+            Token::CodeNumber => self.code.number,
+            Token::CodeComment => self.code.comment,
         }
     }
 
@@ -166,6 +209,7 @@ impl Theme {
             warn: o.warn.unwrap_or(self.warn),
             crit: o.crit.unwrap_or(self.crit),
             info: o.info.unwrap_or(self.info),
+            code: o.code.unwrap_or(self.code),
             outline: self.outline,
         }
     }
@@ -259,6 +303,13 @@ mod tests {
             Token::TextDim,
             Token::Warn,
             Token::Crit,
+            Token::Info,
+            Token::CodeKeyword,
+            Token::CodeType,
+            Token::CodeFunction,
+            Token::CodeString,
+            Token::CodeNumber,
+            Token::CodeComment,
         ];
         for (i, a) in tokens.iter().enumerate() {
             for b in &tokens[i + 1..] {

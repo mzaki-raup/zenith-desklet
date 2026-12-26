@@ -1,0 +1,92 @@
+// nova.rs - what a Zenith Desklet might dream about.
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+/// How often the array listens for an answer.
+const LISTEN: Duration = Duration::from_millis(250);
+const CHANNELS: usize = 64;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Signal {
+    Silence,
+    Noise { level: f32 },
+    Beacon { id: u32, message: String },
+}
+
+pub struct Array {
+    name: String,
+    channels: [f32; CHANNELS],
+    heard: VecDeque<Signal>,
+    since: Instant,
+}
+
+impl Array {
+    /// An array of dishes, all of them pointing up.
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            channels: [0.0; CHANNELS],
+            heard: VecDeque::with_capacity(256),
+            since: Instant::now(),
+        }
+    }
+
+    /// Listens once on every channel.
+    pub fn sweep(&mut self, sky: &[f32]) -> Option<&Signal> {
+        for (channel, value) in self.channels.iter_mut().zip(sky) {
+            // Old light fades; new light counts for more.
+            *channel = *channel * 0.8 + value * 0.2;
+        }
+        let strongest = self.channels.iter().copied().fold(0.0, f32::max);
+        let signal = match strongest {
+            s if s < 0.05 => Signal::Silence,
+            s if s < 0.75 => Signal::Noise { level: s },
+            _ => Signal::Beacon {
+                id: 0x5AFE,
+                message: String::from("we are here"),
+            },
+        };
+        if self.heard.len() == self.heard.capacity() {
+            self.heard.pop_front();
+        }
+        self.heard.push_back(signal);
+        self.heard.back()
+    }
+
+    /// Whether it has been quiet for too long.
+    pub fn is_lonely(&self) -> bool {
+        let quiet = self.heard.iter().all(|s| *s == Signal::Silence);
+        quiet && self.since.elapsed() > Duration::from_secs(3600)
+    }
+}
+
+fn main() {
+    let mut array = Array::new("Zenith");
+    println!("{} is listening on {CHANNELS} channels", array.name);
+
+    for night in 1..=365 {
+        let sky = observe(night);
+        match array.sweep(&sky) {
+            Some(Signal::Beacon { id, message }) => {
+                println!("night {night}: {id:#06x} says \"{message}\"");
+                break;
+            }
+            Some(Signal::Noise { level }) => {
+                println!("night {night}: noise at {level:.2}");
+            }
+            _ => std::thread::sleep(LISTEN),
+        }
+    }
+
+    if array.is_lonely() {
+        println!("nobody yet. try again tomorrow.");
+    }
+}
+
+/// A sky with something in it, if you wait long enough.
+fn observe(night: u32) -> Vec<f32> {
+    let phase = night as f32 / 365.0;
+    (0..CHANNELS)
+        .map(|n| (phase * n as f32).sin().abs() * phase)
+        .collect()
+}

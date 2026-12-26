@@ -5,6 +5,7 @@
 //! is linted anywhere.
 
 mod appearance;
+mod code_source;
 mod color;
 mod desktop;
 mod fonts;
@@ -36,6 +37,7 @@ use fonts::FontPicker;
 use link::{Shared, Status};
 use pages::Page;
 
+use code_source::CodeSource;
 pub use fonts::{ListFonts, LocateFonts};
 use log_sources::LogSources;
 pub use log_sources::{ListLogs, LogList};
@@ -115,6 +117,8 @@ pub struct Options {
     pub pick_pack: PickPicture,
     /// Browse… in the Log Scroller's dialog, and what it lists.
     pub pick_log: PickLog,
+    /// Browse… in the Code Scroller's dialog.
+    pub pick_text: PickLog,
     pub list_logs: ListLogs,
     /// `skins/` in the data folder, for the review of a pack.
     pub skins_dir: PathBuf,
@@ -141,6 +145,8 @@ enum Picking {
     Pack,
     /// A log, or a folder of them, for a Log Scroller.
     Log,
+    /// What a Code Scroller plays.
+    Text,
 }
 
 /// The files of an installed font family, from the platform layer.
@@ -161,6 +167,7 @@ pub fn run(options: Options) -> Result<(), String> {
         pick_picture,
         pick_pack,
         pick_log,
+        pick_text,
         list_logs,
         skins_dir,
         preview_backdrop,
@@ -205,7 +212,9 @@ pub fn run(options: Options) -> Result<(), String> {
                 pick_picture,
                 pick_pack,
                 pick_log,
+                pick_text,
                 log_sources: LogSources::new(list_logs),
+                code_source: CodeSource::default(),
                 packs: packs::PacksPage::new(skins_dir),
                 preview_backdrop,
                 backdrop_for: None,
@@ -256,7 +265,9 @@ struct SettingsApp {
     pick_picture: PickPicture,
     pick_pack: PickPicture,
     pick_log: PickLog,
+    pick_text: PickLog,
     log_sources: LogSources,
+    code_source: CodeSource,
     packs: packs::PacksPage,
     /// The Open dialog is up.
     picking: bool,
@@ -337,6 +348,7 @@ impl eframe::App for SettingsApp {
             self.connection = connection;
             self.desktop.forget();
             self.log_sources.close();
+            self.code_source.close();
         }
         self.desktop.take(&ctx, snapshots);
         let connected = status == Status::Connected;
@@ -418,6 +430,10 @@ impl eframe::App for SettingsApp {
                 self.log_sources.chosen(path);
                 continue;
             }
+            if matches!(target, Picking::Text) {
+                self.code_source.chosen(path);
+                continue;
+            }
             self.send(match target {
                 Picking::Widget(id) => Message::Change {
                     id,
@@ -425,7 +441,7 @@ impl eframe::App for SettingsApp {
                 },
                 Picking::Backdrop => Message::ImportBackdrop { path },
                 // Taken above.
-                Picking::Pack | Picking::Log => continue,
+                Picking::Pack | Picking::Log | Picking::Text => continue,
             });
         }
         let mut pick_backdrop = false;
@@ -563,6 +579,7 @@ impl eframe::App for SettingsApp {
                 Ask::Edit => self.page = Page::Widgets,
                 Ask::PickPicture(id) => self.pick(&ctx, Picking::Widget(id)),
                 Ask::EditLogs(id, name) => self.log_sources.open(id, name),
+                Ask::EditCode(id, name, code) => self.code_source.open(id, name, &code),
             }
         }
         if connected {
@@ -575,11 +592,17 @@ impl eframe::App for SettingsApp {
             let (mut messages, mut browse) = (Vec::new(), None);
             self.log_sources
                 .ui(&ctx, states, told, self.picking, &mut messages, &mut browse);
+            if let Some(folder) = browse {
+                self.pick_log(&ctx, folder, Picking::Log);
+            }
+            let mut browse = None;
+            self.code_source
+                .ui(&ctx, self.picking, &mut messages, &mut browse);
             for message in messages {
                 self.send(message);
             }
             if let Some(folder) = browse {
-                self.pick_log(&ctx, folder);
+                self.pick_log(&ctx, folder, Picking::Text);
             }
         }
     }
@@ -620,17 +643,22 @@ impl SettingsApp {
         }
     }
 
-    /// Opens Windows' dialog for a log, or a `folder` of them; the answer
-    /// comes back on `picked`.
-    fn pick_log(&mut self, ctx: &egui::Context, folder: bool) {
+    /// Opens Windows' dialog for a log or a text, or a `folder` of them;
+    /// the answer comes back on `picked`.
+    fn pick_log(&mut self, ctx: &egui::Context, folder: bool, target: Picking) {
         let send = self.picked_send.clone();
         let wake = ctx.clone();
         self.picking = true;
-        (self.pick_log)(
+        let dialog = if matches!(target, Picking::Text) {
+            &self.pick_text
+        } else {
+            &self.pick_log
+        };
+        dialog(
             folder,
             Box::new(move |path| {
                 // The window is gone if this fails: nothing to tell.
-                let _ = send.send((Picking::Log, path));
+                let _ = send.send((target, path));
                 wake.request_repaint();
             }),
         );

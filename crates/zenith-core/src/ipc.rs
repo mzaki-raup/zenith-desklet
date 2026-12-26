@@ -189,6 +189,13 @@ pub enum Change {
     /// (docs/specs/log-scroller.md). A source with `approve = true` in its
     /// table is one the user chose or approved just now.
     Logs(LogLists),
+    /// The option numbered so of the [`ChoiceInfo`] of this setting, of
+    /// [`InstanceInfo::choices`].
+    Option(String, u8),
+    /// What a Code Scroller plays from now on: its `source`, and a pasted
+    /// text whole under `text` (docs/specs/code-scroller.md §3). The user
+    /// chose or approved it just now.
+    Source(LogLists),
 }
 
 /// The longest start delay, hang timeout and restart count a message may
@@ -548,6 +555,19 @@ pub struct InstanceInfo {
     pub numbers: Vec<NumberInfo>,
     /// What it follows, if it is a Log Scroller.
     pub logs: Option<LogsCount>,
+    /// Its type's choices beside [`Self::choice`].
+    pub choices: Vec<ChoiceInfo>,
+    /// What it plays, if it is a Code Scroller.
+    pub code: Option<CodeInfo>,
+}
+
+/// What a Code Scroller plays, for its pane.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CodeInfo {
+    /// Its `source` table.
+    pub source: LogLists,
+    /// The user chose it, or it needs no approval.
+    pub approved: bool,
 }
 
 /// How many logs a Log Scroller follows, for its pane.
@@ -562,6 +582,7 @@ pub struct LogsCount {
 
 /// A Log Scroller's `sources`, `filters` and `highlights`. Its `Debug` says
 /// nothing of what is in them: paths, hosts and commands never reach a log.
+/// A Code Scroller's `source` is held the same way.
 #[derive(Clone, PartialEq)]
 pub struct LogLists(pub Settings);
 
@@ -614,6 +635,8 @@ pub struct NumberInfo {
 /// A few looks a widget can take, one at a time: a clock's faces.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChoiceInfo {
+    /// Its key in `[instance.settings]`.
+    pub setting: String,
     /// What the choice is called: "Face".
     pub title: String,
     pub options: Vec<String>,
@@ -657,6 +680,11 @@ fn folder_hash(folder: &Path) -> u64 {
         .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
         })
+}
+
+/// Whether `message` is small enough to be sent.
+pub fn fits(message: &Message) -> bool {
+    encode(message).len() <= MAX_MESSAGE
 }
 
 /// Writes `message` as one frame.
@@ -823,6 +851,11 @@ fn encode(message: &Message) -> String {
                     ("number", Some(Value::from(*n)))
                 }
                 Change::Logs(settings) => ("logs", Some(settings_value(&settings.0))),
+                Change::Option(setting, n) => {
+                    doc["setting"] = value(setting.as_str());
+                    ("option", Some(Value::from(i64::from(*n))))
+                }
+                Change::Source(source) => ("source", Some(settings_value(&source.0))),
             };
             doc["change"] = value(name);
             if let Some(to) = to {
@@ -1059,6 +1092,7 @@ fn encode(message: &Message) -> String {
                     }
                 }
                 if let Some(choice) = &instance.choice {
+                    table["choice_setting"] = value(choice.setting.as_str());
                     table["choice_title"] = value(choice.title.as_str());
                     table["choice_options"] =
                         value(Array::from_iter(choice.options.iter().map(String::as_str)));
@@ -1072,6 +1106,22 @@ fn encode(message: &Message) -> String {
                     table["switch_titles"] = of(|s| &s.title);
                     table["switch_on"] =
                         value(Array::from_iter(instance.switches.iter().map(|s| s.on)));
+                }
+                if !instance.choices.is_empty() {
+                    let choices = instance.choices.iter().map(|choice| {
+                        let mut one = toml_edit::InlineTable::new();
+                        one.insert("setting", choice.setting.as_str().into());
+                        one.insert("title", choice.title.as_str().into());
+                        let options = choice.options.iter().map(String::as_str);
+                        one.insert("options", Array::from_iter(options).into());
+                        one.insert("current", i64::from(choice.current).into());
+                        one
+                    });
+                    table["choices"] = value(Array::from_iter(choices));
+                }
+                if let Some(code) = &instance.code {
+                    table["code"] = value(settings_value(&code.source.0));
+                    table["code_approved"] = value(code.approved);
                 }
                 if let Some(logs) = instance.logs {
                     table["logs"] = value(Array::from_iter([
@@ -1361,6 +1411,41 @@ fn logs_count(table: &Table) -> Result<Option<LogsCount>, IpcError> {
         })),
         _ => Err(missing("logs")),
     }
+}
+
+/// An instance's choices but the first, none if it has none.
+fn choices(table: &Table) -> Result<Vec<ChoiceInfo>, IpcError> {
+    let bad = || missing("choices");
+    let Some(item) = table.get("choices") else {
+        return Ok(Vec::new());
+    };
+    item.as_array()
+        .ok_or_else(bad)?
+        .iter()
+        .map(|one| {
+            let one = one.as_inline_table().ok_or_else(bad)?;
+            let text = |key: &str| {
+                let text = one.get(key).and_then(Value::as_str);
+                text.map(str::to_owned).ok_or_else(bad)
+            };
+            let options = one.get("options").and_then(Value::as_array);
+            let options: Vec<String> = options
+                .ok_or_else(bad)?
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect();
+            let current = one.get("current").and_then(Value::as_integer);
+            Ok(ChoiceInfo {
+                setting: text("setting")?,
+                title: text("title")?,
+                current: current
+                    .and_then(|n| u8::try_from(n).ok())
+                    .filter(|n| usize::from(*n) < options.len())
+                    .ok_or_else(bad)?,
+                options,
+            })
+        })
+        .collect()
 }
 
 /// An instance's numbers, none if it has none.
@@ -1710,6 +1795,13 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     to.and_then(Item::as_integer).ok_or_else(|| missing("to"))?,
                 ),
                 "logs" => Change::Logs(LogLists(settings_at(root, "to")?)),
+                "option" => Change::Option(
+                    string(root, "setting")?,
+                    to.and_then(Item::as_integer)
+                        .and_then(|n| u8::try_from(n).ok())
+                        .ok_or_else(|| missing("to"))?,
+                ),
+                "source" => Change::Source(LogLists(settings_at(root, "to")?)),
                 other => return Err(IpcError::Bad(format!("unknown change `{other}`"))),
             };
             Message::Change {
@@ -1898,6 +1990,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                                 .filter(|n| usize::from(*n) < options.len())
                                 .ok_or_else(|| missing("choice"))?;
                             Some(ChoiceInfo {
+                                setting: string(table, "choice_setting")?,
                                 title,
                                 options,
                                 current,
@@ -1931,6 +2024,14 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     },
                     numbers: numbers(table)?,
                     logs: logs_count(table)?,
+                    choices: choices(table)?,
+                    code: match table.get("code") {
+                        None => None,
+                        Some(_) => Some(CodeInfo {
+                            source: LogLists(settings_at(table, "code")?),
+                            approved: boolean(table, "code_approved")?,
+                        }),
+                    },
                 });
             }
             let colour = |key: &str| -> Result<Option<Rgb>, IpcError> {
@@ -2293,6 +2394,7 @@ pub fn samples() -> Vec<Message> {
                 appear: true,
                 effects: false,
                 shapes: false,
+                code: true,
             },
         )),
         Message::SetAppearance(AppearanceChange::BackdropArea(BackdropArea::Screen)),
@@ -2348,6 +2450,20 @@ pub fn samples() -> Vec<Message> {
         Message::Change {
             id: "log-scroller#1".into(),
             change: Change::Logs(sample_logs()),
+        },
+        Message::Change {
+            id: "code-scroller#1".into(),
+            change: Change::Option("language".into(), 14),
+        },
+        Message::Change {
+            id: "code-scroller#1".into(),
+            change: Change::Source(LogLists(Settings::from([
+                ("kind".to_owned(), Setting::Text("text".into())),
+                (
+                    "text".to_owned(),
+                    Setting::Text("let a = \"\"\"b\\\"\"\";\r\n\t'c' '''d'''\n".into()),
+                ),
+            ]))),
         },
         Message::AskLogs {
             id: "log-scroller#1".into(),
@@ -2514,6 +2630,7 @@ pub fn samples() -> Vec<Message> {
                         mono: FontId::Bundled(crate::fonts::Bundled::FiraCodeNf),
                     },
                     choice: Some(ChoiceInfo {
+                        setting: "face".into(),
                         title: "Face".into(),
                         options: vec!["Digital".into(), "Analog".into(), "Neon Ring".into()],
                         current: 2,
@@ -2542,6 +2659,8 @@ pub fn samples() -> Vec<Message> {
                         waiting: 2,
                         problems: 1,
                     }),
+                    choices: Vec::new(),
+                    code: None,
                 },
                 InstanceInfo {
                     id: "volume#1".into(),
@@ -2572,6 +2691,28 @@ pub fn samples() -> Vec<Message> {
                     }],
                     numbers: Vec::new(),
                     logs: None,
+                    choices: vec![
+                        ChoiceInfo {
+                            setting: "language".into(),
+                            title: "Language".into(),
+                            options: vec!["Detect".into(), "C and \"C++\"".into()],
+                            current: 1,
+                        },
+                        ChoiceInfo {
+                            setting: "hex".into(),
+                            title: "Hex View".into(),
+                            options: vec!["Never".into()],
+                            current: 0,
+                        },
+                    ],
+                    code: Some(CodeInfo {
+                        source: LogLists(Settings::from([
+                            ("kind".to_owned(), Setting::Text("file".into())),
+                            ("path".to_owned(), Setting::Text(r"C:\a\b.rs".into())),
+                            ("recursive".to_owned(), Setting::Bool(true)),
+                        ])),
+                        approved: false,
+                    }),
                 },
             ],
         })),

@@ -324,12 +324,12 @@ default on the Appearance page and per instance:
 - **Fonts** (§4.5): one picker per role.
 - **Animations** (owner, 2026-12-26): a card with the **Animation Effects**
   checkbox and, under it, **Meter Movement**, **Widget Play-In**,
-  **Spinning Shapes** (FEAT-0056) and **Scanline and Effects**, each with a one-line hint and each disabled
+  **Spinning Shapes** (FEAT-0056), **Scrolling Code** (FEAT-0011) and **Scanline and Effects**, each with a one-line hint and each disabled
   while Animation Effects is off (elements.md §4.21). One message carries
   all five (`SetAppearance` `animations`, a number: bit 0 all, 1 meters,
   2 play-in, 3 effects, 4 shapes); `State` carries the same number. Saved in
   `config.toml` (`animations`, `animate_meters`, `animate_appear`,
-  `animate_effects`, `animate_shapes`), never in a skin.
+  `animate_effects`, `animate_shapes`, `animate_code`), never in a skin.
 - Every change applies live to the desktop and the preview and is saved.
 - Not in M2 (DESIGN §9 lists them): editing theme tokens other than the
   accent and the secondary colour, glow strength. (The animation toggle

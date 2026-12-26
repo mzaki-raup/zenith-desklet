@@ -89,6 +89,8 @@ pub struct Definition {
     pub on_click: Option<Action>,
     pub on_scroll: Option<Action>,
     pub looks: Option<Looks>,
+    /// Its other choices, for Settings alone.
+    pub choices: Vec<Looks>,
     /// One line on what it shows, for the Widgets page's gallery.
     pub description: String,
     /// The on/off settings that apply to this instance.
@@ -185,6 +187,64 @@ fn log_lines() -> Value {
     }))
 }
 
+/// Lines as a Code Scroller has them.
+fn code_lines() -> Value {
+    let rows = [
+        ("// What a desklet dreams about.", "31c"),
+        ("use std::time::Duration;", "3k12p8t1p"),
+        ("", ""),
+        (
+            "const LISTEN: Duration = Duration::from_millis(250);",
+            "5k9p8t3p8t2p11f1p3n2p",
+        ),
+        ("", ""),
+        (
+            "pub fn sweep(sky: &[f32]) -> Signal {",
+            "3k1p2k1p5f8p3t6p6t2p",
+        ),
+        ("    let mut best = 0.0;", "4p3k1p3k8p3n1p"),
+        ("    for value in sky {", "4p3k7p2k6p"),
+        ("        best = value.max(best);", "21p3f7p"),
+        ("    }", "5p"),
+        ("    match best {", "4p5k7p"),
+        (
+            "        b if b < 0.05 => Signal::Silence,",
+            "10p2k5p4n4p6t2p7t1p",
+        ),
+        (
+            "        _ => Signal::Beacon(\"we are here\"),",
+            "13p6t2p6f1p13s2p",
+        ),
+        ("    }", "5p"),
+        ("}", "1p"),
+        ("", ""),
+        (
+            "/* Nobody has answered yet, and the array goes on listening to every channel. */",
+            "80c",
+        ),
+    ];
+    let text = |text: &str| Value::Text(Arc::from(text));
+    Value::Table(Arc::new(Table {
+        columns: ["seq", "number", "text", "spans", "kind"]
+            .into_iter()
+            .map(Key::from)
+            .collect(),
+        rows: rows
+            .into_iter()
+            .enumerate()
+            .map(|(n, (line, spans))| {
+                vec![
+                    Value::Number(n as f64),
+                    Value::Number(n as f64 + 1.0),
+                    text(line),
+                    text(spans),
+                    text(""),
+                ]
+            })
+            .collect(),
+    }))
+}
+
 /// Made-up values to draw a widget with when no provider is asked: the
 /// Widgets page's gallery (`normal`) and the golden images. In `state`: `normal`, `warn`,
 /// `crit` (a load, a full disk, a low battery, a loud sound) or
@@ -265,6 +325,7 @@ pub fn sample(state: &str, key: &str) -> Option<Value> {
         "audio.peak" => Value::Percent(loud),
         "audio.state" => text(if state == "crit" { "muted" } else { "" }),
         "log.lines" => log_lines(),
+        "code.lines" => code_lines(),
         _ => return None,
     })
 }

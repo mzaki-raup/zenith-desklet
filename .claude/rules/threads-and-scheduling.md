@@ -17,6 +17,7 @@ HTTP call look tidier. `deny.toml` bans `tokio` outright.
 | **IPC thread** | The named-pipe server for the settings process and the supervisor heartbeat. |
 | **Log thread** | Writes log lines from a bounded channel (DESIGN §12.3). |
 | **`log-feed`**, and one thread a source | A Log Scroller's lines (ADR-040). The sources wait when its bounded channel is full; they stop while the widget is hidden. |
+| **`code-<id>`**, one a Code Scroller | Reads its text ahead of the page (ADR-041). Asleep until the page has moved on. |
 
 ## The scheduler owns provider timing
 

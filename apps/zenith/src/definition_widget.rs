@@ -21,7 +21,9 @@ use zenith_core::widget::{Outline, Setting, Settings};
 use zenith_platform_win::appearance;
 use zenith_platform_win::system;
 use zenith_platform_win::widget::{Choice, Clicked, Frame, PxRect, Tick, WidgetContent};
-use zenith_render::{ClockEvent, Definition, Fonts, FrameClock, Scene, Theme, Token};
+use zenith_render::{ClockEvent, Definition, Fonts, FrameClock, Playing, Scene, Theme, Token};
+
+use crate::code;
 
 /// DESIGN §13.4.
 const FRAMES_PER_SECOND: u32 = 60;
@@ -48,6 +50,14 @@ pub struct DefinitionWidget {
     /// Where the feed publishes this instance's own log lines, which its
     /// definition calls `log.lines`.
     lines: Key,
+    /// The same for its `code.lines`; what reads them, and how they play.
+    code_lines: Key,
+    code: Rc<code::Feed>,
+    playing: Option<Playing>,
+    /// What its last click asked for, for a second one to undo.
+    clicked: Option<usize>,
+    /// How far the wheel turned with Ctrl held, short of a notch.
+    turned: i32,
     bus: Arc<Bus>,
     /// The pointer is over it.
     pointed: bool,
@@ -85,6 +95,8 @@ pub struct DefinitionWidget {
     effects: bool,
     /// Its wireframes turn: the same switches.
     turning: bool,
+    /// Its code glides and types: the same switches.
+    scrolling: bool,
     /// What the scene's time and the frame clock's are counted from.
     started: Instant,
     clock: FrameClock,
@@ -165,6 +177,11 @@ impl DefinitionWidget {
             panel_opacity: Rc::new(Cell::new(None)),
             backdrop: Key::from(""),
             lines: Key::from(""),
+            code_lines: Key::from(""),
+            code: Rc::default(),
+            playing: None,
+            clicked: None,
+            turned: 0,
             pointed: false,
             global: Rc::new(Cell::new(appearance)),
             bus,
@@ -188,6 +205,7 @@ impl DefinitionWidget {
             animations: moves && appearance.motion.meters,
             effects: moves && appearance.motion.effects,
             turning: moves && appearance.motion.shapes,
+            scrolling: moves && appearance.motion.code,
             started: Instant::now(),
             clock: FrameClock::new(FRAMES_PER_SECOND),
             snap,
@@ -198,7 +216,14 @@ impl DefinitionWidget {
     /// rather than its type's.
     pub fn named(mut self, id: String) -> Self {
         self.lines = crate::logs::key(&id);
+        self.code_lines = code::key(&id);
         self.id = id;
+        self
+    }
+
+    /// Tells `code` where it is in the text it plays.
+    pub fn with_code(mut self, code: Rc<code::Feed>) -> Self {
+        self.code = code;
         self
     }
 
@@ -423,6 +448,7 @@ pub fn thumbnail(
             halo: false,
             effects: false,
             turning: false,
+            scrolling: false,
         },
         (width * scale).round() as u32,
         (height * scale).round() as u32,
@@ -540,6 +566,7 @@ impl WidgetContent for DefinitionWidget {
             self.animations = moves && global.motion.meters;
             self.effects = moves && global.motion.effects;
             self.turning = moves && global.motion.shapes;
+            self.scrolling = moves && global.motion.code;
         }
         let began = self.started.elapsed();
         self.follow_fonts();
@@ -551,11 +578,16 @@ impl WidgetContent for DefinitionWidget {
         self.dimmed = dimmed;
         let scale = dpi as f32 / 96.0;
         let bus = &self.bus;
-        let lines = &self.lines;
-        // A widget has no log lines but its own.
-        let values = |key: &str| match key.starts_with(crate::logs::PREFIX) {
-            true => bus.get(lines),
-            false => bus.get(key),
+        let (lines, code_lines) = (&self.lines, &self.code_lines);
+        // A widget has no log or code lines but its own.
+        let values = |key: &str| {
+            if key.starts_with(crate::logs::PREFIX) {
+                bus.get(lines)
+            } else if key.starts_with(code::PREFIX) {
+                bus.get(code_lines)
+            } else {
+                bus.get(key)
+            }
         };
         let (width, height) = self.size();
         let mode = self.background.get();
@@ -598,6 +630,7 @@ impl WidgetContent for DefinitionWidget {
                 halo: self.definition.halo && matches!(mode, Background::Transparent),
                 effects: self.effects,
                 turning: self.turning,
+                scrolling: self.scrolling,
             },
             (width * scale).round() as u32,
             (height * scale).round() as u32,
@@ -609,14 +642,19 @@ impl WidgetContent for DefinitionWidget {
             };
         };
         let ended = self.started.elapsed();
+        let turning = drawn.turning.then_some(TURNING_FRAMES_PER_SECOND);
+        let rate = turning.max(drawn.rate);
         self.clock.set_rate(if drawn.animating {
             FRAMES_PER_SECOND
         } else {
-            TURNING_FRAMES_PER_SECOND
+            rate.unwrap_or(TURNING_FRAMES_PER_SECOND)
         });
         let (mut next, event) = self
             .clock
-            .drawn(began, ended, drawn.animating || drawn.turning);
+            .drawn(began, ended, drawn.animating || rate.is_some());
+        if let Some(wake) = drawn.wake {
+            next = Some(next.map_or(wake, |n| n.min(wake)));
+        }
         log_animation(&self.id, self.clock.is_running(), event, ended - began);
         let (w, h) = (drawn.pixmap.width(), drawn.pixmap.height());
         let changed = drawn.changed.is_some();
@@ -647,6 +685,13 @@ impl WidgetContent for DefinitionWidget {
         } else {
             drawn.pixmap.data()
         };
+        let playing = drawn.playing;
+        if playing.map(|p| p.top) != self.playing.map(|p| p.top)
+            && let Some(playing) = playing
+        {
+            self.code.at(playing.top);
+        }
+        self.playing = playing;
         Tick {
             frame: (redraw || turned || changed || flash.is_some()).then_some(Frame {
                 width: w,
@@ -698,6 +743,73 @@ impl WidgetContent for DefinitionWidget {
                 zenith_render::Clicked::Jumped => Clicked::Taken,
                 zenith_render::Clicked::Copy(line) => Clicked::Copy(line),
             })
+            .or_else(|| {
+                let playing = self.playing?;
+                let asked = if playing.ended {
+                    code::RESTART
+                } else {
+                    code::PAUSE
+                };
+                self.clicked = Some(asked);
+                Some(Clicked::Command(asked))
+            })
+    }
+
+    fn double_click(&mut self, _at: (i32, i32)) -> Option<usize> {
+        self.playing.filter(|_| self.code.opens())?;
+        if self.clicked.take() == Some(code::PAUSE) {
+            self.scene.toggle_pause();
+        }
+        Some(code::OPEN)
+    }
+
+    fn ctrl_wheel(&mut self, delta: i32) -> Option<usize> {
+        self.playing?;
+        self.turned += delta;
+        if self.turned.abs() < 120 {
+            return None;
+        }
+        let up = self.turned > 0;
+        self.turned = 0;
+        Some(if up { code::FASTER } else { code::SLOWER })
+    }
+
+    fn commands(&self) -> Vec<String> {
+        let Some(playing) = self.playing else {
+            return Vec::new();
+        };
+        let mut all = vec![
+            if playing.paused { "Go On" } else { "Pause" },
+            "Restart",
+            "Faster",
+            "Slower",
+        ];
+        if self.code.opens() {
+            all.push("Open File...");
+        }
+        all.into_iter().map(str::to_owned).collect()
+    }
+
+    fn command(&mut self, n: usize) {
+        match n {
+            code::PAUSE => {
+                self.scene.toggle_pause();
+            }
+            code::FASTER | code::SLOWER => {
+                let paces = code::paces(&self.definition, &self.settings, n == code::FASTER);
+                let mut said = Vec::new();
+                for (setting, n, text) in paces {
+                    self.settings.insert(setting, Setting::Integer(n));
+                    said.push(text);
+                }
+                if let Some(definition) = self.made() {
+                    self.rebuild(definition);
+                }
+                self.scene.say(&said.join(", "));
+            }
+            // The host's part.
+            _ => {}
+        }
     }
 
     fn locale_changed(&mut self) {
@@ -792,6 +904,14 @@ impl WidgetContent for DefinitionWidget {
         }
     }
 
+    fn set_option(&mut self, setting: &str, value: &str) {
+        self.settings
+            .insert(setting.into(), Setting::Text(value.into()));
+        if let Some(definition) = self.made() {
+            self.rebuild(definition);
+        }
+    }
+
     fn set_accent(&mut self, accent: Option<(u8, u8, u8)>) {
         self.accent = accent.map(|(r, g, b)| Rgb(r, g, b));
         self.theme = self.own_theme();
@@ -825,6 +945,7 @@ impl WidgetContent for DefinitionWidget {
         let moves = self.appearance.animations && system::animations_enabled();
         self.effects = moves && self.appearance.motion.effects;
         self.turning = moves && self.appearance.motion.shapes;
+        self.scrolling = moves && self.appearance.motion.code;
         let animations = moves && self.appearance.motion.meters;
         if animations != self.animations {
             self.animations = animations;

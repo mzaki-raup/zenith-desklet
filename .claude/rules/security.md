@@ -53,7 +53,7 @@ hostile (DESIGN §6.5):
 
 ## Files the user points at
 
-- A Log Scroller's file or folder source, a dock item, an icon pack and a
+- A Log Scroller's or Code Scroller's file or folder source, a dock item, an icon pack and a
   custom icon are chosen by the user in Settings, never by a skin.
 - Images and icons are size-limited and checked by **magic bytes**, not
   extension, and decoded with a pixel limit, off the UI thread. A corrupt file

@@ -419,6 +419,7 @@ fn render_after(root: Element, scale: f32, ms: u64) -> Pixmap {
                     halo: false,
                     effects: true,
                     turning: false,
+                    scrolling: false,
                 },
                 (W * scale).round() as u32,
                 (H * scale).round() as u32,
@@ -509,6 +510,7 @@ fn render_sized(
                 halo: false,
                 effects: true,
                 turning: false,
+                scrolling: false,
             },
             (size.0 * scale).round() as u32,
             (size.1 * scale).round() as u32,
@@ -853,9 +855,9 @@ fn widgets_reflow_at_their_minimum_default_and_twice_default_size() {
             }
         }
         // The check can fail: at half its minimum, every widget is cramped,
-        // but for the one that has no text to cut and the one whose lines
+        // but for the one that has no text to cut and those whose lines
         // are cut at any size.
-        if ["wireframe", "log-scroller"].contains(&definition.widget.id.name()) {
+        if ["wireframe", "log-scroller", "code-scroller"].contains(&definition.widget.id.name()) {
             continue;
         }
         let (mw, mh) = definition.min_size;
@@ -906,6 +908,7 @@ fn layout_problems(definition: &Definition, size: (f32, f32), scale: f32) -> Vec
                 halo: false,
                 effects: true,
                 turning: false,
+                scrolling: false,
             },
             (size.0 * scale).round() as u32,
             (size.1 * scale).round() as u32,

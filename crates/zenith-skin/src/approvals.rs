@@ -55,6 +55,9 @@ pub struct Approvals {
     /// The log sources the user chose in Settings, by identity
     /// (docs/specs/log-scroller.md §7).
     log_sources: BTreeSet<String>,
+    /// The files the user said Open File may open
+    /// (docs/specs/code-scroller.md §7).
+    opened: BTreeSet<String>,
 }
 
 impl Approvals {
@@ -68,19 +71,25 @@ impl Approvals {
         };
         let doc: DocumentMut = text.parse().map_err(|e| format!("{FILE}: {e}"))?;
         let mut skins = BTreeMap::new();
-        let log_sources = doc
-            .get("log_sources")
-            .and_then(|item| item.get("allowed"))
-            .and_then(Item::as_array)
-            .map(|list| {
-                list.iter()
-                    .filter_map(|v| v.as_str())
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let allowed = |table: &str| -> BTreeSet<String> {
+            doc.get(table)
+                .and_then(|item| item.get("allowed"))
+                .and_then(Item::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|v| v.as_str())
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let (log_sources, opened) = (allowed("log_sources"), allowed("opened_files"));
         let Some(table) = doc.get("skin").and_then(Item::as_table_like) else {
-            return Ok(Self { skins, log_sources });
+            return Ok(Self {
+                skins,
+                log_sources,
+                opened,
+            });
         };
         for (id, item) in table.iter() {
             let Some(entry) = item.as_table_like().filter(|_| is_id(id)) else {
@@ -112,7 +121,11 @@ impl Approvals {
                 },
             );
         }
-        Ok(Self { skins, log_sources })
+        Ok(Self {
+            skins,
+            log_sources,
+            opened,
+        })
     }
 
     /// Writes `file` whole.
@@ -132,13 +145,24 @@ impl Approvals {
                 list(&given.providers)
             ));
         }
-        if !self.log_sources.is_empty() {
-            // Paths and commands: written by the TOML writer, which knows
-            // what to escape.
-            let list: toml_edit::Array = self.log_sources.iter().map(String::as_str).collect();
-            text.push_str(&format!(
-                "\n# The logs you chose for Log Scrollers.\n[log_sources]\nallowed = {list}\n"
-            ));
+        for (what, table, names) in [
+            (
+                "The logs you chose for Log Scrollers, and the files for Code Scrollers.",
+                "log_sources",
+                &self.log_sources,
+            ),
+            (
+                "The files you let Open File open.",
+                "opened_files",
+                &self.opened,
+            ),
+        ] {
+            if !names.is_empty() {
+                // Paths and commands: written by the TOML writer, which
+                // knows what to escape.
+                let list: toml_edit::Array = names.iter().map(String::as_str).collect();
+                text.push_str(&format!("\n# {what}\n[{table}]\nallowed = {list}\n"));
+            }
         }
         std::fs::write(file, text)
     }
@@ -176,6 +200,15 @@ impl Approvals {
         } else {
             self.skins.insert(id.to_owned(), given);
         }
+    }
+
+    /// Whether the user said this file may be opened.
+    pub fn allows_open(&self, file: &str) -> bool {
+        self.opened.contains(file)
+    }
+
+    pub fn allow_open(&mut self, file: String) {
+        self.opened.insert(file);
     }
 
     /// Whether the user chose the log source with this identity.
@@ -333,10 +366,12 @@ providers = ["cpu", "clipboard"]
         let odd = r#"command:"C:\Program Files\x.exe" --a "b" # 'c'"#.to_owned();
         let mut approvals = Approvals::default();
         approvals.allow_log(odd.clone());
+        approvals.allow_open(odd.clone());
         approvals.save(&file).expect("saved");
         let read = Approvals::load(&file).expect("read");
         assert_eq!(read, approvals);
-        assert!(read.allows_log(&odd));
+        assert!(read.allows_log(&odd) && read.allows_open(&odd));
+        assert!(!read.allows_open("a.rs"));
         assert!(!read.allows_log(&odd.to_lowercase()));
         assert!(!read.allows_log("command:"));
         let _ = std::fs::remove_file(&file);

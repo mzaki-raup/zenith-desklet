@@ -328,7 +328,7 @@ fn not_an_option(key: &str, value: String) -> Result<String, String> {
 
 /// `path` if it is whole (`D:\logs\web.log`, `\\server\share\web.log`) and
 /// no Windows device.
-fn absolute(path: String) -> Result<String, String> {
+pub(crate) fn absolute(path: String) -> Result<String, String> {
     let b = path.as_bytes();
     let drive =
         b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
@@ -338,6 +338,30 @@ fn absolute(path: String) -> Result<String, String> {
     } else {
         Err(r"path must be a whole one, such as D:\logs\web.log".into())
     }
+}
+
+/// `*` for any text and `?` for one character, as in Explorer.
+pub fn matches(pattern: &str, name: &str) -> bool {
+    let (p, n): (Vec<char>, Vec<char>) = (pattern.chars().collect(), name.chars().collect());
+    let (mut i, mut j) = (0, 0);
+    // Where the last `*` was, and how much of the name it has taken.
+    let mut star: Option<(usize, usize)> = None;
+    while j < n.len() {
+        if p.get(i) == Some(&'*') {
+            star = Some((i, j));
+            i += 1;
+        } else if p.get(i).is_some_and(|c| *c == '?' || *c == n[j]) {
+            i += 1;
+            j += 1;
+        } else if let Some((at, taken)) = star {
+            star = Some((at, taken + 1));
+            i = at + 1;
+            j = taken + 1;
+        } else {
+            return false;
+        }
+    }
+    p[i..].iter().all(|c| *c == '*')
 }
 
 #[cfg(test)]

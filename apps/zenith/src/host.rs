@@ -30,6 +30,7 @@ use zenith_core::widget::{Instances, Setting, Settings, TypeId, resolve};
 use zenith_providers::audio;
 use zenith_render::{Action, Definition, Fonts, Number, Switch, Theme, Token};
 
+use crate::code;
 use crate::skins::{self, definition_of};
 
 use zenith_platform_win::appearance::{self, MenuTheme};
@@ -97,6 +98,23 @@ struct Shown {
     panel_opacity: Rc<Cell<Option<u8>>>,
     /// Its own fonts as they are now; its content reads them.
     fonts: Shared<InstanceFonts>,
+    /// Reads what it plays, if it is a Code Scroller.
+    code: Rc<code::Feed>,
+}
+
+impl Shown {
+    /// Notes in its settings where it is in the text it plays, when it is
+    /// to go on there; whether that is another place than was noted.
+    fn note_place(&mut self) -> bool {
+        let settings = &mut self.placed.settings;
+        if settings.get("start") != Some(&Setting::Text("resume".into())) {
+            return false;
+        }
+        let Some(place) = self.code.place() else {
+            return false;
+        };
+        settings.insert("place".to_owned(), place.clone()) != Some(place)
+    }
 }
 
 /// What the saver thread is asked to write.
@@ -380,6 +398,10 @@ struct HostApp {
     /// something else than the settings window was told.
     logs: Option<crate::logs::Feeds>,
     logs_changed: Arc<AtomicBool>,
+    /// The files the user just let Open File open.
+    opened: Arc<Mutex<Vec<String>>>,
+    /// The layout as it was last saved, to add the places to at the end.
+    last_saved: Option<Vec<Placed>>,
     /// The data folder.
     data: PathBuf,
     /// The backdrop picture (relative to `data`), why the last one chosen
@@ -437,6 +459,34 @@ enum Start {
     New { save: bool },
     /// Started already.
     Done,
+}
+
+impl Drop for HostApp {
+    /// The windows are gone, and the saver still writes: where each Code
+    /// Scroller stopped goes into the layout as it was.
+    fn drop(&mut self) {
+        let mut noted = BTreeMap::new();
+        for shown in self.widgets.values_mut() {
+            if shown.note_place()
+                && let Some(place) = shown.placed.settings.get("place")
+            {
+                noted.insert(shown.placed.id.to_string(), place.clone());
+            }
+        }
+        if self.frozen || noted.is_empty() {
+            return;
+        }
+        let mut instances = self.last_saved.take().unwrap_or_else(|| {
+            let shown = self.widgets.values().map(|shown| &shown.placed);
+            shown.chain(&self.unshown).cloned().collect()
+        });
+        for placed in &mut instances {
+            if let Some(place) = noted.remove(&placed.id.to_string()) {
+                placed.settings.insert("place".to_owned(), place);
+            }
+        }
+        self.saver.save(instances);
+    }
 }
 
 impl App for HostApp {
@@ -519,6 +569,10 @@ impl App for HostApp {
                 }
                 return;
             }
+            WidgetEvent::Command(n) => {
+                self.code_command(key, n);
+                return;
+            }
             // The window shows its Widgets page with this one selected: told
             // now if it is connected, or when it says Hello.
             WidgetEvent::EditInSettings => {
@@ -552,7 +606,11 @@ impl App for HostApp {
                 // Hide All is for now and is not saved; being shown
                 // again undoes a Close, which was.
                 if !visible || shown.placed.visible {
+                    let moved = !visible && shown.note_place();
                     self.update_tray();
+                    if moved {
+                        self.save_layout();
+                    }
                     return;
                 }
                 shown.placed.visible = true;
@@ -648,6 +706,14 @@ impl App for HostApp {
                 if self.logs_changed.swap(false, Ordering::AcqRel) || notes {
                     self.send_settings_state();
                 }
+                let opened =
+                    std::mem::take(&mut *self.opened.lock().unwrap_or_else(|e| e.into_inner()));
+                if !opened.is_empty() {
+                    for file in opened {
+                        self.approvals.allow_open(file);
+                    }
+                    self.save_approvals();
+                }
                 let imported = self
                     .imported
                     .lock()
@@ -729,6 +795,7 @@ impl HostApp {
             u64::from(placed.fonts != InstanceFonts::default()),
             placed.fonts.clone(),
         )));
+        let code: Rc<code::Feed> = Rc::default();
         #[allow(unused_mut, reason = "a debug build may show something else instead")]
         let mut content: Box<dyn WidgetContent> = Box::new(
             DefinitionWidget::new(
@@ -741,6 +808,7 @@ impl HostApp {
                 self.snap,
             )
             .named(placed.id.to_string())
+            .with_code(Rc::clone(&code))
             .with_background(Rc::clone(&background), backdrop_key.clone())
             .with_panel_opacity(Rc::clone(&panel_opacity))
             .with_secondary(resolved.secondary)
@@ -790,10 +858,98 @@ impl HostApp {
                 background,
                 panel_opacity,
                 fonts: own_fonts,
+                code,
             },
         );
         self.request_backdrop(key);
         self.follow(key);
+        self.play(key, code::Begin::New, None);
+    }
+
+    /// Has the widget `key` play what its settings say, if it is a Code
+    /// Scroller; `pasted` is a text just chosen for it.
+    fn play(&self, key: WidgetKey, begin: code::Begin, pasted: Option<(String, String)>) {
+        let Some(shown) = self.widgets.get(&key) else {
+            return;
+        };
+        if !code::plays(&shown.definition) {
+            return;
+        }
+        shown.code.play(
+            &shown.placed.id.to_string(),
+            &self.bus,
+            &self.data,
+            &shown.placed.settings,
+            &|identity| self.approvals.allows_log(identity),
+            (begin, pasted),
+        );
+    }
+
+    /// A Code Scroller's own command, from its menu, a click or the wheel:
+    /// the widget has done its part.
+    fn code_command(&mut self, key: WidgetKey, n: usize) {
+        let Some(shown) = self.widgets.get_mut(&key) else {
+            return;
+        };
+        match n {
+            code::PAUSE => {
+                if shown.note_place() {
+                    self.save_layout();
+                }
+            }
+            code::RESTART => self.play(key, code::Begin::Again, None),
+            code::FASTER | code::SLOWER => {
+                let settings = &shown.placed.settings;
+                let paces = code::paces(&shown.definition, settings, n == code::FASTER);
+                for (setting, n, _) in paces {
+                    self.set_own(key, &setting, Setting::Integer(n));
+                }
+                self.save_layout();
+            }
+            code::OPEN => {
+                let Some(file) = shown.code.file(&shown.placed.settings) else {
+                    return;
+                };
+                let name = file.display().to_string();
+                let asked = self.approvals.allows_open(&name);
+                let opened = Arc::clone(&self.opened);
+                code::open(file, asked, move || {
+                    opened.lock().unwrap_or_else(|e| e.into_inner()).push(name);
+                    widget::notify_settings();
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// The settings window chose what the Code Scroller `key` plays.
+    fn set_source(&mut self, key: WidgetKey, source: Settings) {
+        let Some(shown) = self.widgets.get_mut(&key) else {
+            return;
+        };
+        if !code::plays(&shown.definition) {
+            return;
+        }
+        let chosen = match code::chosen(source) {
+            Ok(chosen) => chosen,
+            Err(reason) => {
+                self.settings.send(Message::Refused { reason });
+                return;
+            }
+        };
+        let settings = &mut shown.placed.settings;
+        settings.remove("place");
+        settings.remove("source");
+        settings.extend(chosen.source.map(|source| ("source".to_owned(), source)));
+        if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
+            instance.settings.clone_from(settings);
+        }
+        if let Some(identity) = chosen.identity {
+            self.approvals.allow_log(identity);
+            self.save_approvals();
+        }
+        self.play(key, code::Begin::New, chosen.pasted);
+        self.save_layout();
     }
 
     /// Hands the feed what the widget `key` follows, if it is a Log
@@ -875,6 +1031,14 @@ impl HostApp {
                 // Its own lines, which the feed publishes ([`Self::follow`]).
                 if let Some(instance) = self.instances.get_mut(widget) {
                     let key = crate::logs::key(&instance.id.to_string());
+                    self.bus.subscribe(widget, key, 0.0);
+                }
+                continue;
+            }
+            if wanted.kind == zenith_skin::CODE_SOURCE {
+                // The same, from its own thread ([`Self::play`]).
+                if let Some(instance) = self.instances.get_mut(widget) {
+                    let key = code::key(&instance.id.to_string());
                     self.bus.subscribe(widget, key, 0.0);
                 }
                 continue;
@@ -1098,6 +1262,7 @@ impl HostApp {
                 self.scheduler.set_active(widget, false);
             }
             widget::change(key, Change::Remake);
+            self.play(key, code::Begin::Here, None);
             changed = true;
         }
         for skin in &report.scripts_changed {
@@ -1704,6 +1869,10 @@ impl HostApp {
                 .numbers
                 .iter()
                 .any(|s| s.setting == setting && (s.min..=s.max).contains(n)),
+            Setting::Text(text) => definition
+                .choices
+                .iter()
+                .any(|s| s.setting == setting && s.options.iter().any(|(v, _)| v == text)),
             _ => false,
         };
         if !known {
@@ -1751,6 +1920,9 @@ impl HostApp {
             );
             return;
         }
+        for shown in self.widgets.values_mut() {
+            shown.note_place();
+        }
         let mut instances: Vec<Placed> = self
             .widgets
             .iter()
@@ -1760,6 +1932,7 @@ impl HostApp {
             })
             .collect();
         instances.extend(self.unshown.iter().cloned());
+        self.last_saved = Some(instances.clone());
         self.saver.save(instances);
         self.send_settings_state();
     }
@@ -1910,12 +2083,33 @@ impl HostApp {
             }
             ipc::Change::Number(setting, n) => {
                 if self.set_own(key, &setting, Setting::Integer(n)) {
+                    let tab = code::is_read_with(&setting);
                     widget::change(key, Change::Number(setting, n));
                     // How many lines are kept is one of them.
                     self.follow(key);
+                    if tab {
+                        self.play(key, code::Begin::Here, None);
+                    }
                     self.save_layout();
                 }
             }
+            ipc::Change::Option(setting, n) => {
+                let value = self.widgets.get(&key).and_then(|shown| {
+                    let mut choices = shown.definition.choices.iter();
+                    let choice = choices.find(|choice| choice.setting == setting)?;
+                    choice.options.get(usize::from(n)).map(|(v, _)| v.clone())
+                });
+                if let Some(value) = value
+                    && self.set_own(key, &setting, Setting::Text(value.clone()))
+                {
+                    if code::is_read_with(&setting) {
+                        self.play(key, code::Begin::Here, None);
+                    }
+                    widget::change(key, Change::Option(setting, value));
+                    self.save_layout();
+                }
+            }
+            ipc::Change::Source(source) => self.set_source(key, source.0),
             ipc::Change::Logs(lists) => self.set_logs(key, lists.0),
             ipc::Change::Duplicate => {
                 self.duplicate(key);
@@ -2312,19 +2506,13 @@ impl HostApp {
                 }),
                 opacity: shown.placed.opacity.unwrap_or(self.appearance.opacity),
                 fonts: shown.placed.fonts.clone(),
-                choice: shown
-                    .definition
-                    .looks
-                    .as_ref()
-                    .map(|looks| ipc::ChoiceInfo {
-                        title: looks.title.clone(),
-                        options: looks
-                            .options
-                            .iter()
-                            .map(|(_, title)| title.clone())
-                            .collect(),
-                        current: looks.current as u8,
-                    }),
+                choice: shown.definition.looks.as_ref().map(choice_info),
+                choices: shown.definition.choices.iter().map(choice_info).collect(),
+                code: code::plays(&shown.definition).then(|| {
+                    code::told(&shown.placed.settings, &|identity| {
+                        self.approvals.allows_log(identity)
+                    })
+                }),
                 switches: shown
                     .definition
                     .switches
@@ -2598,9 +2786,22 @@ fn beeps(definition: &Definition, settings: &Settings) -> bool {
         .is_none_or(|switch| switch_on(switch, settings))
 }
 
+fn choice_info(looks: &zenith_render::Looks) -> ipc::ChoiceInfo {
+    ipc::ChoiceInfo {
+        setting: looks.setting.clone(),
+        title: looks.title.clone(),
+        options: looks
+            .options
+            .iter()
+            .map(|(_, title)| title.clone())
+            .collect(),
+        current: looks.current as u8,
+    }
+}
+
 /// What `number` is for an instance with `settings`: its own value when it
 /// can have it, else the default.
-fn number_now(number: &Number, settings: &Settings) -> i64 {
+pub(crate) fn number_now(number: &Number, settings: &Settings) -> i64 {
     match settings.get(&number.setting) {
         Some(Setting::Integer(n)) if (number.min..=number.max).contains(n) => *n,
         _ => number.default,
@@ -2608,7 +2809,7 @@ fn number_now(number: &Number, settings: &Settings) -> i64 {
 }
 
 /// What a desktop without a `layout.toml` shows: one of each built-in
-/// widget but Wireframe, which never rests and is the user's to add, and
+/// widget but Wireframe and the scrollers, which are the user's to add, and
 /// Battery only on a PC that has one. A debug build shows the
 /// Battery widget anyway with `ZENITH_DEBUG_BATTERY=1`.
 fn new_desktop() -> Vec<TypeId> {
@@ -2622,7 +2823,7 @@ fn new_desktop() -> Vec<TypeId> {
     skins::types()
         .into_iter()
         .filter(|id| {
-            !matches!(id.name(), "wireframe" | "log-scroller")
+            !matches!(id.name(), "wireframe" | "log-scroller" | "code-scroller")
                 && (battery || id.name() != "battery")
         })
         .collect()
@@ -2924,6 +3125,8 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         backdrops,
         logs,
         logs_changed,
+        opened: Arc::default(),
+        last_saved: None,
         data: data.to_path_buf(),
         backdrop_picture: loaded.backdrop_picture,
         backdrop_note: None,

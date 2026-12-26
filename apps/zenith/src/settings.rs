@@ -116,6 +116,9 @@ pub fn run(data: &Path) -> ExitCode {
         pick_log: Box::new(|folder, answer| {
             zenith_platform_win::dialog::pick_log(WINDOW_TITLE.to_string(), folder, answer);
         }),
+        pick_text: Box::new(|folder, answer| {
+            zenith_platform_win::dialog::pick_text(WINDOW_TITLE.to_string(), folder, answer);
+        }),
         list_logs: Arc::new(|what| match what {
             LogList::Channels => {
                 zenith_platform_win::eventlog::channels().map_err(|e| e.to_string())

@@ -101,17 +101,20 @@ pub struct Fonts {
     shapes: u64,
 }
 
-/// What a line is drawn in: a colour, and another for one word of it, by
-/// its bytes.
+/// What a line is drawn in: a colour, and others for parts of it, each by
+/// its bytes and in their order.
 #[derive(Clone, Debug)]
 pub struct Ink {
     pub color: Color,
-    pub word: Option<(Range<usize>, Color)>,
+    pub parts: Vec<(Range<usize>, Color)>,
 }
 
 impl From<Color> for Ink {
     fn from(color: Color) -> Self {
-        Self { color, word: None }
+        Self {
+            color,
+            parts: Vec::new(),
+        }
     }
 }
 
@@ -254,7 +257,8 @@ impl Fonts {
             cosmic_text::Color::rgba(c.red(), c.green(), c.blue(), c.alpha())
         };
         let plain = of(ink.color);
-        let word = ink.word.as_ref().map(|(at, color)| (at, of(*color)));
+        let parts = ink.parts.iter().map(|(at, color)| (at, of(*color)));
+        let parts: Vec<_> = parts.collect();
         let width = pixmap.width() as i32;
         let (left, top) = (clip.0.max(0), clip.1.max(0));
         let (right, bottom) = (clip.2.min(width), clip.3.min(pixmap.height() as i32));
@@ -264,8 +268,9 @@ impl Fonts {
             let mut placed = glyph.clone();
             placed.x = glyph_x;
             let physical = placed.physical((0.0, line_y), 1.0);
-            let ink = match word {
-                Some((at, ink)) if at.contains(&glyph.start) => ink,
+            let part = parts.partition_point(|(at, _)| at.end <= glyph.start);
+            let ink = match parts.get(part) {
+                Some((at, ink)) if at.contains(&glyph.start) => *ink,
                 _ => plain,
             };
             glyphs.with_pixels(system, physical.cache_key, ink, |gx, gy, color| {
@@ -398,6 +403,13 @@ impl Line {
             .flat_map(|run| run.glyphs.iter())
             .filter(|glyph| glyph.glyph_id == 0)
             .count()
+    }
+
+    /// Where each character starts (its byte) and ends (its x), in order.
+    pub fn stops(&self) -> Vec<(usize, f32)> {
+        let mut stops = Vec::new();
+        self.placed(|glyph, x, _| stops.push((glyph.start, x + glyph.w)));
+        stops
     }
 
     /// Calls `f` with each glyph, its x and its line's baseline, and
