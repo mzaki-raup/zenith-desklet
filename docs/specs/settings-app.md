@@ -317,13 +317,13 @@ default on the Appearance page and per instance:
 - **App theme:** Dark, Light, System — the tray's Theme submenu, kept in step.
 - **Fonts** (§4.5): one picker per role.
 - **Animations** (owner, 2026-12-26): a card with the **Animation Effects**
-  checkbox and, under it, **Meter Movement**, **Widget Play-In** and
-  **Scanline and Effects**, each with a one-line hint and each disabled
+  checkbox and, under it, **Meter Movement**, **Widget Play-In**,
+  **Spinning Shapes** (FEAT-0056) and **Scanline and Effects**, each with a one-line hint and each disabled
   while Animation Effects is off (elements.md §4.21). One message carries
-  all four (`SetAppearance` `animations`, a number: bit 0 all, 1 meters,
-  2 play-in, 3 effects); `State` carries the same number. Saved in
+  all five (`SetAppearance` `animations`, a number: bit 0 all, 1 meters,
+  2 play-in, 3 effects, 4 shapes); `State` carries the same number. Saved in
   `config.toml` (`animations`, `animate_meters`, `animate_appear`,
-  `animate_effects`), never in a skin.
+  `animate_effects`, `animate_shapes`), never in a skin.
 - Every change applies live to the desktop and the preview and is saved.
 - Not in M2 (DESIGN §9 lists them): editing theme tokens other than the
   accent and the secondary colour, glow strength. (The animation toggle

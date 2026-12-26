@@ -12,7 +12,7 @@ use zenith_core::widget::Setting;
 use zenith_render::{
     Action, Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Chart, ChartStyle, Column,
     Console, DataTable, Dial, Direction, Ease, Effect, Fit, Glow, Graph, GraphStyle, Histogram,
-    Image, Kind, Layout, Length, Slice, Text, Thresholds, Token,
+    Image, Kind, Layout, Length, Shape, Slice, Text, Thresholds, Token, Wireframe,
 };
 
 use crate::resolve::{SMALLEST, Sub, build_leaf};
@@ -494,6 +494,52 @@ struct Raw {
     node: Node,
 }
 
+const SHAPES: &[(&str, Shape)] = &[
+    ("globe", Shape::Globe),
+    ("cube", Shape::Cube),
+    ("pyramid", Shape::Pyramid),
+    ("diamond", Shape::Diamond),
+    ("icosahedron", Shape::Icosahedron),
+    ("torus", Shape::Torus),
+    ("helix", Shape::Helix),
+];
+
+/// Whether `n` is a speed a wireframe can have.
+fn is_speed(n: f64) -> bool {
+    let range = Wireframe::SPEED;
+    (*range.start() as f64..=*range.end() as f64).contains(&n)
+}
+
+/// A wireframe's speed: a number or `{ setting = "name" }`.
+fn speed(
+    cx: &mut Cx,
+    reader: &mut Reader,
+    field: &mut f32,
+    follows: &mut Option<String>,
+) -> Result<(), SkinError> {
+    let Some(item) = reader.item("speed") else {
+        return Ok(());
+    };
+    let line = cx.line(item);
+    let wrong = || {
+        cx.err(
+            line,
+            "speed must be from 0 to 60 turns a minute or { setting = \"name\" }",
+        )
+    };
+    if let Some(n) = number(item) {
+        if !is_speed(n) {
+            return Err(wrong());
+        }
+        *field = n as f32;
+        return Ok(());
+    }
+    let mut table = Reader::new(item.as_table_like().ok_or_else(wrong)?, line);
+    *follows = Some(table.text(cx, "setting")?.ok_or_else(wrong)?.into());
+    table.finish(cx);
+    Ok(())
+}
+
 /// A dial's on/off field: `true`, `false` or `{ setting = "name" }`.
 fn switchable(
     cx: &mut Cx,
@@ -543,6 +589,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
         bind: reader.text(cx, "bind")?.map(str::to_owned),
         format: None,
         flags: Vec::new(),
+        speed: None,
     };
     let padded = std::cell::Cell::new(false);
     let group = |layout, reader: &mut Reader, cx: &Cx| -> Result<Body, SkinError> {
@@ -766,6 +813,26 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             leaf.kind = Kind::Brackets(brackets);
             Body::Leaf(leaf)
         }
+        "wireframe" => {
+            if leaf.bind.is_some() {
+                return Err(cx.err(line, "a wireframe shows no value: it has no bind"));
+            }
+            let shape = reader.word(cx, "shape", SHAPES)?.ok_or_else(|| {
+                cx.err(
+                    line,
+                    "shape is missing: globe, cube, pyramid, diamond, icosahedron, torus or helix",
+                )
+            })?;
+            let mut wireframe = Wireframe::new(shape);
+            speed(cx, &mut reader, &mut wireframe.speed, &mut leaf.speed)?;
+            wireframe.angle = reader
+                .number(cx, "angle")?
+                .map_or(wireframe.angle, |n| n as f32);
+            wireframe.thickness = reader.dips(cx, "thickness", wireframe.thickness)?;
+            wireframe.color = reader.token(cx, "color")?.unwrap_or(wireframe.color);
+            leaf.kind = Kind::Wireframe(wireframe);
+            Body::Leaf(leaf)
+        }
         "anim" => {
             let effects = [
                 ("pulse", Effect::Pulse),
@@ -796,7 +863,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
                 line,
                 format!(
                     "{other} is not an element: text, bar, arc, dial, graph, histogram, image, \
-                     table, console, chart, anim, brackets, row, column, grid or layers"
+                     table, console, chart, anim, brackets, wireframe, row, column, grid or layers"
                 ),
             ));
         }
@@ -942,6 +1009,9 @@ impl Checker<'_> {
                 (SettingKind::Choice { options, .. }, Setting::Text(text)) => {
                     options.iter().any(|(value, _)| value == text)
                 }
+                (SettingKind::Number { min, max, .. }, Setting::Integer(n)) => {
+                    (min..=max).contains(&n)
+                }
                 _ => false,
             };
             if !fits {
@@ -1011,8 +1081,23 @@ impl Checker<'_> {
                 ));
             }
         }
+        if let Some(setting) = &leaf.speed {
+            let fits = self.settings.iter().any(|spec| {
+                &spec.key == setting
+                    && matches!(spec.kind, SettingKind::Number { min, max, .. }
+                        if is_speed(min as f64) && is_speed(max as f64))
+            });
+            if !fits {
+                return Err(self.cx.err(
+                    line,
+                    format!(
+                        "speed names {setting}, which is not a number [[setting]] within 0 to 60"
+                    ),
+                ));
+            }
+        }
         let build = |sub| {
-            build_leaf(leaf, sub, &|_| true)
+            build_leaf(leaf, sub, &|_| None)
                 .map(drop)
                 .map_err(|message| self.cx.err(line, message))
         };
@@ -1074,10 +1159,37 @@ fn setting(cx: &mut Cx, mut reader: Reader) -> Result<SettingSpec, SkinError> {
             }
             SettingKind::Choice { options, default }
         }
+        "number" => {
+            let mut whole = |key| {
+                let item = reader.item(key);
+                item.and_then(Item::as_integer).ok_or_else(|| {
+                    cx.err(
+                        item.map_or(line, |item| cx.line(item)),
+                        format!("a number needs {key}, a whole number"),
+                    )
+                })
+            };
+            let (min, max, default) = (whole("min")?, whole("max")?, whole("default")?);
+            if min >= max {
+                return Err(cx.err(line, "min must be less than max"));
+            }
+            if !(min..=max).contains(&default) {
+                return Err(cx.err(
+                    line,
+                    format!("default is {default}, which is not from {min} to {max}"),
+                ));
+            }
+            SettingKind::Number {
+                min,
+                max,
+                default,
+                unit: reader.text(cx, "unit")?.unwrap_or_default().to_owned(),
+            }
+        }
         other => {
             return Err(cx.err(
                 line,
-                format!("{other} is not a setting type: switch or choice"),
+                format!("{other} is not a setting type: switch, choice or number"),
             ));
         }
     };
@@ -1817,6 +1929,61 @@ mod tests {
         assert_eq!((brackets.inset, brackets.color), (3.0, Token::AccentAlt));
         let e = error("[[element]]\ntype = \"brackets\"\nbind = \"cpu.total\"\n");
         assert!(e.message.contains("they have no bind"), "{}", e.message);
+    }
+
+    #[test]
+    fn a_wireframe_needs_a_shape_and_a_speed_it_can_turn_at() {
+        let Kind::Wireframe(plain) = only("type = \"wireframe\"\nshape = \"torus\"\n") else {
+            panic!("not a wireframe");
+        };
+        assert_eq!(plain, Wireframe::new(Shape::Torus));
+        let Kind::Wireframe(own) = only(
+            "type = \"wireframe\"\nshape = \"cube\"\nspeed = 2.5\nangle = 90\nthickness = 3\ncolor = \"accent_alt\"\n",
+        ) else {
+            panic!("not a wireframe");
+        };
+        assert_eq!((own.speed, own.angle), (2.5, 90.0));
+        assert_eq!((own.thickness, own.color), (3.0, Token::AccentAlt));
+        for (written, wanted) in [
+            ("", "shape is missing"),
+            ("shape = \"ball\"\n", "shape"),
+            ("shape = \"cube\"\nbind = \"cpu.total\"\n", "it has no bind"),
+            ("shape = \"cube\"\nspeed = 61\n", "from 0 to 60"),
+            ("shape = \"cube\"\nspeed = -1\n", "from 0 to 60"),
+            ("shape = \"cube\"\nspeed = \"fast\"\n", "from 0 to 60"),
+            (
+                "shape = \"cube\"\nspeed = { setting = \"pace\" }\n",
+                "speed names pace",
+            ),
+        ] {
+            let e = error(&format!("[[element]]\ntype = \"wireframe\"\n{written}"));
+            assert!(e.message.contains(wanted), "{written}: {}", e.message);
+        }
+    }
+
+    #[test]
+    fn a_number_setting_has_bounds_and_a_default_within_them() {
+        let element =
+            "[[element]]\ntype = \"wireframe\"\nshape = \"cube\"\nspeed = { setting = \"pace\" }\n";
+        for (bounds, wanted) in [
+            ("max = 9\ndefault = 3\n", "a number needs min"),
+            ("min = 1\nmax = 9.5\ndefault = 3\n", "a number needs max"),
+            (
+                "min = 9\nmax = 9\ndefault = 9\n",
+                "min must be less than max",
+            ),
+            (
+                "min = 1\nmax = 9\ndefault = 10\n",
+                "default is 10, which is not from 1 to 9",
+            ),
+            // Bounds the element it drives can't follow.
+            ("min = 1\nmax = 99\ndefault = 3\n", "within 0 to 60"),
+        ] {
+            let e = error(&format!(
+                "[[setting]]\nkey = \"pace\"\ntitle = \"Pace\"\ntype = \"number\"\n{bounds}{element}"
+            ));
+            assert!(e.message.contains(wanted), "{bounds}: {}", e.message);
+        }
     }
 
     #[test]

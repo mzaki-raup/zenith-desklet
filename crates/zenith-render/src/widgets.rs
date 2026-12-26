@@ -57,6 +57,22 @@ pub struct Switch {
     pub default: bool,
 }
 
+/// A whole number an instance of a widget can set, between two bounds: a
+/// wireframe's speed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Number {
+    /// The instance setting that holds it.
+    pub setting: String,
+    /// Its name in Settings.
+    pub title: String,
+    pub min: i64,
+    pub max: i64,
+    /// What an instance that doesn't set it has.
+    pub default: i64,
+    /// Written after it: " turns/min".
+    pub unit: String,
+}
+
 /// One instance's widget, ready to be drawn.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Definition {
@@ -77,6 +93,8 @@ pub struct Definition {
     pub description: String,
     /// The on/off settings that apply to this instance.
     pub switches: Vec<Switch>,
+    /// The numbers that apply to it.
+    pub numbers: Vec<Number>,
     /// Every key the widget can show with any of its settings, each once:
     /// what it subscribes to, so another look has its values at once.
     pub keys: Vec<Key>,

@@ -383,20 +383,62 @@ the definition (`Definition.halo`).
 
 ### 4.21 What moves, and its switches
 
-Everything that moves is one of three kinds, and each has a switch in
+Everything that moves is one of four kinds, and each has a switch in
 Settings → Appearance → Animations, all on by default, under the one
 switch for all of them (owner, 2026-12-26). They are the app's, not a
 skin's: `config.toml` keeps them and no skin's look replaces them.
 
 | Switch | `[appearance]` key | Off means |
 |---|---|---|
-| Animation Effects | `animations` | Nothing moves, whatever the three below say; Windows' own "Animation effects" off does the same |
+| Animation Effects | `animations` | Nothing moves, whatever the four below say; Windows' own "Animation effects" off does the same |
 | Meter Movement | `animate_meters` | A bar, ring, dial or graph jumps to a new value |
 | Widget Play-In | `animate_appear` | A widget is complete in its first frame (§4.19) |
+| Spinning Shapes | `animate_shapes` | A `wireframe` stands still where it is (§4.22): `Frame.turning` |
 | Scanline and Effects | `animate_effects` | No `anim` plays (§4.17): `Frame.effects` |
 
 A change is live: the widgets draw again with it. A widget already on the
 desktop does not play in again when Widget Play-In is switched on.
+
+### 4.22 `wireframe`
+
+A solid shape drawn as its outline only and turning on its upright axis:
+nothing is filled, so the far side shows through (owner, 2026-12-26,
+FEAT-0056).
+
+| Field | Meaning | Default |
+|---|---|---|
+| `shape` | `globe`, `cube`, `pyramid`, `diamond`, `icosahedron`, `torus` or `helix` | — (needed) |
+| `speed` | Turns a minute, 0 to 60, or `{ setting = "name" }` for one of the widget's `number` settings (skin-format.md §4.5) | 5 |
+| `angle` | Where it starts, in degrees | 30 |
+| `thickness` | The lines' thickness in DIPs | 1.5 |
+| `color` | | `accent` |
+
+- No bind. It is drawn as large as fits the element, centred, seen from a
+  little above and with a slight perspective. Every shape fits in the same
+  ball, so none reaches outside the element at any angle.
+- **Depth:** one colour; a line at the back is drawn at about a quarter of
+  its strength and one at the front whole, in steps between (owner: accent,
+  faint at the back). The colour is a token, so a widget's own accent
+  colour is the shape's.
+- **It keeps turning.** This is the one element that does not stop by
+  itself. How far it has turned is counted from frame to frame, so it goes
+  on from where it was after standing still, and a change of its speed or
+  its shape does not make it jump.
+- **What it costs** is bounded by the rate: with nothing else moving it is
+  drawn 30 times a second, whatever its speed (`Drawn.turning`); a meter
+  that moves beside it brings the rate back to 60 for that long. It has its
+  own row in the budget (DESIGN §14).
+- **It stands still**, and asks for no frame, when its widget is hidden,
+  when animations are off or the user's Spinning Shapes switch is (§4.21),
+  at speed 0, and in every picture of a widget (the gallery, a golden
+  image, the self-test). It is then drawn at the angle it has.
+- Measured 2026-12-26 (release, 100 % scale, 12 s a case, one Wireframe on
+  the desktop): globe on Solid 0.36 % of a 4-core PC, torus on Solid
+  0.62 %, torus on Transparent with its halo 0.65 %, standing still 0.00 %;
+  the torus on Transparent stretched to 400 × 400, 3.48 %. The cost grows
+  with the area.
+- The pause behind a full-screen app and battery saver's lower rate are
+  M5's (ROADMAP) and have to cover this element.
 
 ## 5. Data
 

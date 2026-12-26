@@ -25,6 +25,9 @@ use zenith_render::{ClockEvent, Definition, Fonts, FrameClock, Scene, Theme, Tok
 
 /// DESIGN §13.4.
 const FRAMES_PER_SECOND: u32 = 60;
+/// The rate while nothing but a wireframe moves (docs/specs/elements.md
+/// §4.22).
+const TURNING_FRAMES_PER_SECOND: u32 = 30;
 /// Identify: the accent frame on and off three times
 /// (docs/specs/settings-app.md §4.2).
 const FLASH: Duration = Duration::from_millis(250);
@@ -75,6 +78,8 @@ pub struct DefinitionWidget {
     /// "Animation effects", all on.
     animations: bool,
     effects: bool,
+    /// Its wireframes turn: the same switches.
+    turning: bool,
     /// What the scene's time and the frame clock's are counted from.
     started: Instant,
     clock: FrameClock,
@@ -175,6 +180,7 @@ impl DefinitionWidget {
             locale: windows_locale(),
             animations: moves && appearance.motion.meters,
             effects: moves && appearance.motion.effects,
+            turning: moves && appearance.motion.shapes,
             started: Instant::now(),
             clock: FrameClock::new(FRAMES_PER_SECOND),
             snap,
@@ -322,12 +328,14 @@ impl DefinitionWidget {
     fn rebuild(&mut self, definition: Definition) {
         self.definition = definition;
         self.keys = self.definition.root.keys();
-        self.scene = Scene::with_fonts(
+        let mut scene = Scene::with_fonts(
             self.definition.root.clone(),
             &mut self.fonts.borrow_mut(),
             &self.user_fonts,
             &self.own_fonts.borrow().1,
         );
+        scene.turn_on_from(&self.scene);
+        self.scene = scene;
     }
 }
 
@@ -405,6 +413,7 @@ pub fn thumbnail(
             picture: None,
             halo: false,
             effects: false,
+            turning: false,
         },
         (width * scale).round() as u32,
         (height * scale).round() as u32,
@@ -485,6 +494,13 @@ pub(crate) fn log_animation(
     }
 }
 
+/// Whether a size made for one of these looks suits the other: they start
+/// at the same size and shrink as far (a wireframe's shapes, but no two of
+/// a clock's faces).
+pub(crate) fn same_shape(a: &Definition, b: &Definition) -> bool {
+    a.size == b.size && a.min_size == b.min_size
+}
+
 /// Windows' time format, or 24-hour time if Windows doesn't answer.
 pub fn windows_time_format() -> TimeFormat {
     match system::time_format() {
@@ -514,6 +530,7 @@ impl WidgetContent for DefinitionWidget {
             let moves = global.animations && system::animations_enabled();
             self.animations = moves && global.motion.meters;
             self.effects = moves && global.motion.effects;
+            self.turning = moves && global.motion.shapes;
         }
         let began = self.started.elapsed();
         self.follow_fonts();
@@ -566,6 +583,7 @@ impl WidgetContent for DefinitionWidget {
                 picture,
                 halo: self.definition.halo && matches!(mode, Background::Transparent),
                 effects: self.effects,
+                turning: self.turning,
             },
             (width * scale).round() as u32,
             (height * scale).round() as u32,
@@ -577,7 +595,14 @@ impl WidgetContent for DefinitionWidget {
             };
         };
         let ended = self.started.elapsed();
-        let (mut next, event) = self.clock.drawn(began, ended, drawn.animating);
+        self.clock.set_rate(if drawn.animating {
+            FRAMES_PER_SECOND
+        } else {
+            TURNING_FRAMES_PER_SECOND
+        });
+        let (mut next, event) = self
+            .clock
+            .drawn(began, ended, drawn.animating || drawn.turning);
         log_animation(&self.id, self.clock.is_running(), event, ended - began);
         let (w, h) = (drawn.pixmap.width(), drawn.pixmap.height());
         let changed = drawn.changed.is_some();
@@ -688,11 +713,14 @@ impl WidgetContent for DefinitionWidget {
         }
         self.settings
             .insert(looks.setting, Setting::Text(value.clone()));
-        if let Some(definition) = self.made() {
-            self.rebuild(definition);
+        let Some(definition) = self.made() else {
+            return;
+        };
+        // Another look with another shape starts at its own size.
+        if !same_shape(&definition, &self.definition) {
+            self.size = None;
         }
-        // Another look has another shape: it starts at its own size.
-        self.size = None;
+        self.rebuild(definition);
     }
 
     fn remake(&mut self) {
@@ -721,6 +749,13 @@ impl WidgetContent for DefinitionWidget {
             self.size = None;
         }
         self.rebuild(definition);
+    }
+
+    fn set_number(&mut self, setting: &str, n: i64) {
+        self.settings.insert(setting.into(), Setting::Integer(n));
+        if let Some(definition) = self.made() {
+            self.rebuild(definition);
+        }
     }
 
     fn set_accent(&mut self, accent: Option<(u8, u8, u8)>) {
@@ -755,6 +790,7 @@ impl WidgetContent for DefinitionWidget {
     fn animations_changed(&mut self) {
         let moves = self.appearance.animations && system::animations_enabled();
         self.effects = moves && self.appearance.motion.effects;
+        self.turning = moves && self.appearance.motion.shapes;
         let animations = moves && self.appearance.motion.meters;
         if animations != self.animations {
             self.animations = animations;

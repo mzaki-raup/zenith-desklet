@@ -141,7 +141,7 @@ and the first whose `when` holds is the widget's.
 
 `type` is one of the element kinds of [elements.md](elements.md) — `text`,
 `bar`, `arc`, `dial`, `graph`, `histogram`, `image`, `table`, `console`,
-`chart`, `anim`, `brackets` — or a group by its
+`chart`, `anim`, `brackets`, `wireframe` — or a group by its
 layout: `row`, `column`, `grid` (with `columns`) or `layers` (children one
 over another). Every other key is that element's own field from
 elements.md §4, under the name it has there (`bind`, `format`, `size`,
@@ -176,6 +176,7 @@ A `[[setting]]` is something each instance of the widget can set, kept in
 |---|---|---|
 | `switch` | `default` (true or false) | A checkbox in the widget's pane |
 | `choice` | `options = [{ value = "digital", name = "Digital" }, ...]`, `default` | A dropdown in the pane and a submenu in the widget's right-click menu |
+| `number` | `min`, `max`, `default` (whole numbers, `min` below `max`), `unit` (written after it; optional) | A slider in the pane. A value outside the bounds is the default |
 
 `title` is the control's label, in Title Case. A setting may carry a `when`
 (§4.6) saying when it applies; the pane hides it otherwise.
@@ -194,6 +195,10 @@ It may be on an element (and so on everything inside it), on a
 settings of this widget only; a name that is not one, or a value the
 setting cannot have, is an error. There are no expressions: a widget that
 needs more is a script's job, later.
+
+A wireframe's `speed` may follow a `number` setting the same way:
+`speed = { setting = "globe_speed" }`. The setting's bounds must lie within
+what the field takes.
 
 A dial's on/off fields (`seconds`, `marks`, `numbers`) may follow a switch
 instead of being written out: `seconds = { setting = "second_hand" }`.

@@ -45,6 +45,10 @@ const WIDGETS: &[(&str, &str)] = &[
         "widgets/network.widget.toml",
         include_str!("../../../skins/zenith-nova/widgets/network.widget.toml"),
     ),
+    (
+        "widgets/wireframe.widget.toml",
+        include_str!("../../../skins/zenith-nova/widgets/wireframe.widget.toml"),
+    ),
 ];
 
 /// Every file of the built-in skin, by its path inside the skin's folder,

@@ -133,6 +133,8 @@ pub trait WidgetContent {
     /// One of its on/off settings is now `on`: be drawn from it from the
     /// next tick, if it changes what is drawn.
     fn set_switch(&mut self, _setting: &str, _on: bool) {}
+    /// The same for one of its numbers.
+    fn set_number(&mut self, _setting: &str, _n: i64) {}
     /// What it is made from changed outside it: be drawn from that from
     /// the next tick.
     fn remake(&mut self) {}
@@ -208,6 +210,8 @@ pub enum Change {
     Choose(usize),
     /// One of its content's on/off settings.
     Switch(String, bool),
+    /// One of its content's numbers.
+    Number(String, i64),
     /// Percent; the picture is shown again as it is, not drawn again.
     Opacity(u8),
     /// Something the content draws from changed outside it (its
@@ -900,6 +904,10 @@ pub fn change(key: WidgetKey, change: Change) {
         }
         Change::Switch(setting, on) => {
             widget.inner.borrow_mut().content.set_switch(&setting, on);
+            redraw(&widget, true);
+        }
+        Change::Number(setting, n) => {
+            widget.inner.borrow_mut().content.set_number(&setting, n);
             redraw(&widget, true);
         }
         Change::Remake => {

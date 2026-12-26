@@ -28,7 +28,7 @@ use zenith_core::snap::{Rect, SnapSettings};
 use zenith_core::value::{Key, Value};
 use zenith_core::widget::{Instances, Setting, Settings, TypeId, resolve};
 use zenith_providers::audio;
-use zenith_render::{Action, Definition, Fonts, Switch, Theme, Token};
+use zenith_render::{Action, Definition, Fonts, Number, Switch, Theme, Token};
 
 use crate::skins::{self, definition_of};
 
@@ -44,7 +44,7 @@ use zenith_platform_win::widget::{
 };
 
 use crate::backdrop::{self, Backdrops, DesktopPicture, Job, Source};
-use crate::definition_widget::{self, DefinitionWidget, Shared};
+use crate::definition_widget::{self, DefinitionWidget, Shared, same_shape};
 use crate::settings_pipe::{Inbound, SettingsPipe};
 
 /// The app icon's resource id (`zenith.rc`).
@@ -1591,13 +1591,57 @@ impl HostApp {
             .placed
             .settings
             .insert(looks.setting, Setting::Text(value.clone()));
-        shown.placed.size = None;
         if let Some(definition) = definition_of(&shown.placed.type_id, &shown.placed.settings) {
+            if !same_shape(&definition, &shown.definition) {
+                shown.placed.size = None;
+            }
             shown.definition = definition;
         }
         if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
             instance.settings.clone_from(&shown.placed.settings);
         }
+    }
+
+    /// Sets one of a widget's own settings, if its definition has it and
+    /// can hold `value`; says whether it did.
+    fn set_own(&mut self, key: WidgetKey, setting: &str, value: Setting) -> bool {
+        let Some(shown) = self.widgets.get_mut(&key) else {
+            return false;
+        };
+        let definition = &shown.definition;
+        let known = match &value {
+            Setting::Bool(_) => definition.switches.iter().any(|s| s.setting == setting),
+            Setting::Integer(n) => definition
+                .numbers
+                .iter()
+                .any(|s| s.setting == setting && (s.min..=s.max).contains(n)),
+            _ => false,
+        };
+        if !known {
+            tracing::warn!(
+                target: "activity",
+                "settings: {} has no setting {setting} that can be {value:?}",
+                shown.placed.type_id
+            );
+            return false;
+        }
+        shown
+            .placed
+            .settings
+            .insert(setting.to_owned(), value.clone());
+        // A setting its definition is made from (a clock's date): the
+        // widget is drawn from the new one, at its own size if that is
+        // another.
+        if let Some(definition) = definition_of(&shown.placed.type_id, &shown.placed.settings) {
+            if definition.size != shown.definition.size {
+                shown.placed.size = None;
+            }
+            shown.definition = definition;
+        }
+        if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
+            instance.settings.insert(setting.to_owned(), value);
+        }
+        true
     }
 
     /// Reads every widget's place from where its window is.
@@ -1761,42 +1805,16 @@ impl HostApp {
                 self.save_layout();
             }
             ipc::Change::Switch(setting, on) => {
-                let Some(shown) = self.widgets.get_mut(&key) else {
-                    return;
-                };
-                if !shown
-                    .definition
-                    .switches
-                    .iter()
-                    .any(|s| s.setting == setting)
-                {
-                    tracing::warn!(
-                        target: "activity",
-                        "settings: {} has no setting {setting}",
-                        shown.placed.type_id
-                    );
-                    return;
+                if self.set_own(key, &setting, Setting::Bool(on)) {
+                    widget::change(key, Change::Switch(setting, on));
+                    self.save_layout();
                 }
-                shown
-                    .placed
-                    .settings
-                    .insert(setting.clone(), Setting::Bool(on));
-                // A setting its definition is made from (a clock's date):
-                // the widget is drawn from the new one, at its own size if
-                // that is another.
-                if let Some(definition) =
-                    definition_of(&shown.placed.type_id, &shown.placed.settings)
-                {
-                    if definition.size != shown.definition.size {
-                        shown.placed.size = None;
-                    }
-                    shown.definition = definition;
+            }
+            ipc::Change::Number(setting, n) => {
+                if self.set_own(key, &setting, Setting::Integer(n)) {
+                    widget::change(key, Change::Number(setting, n));
+                    self.save_layout();
                 }
-                widget::change(key, Change::Switch(setting.clone(), on));
-                if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
-                    instance.settings.insert(setting, Setting::Bool(on));
-                }
-                self.save_layout();
             }
             ipc::Change::Duplicate => {
                 self.duplicate(key);
@@ -2216,6 +2234,19 @@ impl HostApp {
                         on: switch_on(switch, &shown.placed.settings),
                     })
                     .collect(),
+                numbers: shown
+                    .definition
+                    .numbers
+                    .iter()
+                    .map(|number| ipc::NumberInfo {
+                        setting: number.setting.clone(),
+                        title: number.title.clone(),
+                        unit: number.unit.clone(),
+                        now: number_now(number, &shown.placed.settings),
+                        min: number.min,
+                        max: number.max,
+                    })
+                    .collect(),
             })
             .collect();
         let types = skins::all_types()
@@ -2456,8 +2487,18 @@ fn beeps(definition: &Definition, settings: &Settings) -> bool {
         .is_none_or(|switch| switch_on(switch, settings))
 }
 
+/// What `number` is for an instance with `settings`: its own value when it
+/// can have it, else the default.
+fn number_now(number: &Number, settings: &Settings) -> i64 {
+    match settings.get(&number.setting) {
+        Some(Setting::Integer(n)) if (number.min..=number.max).contains(n) => *n,
+        _ => number.default,
+    }
+}
+
 /// What a desktop without a `layout.toml` shows: one of each built-in
-/// widget, Battery only on a PC that has one. A debug build shows the
+/// widget but Wireframe, which never rests and is the user's to add, and
+/// Battery only on a PC that has one. A debug build shows the
 /// Battery widget anyway with `ZENITH_DEBUG_BATTERY=1`.
 fn new_desktop() -> Vec<TypeId> {
     #[allow(unused_mut, reason = "a debug build can force it")]
@@ -2469,7 +2510,7 @@ fn new_desktop() -> Vec<TypeId> {
     }
     skins::types()
         .into_iter()
-        .filter(|id| battery || id.name() != "battery")
+        .filter(|id| id.name() != "wireframe" && (battery || id.name() != "battery"))
         .collect()
 }
 
@@ -3084,7 +3125,7 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                         match config::save_animations(&files.config, all, motion) {
                             Ok(()) => tracing::info!(
                                 target: "config",
-                                "saved [appearance] animations = {all} and the three under it"
+                                "saved [appearance] animations = {all} and those under it"
                             ),
                             Err(e) => tracing::error!(
                                 target: "error",

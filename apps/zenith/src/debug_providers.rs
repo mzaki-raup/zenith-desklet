@@ -128,6 +128,7 @@ impl WidgetContent for DebugProviders {
                 picture: None,
                 halo: false,
                 effects: false,
+                turning: false,
             },
             (SIZE.0 * scale).round() as u32,
             (SIZE.1 * scale).round() as u32,

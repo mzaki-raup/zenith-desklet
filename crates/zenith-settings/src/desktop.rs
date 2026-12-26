@@ -564,6 +564,17 @@ impl DesktopPage {
                     }
                     ui.end_row();
                 }
+                // Its type's numbers: a wireframe's Speed.
+                for number in &instance.numbers {
+                    form::label(ui, number.title.as_str());
+                    let mut now = number.now;
+                    let slider = egui::Slider::new(&mut now, number.min..=number.max)
+                        .suffix(number.unit.as_str());
+                    if form::slider(ui, slider).changed() && now != number.now {
+                        change(asks, Change::Number(number.setting.clone(), now));
+                    }
+                    ui.end_row();
+                }
             });
             // Its type's own on/off settings: Volume's beep.
             for switch in &instance.switches {

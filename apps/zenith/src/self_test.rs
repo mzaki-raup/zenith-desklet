@@ -208,6 +208,7 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
                         picture: None,
                         halo: false,
                         effects: false,
+                        turning: false,
                     },
                     width as u32,
                     height as u32,

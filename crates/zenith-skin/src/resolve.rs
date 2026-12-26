@@ -7,7 +7,7 @@ use zenith_core::format::Format;
 use zenith_core::value::Key;
 use zenith_core::widget::{Setting, Settings};
 use zenith_core::widget::{TypeId, WidgetType};
-use zenith_render::{Definition, Element, Group, Kind, Looks, Source, Switch};
+use zenith_render::{Definition, Element, Group, Kind, Looks, Number, Source, Switch};
 
 use crate::schema::{Body, Each, Leaf, Node, Repeat, SettingKind, SettingSpec, When, Widget};
 
@@ -46,12 +46,12 @@ pub(crate) fn substitute(text: &str, sub: Option<Sub>) -> String {
     out
 }
 
-/// The element `leaf` is in one turn of its `repeat`, with `on` saying
-/// whether a switch is on.
+/// The element `leaf` is in one turn of its `repeat`, with `value` saying
+/// what a setting is.
 pub(crate) fn build_leaf(
     leaf: &Leaf,
     sub: Option<Sub>,
-    on: &dyn Fn(&str) -> bool,
+    value: &dyn Fn(&str) -> Option<Setting>,
 ) -> Result<Kind, String> {
     let filled = |text: &String| {
         let text = substitute(text, sub);
@@ -79,11 +79,11 @@ pub(crate) fn build_leaf(
         Kind::Dial(dial) => {
             dial.bind = bind;
             for (field, setting) in &leaf.flags {
-                let value = on(setting);
+                let on = value(setting) == Some(Setting::Bool(true));
                 match *field {
-                    "seconds" => dial.seconds = value,
-                    "marks" => dial.marks = value,
-                    _ => dial.numbers = value,
+                    "seconds" => dial.seconds = on,
+                    "marks" => dial.marks = on,
+                    _ => dial.numbers = on,
                 }
             }
         }
@@ -103,6 +103,11 @@ pub(crate) fn build_leaf(
             }
         }
         Kind::Anim(anim) => anim.bind = bind,
+        Kind::Wireframe(wireframe) => {
+            if let Some(Setting::Integer(n)) = leaf.speed.as_deref().and_then(value) {
+                wireframe.speed = n as f32;
+            }
+        }
         Kind::Brackets(_) => {}
         Kind::Group(_) => {}
     }
@@ -141,6 +146,7 @@ impl Widget {
             (SettingKind::Choice { options, .. }, Setting::Text(text)) => {
                 options.iter().any(|(value, _)| value == text)
             }
+            (SettingKind::Number { min, max, .. }, Setting::Integer(n)) => (min..=max).contains(&n),
             _ => false,
         });
         Some(own.cloned().unwrap_or_else(|| spec.default()))
@@ -171,7 +177,7 @@ impl Widget {
                 }
                 Body::Leaf(leaf) => {
                     let mut add = |sub| {
-                        if let Ok(kind) = build_leaf(leaf, sub, &|_| true) {
+                        if let Ok(kind) = build_leaf(leaf, sub, &|_| None) {
                             keys.extend(Element::new(kind).keys());
                         }
                     };
@@ -230,7 +236,7 @@ impl Widget {
                             .unwrap_or_default(),
                     })
                 }
-                SettingKind::Switch { .. } => None,
+                SettingKind::Switch { .. } | SettingKind::Number { .. } => None,
             });
         let switches = self
             .settings
@@ -242,7 +248,28 @@ impl Widget {
                     title: spec.title.clone(),
                     default,
                 }),
-                SettingKind::Choice { .. } => None,
+                SettingKind::Choice { .. } | SettingKind::Number { .. } => None,
+            })
+            .collect();
+        let numbers = self
+            .settings
+            .iter()
+            .filter(applies)
+            .filter_map(|spec| match &spec.kind {
+                SettingKind::Number {
+                    min,
+                    max,
+                    default,
+                    unit,
+                } => Some(Number {
+                    setting: spec.key.clone(),
+                    title: spec.title.clone(),
+                    min: *min,
+                    max: *max,
+                    default: *default,
+                    unit: unit.clone(),
+                }),
+                SettingKind::Switch { .. } | SettingKind::Choice { .. } => None,
             })
             .collect();
         // Any widget may carry a `halo` switch; one without it has the halo.
@@ -275,6 +302,7 @@ impl Widget {
             looks,
             description: self.description.clone(),
             switches,
+            numbers,
             keys: self.keys(),
             rebuilt_on: self.rebuilt_on().map(Key::from).collect(),
         }
@@ -288,7 +316,7 @@ impl Widget {
     /// The widget an instance with `settings` is, with `text` giving the
     /// text under a key (`None` until its provider has said).
     pub fn resolve(&self, settings: &Settings, text: &dyn Fn(&str) -> Option<String>) -> Resolved {
-        let on = |key: &str| self.value(settings, key) == Some(Setting::Bool(true));
+        let value = |key: &str| self.value(settings, key);
         let items = |each: &Each| each.items(text(&each.key).as_deref());
 
         let (mut size, mut min_size) = self
@@ -321,7 +349,7 @@ impl Widget {
         let mut found = Vec::with_capacity(1);
         for root in &self.roots {
             if self.holds(&root.when, settings) {
-                self.expand(root, None, settings, &on, &items, &mut found);
+                self.expand(root, None, settings, &value, &items, &mut found);
                 break;
             }
         }
@@ -343,7 +371,7 @@ impl Widget {
         node: &Node,
         sub: Option<Sub>,
         settings: &Settings,
-        on: &dyn Fn(&str) -> bool,
+        value: &dyn Fn(&str) -> Option<Setting>,
         items: &dyn Fn(&Each) -> Vec<String>,
         out: &mut Vec<Element>,
     ) {
@@ -351,11 +379,11 @@ impl Widget {
             return;
         }
         match &node.repeat {
-            None => self.build(node, sub, settings, on, items, out),
+            None => self.build(node, sub, settings, value, items, out),
             Some(Repeat::Count(count)) => {
                 for n in 0..*count as usize {
                     let sub = Some(Sub { n, item: None });
-                    self.build(node, sub, settings, on, items, out);
+                    self.build(node, sub, settings, value, items, out);
                 }
             }
             Some(Repeat::Each(each)) => {
@@ -364,7 +392,7 @@ impl Widget {
                         n,
                         item: Some(item),
                     });
-                    self.build(node, sub, settings, on, items, out);
+                    self.build(node, sub, settings, value, items, out);
                 }
             }
         }
@@ -375,14 +403,14 @@ impl Widget {
         node: &Node,
         sub: Option<Sub>,
         settings: &Settings,
-        on: &dyn Fn(&str) -> bool,
+        value: &dyn Fn(&str) -> Option<Setting>,
         items: &dyn Fn(&Each) -> Vec<String>,
         out: &mut Vec<Element>,
     ) {
         let kind = match &node.body {
             // The loader built every leaf once for every turn it can have,
             // so a leaf that fails here is one it never saw: left out.
-            Body::Leaf(leaf) => match build_leaf(leaf, sub, on) {
+            Body::Leaf(leaf) => match build_leaf(leaf, sub, value) {
                 Ok(kind) => kind,
                 Err(_) => return,
             },
@@ -394,7 +422,7 @@ impl Widget {
             } => {
                 let mut inside = Vec::with_capacity(children.len());
                 for child in children {
-                    self.expand(child, sub, settings, on, items, &mut inside);
+                    self.expand(child, sub, settings, value, items, &mut inside);
                 }
                 Kind::Group(Group {
                     layout: *layout,

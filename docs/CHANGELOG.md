@@ -17,7 +17,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 - Added: every Zenith Nova widget has a Corner Brackets switch and a Halo on Transparent switch, both on by default (FEAT-0051)
 - Added: Settings → Appearance → Animations: Animation Effects, and under it Meter Movement, Widget Play-In and Scanline and Effects, saved as `animations`, `animate_meters`, `animate_appear` and `animate_effects` in `config.toml` (FEAT-0051)
 - Docs: the README's picture of the built-in widgets shows the corner brackets (FEAT-0051)
-- Docs: FEAT-0056 filed for spinning outline shapes (a globe, a cube), to be built after FEAT-0051
+- Added: a Wireframe widget, an outline shape that keeps turning: Globe, Cube, Pyramid, Diamond, Icosahedron, Torus or DNA Helix, in the widget's accent colour and fainter at the back, with a Speed slider whose bounds suit each shape (FEAT-0056)
+- Added: a `wireframe` element and a `number` setting (a slider with a least and a most) for skins (FEAT-0056)
+- Added: Settings → Appearance → Animations → Spinning Shapes, saved as `animate_shapes` in `config.toml` (FEAT-0056)
 - Docs: elements.md §4.18–§4.20 and DESIGN §13.3, with the owner's four answers of 2026-12-26 on Zenith Nova's look (FEAT-0051)
 - Added: four elements a skin can use: `table` (rows and columns under a header), `console` (lines of text, newest at the bottom, coloured by level), `chart` (pie, donut or stacked bar of slices listed in the skin) and `anim` (a pulse, sweep, scanline or turn that plays once when its value changes and stops). Rows travel as one new value, `Table`, which a skin's script can publish as an array of maps (FEAT-0050)
 - Docs: elements.md §4.13–§4.17, DESIGN §4.1 and §4.3 (a chart's slices each name their key; an `anim` never loops), skin-format.md and the scripts spec, with the owner's four answers of 2026-12-26 (FEAT-0050)

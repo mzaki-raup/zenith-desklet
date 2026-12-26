@@ -23,7 +23,7 @@ use zenith_core::widget::{Setting, Settings};
 use zenith_render::{
     Align, Anim, ArcMeter, Area, Bar, Chart, ChartStyle, Column, Console, DataTable, Definition,
     Direction, Effect, Element, Fit, Fonts, Frame, Graph, GraphStyle, Group, Histogram, Image,
-    Kind, Layout, Length, Scene, Slice, Text, Theme, Thresholds, Token, widgets,
+    Kind, Layout, Length, Scene, Shape, Slice, Text, Theme, Thresholds, Token, Wireframe, widgets,
 };
 
 /// The canvas, in DIPs.
@@ -418,6 +418,7 @@ fn render_after(root: Element, scale: f32, ms: u64) -> Pixmap {
                     picture: None,
                     halo: false,
                     effects: true,
+                    turning: false,
                 },
                 (W * scale).round() as u32,
                 (H * scale).round() as u32,
@@ -507,6 +508,7 @@ fn render_sized(
                 picture: None,
                 halo: false,
                 effects: true,
+                turning: false,
             },
             (size.0 * scale).round() as u32,
             (size.1 * scale).round() as u32,
@@ -644,6 +646,44 @@ fn anims() {
     check_with("anim", &|scale| render_after(anim_scene(), scale, 333));
 }
 
+/// The seven shapes, each `angle` degrees round.
+fn wireframe_scene(angle: f32) -> Element {
+    let shapes = [
+        Shape::Globe,
+        Shape::Cube,
+        Shape::Pyramid,
+        Shape::Diamond,
+        Shape::Icosahedron,
+        Shape::Torus,
+        Shape::Helix,
+    ];
+    let cell = 50.0;
+    let children = shapes
+        .into_iter()
+        .enumerate()
+        .map(|(n, shape)| {
+            let mut wireframe = Wireframe::new(shape);
+            wireframe.angle = angle;
+            Element::new(Kind::Wireframe(wireframe)).at(Area {
+                x: Length::Dip(2.0 + (n % 4) as f32 * cell),
+                y: Length::Dip(2.0 + (n / 4) as f32 * cell),
+                w: Some(Length::Dip(cell - 4.0)),
+                h: Some(Length::Dip(cell - 4.0)),
+            })
+        })
+        .collect();
+    Element::new(Kind::Group(Group {
+        children,
+        ..Group::default()
+    }))
+}
+
+#[test]
+fn wireframes() {
+    check("wireframe", wireframe_scene(30.0));
+    check("wireframe-turned", wireframe_scene(170.0));
+}
+
 #[test]
 fn group_layouts() {
     check("group", group_scene());
@@ -664,7 +704,7 @@ fn made(id: &str, settings: &Settings) -> Definition {
     })
 }
 
-/// The seven built-in widgets, Disk Space with two volumes.
+/// The eight built-in widgets, Disk Space with two volumes.
 fn built_in() -> Vec<Definition> {
     let skin = zenith_skin::built_in().expect("the built-in skin loads");
     skin.value
@@ -812,7 +852,11 @@ fn widgets_reflow_at_their_minimum_default_and_twice_default_size() {
                 );
             }
         }
-        // The check can fail: at half its minimum, every widget is cramped.
+        // The check can fail: at half its minimum, every widget is cramped,
+        // but for the one that has no text to cut.
+        if definition.widget.id.name() == "wireframe" {
+            continue;
+        }
         let (mw, mh) = definition.min_size;
         assert!(
             !layout_problems(&definition, (mw / 2.0, mh / 2.0), 1.0).is_empty(),
@@ -860,6 +904,7 @@ fn layout_problems(definition: &Definition, size: (f32, f32), scale: f32) -> Vec
                 picture: None,
                 halo: false,
                 effects: true,
+                turning: false,
             },
             (size.0 * scale).round() as u32,
             (size.1 * scale).round() as u32,

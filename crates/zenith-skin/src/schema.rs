@@ -94,6 +94,14 @@ pub enum SettingKind {
         options: Vec<(String, String)>,
         default: String,
     },
+    /// A whole number between two bounds.
+    Number {
+        min: i64,
+        max: i64,
+        default: i64,
+        /// Written after it.
+        unit: String,
+    },
 }
 
 impl SettingSpec {
@@ -102,6 +110,7 @@ impl SettingSpec {
         match &self.kind {
             SettingKind::Switch { default } => Setting::Bool(*default),
             SettingKind::Choice { default, .. } => Setting::Text(default.clone()),
+            SettingKind::Number { default, .. } => Setting::Integer(*default),
         }
     }
 }
@@ -170,6 +179,8 @@ pub(crate) struct Leaf {
     /// A dial's on/off fields that follow a switch: the field, the
     /// setting.
     pub flags: Vec<(&'static str, String)>,
+    /// The number setting a wireframe's speed follows, if it follows one.
+    pub speed: Option<String>,
 }
 
 /// One widget of a skin.

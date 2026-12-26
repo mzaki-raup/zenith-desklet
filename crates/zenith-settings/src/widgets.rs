@@ -417,6 +417,7 @@ mod tests {
             fonts: InstanceFonts::default(),
             choice: None,
             switches: Vec::new(),
+            numbers: Vec::new(),
         }
     }
 

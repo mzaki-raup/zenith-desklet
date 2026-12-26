@@ -304,6 +304,11 @@ pub fn ui(
                             "When a widget appears its numbers count up and its brackets draw in.",
                         ),
                         (
+                            &mut motion.shapes,
+                            "Spinning Shapes",
+                            "Outline shapes keep turning. Off, they stand still and cost nothing.",
+                        ),
+                        (
                             &mut motion.effects,
                             "Scanline and Effects",
                             "The line that crosses a widget when its value changes, and a skin's other short effects.",

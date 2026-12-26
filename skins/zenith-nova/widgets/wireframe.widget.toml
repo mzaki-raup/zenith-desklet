@@ -1,0 +1,173 @@
+[widget]
+name        = "Wireframe"
+description = "A globe, a cube or another outline shape, turning"
+size        = [200, 200]
+min_size    = [80, 80]
+
+[[setting]]
+key     = "shape"
+type    = "choice"
+title   = "Shape"
+default = "globe"
+options = [
+    { value = "globe", name = "Globe" },
+    { value = "cube", name = "Cube" },
+    { value = "pyramid", name = "Pyramid" },
+    { value = "diamond", name = "Diamond" },
+    { value = "icosahedron", name = "Icosahedron" },
+    { value = "torus", name = "Torus" },
+    { value = "helix", name = "DNA Helix" },
+]
+
+# How fast each shape turns: one setting a shape, each with the least and
+# the most that suits it.
+[[setting]]
+key     = "globe_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 12
+default = 4
+unit    = " turns/min"
+when    = { shape = "globe" }
+
+[[setting]]
+key     = "cube_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 20
+default = 5
+unit    = " turns/min"
+when    = { shape = "cube" }
+
+[[setting]]
+key     = "pyramid_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 20
+default = 5
+unit    = " turns/min"
+when    = { shape = "pyramid" }
+
+[[setting]]
+key     = "diamond_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 20
+default = 5
+unit    = " turns/min"
+when    = { shape = "diamond" }
+
+[[setting]]
+key     = "icosahedron_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 15
+default = 4
+unit    = " turns/min"
+when    = { shape = "icosahedron" }
+
+[[setting]]
+key     = "torus_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 12
+default = 3
+unit    = " turns/min"
+when    = { shape = "torus" }
+
+[[setting]]
+key     = "helix_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 20
+default = 6
+unit    = " turns/min"
+when    = { shape = "helix" }
+
+[[setting]]
+key     = "brackets"
+type    = "switch"
+title   = "Corner Brackets"
+default = true
+
+# Read by Zenith itself: the dark edge a widget has on the Transparent
+# background.
+[[setting]]
+key     = "halo"
+type    = "switch"
+title   = "Halo on Transparent"
+default = true
+
+# The frame every Zenith Nova widget has: corner brackets around the whole
+# widget (DESIGN §13.3), under what the widget shows.
+[[element]]
+id      = "frame"
+type    = "layers"
+padding = 0
+
+[[element]]
+in   = "frame"
+when = { brackets = true }
+type = "brackets"
+
+[[element]]
+id      = "shape"
+in      = "frame"
+type    = "layers"
+padding = 16
+
+[[element]]
+in    = "shape"
+when  = { shape = "globe" }
+type  = "wireframe"
+shape = "globe"
+speed = { setting = "globe_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "cube" }
+type  = "wireframe"
+shape = "cube"
+speed = { setting = "cube_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "pyramid" }
+type  = "wireframe"
+shape = "pyramid"
+speed = { setting = "pyramid_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "diamond" }
+type  = "wireframe"
+shape = "diamond"
+speed = { setting = "diamond_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "icosahedron" }
+type  = "wireframe"
+shape = "icosahedron"
+speed = { setting = "icosahedron_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "torus" }
+type  = "wireframe"
+shape = "torus"
+speed = { setting = "torus_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "helix" }
+type  = "wireframe"
+shape = "helix"
+speed = { setting = "helix_speed" }

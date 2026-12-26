@@ -44,6 +44,11 @@ impl FrameClock {
         }
     }
 
+    /// At most `fps` frames a second from the next draw.
+    pub fn set_rate(&mut self, fps: u32) {
+        self.interval = Duration::from_secs(1) / fps.max(1);
+    }
+
     pub fn is_running(&self) -> bool {
         self.started.is_some()
     }

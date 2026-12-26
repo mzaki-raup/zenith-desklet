@@ -562,6 +562,7 @@ Every widget is a **live, multi-source, interactive card** (the idea taken from 
 | **Calendar** | `calendar` (the month grid, due again just past local midnight) plus optional local `.ics` file | Month grid with today highlighted | Hijri and Gregorian dual display. |
 | **Battery** | `battery` (`GetSystemPowerStatus` plus `RegisterPowerSettingNotification`) | Arc, time remaining, charging glyph | Event-driven. Hidden automatically on desktops. |
 | **Volume** | `audio` (Core Audio `IAudioEndpointVolume` plus `IAudioMeterInformation` for peaks) | Volume level and live VU meter | Scroll to change volume, click to mute. The VU meter animates only while audio plays. |
+| **Wireframe** | none | An outline shape that keeps turning: globe, cube, pyramid, diamond, icosahedron, torus, DNA helix | Speed per shape. Not on a new desktop: it never rests while shown (§14). |
 | **Network Monitor** | `network` (`GetIfTable2` deltas; per interface) | Up/down graphs and totals | Selectable interface or auto (default route). |
 | **World Map Location** 🔒🌐 | `geo` (Windows Location API, or IP geolocation as fallback) | Equirectangular map with a pulsing pin and day/night terminator | Map asset: **Natural Earth** (public domain), pre-rendered to a compact vector or PNG at build time. |
 | **Local and Public IP** 🌐(public) | `ip.local` (`GetAdaptersAddresses`) and `ip.public` 🔒 (an `ipify`-style endpoint, user-configurable) | Table: interface, IPv4, IPv6, public IP | Public IP is off until enabled. Refreshes on network change. |
@@ -859,6 +860,7 @@ theme       = "dark"           # dark | light | system: Zenith's menus and the s
 animations  = true             # false: nothing moves. Windows' "Animation effects" off does the same
 animate_meters  = true         # false: meters jump to their values
 animate_appear  = true         # false: a widget is complete when it appears, with no play-in
+animate_shapes  = true         # false: outline shapes stand still (specs/elements.md §4.22)
 animate_effects = true         # false: no scanline and no other one-shot effect (specs/elements.md §4.21)
 backdrop    = "windows"        # windows | picture: what acrylic and Mica blur (§5.1); Windows' wallpaper is never changed
 backdrop_picture = "wallpapers/dunes.jpg"   # the picture, relative to the data folder; only a file in wallpapers/ is read
@@ -1321,7 +1323,7 @@ Arabic a skin chooses to show.
 - Each **dynamic layer** redraws only the dirty elements' bounding boxes. The cached static layer is composited underneath.
 - Animations run on a shared **frame clock** that starts only while at least one animation is active, capped at 60 fps (30 fps in battery saver).
 
-Built in FEAT-0021 for the elements; how a change is told, what is painted again and when the clock runs are in [specs/elements.md](specs/elements.md) §4.11. Until widgets share one control window (FEAT-0022) the clock belongs to the one widget, and its frames come from the window's timer, which Windows fires on its 15.6 ms tick: about 64 a second in practice, which the owner accepted as the cap (2026-12-18). Battery saver's 30 arrives with the battery provider.
+Built in FEAT-0021 for the elements; how a change is told, what is painted again and when the clock runs are in [specs/elements.md](specs/elements.md) §4.11. Until widgets share one control window (FEAT-0022) the clock belongs to the one widget, and its frames come from the window's timer, which Windows fires on its 15.6 ms tick: about 64 a second in practice, which the owner accepted as the cap (2026-12-18). Battery saver's 30 arrives with the battery provider. A widget in which only a wireframe turns (FEAT-0056) is drawn 30 times a second, and is the one thing that keeps the clock running for as long as it is shown.
 
 ---
 
@@ -1333,6 +1335,7 @@ Built in FEAT-0021 for the elements; how a change is told, what is painted again
 | Host idle CPU | < 0.5 % (4-core); the clock ticks once per second, CPU once per second |
 | Per-widget redraw (180×180) | < 1 ms CPU |
 | Code Scroller while scrolling (one 400×300 instance, 30 fps) | < 1.5 % CPU (4-core); 0 % when paused, hidden or at the end of One Round (§7.5) |
+| Wireframe while turning (one 200×200 instance, 30 fps) | < 1.5 % CPU (4-core), as the Code Scroller; 0 % when hidden or standing still ([specs/elements.md](specs/elements.md) §4.22) |
 | Settings process RAM (while open) | < 120 MB; 0 when closed |
 | Startup to widgets visible | < 300 ms (cached layouts and cached values) |
 | Supervisor RAM | < 3 MB, ~0 % CPU |

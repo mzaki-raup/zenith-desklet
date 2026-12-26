@@ -458,6 +458,7 @@ pub fn missing(type_id: &TypeId, why: &str) -> Definition {
         looks: None,
         description: String::new(),
         switches: Vec::new(),
+        numbers: Vec::new(),
         keys: Vec::new(),
         rebuilt_on: Vec::new(),
     }
@@ -679,7 +680,7 @@ mod tests {
     #[test]
     fn the_built_in_skin_loads_and_every_source_is_a_provider_this_app_has() {
         assert_eq!(load_error(), None);
-        assert_eq!(types().len(), 7);
+        assert_eq!(types().len(), 8);
         let have: Vec<String> =
             crate::providers::system(&zenith_providers::audio::Control::default())
                 .iter()

@@ -476,6 +476,8 @@ pub struct Motion {
     pub appear: bool,
     /// The scanline on a change and a skin's other one-shot effects.
     pub effects: bool,
+    /// Outline shapes turn, for as long as they are shown.
+    pub shapes: bool,
 }
 
 impl Default for Motion {
@@ -484,17 +486,19 @@ impl Default for Motion {
             meters: true,
             appear: true,
             effects: true,
+            shapes: true,
         }
     }
 }
 
 impl Motion {
-    /// The four switches as one number, the one for all first.
+    /// The five switches as one number, the one for all first.
     pub fn bits(self, all: bool) -> i64 {
         i64::from(all)
             | i64::from(self.meters) << 1
             | i64::from(self.appear) << 2
             | i64::from(self.effects) << 3
+            | i64::from(self.shapes) << 4
     }
 
     /// The switches [`Self::bits`] wrote.
@@ -506,6 +510,7 @@ impl Motion {
                 meters: on(1),
                 appear: on(2),
                 effects: on(3),
+                shapes: on(4),
             },
         )
     }
@@ -531,7 +536,7 @@ pub struct Appearance {
     pub label: Rgb,
     pub theme: AppTheme,
     /// Off, and nothing moves: meters jump to their values, a widget is
-    /// complete when it appears and no effect plays.
+    /// complete when it appears, no effect plays and no shape turns.
     pub animations: bool,
     /// The same, one by one.
     pub motion: Motion,
@@ -1201,6 +1206,7 @@ fn read_appearance(
         ("animate_meters", &mut appearance.motion.meters),
         ("animate_appear", &mut appearance.motion.appear),
         ("animate_effects", &mut appearance.motion.effects),
+        ("animate_shapes", &mut appearance.motion.shapes),
     ] {
         if let Some(item) = table.get(key) {
             match item.as_bool() {
@@ -1286,6 +1292,7 @@ fn read_appearance(
             "animate_meters",
             "animate_appear",
             "animate_effects",
+            "animate_shapes",
             "background",
             "opacity",
             "backdrop",
@@ -1375,7 +1382,7 @@ pub fn save_theme(path: &Path, theme: AppTheme) -> Result<(), ConfigError> {
     save_value(path, "appearance", "theme", Value::from(theme.as_str()))
 }
 
-/// Writes the switch for everything that moves and the three under it
+/// Writes the switch for everything that moves and those under it
 /// into `[appearance]` in `path`, and leaves the rest of the file as it
 /// was.
 pub fn save_animations(path: &Path, all: bool, motion: Motion) -> Result<(), ConfigError> {
@@ -1387,6 +1394,7 @@ pub fn save_animations(path: &Path, all: bool, motion: Motion) -> Result<(), Con
             ("animate_meters", Value::from(motion.meters)),
             ("animate_appear", Value::from(motion.appear)),
             ("animate_effects", Value::from(motion.effects)),
+            ("animate_shapes", Value::from(motion.shapes)),
         ],
     )
 }
@@ -1441,12 +1449,13 @@ pub fn save_look_appearance(path: &Path, appearance: &Appearance) -> Result<(), 
 
 /// The keys of `[appearance]` and of `[fonts]` that stay the app's when
 /// the rest is a skin's.
-const APP_APPEARANCE: [&str; 5] = [
+const APP_APPEARANCE: [&str; 6] = [
     "theme",
     "animations",
     "animate_meters",
     "animate_appear",
     "animate_effects",
+    "animate_shapes",
 ];
 const APP_FONTS: [&str; 2] = ["settings", "use_my_fonts_in_every_skin"];
 
@@ -2183,11 +2192,12 @@ pause_fullscreen = true
             meters: true,
             appear: false,
             effects: false,
+            shapes: true,
         };
         save_animations(&file, true, motion).unwrap();
         assert_eq!(
             fs::read_to_string(&file).unwrap(),
-            "[appearance]\naccent = \"#B44CFF\"\nanimate_appear = false\nanimations = true\nanimate_meters = true\nanimate_effects = false\n"
+            "[appearance]\naccent = \"#B44CFF\"\nanimate_appear = false\nanimations = true\nanimate_meters = true\nanimate_effects = false\nanimate_shapes = true\n"
         );
         let loaded = load(&file).unwrap();
         assert_eq!(

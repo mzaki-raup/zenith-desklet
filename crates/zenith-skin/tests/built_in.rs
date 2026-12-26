@@ -1,11 +1,11 @@
-//! The built-in skin, read from its files: the seven widgets, and what
+//! The built-in skin, read from its files: the eight widgets, and what
 //! each is for an instance's settings. What they look like is
 //! `zenith-render`'s golden images.
 
 use std::collections::BTreeSet;
 
 use zenith_core::widget::{Setting, Settings};
-use zenith_render::{Action, ArcMeter, Definition, Element, Kind, Token};
+use zenith_render::{Action, ArcMeter, Definition, Element, Kind, Token, Wireframe};
 use zenith_skin::{BUILT_IN_ID, Widget, built_in, built_in_files};
 
 fn widgets() -> Vec<Widget> {
@@ -72,7 +72,7 @@ fn the_table_of_files_is_the_folder() {
 }
 
 #[test]
-fn there_are_seven_built_in_widgets_each_with_its_own_type() {
+fn there_are_eight_built_in_widgets_each_with_its_own_type() {
     let all: Vec<Definition> = widgets().iter().map(|w| plain(&w.id)).collect();
     let ids: Vec<&str> = all.iter().map(|d| d.widget.id.as_str()).collect();
     assert_eq!(
@@ -85,6 +85,7 @@ fn there_are_seven_built_in_widgets_each_with_its_own_type() {
             "zenith-nova/system-monitor",
             "zenith-nova/disk-space",
             "zenith-nova/network",
+            "zenith-nova/wireframe",
         ]
     );
     for definition in &all {
@@ -106,7 +107,10 @@ fn there_are_seven_built_in_widgets_each_with_its_own_type() {
 fn every_key_a_widget_shows_comes_from_one_of_its_sources() {
     for widget in widgets() {
         let definition = plain(&widget.id);
-        assert!(!definition.keys().is_empty(), "{}", widget.id);
+        // A wireframe alone shows no value, and so asks for none.
+        let valueless = widget.id == "wireframe";
+        assert_eq!(definition.keys().is_empty(), valueless, "{}", widget.id);
+        assert_eq!(definition.sources.is_empty(), valueless, "{}", widget.id);
         for key in definition.keys() {
             let kind = key.split('.').next().unwrap_or("");
             assert!(
@@ -295,5 +299,49 @@ fn every_widget_can_hide_its_brackets_and_its_halo() {
         assert!(!has_brackets(&bare.root) && bare.halo, "{}", widget.id);
         let flat = made(&[("halo", false)]);
         assert!(has_brackets(&flat.root) && !flat.halo, "{}", widget.id);
+    }
+}
+
+#[test]
+fn a_wireframe_is_the_shape_it_is_set_to_at_that_shapes_own_speed() {
+    fn shape(element: &Element) -> Option<&Wireframe> {
+        match &element.kind {
+            Kind::Wireframe(wireframe) => Some(wireframe),
+            Kind::Group(group) => group.children.iter().find_map(shape),
+            _ => None,
+        }
+    }
+    let at = |settings: &[(&str, Setting)]| {
+        let settings = settings
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), value.clone()))
+            .collect();
+        made("wireframe", &settings, None)
+    };
+    let first = plain("wireframe");
+    let options = first.looks.clone().expect("it has shapes").options;
+    assert_eq!(options.len(), 7);
+    for (value, _) in &options {
+        let chosen = Setting::Text(value.clone());
+        let definition = at(&[("shape", chosen.clone())]);
+        // Its own speed is the only number it offers, within its bounds.
+        let [speed] = &definition.numbers[..] else {
+            panic!("{value}: {:?}", definition.numbers);
+        };
+        assert_eq!(speed.setting, format!("{value}_speed"));
+        let turning = |n: i64| {
+            let key = speed.setting.as_str();
+            let made = at(&[("shape", chosen.clone()), (key, Setting::Integer(n))]);
+            shape(&made.root).expect("a shape").speed
+        };
+        assert_eq!(turning(speed.min), speed.min as f32);
+        assert_eq!(turning(speed.max), speed.max as f32);
+        // Out of bounds is the default, as any value it can't have.
+        assert_eq!(turning(speed.max + 1), speed.default as f32);
+        assert_eq!(turning(0), speed.default as f32);
+        // Every shape is the same size, so choosing one keeps a size the
+        // user gave.
+        assert_eq!(definition.size, first.size);
+        assert_eq!(definition.min_size, first.min_size);
     }
 }

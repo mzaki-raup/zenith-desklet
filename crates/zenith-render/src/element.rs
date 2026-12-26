@@ -19,9 +19,11 @@ use crate::theme::{Theme, Thresholds, Token};
 
 mod lists;
 mod shapes;
+mod wireframe;
 
 pub use lists::{Column, Console, DataTable};
 pub use shapes::{Anim, Brackets, Chart, ChartStyle, Effect, Slice};
+pub use wireframe::{Shape, Wireframe};
 
 /// A distance: device-independent pixels, or a part of the parent's width
 /// (for x and w) or height (for y and h).
@@ -121,6 +123,7 @@ pub enum Kind {
     Chart(Chart),
     Anim(Anim),
     Brackets(Brackets),
+    Wireframe(Wireframe),
     Group(Group),
 }
 
@@ -446,6 +449,9 @@ pub struct Frame<'a> {
     pub halo: bool,
     /// Off, and no `anim` plays (the user's Scanline and Effects switch).
     pub effects: bool,
+    /// Off, and a `wireframe` stands still where it is (the user's
+    /// Spinning Shapes switch).
+    pub turning: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -481,6 +487,10 @@ struct Node {
     /// when the effect it is playing began.
     seen: Option<Option<Value>>,
     play: Option<Duration>,
+    /// How far a wireframe has turned since it was made, in turns, and
+    /// when it was last drawn turning.
+    turned: f64,
+    turned_at: Option<Duration>,
 }
 
 /// How an element that shows a value looks. Two that are equal paint the
@@ -500,6 +510,8 @@ enum Shown {
     Shares(Option<Vec<u16>>),
     /// How far through its effect an `anim` is, in ten-thousandths.
     Anim(Option<u16>),
+    /// How far round a wireframe is, in 65,536ths of a turn.
+    Turn(u16),
 }
 
 /// A meter on its way from one part of its range to another.
@@ -621,6 +633,9 @@ pub struct Drawn<'a> {
     pub changed: Option<(u32, u32, u32, u32)>,
     /// A meter is still moving: draw again at the next frame.
     pub animating: bool,
+    /// A wireframe is turning, which half the frames are enough for
+    /// (docs/specs/elements.md §4.22).
+    pub turning: bool,
 }
 
 /// A tree of elements, ready to draw. It keeps the shaped texts, the
@@ -674,6 +689,24 @@ impl Scene {
     /// when the user's switches allow it.
     pub fn appear(&mut self, length: Duration) {
         self.appear = Some(length);
+    }
+
+    /// Goes on turning from where `old`, the scene this one replaces, had
+    /// turned to: another speed or shape does not start again.
+    pub fn turn_on_from(&mut self, old: &Self) {
+        fn furthest(node: &Node) -> f64 {
+            node.children
+                .iter()
+                .map(furthest)
+                .fold(node.turned, f64::max)
+        }
+        fn put(node: &mut Node, turned: f64) {
+            node.turned = turned;
+            for child in &mut node.children {
+                put(child, turned);
+            }
+        }
+        put(&mut self.node, furthest(&old.node));
     }
 
     /// How far in the widget is at this draw.
@@ -732,6 +765,7 @@ impl Scene {
             picture: frame.picture,
             halo: frame.halo,
             effects: frame.effects,
+            turning: frame.turning,
         };
         let frame = &counted;
         prepare(&self.root, &mut self.node, fonts, frame);
@@ -786,7 +820,7 @@ impl Scene {
             });
         }
         self.leaves.clear();
-        let mut animating = false;
+        let mut moving = Moving::default();
         update(
             &self.root,
             &mut self.node,
@@ -794,9 +828,9 @@ impl Scene {
             boot,
             (width, height),
             &mut self.leaves,
-            &mut animating,
+            &mut moving,
         );
-        animating |= boot.is_some();
+        moving.animating |= boot.is_some();
         let layers = self.layers.as_mut()?;
         let changed = if fresh {
             spread(&mut self.leaves);
@@ -859,7 +893,8 @@ impl Scene {
                     (c.bottom - c.top) as u32,
                 )
             }),
-            animating,
+            animating: moving.animating,
+            turning: moving.turning,
         })
     }
 }
@@ -1062,7 +1097,7 @@ fn collect_keys(element: &Element, keys: &mut Vec<Key>) {
         Kind::Table(table) => &table.bind,
         Kind::Console(console) => &console.bind,
         Kind::Anim(anim) => &anim.bind,
-        Kind::Brackets(_) => &None,
+        Kind::Brackets(_) | Kind::Wireframe(_) => &None,
         Kind::Chart(chart) => {
             keys.extend(chart.slices.iter().map(|slice| slice.bind.clone()));
             &None
@@ -1412,6 +1447,15 @@ fn displayed(
     Some(part)
 }
 
+/// What is still moving after a draw.
+#[derive(Default)]
+struct Moving {
+    /// A meter, an effect or a widget playing in.
+    animating: bool,
+    /// A wireframe.
+    turning: bool,
+}
+
 /// Works out how every element that shows a value looks at this frame,
 /// and lists each with whether that differs from what was painted.
 fn update(
@@ -1421,13 +1465,13 @@ fn update(
     boot: Boot,
     size: (u32, u32),
     leaves: &mut Vec<Leaf>,
-    animating: &mut bool,
+    moving: &mut Moving,
 ) {
     let value = |bind: &Option<Key>| bind.as_deref().and_then(frame.values);
     let (shown, pad) = match &element.kind {
         Kind::Group(group) => {
             for (child, node) in group.children.iter().zip(&mut node.children) {
-                update(child, node, frame, boot, size, leaves, animating);
+                update(child, node, frame, boot, size, leaves, moving);
             }
             return;
         }
@@ -1492,8 +1536,21 @@ fn update(
             (Shown::Anim(through.map(|t| (t * 10_000.0) as u16)), 0)
         }
         Kind::Brackets(_) => (Shown::Anim(boot.map(|k| (k * 10_000.0) as u16)), 0),
+        Kind::Wireframe(wireframe) => {
+            let turning = frame.turning && wireframe.speed > 0.0;
+            // Counted from draw to draw, so it goes on from where it
+            // stood and another speed does not make it jump.
+            if let Some(last) = node.turned_at.filter(|_| turning) {
+                let passed = frame.now.saturating_sub(last).as_secs_f64();
+                node.turned += passed * f64::from(wireframe.speed) / 60.0;
+            }
+            node.turned_at = turning.then_some(frame.now);
+            moving.turning |= turning;
+            let round = f64::from(wireframe.angle) / 360.0 + node.turned;
+            (Shown::Turn((round.rem_euclid(1.0) * 65_536.0) as u16), 0)
+        }
     };
-    *animating |= node.tween.is_some() || node.play.is_some();
+    moving.animating |= node.tween.is_some() || node.play.is_some();
     let dirty = !node
         .painted
         .as_ref()
@@ -1733,6 +1790,9 @@ fn paint_dynamic(
         }
         (Kind::Brackets(brackets), Shown::Anim(Some(grown))) => {
             brackets.paint(f32::from(grown) / 10_000.0, rect, frame, pixmap);
+        }
+        (Kind::Wireframe(wireframe), Shown::Turn(round)) => {
+            wireframe.paint(f32::from(round) / 65_536.0, rect, frame, pixmap);
         }
         (Kind::Anim(anim), Shown::Anim(Some(through))) => {
             anim.paint(f32::from(through) / 10_000.0, rect, frame, pixmap);
@@ -2664,6 +2724,7 @@ mod tests {
                     picture: None,
                     halo,
                     effects: animations,
+                    turning: animations,
                 },
                 W,
                 H,
@@ -3400,6 +3461,7 @@ mod tests {
                     picture: None,
                     halo: false,
                     effects: true,
+                    turning: true,
                 },
                 W,
                 H,
@@ -3431,6 +3493,7 @@ mod tests {
                     picture: None,
                     halo: false,
                     effects: true,
+                    turning: true,
                 },
                 W,
                 H,
@@ -3531,6 +3594,7 @@ mod tests {
                         picture: None,
                         halo: false,
                         effects: true,
+                        turning: true,
                     },
                     width,
                     H,
@@ -3571,6 +3635,7 @@ mod tests {
                         picture: Some(picture),
                         halo: false,
                         effects: true,
+                        turning: true,
                     },
                     W,
                     H,
@@ -4116,6 +4181,105 @@ mod tests {
             ms: 400,
             ..Anim::new(effect)
         }))
+    }
+
+    #[test]
+    fn a_wireframe_turns_from_where_it_stood_and_rests_when_told() {
+        let mut fonts = Fonts::bundled();
+        let made = |speed: f32| {
+            let mut wireframe = Wireframe::new(Shape::Cube);
+            wireframe.speed = speed;
+            Element::new(Kind::Wireframe(wireframe))
+        };
+        let draw = |scene: &mut Scene, fonts: &mut Fonts, ms: u64, turning: bool| {
+            let theme = Theme::nova();
+            let locale = Locale::fallback();
+            let drawn = scene
+                .render(
+                    fonts,
+                    &Frame {
+                        theme: &theme,
+                        locale: &locale,
+                        values: &|_| None,
+                        scale: 1.0,
+                        background: Color::TRANSPARENT,
+                        radius: 0.0,
+                        now: Duration::from_millis(ms),
+                        animations: true,
+                        picture: None,
+                        halo: false,
+                        effects: true,
+                        turning,
+                    },
+                    W,
+                    H,
+                )
+                .unwrap();
+            assert!(
+                !drawn.animating,
+                "a shape alone never asks for the full rate"
+            );
+            (drawn.pixmap.clone(), drawn.changed.is_some(), drawn.turning)
+        };
+        // Six turns a minute: a turn in ten seconds.
+        let mut scene = Scene::new(made(6.0), &mut fonts, &UserFonts::default());
+        let (first, _, turning) = draw(&mut scene, &mut fonts, 0, true);
+        assert!(turning);
+        let (second, changed, _) = draw(&mut scene, &mut fonts, 1000, true);
+        assert!(changed && first.data() != second.data());
+        // Told to rest it stays as it is and is not drawn again.
+        draw(&mut scene, &mut fonts, 1000, false);
+        let (rested, changed, turning) = draw(&mut scene, &mut fonts, 60_000, false);
+        assert_eq!((changed, turning), (false, false));
+        assert_eq!(rested.data(), second.data());
+        // On again it goes on from there: the minute it rested is not made
+        // up. A cube looks the same each quarter turn, 2.5 s.
+        let (on, _, _) = draw(&mut scene, &mut fonts, 60_000, true);
+        assert_eq!(on.data(), second.data());
+        // Another speed takes over at the same angle.
+        let mut faster = Scene::new(made(12.0), &mut fonts, &UserFonts::default());
+        faster.turn_on_from(&scene);
+        let (same, _, _) = draw(&mut faster, &mut fonts, 60_000, true);
+        assert_eq!(same.data(), second.data());
+        // One that does not turn asks for nothing.
+        let mut still = Scene::new(made(0.0), &mut fonts, &UserFonts::default());
+        assert!(!draw(&mut still, &mut fonts, 0, true).2);
+    }
+
+    #[test]
+    fn every_wireframe_stays_inside_its_element_at_every_angle() {
+        for shape in [
+            Shape::Globe,
+            Shape::Cube,
+            Shape::Pyramid,
+            Shape::Diamond,
+            Shape::Icosahedron,
+            Shape::Torus,
+            Shape::Helix,
+        ] {
+            for angle in (0..360).step_by(15) {
+                let mut wireframe = Wireframe::new(shape);
+                wireframe.angle = angle as f32;
+                let root = Element::new(Kind::Group(Group {
+                    children: vec![
+                        Element::new(Kind::Wireframe(wireframe)).at(dip(30.0, 10.0, 40.0, 40.0)),
+                    ],
+                    ..Group::default()
+                }));
+                let mut fonts = Fonts::bundled();
+                let mut scene = Scene::new(root, &mut fonts, &UserFonts::default());
+                let (pixmap, _, _) = show(&mut scene, &mut fonts, &[], 0, false);
+                for y in 0..H {
+                    for x in 0..W {
+                        let inside = (30..70).contains(&x) && (10..50).contains(&y);
+                        assert!(
+                            inside || pixmap.pixel(x, y).unwrap().alpha() == 0,
+                            "{shape:?} at {angle} drew at {x},{y}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

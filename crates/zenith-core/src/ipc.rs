@@ -155,6 +155,8 @@ pub enum Change {
     Show,
     /// One of its type's on/off settings (`SwitchInfo::setting`).
     Switch(String, bool),
+    /// One of its type's numbers (`NumberInfo::setting`).
+    Number(String, i64),
 }
 
 /// The longest start delay, hang timeout and restart count a message may
@@ -216,7 +218,7 @@ pub enum AppearanceChange {
     Theme(AppTheme),
     /// What acrylic and Mica blur.
     Backdrop(Backdrop),
-    /// The switch for everything that moves, and the three under it.
+    /// The switch for everything that moves, and those under it.
     Animations(bool, Motion),
     /// The backdrop picture across the desktop is behind the desktop icons.
     BackdropBehindIcons(bool),
@@ -510,6 +512,8 @@ pub struct InstanceInfo {
     pub choice: Option<ChoiceInfo>,
     /// Its type's on/off settings, as this instance has them.
     pub switches: Vec<SwitchInfo>,
+    /// Its type's numbers, as this instance has them.
+    pub numbers: Vec<NumberInfo>,
 }
 
 /// An on/off setting of a widget's type: Volume's beep.
@@ -519,6 +523,19 @@ pub struct SwitchInfo {
     pub setting: String,
     pub title: String,
     pub on: bool,
+}
+
+/// A number of a widget's type, between two bounds: a wireframe's speed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NumberInfo {
+    /// Its key in `[instance.settings]`.
+    pub setting: String,
+    pub title: String,
+    /// Written after it.
+    pub unit: String,
+    pub now: i64,
+    pub min: i64,
+    pub max: i64,
 }
 
 /// A few looks a widget can take, one at a time: a clock's faces.
@@ -727,6 +744,10 @@ fn encode(message: &Message) -> String {
                 Change::Switch(setting, on) => {
                     doc["setting"] = value(setting.as_str());
                     ("switch", Some(Value::from(*on)))
+                }
+                Change::Number(setting, n) => {
+                    doc["setting"] = value(setting.as_str());
+                    ("number", Some(Value::from(*n)))
                 }
             };
             doc["change"] = value(name);
@@ -978,6 +999,18 @@ fn encode(message: &Message) -> String {
                     table["switch_on"] =
                         value(Array::from_iter(instance.switches.iter().map(|s| s.on)));
                 }
+                if !instance.numbers.is_empty() {
+                    let of = |text: fn(&NumberInfo) -> &str| {
+                        value(Array::from_iter(instance.numbers.iter().map(text)))
+                    };
+                    table["number_settings"] = of(|n| &n.setting);
+                    table["number_titles"] = of(|n| &n.title);
+                    table["number_units"] = of(|n| &n.unit);
+                    // Three for each: what it is, its least and its most.
+                    table["number_values"] = value(Array::from_iter(
+                        instance.numbers.iter().flat_map(|n| [n.now, n.min, n.max]),
+                    ));
+                }
                 list.push(table);
             }
             doc["instance"] = Item::ArrayOfTables(list);
@@ -1154,6 +1187,43 @@ fn log_levels_of(root: &Table) -> Result<Vec<(String, LogLevel)>, IpcError> {
             LogLevel::parse(level)
                 .map(|level| (name.to_string(), level))
                 .ok_or_else(|| missing("log_levels"))
+        })
+        .collect()
+}
+
+/// An instance's numbers, none if it has none.
+fn numbers(table: &Table) -> Result<Vec<NumberInfo>, IpcError> {
+    let list = |key: &str| table.get(key).and_then(Item::as_array);
+    let texts = |key: &str| -> Vec<&str> {
+        list(key).map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_str).collect())
+    };
+    let (settings, titles) = (texts("number_settings"), texts("number_titles"));
+    let units = texts("number_units");
+    let values: Vec<i64> = list("number_values").map_or_else(Vec::new, |a| {
+        a.iter().filter_map(Value::as_integer).collect()
+    });
+    let values = values.as_chunks::<3>();
+    let count = settings.len();
+    if titles.len() != count || units.len() != count || values.0.len() != count {
+        return Err(missing("number_values"));
+    }
+    settings
+        .into_iter()
+        .zip(titles)
+        .zip(units)
+        .zip(values.0)
+        .map(|(((setting, title), unit), &[now, min, max])| {
+            if min > max {
+                return Err(missing("number_values"));
+            }
+            Ok(NumberInfo {
+                setting: setting.into(),
+                title: title.into(),
+                unit: unit.into(),
+                now,
+                min,
+                max,
+            })
         })
         .collect()
 }
@@ -1459,6 +1529,10 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 ),
                 "show" => Change::Show,
                 "switch" => Change::Switch(string(root, "setting")?, flag()?),
+                "number" => Change::Number(
+                    string(root, "setting")?,
+                    to.and_then(Item::as_integer).ok_or_else(|| missing("to"))?,
+                ),
                 other => return Err(IpcError::Bad(format!("unknown change `{other}`"))),
             };
             Message::Change {
@@ -1678,6 +1752,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                             .map(|((setting, title), on)| SwitchInfo { setting, title, on })
                             .collect()
                     },
+                    numbers: numbers(table)?,
                 });
             }
             let colour = |key: &str| -> Result<Option<Rgb>, IpcError> {
@@ -2022,6 +2097,7 @@ pub fn samples() -> Vec<Message> {
                 meters: false,
                 appear: true,
                 effects: false,
+                shapes: false,
             },
         )),
         Message::SetAppearance(AppearanceChange::BackdropArea(BackdropArea::Screen)),
@@ -2069,6 +2145,10 @@ pub fn samples() -> Vec<Message> {
         Message::Change {
             id: "volume#1".into(),
             change: Change::Switch("beep".into(), false),
+        },
+        Message::Change {
+            id: "wireframe#1".into(),
+            change: Change::Number("globe_speed".into(), 12),
         },
         Message::State(Box::new(State {
             theme: AppTheme::Light,
@@ -2227,6 +2307,24 @@ pub fn samples() -> Vec<Message> {
                         current: 2,
                     }),
                     switches: Vec::new(),
+                    numbers: vec![
+                        NumberInfo {
+                            setting: "globe_speed".into(),
+                            title: "Speed".into(),
+                            unit: " turns/min".into(),
+                            now: 4,
+                            min: 1,
+                            max: 12,
+                        },
+                        NumberInfo {
+                            setting: "lines".into(),
+                            title: "Lines".into(),
+                            unit: String::new(),
+                            now: -3,
+                            min: -5,
+                            max: 0,
+                        },
+                    ],
                 },
                 InstanceInfo {
                     id: "volume#1".into(),
@@ -2255,6 +2353,7 @@ pub fn samples() -> Vec<Message> {
                         title: "Beep When the Wheel Changes the Volume".into(),
                         on: false,
                     }],
+                    numbers: Vec::new(),
                 },
             ],
         })),
