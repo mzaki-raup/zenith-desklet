@@ -67,6 +67,7 @@ state.samples = (state.samples ?? 0) + 1;
 
 A number becomes `Value::Number`, a string `Value::Text` (4 KiB at most), a
 bool the number 1 or 0, an array of numbers `Value::Series` (512 at most),
+an array of maps `Value::Table` (each map a row; elements.md §4.13),
 `()` `Value::Unavailable("no value")`. `percent(x)` makes a `Value::Percent`
 kept inside 0–1. A map holds 32 names at most; a name is `a-z`, `0-9`, `_`,
 `.`, 48 characters at most. Anything else in the map is an error of that

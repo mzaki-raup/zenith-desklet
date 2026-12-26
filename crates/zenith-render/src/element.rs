@@ -17,6 +17,12 @@ use zenith_core::value::{ImageRef, Key, Value};
 use crate::text::{Face, Fonts, Line, over};
 use crate::theme::{Theme, Thresholds, Token};
 
+mod lists;
+mod shapes;
+
+pub use lists::{Column, Console, DataTable};
+pub use shapes::{Anim, Chart, ChartStyle, Effect, Slice};
+
 /// A distance: device-independent pixels, or a part of the parent's width
 /// (for x and w) or height (for y and h).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -110,6 +116,10 @@ pub enum Kind {
     Graph(Graph),
     Histogram(Histogram),
     Image(Image),
+    Table(DataTable),
+    Console(Console),
+    Chart(Chart),
+    Anim(Anim),
     Group(Group),
 }
 
@@ -457,15 +467,33 @@ struct Node {
     part: Option<f32>,
     tween: Option<Tween>,
     glow: Option<GlowMask>,
+    /// The font a table's or a console's text is drawn in.
+    face: Option<Face>,
+    /// The cells or lines it last drew, shaped.
+    rows: Vec<lists::Shaped>,
+    /// The value an `anim` last saw (`None` before its first draw), and
+    /// when the effect it is playing began.
+    seen: Option<Option<Value>>,
+    play: Option<Duration>,
 }
 
 /// How an element that shows a value looks. Two that are equal paint the
 /// same pixels in the same rectangle.
 #[derive(Clone, PartialEq)]
 enum Shown {
-    Meter { part: Option<f32>, token: Token },
-    Text { changes: u32, token: Token },
+    Meter {
+        part: Option<f32>,
+        token: Token,
+    },
+    Text {
+        changes: u32,
+        token: Token,
+    },
     Value(Option<Value>),
+    /// A chart's shares, in thousandths.
+    Shares(Option<Vec<u16>>),
+    /// How far through its effect an `anim` is, in ten-thousandths.
+    Anim(Option<u16>),
 }
 
 /// A meter on its way from one part of its range to another.
@@ -780,6 +808,10 @@ fn build(
             let id = user_fonts.resolve(role, None, own.for_role(role), None);
             node.numerals = Some(fonts.face(&id, role));
         }
+        Kind::Table(DataTable { role, .. }) | Kind::Console(Console { role, .. }) => {
+            let id = user_fonts.resolve(*role, None, own.for_role(*role), None);
+            node.face = Some(fonts.face(&id, *role));
+        }
         _ => {}
     }
     node
@@ -935,6 +967,13 @@ fn collect_keys(element: &Element, keys: &mut Vec<Key>) {
         Kind::Graph(graph) => &graph.bind,
         Kind::Histogram(histogram) => &histogram.bind,
         Kind::Image(image) => &image.bind,
+        Kind::Table(table) => &table.bind,
+        Kind::Console(console) => &console.bind,
+        Kind::Anim(anim) => &anim.bind,
+        Kind::Chart(chart) => {
+            keys.extend(chart.slices.iter().map(|slice| slice.bind.clone()));
+            &None
+        }
         Kind::Group(group) => {
             for child in &group.children {
                 collect_keys(child, keys);
@@ -1123,7 +1162,9 @@ fn static_moved(element: &Element, node: &Node) -> bool {
             .iter()
             .zip(&node.children)
             .any(|(child, node)| static_moved(child, node)),
-        Kind::Bar(_) | Kind::Arc(_) | Kind::Dial(_) => node.static_rect != Some(node.rect),
+        Kind::Bar(_) | Kind::Arc(_) | Kind::Dial(_) | Kind::Table(_) | Kind::Chart(_) => {
+            node.static_rect != Some(node.rect)
+        }
         _ => is_label(element) && node.static_rect != Some(node.rect),
     }
 }
@@ -1207,6 +1248,19 @@ fn paint_static(
                     let color = frame.theme.color(dial.numerals);
                     paint_dial_numbers(rect, frame.scale, face, fonts, color, pixmap);
                 }
+            }
+        }
+        Kind::Table(table) => {
+            node.static_rect = Some(rect);
+            if let Some(face) = node.face.as_ref().filter(|_| room) {
+                table.paint_header(face, rect, fonts, frame, pixmap);
+            }
+        }
+        Kind::Chart(chart) => {
+            node.static_rect = Some(rect);
+            if room {
+                let track = frame.theme.color(Token::PanelLine);
+                chart.paint_track(rect, frame.scale, track, pixmap);
             }
         }
         _ => {}
@@ -1308,8 +1362,33 @@ fn update(
         Kind::Graph(graph) => (Shown::Value(value(&graph.bind)), 0),
         Kind::Histogram(histogram) => (Shown::Value(value(&histogram.bind)), 0),
         Kind::Image(image) => (Shown::Value(value(&image.bind)), 0),
+        Kind::Table(table) => (Shown::Value(value(&table.bind)), 0),
+        Kind::Console(console) => (Shown::Value(value(&console.bind)), 0),
+        Kind::Chart(chart) => (Shown::Shares(chart.shares(frame)), 0),
+        Kind::Anim(anim) => {
+            let value = value(&anim.bind);
+            // A first value appears without it; only a change plays.
+            let start = match &node.seen {
+                None => anim.appear,
+                Some(was) => was.is_some() && value.is_some() && *was != value,
+            };
+            node.seen = Some(value);
+            if !frame.animations {
+                node.play = None;
+            } else if start {
+                node.play = Some(frame.now);
+            }
+            let through = node.play.map(|began| {
+                frame.now.saturating_sub(began).as_secs_f32() * 1000.0 / anim.ms.max(1) as f32
+            });
+            let through = through.filter(|t| *t < 1.0);
+            if through.is_none() {
+                node.play = None;
+            }
+            (Shown::Anim(through.map(|t| (t * 10_000.0) as u16)), 0)
+        }
     };
-    *animating |= node.tween.is_some();
+    *animating |= node.tween.is_some() || node.play.is_some();
     let dirty = !node
         .painted
         .as_ref()
@@ -1459,6 +1538,22 @@ fn paint_dynamic(
         }
         (Kind::Image(image), Shown::Value(Some(Value::Image(picture)))) => {
             paint_image(image, &picture, &mut node.tinted, rect, frame, pixmap);
+        }
+        (Kind::Table(table), Shown::Value(Some(Value::Table(rows)))) => {
+            if let Some(face) = &node.face {
+                table.paint_rows(&rows, face, &mut node.rows, rect, fonts, frame, pixmap);
+            }
+        }
+        (Kind::Console(console), Shown::Value(Some(Value::Table(rows)))) => {
+            if let Some(face) = &node.face {
+                console.paint(&rows, face, &mut node.rows, rect, fonts, frame, pixmap);
+            }
+        }
+        (Kind::Chart(chart), Shown::Shares(Some(shares))) => {
+            chart.paint_slices(&shares, rect, frame, pixmap);
+        }
+        (Kind::Anim(anim), Shown::Anim(Some(through))) => {
+            anim.paint(f32::from(through) / 10_000.0, rect, frame, pixmap);
         }
         _ => {}
     }
@@ -2319,6 +2414,7 @@ fn check_layout(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::FrameClock;
     use tiny_skia::Color;
 
     const W: u32 = 120;
@@ -3581,6 +3677,328 @@ mod tests {
         assert_eq!(scene.static_builds(), 2);
         let right = |pixmap: &Pixmap| bounds(pixmap).unwrap().2;
         assert!(right(&long) > right(&short));
+    }
+
+    /// The whole canvas, for `ink`.
+    const ALL: (u32, u32, u32, u32) = (0, 0, W, H);
+
+    /// A table value of `name` and `level` columns, a row for each pair.
+    fn rows(of: &[(&str, &str)]) -> Value {
+        let text = |text: &str| Value::Text(Arc::from(text));
+        Value::Table(Arc::new(zenith_core::value::Table {
+            columns: vec![Key::from("name"), Key::from("level")],
+            rows: of.iter().map(|(a, b)| vec![text(a), text(b)]).collect(),
+        }))
+    }
+
+    /// A table of 10-DIP text in 12-DIP rows over the whole canvas: a
+    /// header and four rows fit.
+    fn table() -> Element {
+        let column = |key: &str, color| Column {
+            key: Key::from(key),
+            title: key.to_uppercase(),
+            width: None,
+            align: Align::Start,
+            format: Format::parse("{}").unwrap(),
+            color,
+        };
+        Element::new(Kind::Table(DataTable {
+            bind: key("t"),
+            columns: vec![column("name", None), column("level", Some(Token::Accent))],
+            role: Role::WidgetMono,
+            size: 10.0,
+            row_height: Some(12.0),
+            ..DataTable::default()
+        }))
+    }
+
+    #[test]
+    fn a_table_shows_its_header_and_the_first_rows_that_fit() {
+        let four = [("A", "x"); 4];
+        let mut ten = four.to_vec();
+        ten.extend([("W", "w"); 6]);
+        let shown = draw(table(), &[("t", rows(&ten))]);
+        // Only the first four are there, and nothing of the others.
+        assert!(shown == draw(table(), &[("t", rows(&four))]));
+        // The titles in the dim colour over a hairline, and under them the
+        // cells: the second column in its own colour.
+        assert!(ink(&shown, Token::TextDim, (0, 0, W, 11)) > 0);
+        assert_eq!(ink(&shown, Token::PanelLine, (0, 11, W, 12)), W as usize);
+        assert!(ink(&shown, Token::Text, (0, 12, 60, H)) > 0);
+        assert!(ink(&shown, Token::Accent, (60, 12, W, H)) > 0);
+        assert_eq!(ink(&shown, Token::Accent, (0, 12, 56, H)), 0);
+        // With no value the header is all there is, and a column the
+        // value does not have is empty cells.
+        let alone = draw(table(), &[]);
+        assert!(ink(&alone, Token::TextDim, (0, 0, W, 11)) > 0);
+        assert_eq!(
+            ink(&alone, Token::Text, ALL) + ink(&alone, Token::Accent, ALL),
+            0
+        );
+        let other = Value::Table(Arc::new(zenith_core::value::Table {
+            columns: vec![Key::from("else")],
+            rows: vec![vec![Value::Number(1.0)]; 3],
+        }));
+        assert!(draw(table(), &[("t", other)]) == alone);
+    }
+
+    #[test]
+    fn new_rows_draw_a_table_again_and_not_its_header() {
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(table(), &mut fonts, &UserFonts::default());
+        let values = |of: &[(&str, &str)]| [("t", rows(of))];
+        show(&mut scene, &mut fonts, &values(&[("A", "x")]), 0, true);
+        // The same rows again are nothing to draw.
+        let (_, changed, moving) = show(&mut scene, &mut fonts, &values(&[("A", "x")]), 0, true);
+        assert_eq!((changed, moving), (None, false));
+        let (stepped, changed, _) = show(
+            &mut scene,
+            &mut fonts,
+            &values(&[("B", "y"), ("C", "z")]),
+            0,
+            true,
+        );
+        assert!(changed.is_some());
+        assert_eq!(scene.static_builds(), 1);
+        // And what is there is what a first draw of those rows gives:
+        // nothing of the old ones is left under them.
+        assert!(stepped == draw(table(), &values(&[("B", "y"), ("C", "z")])));
+    }
+
+    /// A console of 10-DIP text in 14-DIP lines over the whole canvas:
+    /// four lines fit.
+    fn console() -> Element {
+        let mut console = Console::new("{name}").unwrap();
+        console.bind = key("t");
+        console.size = 10.0;
+        console.line_height = Some(14.0);
+        Element::new(Kind::Console(console))
+    }
+
+    #[test]
+    fn a_console_shows_the_newest_lines_at_the_bottom_coloured_by_level() {
+        let newest = [
+            ("one", "info"),
+            ("two", "WARN"),
+            ("three", "error"),
+            ("four", "debug"),
+        ];
+        let mut all = vec![("old", "error"); 6];
+        all.extend(newest);
+        let shown = draw(console(), &[("t", rows(&all))]);
+        assert!(shown == draw(console(), &[("t", rows(&newest))]));
+        // Four lines of 14 from the bottom: 4, 18, 32 and 46.
+        let line = |n: u32| (0, 4 + 14 * n, W, 18 + 14 * n);
+        for (n, token) in [Token::Text, Token::Warn, Token::Crit, Token::TextDim]
+            .into_iter()
+            .enumerate()
+        {
+            assert!(ink(&shown, token, line(n as u32)) > 0, "line {n}");
+            for other in [Token::Text, Token::Warn, Token::Crit] {
+                if other != token {
+                    assert_eq!(ink(&shown, other, line(n as u32)), 0, "line {n}: {other:?}");
+                }
+            }
+        }
+        // Fewer lines than fit still end at the bottom.
+        let two = draw(console(), &[("t", rows(&newest[..2]))]);
+        assert_eq!(ink(&two, Token::Text, ALL), ink(&two, Token::Text, line(2)));
+        assert_eq!(ink(&two, Token::Warn, ALL), ink(&two, Token::Warn, line(3)));
+        // A value with no level column is all in the console's colour.
+        let plain = Value::Table(Arc::new(zenith_core::value::Table {
+            columns: vec![Key::from("name")],
+            rows: vec![vec![Value::Text(Arc::from("error"))]],
+        }));
+        let plain = draw(console(), &[("t", plain)]);
+        assert!(ink(&plain, Token::Text, ALL) > 0 && ink(&plain, Token::Crit, ALL) == 0);
+    }
+
+    #[test]
+    fn a_line_shown_before_is_not_shaped_again() {
+        let mut fonts = Fonts::bundled();
+        let face = fonts.face(&FontId::Default, Role::WidgetMono);
+        let wanted = |texts: &[&str]| texts.iter().map(|t| ((*t).to_owned(), 100.0)).collect();
+        let first = lists::shape_all(
+            Vec::new(),
+            wanted(&["a", "b", "c"]),
+            &face,
+            10.0,
+            &mut fonts,
+        );
+        let before = fonts.shapes();
+        // One line scrolled away and one new: only the new one is shaped.
+        let next = lists::shape_all(first, wanted(&["b", "c", "d"]), &face, 10.0, &mut fonts);
+        assert_eq!(fonts.shapes() - before, 1);
+        // Another size is each of them shaped anew (and its digits, for
+        // their width).
+        let before = fonts.shapes();
+        lists::shape_all(next, wanted(&["b", "c", "d"]), &face, 15.0, &mut fonts);
+        assert_eq!(fonts.shapes() - before, 6);
+    }
+
+    fn chart(style: ChartStyle) -> Element {
+        let slice = |bind: &str, color| Slice {
+            bind: Key::from(bind),
+            color,
+        };
+        Element::new(Kind::Chart(Chart {
+            slices: vec![slice("a", Token::Accent), slice("b", Token::Warn)],
+            style,
+            radius: Some(0.0),
+            ..Chart::default()
+        }))
+    }
+
+    fn amounts(a: f64, b: f64) -> [(&'static str, Value); 2] {
+        [("a", Value::Number(a)), ("b", Value::Number(b))]
+    }
+
+    #[test]
+    fn a_chart_gives_each_slice_its_share_of_the_whole() {
+        // A bar is the plainest: a quarter and three quarters of 120.
+        let bar = draw(chart(ChartStyle::Bar), &amounts(1.0, 3.0));
+        assert_eq!(ink(&bar, Token::Accent, (0, 0, W, H)), 30 * H as usize);
+        assert_eq!(ink(&bar, Token::Accent, (0, 0, 30, H)), 30 * H as usize);
+        assert_eq!(ink(&bar, Token::Warn, (30, 0, W, H)), 90 * H as usize);
+        // A pie and a donut share the circle the same way.
+        for style in [ChartStyle::Pie, ChartStyle::Donut] {
+            let round = draw(chart(style), &amounts(1.0, 3.0));
+            let (a, b) = (
+                ink(&round, Token::Accent, ALL),
+                ink(&round, Token::Warn, ALL),
+            );
+            let part = a as f32 / (a + b) as f32;
+            assert!((part - 0.25).abs() < 0.02, "{style:?}: {part}");
+            // The first starts at twelve o'clock and goes clockwise: the
+            // top right quarter is its own.
+            assert_eq!(ink(&round, Token::Accent, (60, 0, W, 30)), a, "{style:?}");
+            assert_eq!(ink(&round, Token::PanelLine, ALL), 0, "{style:?}");
+        }
+        // What is missing, negative or not a number counts as nothing,
+        // and with nothing at all the track is all there is.
+        let odd = [("a", Value::Number(f64::NAN)), ("b", Value::Number(2.0))];
+        let whole = draw(chart(ChartStyle::Bar), &odd);
+        assert_eq!(ink(&whole, Token::Warn, ALL), (W * H) as usize);
+        for nothing in [amounts(0.0, -4.0).to_vec(), Vec::new()] {
+            let empty = draw(chart(ChartStyle::Donut), &nothing);
+            assert!(ink(&empty, Token::PanelLine, ALL) > 0);
+            assert_eq!(
+                ink(&empty, Token::Accent, ALL) + ink(&empty, Token::Warn, ALL),
+                0
+            );
+        }
+    }
+
+    #[test]
+    fn a_chart_is_drawn_again_only_when_a_share_moves_over_its_track() {
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(chart(ChartStyle::Donut), &mut fonts, &UserFonts::default());
+        show(&mut scene, &mut fonts, &amounts(1.0, 3.0), 0, true);
+        // Twice the amounts are the same shares.
+        let (_, changed, moving) = show(&mut scene, &mut fonts, &amounts(2.0, 6.0), 0, true);
+        assert_eq!((changed, moving), (None, false));
+        let (_, changed, _) = show(&mut scene, &mut fonts, &amounts(1.0, 3.0001), 0, true);
+        assert_eq!(changed, None);
+        let (stepped, changed, _) = show(&mut scene, &mut fonts, &amounts(3.0, 1.0), 0, true);
+        assert!(changed.is_some());
+        assert_eq!(scene.static_builds(), 1);
+        assert!(stepped == draw(chart(ChartStyle::Donut), &amounts(3.0, 1.0)));
+    }
+
+    fn anim(effect: Effect, appear: bool) -> Element {
+        Element::new(Kind::Anim(Anim {
+            bind: key("a"),
+            appear,
+            ms: 400,
+            ..Anim::new(effect)
+        }))
+    }
+
+    #[test]
+    fn an_anim_plays_once_when_its_value_changes_and_then_the_clock_stops() {
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(
+            anim(Effect::Scanline, false),
+            &mut fonts,
+            &UserFonts::default(),
+        );
+        let mut clock = FrameClock::new(60);
+        let value = |n: f64| [("a", Value::Number(n))];
+        let mut step = |scene: &mut Scene, n: f64, ms: u64, animations: bool| {
+            let (pixmap, changed, moving) = show(scene, &mut fonts, &value(n), ms, animations);
+            let at = Duration::from_millis(ms);
+            let (next, _) = clock.drawn(at, at, moving);
+            assert_eq!(next.is_some(), moving);
+            (
+                ink(&pixmap, Token::Accent, ALL),
+                changed.is_some(),
+                clock.is_running(),
+            )
+        };
+        // A first value is not a change, and the same value is not one.
+        assert_eq!(step(&mut scene, 1.0, 0, true), (0, true, false));
+        assert_eq!(step(&mut scene, 1.0, 100, true), (0, false, false));
+        // A change starts it; half way the line is there, in the middle.
+        assert_eq!(step(&mut scene, 2.0, 1000, true), (0, true, true));
+        let (line, drawn, running) = step(&mut scene, 2.0, 1200, true);
+        assert!(line > 0 && drawn && running);
+        // A change while it plays starts it again from the top.
+        assert!(step(&mut scene, 3.0, 1300, true).2);
+        assert!(step(&mut scene, 3.0, 1650, true).2);
+        // Its time over, it is gone and nothing asks for a frame.
+        assert_eq!(step(&mut scene, 3.0, 1700, true), (0, true, false));
+        assert_eq!(step(&mut scene, 3.0, 5000, true), (0, false, false));
+        // With animations off a change plays nothing.
+        assert_eq!(step(&mut scene, 4.0, 6000, false), (0, false, false));
+        assert_eq!(step(&mut scene, 4.0, 6100, true), (0, false, false));
+    }
+
+    #[test]
+    fn an_anim_plays_on_appearing_only_when_asked_and_every_effect_stays_inside() {
+        for effect in [
+            Effect::Pulse,
+            Effect::Sweep,
+            Effect::Scanline,
+            Effect::Rotate,
+        ] {
+            let root = Element::new(Kind::Group(Group {
+                children: vec![anim(effect, true).at(dip(30.0, 10.0, 60.0, 40.0))],
+                ..Group::default()
+            }));
+            let mut fonts = Fonts::bundled();
+            let mut scene = Scene::new(root, &mut fonts, &UserFonts::default());
+            let (_, _, moving) = show(&mut scene, &mut fonts, &[], 0, true);
+            assert!(moving, "{effect:?}");
+            let (half, changed, moving) = show(&mut scene, &mut fonts, &[], 200, true);
+            assert!(moving && changed.is_some(), "{effect:?}");
+            // Something is drawn, and none of it outside the element.
+            let mut drawn = 0;
+            for y in 0..H {
+                for x in 0..W {
+                    if half.pixel(x, y).unwrap().alpha() > 0 {
+                        drawn += 1;
+                        assert!(
+                            (30..90).contains(&x) && (10..50).contains(&y),
+                            "{effect:?} drew at {x},{y}"
+                        );
+                    }
+                }
+            }
+            assert!(drawn > 0, "{effect:?}");
+            let (over, _, moving) = show(&mut scene, &mut fonts, &[], 400, true);
+            assert!(
+                !moving && over.pixels().iter().all(|p| p.alpha() == 0),
+                "{effect:?}"
+            );
+        }
+        // Not asked, appearing plays nothing.
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(
+            anim(Effect::Pulse, false),
+            &mut fonts,
+            &UserFonts::default(),
+        );
+        assert!(!show(&mut scene, &mut fonts, &[], 0, true).2);
     }
 
     #[test]

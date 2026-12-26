@@ -90,6 +90,19 @@ pub(crate) fn build_leaf(
         Kind::Graph(graph) => graph.bind = bind,
         Kind::Histogram(histogram) => histogram.bind = bind,
         Kind::Image(image) => image.bind = bind,
+        Kind::Table(table) => table.bind = bind,
+        Kind::Console(console) => {
+            console.bind = bind;
+            if let Some(format) = &leaf.format {
+                console.format = Format::parse(&filled(format)?).map_err(|e| e.to_string())?;
+            }
+        }
+        Kind::Chart(chart) => {
+            for slice in &mut chart.slices {
+                slice.bind = Key::from(filled(&slice.bind.to_string())?.as_str());
+            }
+        }
+        Kind::Anim(anim) => anim.bind = bind,
         Kind::Group(_) => {}
     }
     Ok(kind)

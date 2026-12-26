@@ -38,6 +38,7 @@ OmniToaster file or id, that is where it was learned.
 - **`Start-Process -ArgumentList` does not quote its entries.** Porting the signing step renamed the trusted comment to `Zenith Desklet-<version>-<channel>`, and the space split it into two arguments, so `rsign sign` would have been handed `Desklet-…` as the file to sign. Quote every path by hand and keep the comment free of spaces (`ZenithDesklet-…`); test the exact call against a scratch file before the first release (FEAT-0010).
 
 ## Patch Scripts and Text Editing
+- **A `\u{…}` Rust escape inside a plain Python string is a syntax error in the patch script** (`truncated \uXXXX escape`), and the commands chained after it still ran against the unpatched tree. Write replacement text as raw strings (`r'''…'''`) and stop the chain when the script fails (FEAT-0050).
 - **Any double-quoted shell string eats backticks, not only heredocs.** `python -c "...`code`..."` ran each backtick span as a command and blanked it, and the script still printed "updated". Use the Edit or Write tool for anything containing backticks or `$`; if a script is unavoidable, write it to a file and run that.
 - **Heredocs.** Use `<<'EOF'` (quoted). An unquoted heredoc expands `` `backticks` `` and `$name`. The Bash tool can also refuse a long quoted heredoc ("unexpected EOF"); write the script to a file instead.
 - **Python on Windows writes CRLF.** `open(p, 'w')` turns `\n` into `\r\n`, so a patched LF file comes back with every line changed. Open with `newline=''`; fix a damaged file with `sed -i 's/\r$//'`. (This happened to `docs/*.md` in this repository on 2026-12-13 and was normalised.)
@@ -187,6 +188,8 @@ OmniToaster file or id, that is where it was learned.
 - **Prove a folder writable by writing to it, with a probe name unique per call.** A fixed probe name made two threads resolving at once report "Access is denied" (os error 5) as "not writable". Use `<name>-<pid>-<counter>` and delete it on success.
 
 ## Testing
+- **The renderer tests' `count` only sees solid pixels (alpha over 250), so thin text counts as nothing.** An assertion that "no text of this colour is here" passed for the wrong reason and one that compared it with `ink` failed. Use `ink` (half covered or more) for text and `count` for filled shapes (FEAT-0050).
+- **A lone element in a skin file is not the widget's root: the loader puts it in a group for the panel's padding.** A test that matched `root.kind` against the element found a group. Unwrap the one child first (FEAT-0050).
 - **A fuzzer that passes may be testing nothing.** The first mutator changed bytes anywhere, and 96 % of its inputs died in the TOML parser or the zip reader, so five clean minutes said little about our own checks. Count how many inputs get past the first check and assert the mix (`ACCEPTED` in `tests/fuzz.rs`); change TOML as TOML (a value, a key, a table) and build zips rather than flipping their bytes.
 - **A fuzz input must come from the folder it claims.** `load_manifest` compares the id with the folder's name first, so every manifest given the folder `fuzz` was refused at once and nothing behind that check ran.
 - **A flaky test is a failure you have not localised yet.** The first red run was the honest one.

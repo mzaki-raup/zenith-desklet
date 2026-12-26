@@ -1247,17 +1247,17 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
   - Gate (2026-12-26): fmt, clippy, tests (487 passed), deny and the self-test all exit 0, with `--locked`.
 
 ### FEAT-0050 · Elements: `table`, `console`, `chart` and `anim`
-- **State:** Pending · **Spec:** docs/specs/elements.md; docs/DESIGN.md §4, §13 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/elements.md §4.13–§4.17; docs/DESIGN.md §4, §13 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Depends on:** FEAT-0045
-- [ ] Spec first: the four elements added to `docs/specs/elements.md`
-- [ ] `table` and `console` (rows of text, long text cut with an ellipsis, a bounded line buffer); `chart`; `anim` (frames on the frame clock, off with the animation switches)
-- [ ] Colours from theme tokens and text from font roles; static parts in the static layer
-- [ ] Test: golden images of each at 1.0, 1.5 and 2.0; a value change does not rebuild the static layer; the frame clock stops when no `anim` runs
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Spec first: the four elements added to `docs/specs/elements.md`
+- [x] `table` and `console` (rows of text, long text cut with an ellipsis, a bounded line buffer); `chart`; `anim` (frames on the frame clock, off with the animation switches)
+- [x] Colours from theme tokens and text from font roles; static parts in the static layer
+- [x] Test: golden images of each at 1.0, 1.5 and 2.0; a value change does not rebuild the static layer; the frame clock stops when no `anim` runs
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — each element in a debug widget over every background, with animations on and off; idle CPU ~0 %
-- [ ] Docs: spec · DESIGN · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 6. The scrollers and the dock are built from these.
+- [x] Docs: spec · DESIGN · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 6. The scrollers and the dock are built from these. The owner's four answers (2026-12-26): rows are a new `Value::Table`, which a script can publish as an array of maps; a chart's slices are listed in the skin, each with its key and colour token; an `anim` plays once on a change (or on appearing) and stops, never loops; no wheel scrolling here — a console shows the newest lines that fit and a table the first rows, and scrolling arrives with FEAT-0052. Gate with `--locked` (2026-12-26): fmt, clippy, 502 tests, deny and the self-test all passed. The bounded line buffer is the value's own limit (1,000 rows; 256 from a script) and the kept shaped lines, one per line shown. No built-in widget uses the four yet, so they are seen only in the debug widget (`ZENITH_DEBUG_ELEMENTS=1`, a debug build). The golden images were looked at once at 2.0; the console's has no right-to-left text, because the tests' bundled-only fonts have no Arabic. App (2026-12-26, a debug build on `tmp-data/elements`): the owner looked at the debug widget and answered "All look right" to what was asked — the table and the console gaining a line a second in their level colours, the three charts moving, the four effects playing once a second, CPU between seconds, and animations off. Not checked by anyone: the other backgrounds (the run was on the solid panel only), other scales and a second monitor; the box stays open for those. Closed by the owner as it stands (2026-12-26).
 
 ### FEAT-0051 · Zenith Nova, the built-in skin's v1 artwork
 - **State:** Pending · **Spec:** docs/DESIGN.md §13 · **Milestone:** M3

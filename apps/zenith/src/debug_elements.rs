@@ -13,21 +13,21 @@ use std::time::Instant;
 use zenith_core::bus::Bus;
 use zenith_core::config::Appearance;
 use zenith_core::fonts::{Role, UserFonts};
-use zenith_core::format::Locale;
-use zenith_core::value::{ImageRef, Key, Value};
+use zenith_core::format::{Format, Locale};
+use zenith_core::value::{ImageRef, Key, Table, Value};
 use zenith_platform_win::widget::{Frame, PxRect, Tick, WidgetContent};
 use zenith_platform_win::{image, system, widget};
 use zenith_render::{
-    Align, Animate, ArcMeter, Area, Bar, Direction, Ease, Element, Fit, Fonts, FrameClock, Glow,
-    Graph, GraphStyle, Group, Histogram, Image, Kind, Layout, Length, Scene, Text, Theme,
-    Thresholds, Token,
+    Align, Anim, Animate, ArcMeter, Area, Bar, Chart, ChartStyle, Column, Console, DataTable,
+    Direction, Ease, Effect, Element, Fit, Fonts, FrameClock, Glow, Graph, GraphStyle, Group,
+    Histogram, Image, Kind, Layout, Length, Scene, Slice, Text, Theme, Thresholds, Token,
 };
 
 use crate::definition_widget::{global_theme, log_animation, windows_time_format};
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 /// The widget's size in DIPs.
-const SIZE: (f32, f32) = (440.0, 330.0);
+const SIZE: (f32, f32) = (440.0, 520.0);
 /// The picture the image elements show.
 const PICTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -147,6 +147,112 @@ fn high(element: Element, dips: f32) -> Element {
 
 fn wide(element: Element, dips: f32) -> Element {
     element.at(Area::size(Some(Length::Dip(dips)), None))
+}
+
+/// The rows the table and the console show: a new one each second, the
+/// newest last, with every level among them.
+fn rows(second: i64) -> Value {
+    const LEVELS: [&str; 5] = ["info", "info", "warn", "debug", "error"];
+    let text = |text: String| Value::Text(Arc::from(text));
+    Value::Table(Arc::new(Table {
+        columns: vec![Key::from("text"), Key::from("level"), Key::from("load")],
+        rows: (second - 11..=second)
+            .map(|at| {
+                let n = at.rem_euclid(1000);
+                vec![
+                    text(format!(
+                        "Line {n} of a log that runs past the edge of its panel"
+                    )),
+                    text(LEVELS[at.rem_euclid(5) as usize].to_owned()),
+                    Value::Percent(at.rem_euclid(7) as f32 / 7.0),
+                ]
+            })
+            .collect(),
+    }))
+}
+
+/// `table`, `console`, `chart` and `anim` (FEAT-0050), side by side.
+fn lists_and_shapes() -> Vec<Element> {
+    let column = |key: &str, title: &str, format: &str| Column {
+        key: Key::from(key),
+        title: title.to_owned(),
+        width: None,
+        align: Align::Start,
+        // Written here, a few lines down.
+        format: Format::parse(format).expect("a valid format"),
+        color: None,
+    };
+    let table = Element::new(Kind::Table(DataTable {
+        bind: key("debug.rows"),
+        columns: vec![
+            column("text", "Line", "{}"),
+            Column {
+                width: Some(Length::Dip(44.0)),
+                color: Some(Token::TextDim),
+                ..column("level", "Level", "{}")
+            },
+            Column {
+                width: Some(Length::Dip(40.0)),
+                align: Align::End,
+                color: Some(Token::Accent),
+                ..column("load", "Load", "{:.0}%")
+            },
+        ],
+        ..DataTable::default()
+    }));
+    let mut console = Console::new("{level} {text}").expect("a valid format");
+    console.bind = key("debug.rows");
+    let slices = || {
+        [
+            ("debug.part", Token::Accent),
+            ("debug.rest", Token::AccentAlt),
+            ("debug.fixed", Token::Warn),
+        ]
+        .map(|(bind, color)| Slice {
+            bind: Key::from(bind),
+            color,
+        })
+        .to_vec()
+    };
+    let chart = |style| {
+        Element::new(Kind::Chart(Chart {
+            slices: slices(),
+            style,
+            ..Chart::default()
+        }))
+    };
+    let anim = |effect| {
+        Element::new(Kind::Anim(Anim {
+            bind: key("debug.part"),
+            ..Anim::new(effect)
+        }))
+    };
+    vec![
+        high(
+            group(
+                Layout::Row,
+                10.0,
+                vec![table, Element::new(Kind::Console(console))],
+            ),
+            96.0,
+        ),
+        high(
+            group(
+                Layout::Row,
+                10.0,
+                vec![
+                    wide(chart(ChartStyle::Pie), 56.0),
+                    wide(chart(ChartStyle::Donut), 56.0),
+                    high(chart(ChartStyle::Bar), 10.0),
+                    wide(anim(Effect::Pulse), 40.0),
+                    wide(anim(Effect::Sweep), 40.0),
+                    wide(anim(Effect::Scanline), 40.0),
+                    wide(anim(Effect::Rotate), 40.0),
+                ],
+            ),
+            56.0,
+        ),
+    ]
 }
 
 /// Every element, each in more than one form.
@@ -287,6 +393,7 @@ fn elements() -> Element {
     );
     if let Kind::Group(group) = &mut root.kind {
         group.padding = 14.0;
+        group.children.extend(lists_and_shapes());
     }
     root
 }
@@ -336,6 +443,9 @@ impl WidgetContent for DebugElements {
                     "Intel(R) Wi-Fi 6E AX211 160MHz Network Adapter #2",
                 ))),
                 "debug.gone" => Some(Value::Unavailable(Arc::from("no sensor"))),
+                "debug.rows" => seconds.map(rows),
+                "debug.rest" => part.map(|p| Value::Percent(1.0 - p)),
+                "debug.fixed" => Some(Value::Percent(0.25)),
                 _ => None,
             }
         };

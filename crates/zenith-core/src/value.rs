@@ -8,7 +8,7 @@ use std::sync::Arc;
 pub type Key = Arc<str>;
 
 /// One published value. Variants arrive with the first widget that needs
-/// them: `Table` and `Geo` (DESIGN §4.1) are not here yet.
+/// them: `Geo` (DESIGN §4.1) is not here yet.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Number(f64),
@@ -21,8 +21,30 @@ pub enum Value {
     Image(Arc<ImageRef>),
     Time(Time),
     Record(Arc<BTreeMap<Key, Value>>),
+    /// Rows of data, whole: a list is never shown half changed.
+    Table(Arc<Table>),
     /// The source has no value: no such hardware, a fault, not permitted.
     Unavailable(Arc<str>),
+}
+
+/// Rows of named cells (docs/specs/elements.md §4.13). A cell is a value
+/// a text can show. Whoever makes one keeps to the two limits; an element
+/// reads no further.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Table {
+    pub columns: Vec<Key>,
+    /// Each row holds a cell per column, in the columns' order.
+    pub rows: Vec<Vec<Value>>,
+}
+
+impl Table {
+    pub const MAX_ROWS: usize = 1000;
+    pub const MAX_COLUMNS: usize = 16;
+
+    /// Where the column `name` is in every row.
+    pub fn column(&self, name: &str) -> Option<usize> {
+        self.columns.iter().position(|column| &**column == name)
+    }
 }
 
 /// An instant and the local offset it was read with. Our own type rather

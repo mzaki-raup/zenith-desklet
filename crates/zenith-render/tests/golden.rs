@@ -16,13 +16,14 @@ use std::time::Duration;
 
 use tiny_skia::Pixmap;
 use zenith_core::fonts::{Role, UserFonts};
+use zenith_core::format::Format;
 use zenith_core::format::Locale;
-use zenith_core::value::{ImageRef, Key, Value};
+use zenith_core::value::{ImageRef, Key, Table, Value};
 use zenith_core::widget::{Setting, Settings};
 use zenith_render::{
-    Align, ArcMeter, Area, Bar, Definition, Direction, Element, Fit, Fonts, Frame, Graph,
-    GraphStyle, Group, Histogram, Image, Kind, Layout, Length, Scene, Text, Theme, Thresholds,
-    Token, widgets,
+    Align, Anim, ArcMeter, Area, Bar, Chart, ChartStyle, Column, Console, DataTable, Definition,
+    Direction, Effect, Element, Fit, Fonts, Frame, Graph, GraphStyle, Group, Histogram, Image,
+    Kind, Layout, Length, Scene, Slice, Text, Theme, Thresholds, Token, widgets,
 };
 
 /// The canvas, in DIPs.
@@ -58,8 +59,38 @@ fn value(key: &str) -> Option<Value> {
         "gone" => Value::Unavailable(Arc::from("no sensor")),
         "history" => Value::Series(Arc::from(history)),
         "picture" => picture(),
+        "rows" => rows(),
+        "part.a" => Value::Number(5.0),
+        "part.b" => Value::Number(3.0),
+        "part.c" => Value::Number(2.0),
         _ => return None,
     })
+}
+
+/// Seven rows of a name, a level and a load: more than the canvas holds.
+fn rows() -> Value {
+    let of = [
+        ("System Idle Process", "info", 0.62),
+        ("A process whose name is far too long to fit", "warn", 0.21),
+        ("explorer.exe", "error", 0.09),
+        ("svchost.exe", "debug", 0.04),
+        ("audiodg.exe", "info", 0.02),
+        ("dwm.exe", "WARNING", 0.01),
+        ("ZenithDesklet.exe", "", 0.0),
+    ];
+    Value::Table(Arc::new(Table {
+        columns: vec![Key::from("name"), Key::from("level"), Key::from("load")],
+        rows: of
+            .iter()
+            .map(|(name, level, load)| {
+                vec![
+                    Value::Text(Arc::from(*name)),
+                    Value::Text(Arc::from(*level)),
+                    Value::Percent(*load),
+                ]
+            })
+            .collect(),
+    }))
 }
 
 /// A 16 by 16 picture: colours across, fading out downwards.
@@ -236,6 +267,167 @@ fn image_scene() -> Element {
 }
 
 /// A group of each layout inside an absolute one.
+fn table_scene() -> Element {
+    let column = |key: &str, title: &str, format: &str| Column {
+        key: Key::from(key),
+        title: title.to_owned(),
+        width: None,
+        align: Align::Start,
+        format: Format::parse(format).expect("a valid format"),
+        color: None,
+    };
+    let mut table = Element::new(Kind::Table(DataTable {
+        bind: key("rows"),
+        columns: vec![
+            column("name", "Process", "{}"),
+            Column {
+                width: Some(Length::Dip(40.0)),
+                align: Align::Center,
+                color: Some(Token::TextDim),
+                ..column("level", "Level", "{}")
+            },
+            Column {
+                width: Some(Length::Percent(20.0)),
+                align: Align::End,
+                color: Some(Token::Accent),
+                ..column("load", "Load", "{:.0}%")
+            },
+        ],
+        ..DataTable::default()
+    }));
+    table.area = Area::new(
+        Length::Dip(8.0),
+        Length::Dip(6.0),
+        Length::Dip(184.0),
+        Length::Dip(88.0),
+    );
+    Element::new(Kind::Group(Group {
+        children: vec![table],
+        ..Group::default()
+    }))
+}
+
+fn console_scene() -> Element {
+    let mut console = Console::new("{level} {name} {load:.0}%").expect("a valid format");
+    console.bind = key("rows");
+    let mut gone = Console::new("{text}").expect("a valid format");
+    gone.bind = key("gone");
+    group(
+        Layout::Column,
+        vec![
+            Element::new(Kind::Console(console)),
+            Element::new(Kind::Console(gone)).at(Area::size(None, Some(Length::Dip(10.0)))),
+        ],
+    )
+}
+
+fn chart_scene() -> Element {
+    let slices = || {
+        [
+            ("part.a", Token::Accent),
+            ("part.b", Token::AccentAlt),
+            ("part.c", Token::Warn),
+        ]
+        .map(|(bind, color)| Slice {
+            bind: Key::from(bind),
+            color,
+        })
+        .to_vec()
+    };
+    let chart = |style, slices| {
+        Element::new(Kind::Chart(Chart {
+            slices,
+            style,
+            ..Chart::default()
+        }))
+    };
+    let bar = |direction, radius| {
+        Element::new(Kind::Chart(Chart {
+            slices: slices(),
+            style: ChartStyle::Bar,
+            direction,
+            radius,
+            ..Chart::default()
+        }))
+        .at(Area::size(None, Some(Length::Dip(10.0))))
+    };
+    // The last has nothing to show: its track alone.
+    let nothing = vec![Slice {
+        bind: Key::from("gone"),
+        color: Token::Accent,
+    }];
+    group(
+        Layout::Row,
+        vec![
+            chart(ChartStyle::Pie, slices()),
+            chart(ChartStyle::Donut, slices()),
+            chart(ChartStyle::Donut, nothing),
+            group(
+                Layout::Column,
+                vec![
+                    bar(Direction::Right, None),
+                    bar(Direction::Left, Some(2.0)),
+                    bar(Direction::Right, Some(0.0)),
+                ],
+            ),
+        ],
+    )
+}
+
+/// Every effect, each to be drawn part of the way through.
+fn anim_scene() -> Element {
+    let effects = [
+        Effect::Pulse,
+        Effect::Sweep,
+        Effect::Scanline,
+        Effect::Rotate,
+    ];
+    group(
+        Layout::Row,
+        effects
+            .map(|effect| {
+                Element::new(Kind::Anim(Anim {
+                    appear: true,
+                    ms: 1000,
+                    ..Anim::new(effect)
+                }))
+            })
+            .to_vec(),
+    )
+}
+
+/// `root` as it is `ms` after it first appeared.
+fn render_after(root: Element, scale: f32, ms: u64) -> Pixmap {
+    let mut fonts = Fonts::bundled();
+    let mut scene = Scene::new(root, &mut fonts, &UserFonts::default());
+    let theme = Theme::nova();
+    let locale = Locale::fallback();
+    let mut at = |ms: u64| {
+        scene
+            .render(
+                &mut fonts,
+                &Frame {
+                    theme: &theme,
+                    locale: &locale,
+                    values: &value,
+                    scale,
+                    background: theme.color(Token::Bg),
+                    radius: 0.0,
+                    now: Duration::from_millis(ms),
+                    animations: true,
+                    picture: None,
+                },
+                (W * scale).round() as u32,
+                (H * scale).round() as u32,
+            )
+            .expect("a non-zero size")
+            .pixmap
+            .clone()
+    };
+    at(0);
+    at(ms)
+}
+
 fn group_scene() -> Element {
     let block = |color| {
         Element::new(Kind::Bar(Bar {
@@ -425,6 +617,27 @@ fn histograms() {
 #[test]
 fn images() {
     check("image", image_scene());
+}
+
+#[test]
+fn tables() {
+    check("table", table_scene());
+}
+
+#[test]
+fn consoles() {
+    check("console", console_scene());
+}
+
+#[test]
+fn charts() {
+    check("chart", chart_scene());
+}
+
+#[test]
+fn anims() {
+    // A third of the way: every effect is on its way and none has faded.
+    check_with("anim", &|scale| render_after(anim_scene(), scale, 333));
 }
 
 #[test]

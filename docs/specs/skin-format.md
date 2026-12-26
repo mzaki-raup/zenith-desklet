@@ -140,7 +140,8 @@ root for each: every root but the last carries a `when`, the last has none,
 and the first whose `when` holds is the widget's.
 
 `type` is one of the element kinds of [elements.md](elements.md) — `text`,
-`bar`, `arc`, `dial`, `graph`, `histogram`, `image` — or a group by its
+`bar`, `arc`, `dial`, `graph`, `histogram`, `image`, `table`, `console`,
+`chart`, `anim` — or a group by its
 layout: `row`, `column`, `grid` (with `columns`) or `layers` (children one
 over another). Every other key is that element's own field from
 elements.md §4, under the name it has there (`bind`, `format`, `size`,

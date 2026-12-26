@@ -6,10 +6,13 @@ use std::time::Duration;
 use toml_edit::{Document, Item, TableLike};
 use zenith_core::config::line_of;
 use zenith_core::fonts::{FontId, Role};
+use zenith_core::format::Format;
+use zenith_core::value::Key;
 use zenith_core::widget::Setting;
 use zenith_render::{
-    Action, Align, Animate, ArcMeter, Area, Bar, Dial, Direction, Ease, Fit, Glow, Graph,
-    GraphStyle, Histogram, Image, Kind, Layout, Length, Text, Thresholds, Token,
+    Action, Align, Anim, Animate, ArcMeter, Area, Bar, Chart, ChartStyle, Column, Console,
+    DataTable, Dial, Direction, Ease, Effect, Fit, Glow, Graph, GraphStyle, Histogram, Image, Kind,
+    Layout, Length, Slice, Text, Thresholds, Token,
 };
 
 use crate::resolve::{SMALLEST, Sub, build_leaf};
@@ -223,6 +226,20 @@ const ACTIONS: &[(&str, Action)] = &[
     ("change-volume", Action::ChangeVolume),
 ];
 
+const DIRECTIONS: &[(&str, Direction)] = &[
+    ("right", Direction::Right),
+    ("left", Direction::Left),
+    ("up", Direction::Up),
+    ("down", Direction::Down),
+];
+
+const EASES: &[(&str, Ease)] = &[("linear", Ease::Linear), ("out-cubic", Ease::OutCubic)];
+
+/// The text sizes a table or a console may have, in DIPs.
+const TEXT_SIZES: std::ops::RangeInclusive<f32> = 4.0..=200.0;
+const MAX_COLUMNS: usize = 16;
+const MAX_SLICES: usize = 12;
+
 const ALIGNS: &[(&str, Align)] = &[
     ("start", Align::Start),
     ("center", Align::Center),
@@ -323,9 +340,8 @@ fn animate(cx: &mut Cx, reader: &mut Reader) -> Result<Option<Animate>, SkinErro
     let Some(mut table) = reader.table(cx, "animate")? else {
         return Ok(None);
     };
-    let eases = [("linear", Ease::Linear), ("out-cubic", Ease::OutCubic)];
     let animate = Animate {
-        ease: table.word(cx, "ease", &eases)?.unwrap_or_default(),
+        ease: table.word(cx, "ease", EASES)?.unwrap_or_default(),
         ms: table
             .whole(cx, "ms")?
             .map_or(400, |ms| ms.min(60_000) as u32),
@@ -406,6 +422,67 @@ fn repeat(cx: &mut Cx, reader: &mut Reader) -> Result<Option<Repeat>, SkinError>
         }
     };
     Ok(Some(repeat))
+}
+
+/// The font role an element's text is drawn in.
+fn role(cx: &Cx, reader: &mut Reader) -> Result<Option<Role>, SkinError> {
+    let Some(item) = reader.item("role") else {
+        return Ok(None);
+    };
+    item.as_str()
+        .and_then(Role::parse)
+        .map(Some)
+        .ok_or_else(|| {
+            cx.err(
+                cx.line(item),
+                "role must be one of: widget_text, widget_display, widget_mono, dock_labels",
+            )
+        })
+}
+
+/// A list written in one line, `key = [{ … }, { … }]`, with from one to
+/// `most` tables in it.
+fn inline_tables<'a>(
+    cx: &Cx,
+    reader: &mut Reader<'a>,
+    key: &'static str,
+    most: usize,
+) -> Result<Vec<Reader<'a>>, SkinError> {
+    let line = reader.line;
+    let wrong = |line| {
+        cx.err(
+            line,
+            format!("{key} must be a list of 1 to {most} tables: {key} = [{{ … }}, …]"),
+        )
+    };
+    let item = reader.item(key).ok_or_else(|| wrong(line))?;
+    let line = cx.line(item);
+    let tables: Option<Vec<Reader>> = item.as_array().and_then(|array| {
+        array
+            .iter()
+            .map(|value| value.as_inline_table())
+            .map(|table| table.map(|table| Reader::new(table, line)))
+            .collect()
+    });
+    tables
+        .filter(|tables| (1..=most).contains(&tables.len()))
+        .ok_or_else(|| wrong(line))
+}
+
+/// A text size and the step from one row to the next, both in DIPs.
+fn text_rows(
+    cx: &Cx,
+    reader: &mut Reader,
+    step: &'static str,
+    size: f32,
+) -> Result<(f32, Option<f32>), SkinError> {
+    let line = reader.line;
+    let size = reader.dips(cx, "size", size)?;
+    let height = reader.number(cx, step)?.map(|n| n as f32);
+    if !TEXT_SIZES.contains(&size) || height.is_some_and(|h| !TEXT_SIZES.contains(&h)) {
+        return Err(cx.err(line, format!("size and {step} must be from 4 to 200 DIPs")));
+    }
+    Ok((size, height))
 }
 
 /// An element before it is in the tree.
@@ -500,14 +577,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             leaf.format = reader.text(cx, "format")?.map(str::to_owned);
             text.size = reader.dips(cx, "size", text.size)?;
             text.align = reader.word(cx, "align", ALIGNS)?.unwrap_or_default();
-            if let Some(item) = reader.item("role") {
-                text.role = item.as_str().and_then(Role::parse).ok_or_else(|| {
-                    cx.err(
-                        cx.line(item),
-                        "role must be one of: widget_text, widget_display, widget_mono, dock_labels",
-                    )
-                })?;
-            }
+            text.role = role(cx, &mut reader)?.unwrap_or(text.role);
             if let Some(item) = reader.item("font") {
                 text.font = Some(item.as_str().and_then(FontId::parse).ok_or_else(|| {
                     cx.err(
@@ -524,16 +594,10 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
         }
         "bar" => {
             let mut bar = Bar::default();
-            let directions = [
-                ("right", Direction::Right),
-                ("left", Direction::Left),
-                ("up", Direction::Up),
-                ("down", Direction::Down),
-            ];
             bar.min = reader.number(cx, "min")?.unwrap_or(bar.min);
             bar.max = reader.number(cx, "max")?.unwrap_or(bar.max);
             bar.direction = reader
-                .word(cx, "direction", &directions)?
+                .word(cx, "direction", DIRECTIONS)?
                 .unwrap_or_default();
             bar.radius = reader.number(cx, "radius")?.map(|n| n as f32);
             bar.color = reader.token(cx, "color")?.unwrap_or(bar.color);
@@ -617,12 +681,110 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             });
             Body::Leaf(leaf)
         }
+        "table" => {
+            let mut table = DataTable::default();
+            for mut column in inline_tables(cx, &mut reader, "columns", MAX_COLUMNS)? {
+                let key = column.need(cx, "key")?;
+                let format = Format::parse(column.text(cx, "format")?.unwrap_or("{}"))
+                    .map_err(|e| cx.err(column.line, e.to_string()))?;
+                if format.keys().next().is_some() {
+                    return Err(cx.err(
+                        column.line,
+                        "a column's format shows its own cell: write {} or {:spec}, with no key",
+                    ));
+                }
+                table.columns.push(Column {
+                    key: Key::from(key),
+                    title: column.text(cx, "title")?.unwrap_or(key).to_owned(),
+                    width: length(cx, &mut column, "w")?,
+                    align: column.word(cx, "align", ALIGNS)?.unwrap_or_default(),
+                    format,
+                    color: column.token(cx, "color")?,
+                });
+                column.finish(cx);
+            }
+            table.header = reader.flag(cx, "header")?.unwrap_or(table.header);
+            table.role = role(cx, &mut reader)?.unwrap_or(table.role);
+            (table.size, table.row_height) = text_rows(cx, &mut reader, "row_height", table.size)?;
+            table.color = reader.token(cx, "color")?.unwrap_or(table.color);
+            table.header_color = reader
+                .token(cx, "header_color")?
+                .unwrap_or(table.header_color);
+            leaf.kind = Kind::Table(table);
+            Body::Leaf(leaf)
+        }
+        "console" => {
+            let mut console = Console::new("{text}").map_err(|e| cx.err(line, e.to_string()))?;
+            leaf.format = reader.text(cx, "format")?.map(str::to_owned);
+            console.level = reader.text(cx, "level")?.map_or(console.level, Key::from);
+            console.role = role(cx, &mut reader)?.unwrap_or(console.role);
+            (console.size, console.line_height) =
+                text_rows(cx, &mut reader, "line_height", console.size)?;
+            console.color = reader.token(cx, "color")?.unwrap_or(console.color);
+            leaf.kind = Kind::Console(console);
+            Body::Leaf(leaf)
+        }
+        "chart" => {
+            if leaf.bind.is_some() {
+                return Err(cx.err(line, "a chart has no bind of its own: each slice has one"));
+            }
+            let mut chart = Chart::default();
+            for mut slice in inline_tables(cx, &mut reader, "slices", MAX_SLICES)? {
+                let slice_line = slice.line;
+                chart.slices.push(Slice {
+                    bind: Key::from(slice.need(cx, "bind")?),
+                    color: slice
+                        .token(cx, "color")?
+                        .ok_or_else(|| cx.err(slice_line, "color is missing"))?,
+                });
+                slice.finish(cx);
+            }
+            let styles = [
+                ("pie", ChartStyle::Pie),
+                ("donut", ChartStyle::Donut),
+                ("bar", ChartStyle::Bar),
+            ];
+            chart.style = reader.word(cx, "style", &styles)?.unwrap_or_default();
+            chart.thickness = reader.dips(cx, "thickness", chart.thickness)?;
+            chart.start_angle = reader.dips(cx, "start_angle", chart.start_angle)?;
+            chart.direction = reader
+                .word(cx, "direction", DIRECTIONS)?
+                .unwrap_or_default();
+            chart.radius = reader.number(cx, "radius")?.map(|n| n as f32);
+            leaf.kind = Kind::Chart(chart);
+            Body::Leaf(leaf)
+        }
+        "anim" => {
+            let effects = [
+                ("pulse", Effect::Pulse),
+                ("sweep", Effect::Sweep),
+                ("scanline", Effect::Scanline),
+                ("rotate", Effect::Rotate),
+            ];
+            let effect = reader.word(cx, "effect", &effects)?.ok_or_else(|| {
+                cx.err(line, "effect is missing: pulse, sweep, scanline or rotate")
+            })?;
+            let mut anim = Anim::new(effect);
+            // With nothing to change, appearing is all that can play it.
+            anim.appear = reader.flag(cx, "appear")?.unwrap_or(leaf.bind.is_none());
+            if let Some(ms) = reader.whole(cx, "ms")? {
+                anim.ms = u32::try_from(ms)
+                    .ok()
+                    .filter(|ms| Anim::MS.contains(ms))
+                    .ok_or_else(|| cx.err(line, "ms must be from 50 to 5000"))?;
+            }
+            anim.ease = reader.word(cx, "ease", EASES)?.unwrap_or(anim.ease);
+            anim.thickness = reader.dips(cx, "thickness", anim.thickness)?;
+            anim.color = reader.token(cx, "color")?.unwrap_or(anim.color);
+            leaf.kind = Kind::Anim(anim);
+            Body::Leaf(leaf)
+        }
         other => {
             return Err(cx.err(
                 line,
                 format!(
                     "{other} is not an element: text, bar, arc, dial, graph, histogram, image, \
-                     row, column, grid or layers"
+                     table, console, chart, anim, row, column, grid or layers"
                 ),
             ));
         }
@@ -1422,6 +1584,210 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["cpu.core.0", "cpu.core.1", "cpu.core.2"]
         );
+    }
+
+    /// The one element of a widget whose body is `element`, resolved.
+    fn only(element: &str) -> Kind {
+        let body = format!("[[element]]\n{element}");
+        let widget = widget(&body).expect("it loads").value;
+        // A lone element is in a group that gives it the panel's padding.
+        match widget.resolve(&Default::default(), &|_| None).root.kind {
+            Kind::Group(mut group) if group.children.len() == 1 => group.children.remove(0).kind,
+            kind => kind,
+        }
+    }
+
+    #[test]
+    fn a_table_and_a_console_load_with_their_columns_and_their_defaults() {
+        let Kind::Table(table) = only(
+            "type = \"table\"\nbind = \"cpu.rows\"\nsize = 11\nheader = false\ncolumns = [\n  { key = \"name\" },\n  { key = \"load\", title = \"Load\", w = \"30%\", align = \"end\", format = \"{:.0}%\", color = \"accent\" },\n]\n",
+        ) else {
+            panic!("not a table");
+        };
+        assert_eq!(table.bind.as_deref(), Some("cpu.rows"));
+        assert_eq!(
+            (table.size, table.header, table.row_height),
+            (11.0, false, None)
+        );
+        assert_eq!((table.role, table.color), (Role::WidgetText, Token::Text));
+        let [name, load] = &table.columns[..] else {
+            panic!("{:?}", table.columns);
+        };
+        // A column's title is its key until one is given.
+        assert_eq!(
+            (&*name.key, name.title.as_str(), name.width),
+            ("name", "name", None)
+        );
+        assert_eq!((name.align, name.color), (Align::Start, None));
+        assert_eq!(
+            (load.title.as_str(), load.width),
+            ("Load", Some(Length::Percent(30.0)))
+        );
+        assert_eq!((load.align, load.color), (Align::End, Some(Token::Accent)));
+
+        let Kind::Console(console) = only("type = \"console\"\nbind = \"cpu.rows\"\n") else {
+            panic!("not a console");
+        };
+        assert_eq!(
+            (&*console.level, console.role, console.size),
+            ("level", Role::WidgetMono, 12.0)
+        );
+        assert_eq!(console.format, Format::parse("{text}").unwrap());
+        let Kind::Console(console) = only(
+            "type = \"console\"\nbind = \"cpu.rows\"\nformat = \"{time} {text}\"\nlevel = \"kind\"\nline_height = 15\ncolor = \"text_dim\"\n",
+        ) else {
+            panic!("not a console");
+        };
+        assert_eq!(console.format, Format::parse("{time} {text}").unwrap());
+        assert_eq!((&*console.level, console.line_height), ("kind", Some(15.0)));
+        assert_eq!(console.color, Token::TextDim);
+
+        for (body, message) in [
+            (
+                "type = \"table\"\n",
+                "columns must be a list of 1 to 16 tables",
+            ),
+            (
+                "type = \"table\"\ncolumns = []\n",
+                "columns must be a list of 1 to 16 tables",
+            ),
+            (
+                "type = \"table\"\ncolumns = [\"name\"]\n",
+                "columns must be a list",
+            ),
+            (
+                "type = \"table\"\ncolumns = [{ title = \"x\" }]\n",
+                "key is missing",
+            ),
+            (
+                "type = \"table\"\ncolumns = [{ key = \"a\", format = \"{b}\" }]\n",
+                "a column's format shows its own cell",
+            ),
+            (
+                "type = \"table\"\nsize = 2\ncolumns = [{ key = \"a\" }]\n",
+                "from 4 to 200 DIPs",
+            ),
+            (
+                "type = \"console\"\nline_height = 900\n",
+                "from 4 to 200 DIPs",
+            ),
+            ("type = \"console\"\nformat = \"{text\"\n", ""),
+        ] {
+            let e = error(&format!("[[element]]\n{body}"));
+            assert!(e.message.contains(message), "{body}: {}", e.message);
+        }
+        let many = format!(
+            "[[element]]\ntype = \"table\"\ncolumns = [{}]\n",
+            "{ key = \"a\" }, ".repeat(17)
+        );
+        assert!(error(&many).message.contains("1 to 16"));
+        // A key Zenith does not read in a column is a warning, as anywhere.
+        let odd = widget("[[element]]\ntype = \"table\"\ncolumns = [{ key = \"a\", wide = 3 }]\n")
+            .expect("it loads");
+        assert!(
+            odd.warnings
+                .iter()
+                .any(|w| w.contains("wide is not something"))
+        );
+    }
+
+    #[test]
+    fn a_chart_and_an_anim_load_and_a_repeat_fills_a_slice_s_bind() {
+        let Kind::Chart(chart) = only(
+            "type = \"chart\"\nstyle = \"pie\"\nstart_angle = 0\nslices = [\n  { bind = \"cpu.user\", color = \"accent\" },\n  { bind = \"cpu.kernel\", color = \"warn\" },\n]\n",
+        ) else {
+            panic!("not a chart");
+        };
+        assert_eq!(
+            (chart.style, chart.start_angle, chart.thickness),
+            (ChartStyle::Pie, 0.0, 10.0)
+        );
+        let slices: Vec<_> = chart.slices.iter().map(|s| (&*s.bind, s.color)).collect();
+        assert_eq!(
+            slices,
+            [("cpu.user", Token::Accent), ("cpu.kernel", Token::Warn)]
+        );
+        let Kind::Chart(chart) =
+            only("type = \"chart\"\nslices = [{ bind = \"cpu.a\", color = \"text\" }]\n")
+        else {
+            panic!("not a chart");
+        };
+        assert_eq!((chart.style, chart.start_angle), (ChartStyle::Donut, -90.0));
+
+        // Each copy a repeat makes has its own keys, and the widget asks
+        // for every one of them.
+        let body = "[[element]]\nid = \"r\"\ntype = \"row\"\n[[element]]\nin = \"r\"\nrepeat = { count = 2 }\ntype = \"chart\"\nslices = [{ bind = \"cpu.core.${n}\", color = \"accent\" }, { bind = \"cpu.idle.${n}\", color = \"panel_line\" }]\n";
+        let widget = widget(body).expect("it loads").value;
+        let resolved = widget.resolve(&Default::default(), &|_| None);
+        let keys = resolved.root.keys();
+        let mut keys: Vec<&str> = keys.iter().map(|k| &**k).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["cpu.core.0", "cpu.core.1", "cpu.idle.0", "cpu.idle.1"]
+        );
+
+        let Kind::Anim(anim) = only("type = \"anim\"\neffect = \"sweep\"\nbind = \"cpu.total\"\n")
+        else {
+            panic!("not an anim");
+        };
+        assert_eq!(
+            (anim.effect, anim.appear, anim.ms),
+            (Effect::Sweep, false, 600)
+        );
+        assert_eq!(
+            (anim.bind.as_deref(), anim.color),
+            (Some("cpu.total"), Token::Accent)
+        );
+        // With nothing bound, appearing is what plays it.
+        let Kind::Anim(anim) =
+            only("type = \"anim\"\neffect = \"pulse\"\nms = 5000\nease = \"linear\"\n")
+        else {
+            panic!("not an anim");
+        };
+        assert_eq!(
+            (anim.appear, anim.ms, anim.ease),
+            (true, 5000, Ease::Linear)
+        );
+
+        for (body, message) in [
+            (
+                "type = \"chart\"\n",
+                "slices must be a list of 1 to 12 tables",
+            ),
+            (
+                "type = \"chart\"\nbind = \"cpu.total\"\nslices = [{ bind = \"cpu.a\", color = \"text\" }]\n",
+                "a chart has no bind of its own",
+            ),
+            (
+                "type = \"chart\"\nslices = [{ bind = \"cpu.a\" }]\n",
+                "color is missing",
+            ),
+            (
+                "type = \"chart\"\nslices = [{ color = \"text\" }]\n",
+                "bind is missing",
+            ),
+            (
+                "type = \"chart\"\nslices = [{ bind = \"cpu.core.${n}\", color = \"text\" }]\n",
+                "no repeat around it fills in",
+            ),
+            ("type = \"anim\"\n", "effect is missing"),
+            (
+                "type = \"anim\"\neffect = \"spin\"\n",
+                "effect must be one of: pulse, sweep, scanline, rotate",
+            ),
+            (
+                "type = \"anim\"\neffect = \"pulse\"\nms = 20\n",
+                "ms must be from 50 to 5000",
+            ),
+            (
+                "type = \"anim\"\neffect = \"pulse\"\nms = 60000\n",
+                "ms must be from 50 to 5000",
+            ),
+        ] {
+            let e = error(&format!("[[element]]\n{body}"));
+            assert!(e.message.contains(message), "{body}: {}", e.message);
+        }
     }
 
     #[test]

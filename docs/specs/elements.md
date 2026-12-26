@@ -1,18 +1,18 @@
 # Spec — Elements
 
-**Status:** implemented (the first seven) · **Last updated:** 2026-12-18 · **Source:** docs/DESIGN.md §4.3, §6.4, §13 · **ADR:** ADR-026
+**Status:** implemented · **Last updated:** 2026-12-26 · **Source:** docs/DESIGN.md §4.3, §6.4, §13 · **ADR:** ADR-026
 **Owner crates:** `zenith-core` (format), `zenith-render` (definitions, layout, drawing), `zenith-platform-win` (image decode) · **Milestone:** M1
 
 ## 1. Purpose
 
 An element is one drawn thing inside a widget: a text, a meter, a graph, an
-image, or a group that lays other elements out. This spec says what the first
-seven are, what each one's definition holds, how they are laid out and what
+image, a list, a chart, a short effect, or a group that lays other elements
+out. This spec says what they are, what each one's definition holds, how they are laid out and what
 they draw for each kind of value. It is the shape M3's TOML loader will
 produce, so the names here are the names a skin will use.
 
-Not here: `chart`, `table`, `console`, `map` and `anim` (M3, with the widgets
-that need them); widget types, instances and their windows (FEAT-0022); the
+`chart`, `table`, `console` and `anim` came in M3 (FEAT-0050, §4.13–§4.17).
+Not here: `map` (M4, with the widget that needs it); widget types, instances and their windows (FEAT-0022); the
 built-in widgets made of these elements (FEAT-0024).
 
 ## 2. User stories
@@ -219,6 +219,113 @@ the numbers are in the static layer; the hands are the dynamic layer, drawn agai
 is another and at no other time. A dial never starts the frame clock: its
 hands step once a second with the `time` provider.
 
+### 4.13 The `Table` value
+
+Rows of data are one value, `Value::Table` (owner, 2026-12-26): the names
+of its columns and its rows, each row a cell per column. A cell is any
+value a text can show (text, number, percent, time). One value carries the
+whole list, so a row is never shown half changed. At most 1,000 rows and
+16 columns (`Table::MAX_ROWS`, `Table::MAX_COLUMNS`); whoever makes one
+keeps to that, and an element reads no further.
+
+A script publishes one as an array of maps, each map a row
+(`[#{ name: "a", size: 3 }, …]`): the columns are the first row's keys, a
+key a later row lacks is an empty cell, at most 256 rows, a text cell at
+most 512 characters. An empty array is still an empty series.
+
+### 4.14 `table`
+
+Rows and columns of a `Table`, with a header. The columns are listed in
+the skin; a column the value does not have shows empty cells.
+
+| Field | Meaning | Default |
+|---|---|---|
+| `columns` | `[{ key, title, w, align, format, color }, …]`, 1 to 16. `key` is the value's column; `title` the header's text (default: the key); `w` a width in DIPs or `"n%"` of the table's (columns without one share what is left equally); `align` as a text's; `format` a format string whose `{}` is the cell (§4.9); `color` a token | — (needed) |
+| `header` | Whether the titles are shown | `true` |
+| `role`, `size` | The font role and size of every cell | `widget_text`, 12 |
+| `row_height` | DIPs from one row to the next | 1.6 × `size` |
+| `color`, `header_color` | The cells' token unless a column has its own; the titles' | `text`, `text_dim` |
+
+- The titles and the hairline under them (`panel_line`) are in the static
+  layer. The rows are the dynamic layer, drawn again when the value is
+  another.
+- The **first** rows that fit are shown, whole rows only. No scrolling
+  (owner, 2026-12-26: wheel scrolling arrives with the Log Scroller).
+- A cell that does not fit its column is cut with an ellipsis. A cell
+  whose format cannot show it is `--`. No value: the header alone.
+
+### 4.15 `console`
+
+Lines of text, newest at the bottom, coloured by level: what a log
+scroller is made of.
+
+| Field | Meaning | Default |
+|---|---|---|
+| `format` | The line, a format string whose keys are the value's **columns** (`"{time:time} {text}"`) | `"{text}"` |
+| `level` | The column that holds a row's level | `"level"` |
+| `role`, `size` | Font role and size | `widget_mono`, 12 |
+| `line_height` | DIPs from one line to the next | 1.4 × `size` |
+| `color` | The token of a line with no level, or `info` | `text` |
+
+- The **last** rows that fit are shown, the newest on the bottom line. The
+  line buffer is the value's: at most `Table::MAX_ROWS` rows, and only the
+  lines that fit are ever shaped.
+- A row's level is read from its text without regard to case: `error`,
+  `err`, `critical`, `crit`, `fatal` draw in `crit`; `warn`, `warning` in
+  `warn`; `debug`, `trace`, `verbose` in `text_dim`; anything else in
+  `color`.
+- A line too long is cut with an ellipsis; nothing wraps. A line that was
+  shown before is not shaped again when the lines move up.
+- No value, or no rows: nothing.
+
+### 4.16 `chart`
+
+Parts of a whole. The slices are listed in the skin, each with its key
+and its colour (owner, 2026-12-26).
+
+| Field | Meaning | Default |
+|---|---|---|
+| `slices` | `[{ bind, color }, …]`, 1 to 12, drawn in this order | — (needed) |
+| `style` | `pie`, `donut`, or `bar` (one bar, stacked) | `donut` |
+| `thickness` | A donut's ring in DIPs | 10 |
+| `start_angle` | Where a pie or donut starts, degrees, 0 at three o'clock, clockwise | −90 (the top) |
+| `direction` | The way a `bar` is stacked: `right`, `left`, `up`, `down` | `right` |
+| `radius` | A bar's corner radius in DIPs | half its thickness |
+
+- A slice's share is its value over the sum of all of them. A number
+  counts as it is and a percent as its 0–1; a value that is missing,
+  unavailable, negative or not a number counts as nothing.
+- The whole shape in `panel_line` is in the static layer (the track). The
+  slices are the dynamic layer, drawn again when a share is another by a
+  thousandth or more.
+- When every slice counts as nothing, the track alone.
+- A `${n}` or `${item}` in a slice's `bind` is filled by a `repeat`
+  around the chart, as in any `bind`.
+
+### 4.17 `anim`
+
+A short effect that plays **once** and stops (owner, 2026-12-26: nothing
+loops, so the frame clock always stops and idle stays at about 0 % CPU).
+
+| Field | Meaning | Default |
+|---|---|---|
+| `effect` | `pulse` (a ring growing from the centre and fading), `sweep` (a band crossing left to right), `scanline` (a line crossing top to bottom), `rotate` (a quarter arc making one turn) | — (needed) |
+| `bind` | The key whose **change** plays it | none |
+| `appear` | Also play once when the widget first draws | `false`; `true` when there is no `bind` |
+| `ms` | How long it plays, 50 to 5,000 | 600 |
+| `ease` | `out-cubic` or `linear` | `out-cubic` |
+| `thickness` | The line's or ring's thickness in DIPs | 2 |
+| `color` | | `accent` |
+
+- It draws nothing when it is not playing. A first value does not play
+  it (as a meter's first value does not move); a change does. A change
+  while it plays starts it again.
+- It is drawn over what is under it, which is drawn again each frame for
+  as long as it plays, and at no other time.
+- While one plays the frame clock runs (§4.11), and stops with the draw
+  on which the last one ends.
+- With animations off (§4.10) it never plays and never draws.
+
 ## 5. Data
 
 None yet. Definitions are built in code until M3's loader; no `config.toml`
@@ -234,6 +341,10 @@ or `layout.toml` key belongs to this area.
 - An image file is decoded on a worker thread by
   `zenith-platform-win::image` and reaches the widget as a value. The UI
   thread never decodes.
+- A table and a console shape a cell or a line only when its text, its
+  size or its room changed: rows that only moved up a line are drawn from
+  what was kept (§4.15).
+- An `anim` costs frames only for its `ms` after a change; it never loops.
 - Nothing runs when no value changes.
 
 ## 7. Permissions and privacy
@@ -254,6 +365,8 @@ this area does not choose files. Nothing is sent anywhere.
   element's no-value form; the definition is checked when it is loaded (M3),
   not on every frame.
 - A format error is reported when the definition is built.
+- A table or a console bound to something that is not a `Table` draws no
+  rows; a chart whose slices add up to nothing draws its track alone.
 
 ## 9. Implementation notes
 
@@ -265,6 +378,10 @@ this area does not choose files. Nothing is sent anywhere.
   picture, the rectangle it painted again and whether a meter is moving.
   A glow is three box blurs of the shape's coverage, scaled by `strength`
   and a fixed gain.
+- `zenith-render::element::lists` (`table`, `console`, and the kept shaped
+  lines) and `zenith-render::element::shapes` (`chart`, `anim`).
+  `zenith-core::value`: `Table`, `Value::Table`. `zenith-skin::script`
+  turns an array of maps into one.
 - `zenith-render::frame_clock`: `FrameClock`, told when each draw began and
   ended; it keeps no timer of its own, the window's timer is set from its
   answer.
@@ -335,3 +452,20 @@ Without it the hairline is drawn exactly as before.
   uses a thread of its own; the scheduler's worker pool takes it over with
   widget instances (FEAT-0022). Definitions are checked only as far as the
   format string; the rest is the TOML loader's job (M3).
+
+FEAT-0050 (2026-12-26): §4.13–§4.17, read from a skin's TOML and, for the
+`Table` value, from a script's array of maps.
+
+- Tested: a table's header, hairline and the first rows that fit, a
+  column's own colour, a column the value lacks, no value; new rows drawn
+  without the static layer being built again; a console's newest lines at
+  the bottom in their level's colour; a line shown before not shaped again;
+  a chart's shares as a bar, a pie and a donut, what counts as nothing, and
+  no redraw while the shares stay put; an `anim` not playing for a first
+  value, playing on a change, starting again on a change while playing,
+  ending with the frame clock stopped, never playing with animations off,
+  and each effect staying inside its element; golden images of the four at
+  1.0, 1.5 and 2.0.
+- Seen by the owner (2026-12-26) in the debug widget
+  (`ZENITH_DEBUG_ELEMENTS=1`) on the solid panel at this desk's scale; no
+  built-in widget uses them yet. Other backgrounds and scales: not checked.

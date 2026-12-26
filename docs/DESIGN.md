@@ -143,7 +143,7 @@ pub enum Value {
 }
 ```
 
-Built so far (`zenith-core::value`): every variant except `Table` and `Geo`, which arrive with the first widget that needs them. An `Image` is decoded pixels (premultiplied RGBA), made off the UI thread by whoever owns the file. Numbers and percents compare with the subscriber's epsilon; everything else changes when it is no longer equal.
+Built so far (`zenith-core::value`): every variant except `Geo`, which arrives with the first widget that needs it. A `Table` is the names of its columns and its rows, a cell per column, 1,000 rows and 16 columns at most ([specs/elements.md](specs/elements.md) §4.13); one value carries the whole list, so a row is never shown half changed. An `Image` is decoded pixels (premultiplied RGBA), made off the UI thread by whoever owns the file. Numbers and percents compare with the subscriber's epsilon; everything else changes when it is no longer equal.
 
 ### 4.2 Provider trait
 
@@ -173,19 +173,21 @@ A **widget** is one desktop window. It contains a tree of **elements**:
 | `arc` | Radial or segmented ring meter | Percent / Number |
 | `graph` | Line or area history graph | Series |
 | `histogram` | Bar history | Series |
-| `chart` | Pie or donut, stacked bar | Record / Table |
-| `table` | Rows and columns, optionally scrolling | Table |
-| `console` | Monospace log scroller with colour by severity | Table |
+| `chart` | Pie or donut, stacked bar; each slice names its own key and colour | Percent / Number, one per slice |
+| `table` | Rows and columns under a header: the first rows that fit (scrolling arrives with the Log Scroller) | Table |
+| `console` | Monospace lines, newest at the bottom, coloured by severity | Table |
 | `image` | Static, tinted or bound image | Image / Text (path) |
 | `map` | Equirectangular world map with pins | Geo |
 | `group` | Layout container (stack, grid, absolute) | — |
-| `anim` | Keyframed property animation (rotate, pulse, sweep, scanline) | timeline |
+| `anim` | A short effect (pulse, sweep, scanline, rotate) that plays once when its value changes, or when the widget appears, and stops | any, or none |
 
 `text`, `bar`, `arc`, `graph`, `histogram`, `image` and `group` are built
-(FEAT-0020). What each one's definition holds, how a group lays its children
-out, the format strings (`{key:spec}`) and what is drawn when a value is
-missing are in [specs/elements.md](specs/elements.md); the other five arrive
-in M3.
+(FEAT-0020), and `table`, `console`, `chart` and `anim` (FEAT-0050). What
+each one's definition holds, how a group lays its children out, the format
+strings (`{key:spec}`) and what is drawn when a value is missing are in
+[specs/elements.md](specs/elements.md); `map` arrives with the widget that
+needs it. An `anim` never loops: the frame clock runs only while one plays
+(owner, 2026-12-26).
 
 ### 4.4 Styling and accent system
 

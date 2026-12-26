@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use rhai::{AST, Dynamic, Engine, EvalAltResult, Scope};
-use zenith_core::value::Value;
+use zenith_core::value::{Key, Table, Value};
 
 /// The limits of the spec's §4.3.
 pub const MAX_OPERATIONS: u64 = 50_000;
@@ -35,6 +35,10 @@ pub const MAX_VALUES: usize = 32;
 pub const MAX_NAME: usize = 48;
 pub const MAX_TEXT: usize = 4 * 1024;
 pub const MAX_SERIES: usize = 512;
+/// The most rows of a table a script publishes, and the longest text in
+/// one of its cells, in characters.
+pub const MAX_ROWS: usize = 256;
+pub const MAX_CELL: usize = 512;
 /// `log` lines: their length, and how many a minute.
 pub const MAX_LOG_LINE: usize = 200;
 pub const MAX_LOG_LINES: u32 = 10;
@@ -327,6 +331,10 @@ fn value_of(value: Dynamic) -> Result<Value, String> {
     }
     if value.is_array() {
         let array = value.into_array().unwrap_or_default();
+        // Rows, each a map of its cells; an empty array stays a series.
+        if array.first().is_some_and(Dynamic::is_map) {
+            return table_of(array);
+        }
         if array.len() > MAX_SERIES {
             return Err(format!("has more than {MAX_SERIES} numbers"));
         }
@@ -349,6 +357,42 @@ fn value_of(value: Dynamic) -> Result<Value, String> {
     }
 }
 
+/// An array of maps as a table: the first row's keys are the columns, and
+/// a key a later row lacks is an empty cell.
+fn table_of(rows: rhai::Array) -> Result<Value, String> {
+    if rows.len() > MAX_ROWS {
+        return Err(format!("has more than {MAX_ROWS} rows"));
+    }
+    let mut table = Table::default();
+    for (n, row) in rows.into_iter().enumerate() {
+        let Some(mut cells) = row.try_cast::<rhai::Map>() else {
+            return Err("is an array that holds maps and something else".to_owned());
+        };
+        if n == 0 {
+            if cells.len() > Table::MAX_COLUMNS {
+                return Err(format!("has more than {} columns", Table::MAX_COLUMNS));
+            }
+            table.columns = cells.keys().map(|key| Key::from(key.as_str())).collect();
+        }
+        let mut row = Vec::with_capacity(table.columns.len());
+        for column in &table.columns {
+            let cell = match cells.remove(&**column) {
+                None => Value::Text(Arc::from("")),
+                Some(cell) if cell.is_array() || cell.is_map() => {
+                    return Err(format!("has a list or a map in the cell {column}"));
+                }
+                Some(cell) => value_of(cell)?,
+            };
+            if matches!(&cell, Value::Text(text) if text.chars().count() > MAX_CELL) {
+                return Err(format!("has a cell of more than {MAX_CELL} characters"));
+            }
+            row.push(cell);
+        }
+        table.rows.push(row);
+    }
+    Ok(Value::Table(Arc::new(table)))
+}
+
 /// A bus value as a script sees it; what it cannot hold is `()`.
 fn dynamic_of(value: Value) -> Dynamic {
     match value {
@@ -360,9 +404,11 @@ fn dynamic_of(value: Value) -> Dynamic {
             .map(|n| Dynamic::from(f64::from(*n)))
             .collect::<rhai::Array>()
             .into(),
-        Value::Image(_) | Value::Time(_) | Value::Record(_) | Value::Unavailable(_) => {
-            Dynamic::UNIT
-        }
+        Value::Image(_)
+        | Value::Time(_)
+        | Value::Record(_)
+        | Value::Table(_)
+        | Value::Unavailable(_) => Dynamic::UNIT,
     }
 }
 
@@ -500,6 +546,51 @@ mod tests {
                 ("text".to_owned(), Value::Text(Arc::from("up"))),
             ]
         );
+    }
+
+    #[test]
+    fn an_array_of_maps_is_published_as_a_table() {
+        let mut s = script(
+            r#"
+            #{ rows: [ #{ name: "svchost", load: percent(0.25), n: 3 },
+                       #{ name: "explorer", extra: 1 } ],
+               none: [] }
+            "#,
+        );
+        let mut got = s.sample().expect("samples");
+        got.sort_by(|a, b| a.0.cmp(&b.0));
+        // An empty array stays an empty series.
+        assert_eq!(got[0], ("none".to_owned(), Value::Series(Arc::from([]))));
+        let (_, Value::Table(table)) = &got[1] else {
+            panic!("{got:?}");
+        };
+        let text = |text: &str| Value::Text(Arc::from(text));
+        // The first row's keys are the columns; a later row's missing one
+        // is an empty cell and one it has besides is left out.
+        let columns: Vec<&str> = table.columns.iter().map(|c| &**c).collect();
+        assert_eq!(columns, ["load", "n", "name"]);
+        assert_eq!(
+            table.rows,
+            [
+                vec![Value::Percent(0.25), Value::Number(3.0), text("svchost")],
+                vec![text(""), text(""), text("explorer")],
+            ]
+        );
+        assert_eq!(table.column("name"), Some(2));
+
+        let message = |text: &str| stopped(text).message;
+        assert!(message("#{ rows: [ #{ a: 1 }, 2 ] }").contains("holds maps and something else"));
+        assert!(message("#{ rows: [ #{ a: [1, 2] } ] }").contains("a list or a map in the cell a"));
+        let many = "let rows = []; for n in 0..257 { rows.push(#{ n: n }); } #{ rows: rows }";
+        assert!(message(many).contains("more than 256 rows"));
+        let wide = "let row = #{}; for n in 0..17 { row[`c${n}`] = n; } #{ rows: [row] }";
+        assert!(message(wide).contains("more than 16 columns"));
+        let long = "let cell = \"\"; cell.pad(513, \"x\"); #{ rows: [ #{ a: cell } ] }";
+        assert!(message(long).contains("a cell of more than 512 characters"));
+        let fits = "let cell = \"\"; cell.pad(512, \"x\"); #{ rows: [ #{ a: cell } ] }";
+        script(fits).sample().expect("512 characters are a cell");
+        // A table is not something a script can read back.
+        assert!(dynamic_of(got[1].1.clone()).is_unit());
     }
 
     #[test]
