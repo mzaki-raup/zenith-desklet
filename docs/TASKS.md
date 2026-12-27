@@ -126,7 +126,7 @@ Refs: FEAT-0005
 ```
 Version : v0.0.4
 Features : FEAT-0055
-Bugs : BUG-0002
+Bugs : BUG-0003
 Change Request : CR-0004
 ```
 
@@ -1366,6 +1366,16 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [ ] App: `--data-dir ./tmp-data` — each shape on the desktop in two colours, over every background; CPU measured against DESIGN §14 while it turns and ~0 % when it is hidden or still
 - [ ] Docs: spec · DESIGN §13.3, §14 · README · CHANGELOG · CHECKLIST
 - **Notes:** Everything that moves so far plays once and stops (the owner's answer of 2026-12-26 for `anim`); this is the first thing that keeps turning, so its cost is the question the spec has to answer before any code. Whether it is a widget of its own, an element any skin can place, or both, is asked then too. **The owner's answers (2026-12-26):** a widget and an element; a globe, a cube, a pyramid, a diamond, an icosahedron, a torus and a DNA helix; the user sets the speed, with a minimum and a maximum for each (read as: for each shape); the accent colour, faint at the back. **Built 2026-12-26:** the element, the Wireframe widget, a `number` setting for skins shown as a slider, and the Spinning Shapes switch. Gate: fmt, clippy, 517 tests, deny and the self-test passed. CPU (release, 12 s a case): 0.36 % to 0.65 % of a 4-core PC at 200 × 200, 0.00 % standing still, 3.48 % for a torus on Transparent stretched to 400 × 400. **Left to M5, as the owner scheduled it (DESIGN §5.2, ROADMAP):** the pause behind a full-screen app and battery saver's lower rate; until then a shape keeps turning behind a full-screen app and on a sleeping monitor. Three tests that took every widget to show a value, or counted seven, were changed for this one. A look with the same size and least size as the one before now keeps the size the user gave the widget; no two clock faces are such. A new desktop does not get a Wireframe. The golden images are at two angles, 30° and 170°. The test box stays open: the clock stopping when its widget is hidden has no test (a hidden window is not ticked, and a test never opens one). **Owner's check (2026-12-26):** the release build on a scratch folder, "All work"; which backgrounds, colours and scales they tried is not known, so the App box stays open.
+
+### BUG-0003 · Asking Windows about a file's kind can end the app while a picture is decoded
+- **State:** In-Progress · **Spec:** docs/specs/code-scroller.md (Open File) · **Milestone:** M3
+- **Source:** Forgejo's CI on `ee689ed`, 2026-12-27: `STATUS_ACCESS_VIOLATION` in the app's tests
+- [x] Reproduce: `a_kind_is_looked_up_while_other_threads_leave_com`, which crashed in 25 runs of 25
+- [x] Fix: `shell::is_dangerous` enters COM on its thread for the call, as opening a file already did
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] CI: Forgejo green with the fix
+- [x] Docs: GOTCHAS · CHANGELOG
+- **Notes:** `AssocIsDangerous` was called on a thread that had not entered COM, while the picture decoder's threads entered and left it. In the app a double click on a Code Scroller's file while a picture was being decoded could have done the same; nobody saw it happen. Of the app's own tests without the slow ones, 13 runs of 169 crashed; leaving out the file-kind test gave 0 of 170, leaving out the backdrop pictures 0 of 314. With the fix: the new test 0 of 25, the app's tests 0 of 371 and all of them 0 of 16. The pass of 583 tests before `ee689ed` was luck: the crash was already there.
 
 ## Backlog
 

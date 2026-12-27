@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Fixed: the app could end when a Code Scroller's file was opened while a picture was being decoded (BUG-0003)
 - Added: a Code Scroller widget: plays through a file, a folder of files, a pasted text or a built-in sample by itself, typed, scrolling, or both at once, with the language found out and coloured as an editor does, and any other file as a hex dump (FEAT-0011)
 - Added: the Code Scroller's mouse and menu: a click pauses, the wheel scrolls while it stands, Ctrl + wheel changes the speed, a double click opens the file after asking once (FEAT-0011)
 - Added: Settings → Desktop → Choose What to Play…, and Settings → Appearance → Animations → Scrolling Code, saved as `animate_code` in `config.toml` (FEAT-0011)

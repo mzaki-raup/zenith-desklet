@@ -34,22 +34,31 @@ pub fn is_dangerous(path: &Path) -> bool {
     };
     let kind = HSTRING::from(format!(".{}", kind.to_string_lossy()));
     // SAFETY: a NUL-terminated string that lives through the call.
-    unsafe { AssocIsDangerous(&kind) }.as_bool()
+    in_com(|| unsafe { AssocIsDangerous(&kind) }.as_bool())
+}
+
+/// `call` with COM entered on this thread, for what the shell may load.
+/// Without it, another thread that leaves COM last takes that away while
+/// the shell uses it.
+fn in_com<T>(call: impl FnOnce() -> T) -> T {
+    // SAFETY: left again below when it was entered here; a thread that has
+    // COM in its other mode already is as good.
+    let entered = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+    let result = call();
+    if entered {
+        // SAFETY: pairs with the successful CoInitializeEx above.
+        unsafe { CoUninitialize() };
+    }
+    result
 }
 
 fn execute(target: &HSTRING, arguments: Option<&HSTRING>) -> io::Result<()> {
     let arguments = arguments.map_or(PCWSTR::null(), |text| PCWSTR(text.as_ptr()));
-    // SAFETY: COM for what the shell may load, left again when it was
-    // entered here; every string is NUL-terminated or null and lives
-    // through the call; no owner window or folder is given.
-    let result = unsafe {
-        let entered = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
-        let result = ShellExecuteW(None, w!("open"), target, arguments, None, SW_SHOWNORMAL);
-        if entered {
-            CoUninitialize();
-        }
-        result
-    };
+    // SAFETY: every string is NUL-terminated or null and lives through the
+    // call; no owner window or folder is given.
+    let result = in_com(|| unsafe {
+        ShellExecuteW(None, w!("open"), target, arguments, None, SW_SHOWNORMAL)
+    });
     // ShellExecute's result is a number in a handle's clothes: above 32 is
     // success, anything else an error code.
     let code = result.0 as usize;
@@ -59,5 +68,47 @@ fn execute(target: &HSTRING, arguments: Option<&HSTRING>) -> io::Result<()> {
         Err(io::Error::other(format!(
             "Windows would not open it (ShellExecute said {code})"
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::*;
+
+    /// Pictures are decoded on threads that enter and leave COM. When the
+    /// last one leaves, Windows unloads what this call may be using on a
+    /// thread that never entered, and the whole app ended (BUG-0003).
+    #[test]
+    fn a_kind_is_looked_up_while_other_threads_leave_com() {
+        const ICON: &str = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/icon/png/zenithdesklet-32.png"
+        );
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        crate::image::decode(Path::new(ICON)).unwrap();
+                    }
+                });
+            }
+            let asked: Vec<_> = (0..200)
+                .map(|_| {
+                    scope
+                        .spawn(|| {
+                            (
+                                is_dangerous(Path::new("a.exe")),
+                                is_dangerous(Path::new("a.rs")),
+                            )
+                        })
+                        .join()
+                })
+                .collect();
+            done.store(true, Ordering::Relaxed);
+            assert!(asked.into_iter().all(|a| a.unwrap() == (true, false)));
+        });
     }
 }

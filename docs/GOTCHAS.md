@@ -58,6 +58,7 @@ OmniToaster file or id, that is where it was learned.
 - **`StartupApproved\Run` is Task Manager's switch, not ours.** Its value's first byte is 02 when enabled and 03 when turned off (seen on this machine); deleting and rewriting the `Run` value doesn't reset it. Read it and report it; writing it would be turning an app back on behind the user's back.
 - **Registry tests don't need the real hive.** `RegLoadAppKey` loads a private hive from a file (made if missing) under any account, session 0 included; closing the last handle unloads it so the file can be deleted (FEAT-0027).
 - **PowerShell variable names ignore case.** `$P` and `$p` are one variable; a load script that stored processes in `$hogs` beside a `-Hogs` parameter left 32 busy loops running for an hour. Give variables names that differ by more than case, and check `Get-Process` after any load test.
+- **Shell functions that take a plain string still need COM on their thread.** `AssocIsDangerous` works without `CoInitializeEx`, until another thread is the last to leave COM and Windows unloads what the call is using: `STATUS_ACCESS_VIOLATION`, one run in thirteen, with no failed test named. Enter COM around any `shell32`/`shlwapi` call (`shell::in_com`). To find such a crash, loop the test program with one suspect left out at a time (BUG-0003).
 - **`pwsh -File script.ps1 -At a,b` passes one string, not an array.** Use `-Command` for array parameters.
 
 ## Build and Dependency Gotchas (Rust)
