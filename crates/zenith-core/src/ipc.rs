@@ -189,6 +189,9 @@ pub enum Change {
     Switch(String, bool),
     /// One of its type's numbers (`NumberInfo::setting`).
     Number(String, i64),
+    /// One of its type's colours (`ColorInfo::setting`); `None` follows the
+    /// theme again.
+    Color(String, Option<Rgb>),
     /// A Log Scroller's `sources`, `filters` and `highlights`, all of them
     /// (docs/specs/log-scroller.md). A source with `approve = true` in its
     /// table is one the user chose or approved just now.
@@ -560,6 +563,8 @@ pub struct InstanceInfo {
     pub switches: Vec<SwitchInfo>,
     /// Its type's numbers, as this instance has them.
     pub numbers: Vec<NumberInfo>,
+    /// Its type's colours, as this instance has them.
+    pub colors: Vec<ColorInfo>,
     /// What it follows, if it is a Log Scroller.
     pub logs: Option<LogsCount>,
     /// Its type's choices beside [`Self::choice`].
@@ -637,6 +642,16 @@ pub struct NumberInfo {
     pub now: i64,
     pub min: i64,
     pub max: i64,
+}
+
+/// A colour of a widget's type: its icons'.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColorInfo {
+    /// Its key in `[instance.settings]`.
+    pub setting: String,
+    pub title: String,
+    /// Its own, if it has one.
+    pub own: Option<Rgb>,
 }
 
 /// A few looks a widget can take, one at a time: a clock's faces.
@@ -862,6 +877,10 @@ fn encode(message: &Message) -> String {
                 Change::Number(setting, n) => {
                     doc["setting"] = value(setting.as_str());
                     ("number", Some(Value::from(*n)))
+                }
+                Change::Color(setting, own) => {
+                    doc["setting"] = value(setting.as_str());
+                    ("color", own.map(|own| Value::from(hex(own))))
                 }
                 Change::Logs(settings) => ("logs", Some(settings_value(&settings.0))),
                 Change::Option(setting, n) => {
@@ -1148,6 +1167,15 @@ fn encode(message: &Message) -> String {
                         i64::from(logs.waiting),
                         i64::from(logs.problems),
                     ]));
+                }
+                if !instance.colors.is_empty() {
+                    let of = |text: fn(&ColorInfo) -> String| {
+                        value(Array::from_iter(instance.colors.iter().map(text)))
+                    };
+                    table["color_settings"] = of(|c| c.setting.clone());
+                    table["color_titles"] = of(|c| c.title.clone());
+                    // Empty where it follows the theme.
+                    table["color_values"] = of(|c| c.own.map(hex).unwrap_or_default());
                 }
                 if !instance.numbers.is_empty() {
                     let of = |text: fn(&NumberInfo) -> &str| {
@@ -1504,6 +1532,33 @@ fn numbers(table: &Table) -> Result<Vec<NumberInfo>, IpcError> {
         .collect()
 }
 
+/// An instance's colours, none if it has none.
+fn colors(table: &Table) -> Result<Vec<ColorInfo>, IpcError> {
+    let texts = |key: &str| -> Vec<&str> {
+        let list = table.get(key).and_then(Item::as_array);
+        list.map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_str).collect())
+    };
+    let (settings, titles) = (texts("color_settings"), texts("color_titles"));
+    let values = texts("color_values");
+    if titles.len() != settings.len() || values.len() != settings.len() {
+        return Err(missing("color_values"));
+    }
+    let named = settings.into_iter().zip(titles);
+    named
+        .zip(values)
+        .map(|((setting, title), own)| {
+            Ok(ColorInfo {
+                setting: setting.into(),
+                title: title.into(),
+                own: match own {
+                    "" => None,
+                    own => Some(Rgb::parse(own).ok_or_else(|| missing("color_values"))?),
+                },
+            })
+        })
+        .collect()
+}
+
 /// The entrance under `key`, if there is one there.
 fn entrance_of(table: &Table, key: &str) -> Result<Option<Entrance>, IpcError> {
     let read = |item: &Item| item.as_str().and_then(Entrance::parse);
@@ -1832,6 +1887,15 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     string(root, "setting")?,
                     to.and_then(Item::as_integer).ok_or_else(|| missing("to"))?,
                 ),
+                "color" => Change::Color(
+                    string(root, "setting")?,
+                    to.map(|to| {
+                        to.as_str()
+                            .and_then(Rgb::parse)
+                            .ok_or_else(|| missing("to"))
+                    })
+                    .transpose()?,
+                ),
                 "logs" => Change::Logs(LogLists(settings_at(root, "to")?)),
                 "option" => Change::Option(
                     string(root, "setting")?,
@@ -2063,6 +2127,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                             .collect()
                     },
                     numbers: numbers(table)?,
+                    colors: colors(table)?,
                     logs: logs_count(table)?,
                     choices: choices(table)?,
                     code: match table.get("code") {
@@ -2499,6 +2564,14 @@ pub fn samples() -> Vec<Message> {
             change: Change::Number("globe_speed".into(), 12),
         },
         Message::Change {
+            id: "clock#1".into(),
+            change: Change::Color("icon_color".into(), Some(Rgb(1, 2, 3))),
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Color("icon_color".into(), None),
+        },
+        Message::Change {
             id: "log-scroller#1".into(),
             change: Change::Logs(sample_logs()),
         },
@@ -2689,6 +2762,18 @@ pub fn samples() -> Vec<Message> {
                         current: 2,
                     }),
                     switches: Vec::new(),
+                    colors: vec![
+                        ColorInfo {
+                            setting: "icon_color".into(),
+                            title: "Icon Colour".into(),
+                            own: Some(Rgb(1, 2, 3)),
+                        },
+                        ColorInfo {
+                            setting: "other".into(),
+                            title: "Other".into(),
+                            own: None,
+                        },
+                    ],
                     numbers: vec![
                         NumberInfo {
                             setting: "globe_speed".into(),
@@ -2745,6 +2830,7 @@ pub fn samples() -> Vec<Message> {
                         on: false,
                     }],
                     numbers: Vec::new(),
+                    colors: Vec::new(),
                     logs: None,
                     choices: vec![
                         ChoiceInfo {

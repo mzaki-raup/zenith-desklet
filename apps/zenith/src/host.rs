@@ -1897,10 +1897,15 @@ impl HostApp {
                 .numbers
                 .iter()
                 .any(|s| s.setting == setting && (s.min..=s.max).contains(n)),
-            Setting::Text(text) => definition
-                .choices
-                .iter()
-                .any(|s| s.setting == setting && s.options.iter().any(|(v, _)| v == text)),
+            Setting::Text(text) => {
+                let option = |s: &zenith_render::Looks| {
+                    s.setting == setting && s.options.iter().any(|(v, _)| v == text)
+                };
+                let color = |s: &zenith_render::ColorChoice| {
+                    s.setting == setting && (*text == s.default || Rgb::parse(text).is_some())
+                };
+                definition.choices.iter().any(option) || definition.colors.iter().any(color)
+            }
             _ => false,
         };
         if !known {
@@ -2133,6 +2138,20 @@ impl HostApp {
                     if code::is_read_with(&setting) {
                         self.play(key, code::Begin::Here, None);
                     }
+                    widget::change(key, Change::Option(setting, value));
+                    self.save_layout();
+                }
+            }
+            ipc::Change::Color(setting, own) => {
+                // Following the theme again is its default by name.
+                let value = own.map(Rgb::hex).or_else(|| {
+                    let colors = &self.widgets.get(&key)?.definition.colors;
+                    let color = colors.iter().find(|color| color.setting == setting)?;
+                    Some(color.default.clone())
+                });
+                if let Some(value) = value
+                    && self.set_own(key, &setting, Setting::Text(value.clone()))
+                {
                     widget::change(key, Change::Option(setting, value));
                     self.save_layout();
                 }
@@ -2570,6 +2589,19 @@ impl HostApp {
                         now: number_now(number, &shown.placed.settings),
                         min: number.min,
                         max: number.max,
+                    })
+                    .collect(),
+                colors: shown
+                    .definition
+                    .colors
+                    .iter()
+                    .map(|color| ipc::ColorInfo {
+                        setting: color.setting.clone(),
+                        title: color.title.clone(),
+                        own: match shown.placed.settings.get(&color.setting) {
+                            Some(Setting::Text(text)) => Rgb::parse(text),
+                            _ => None,
+                        },
                     })
                     .collect(),
                 logs: self.logs_told(shown).map(|told| {

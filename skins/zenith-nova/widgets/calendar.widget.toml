@@ -9,6 +9,19 @@ type     = "calendar"
 interval = "1h"
 
 [[setting]]
+key     = "icons"
+type    = "switch"
+title   = "Icon"
+default = true
+
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+default = "accent"
+when    = { icons = true }
+
+[[setting]]
 key     = "brackets"
 type    = "switch"
 title   = "Corner Brackets"
@@ -42,9 +55,29 @@ padding = 12
 gap     = 6
 
 [[element]]
-in     = "rows"
+id   = "head"
+in   = "rows"
+type = "layers"
+h    = 22
+
+[[element]]
+in    = "head"
+when  = { icons = true }
+type  = "icon"
+name  = "calendar"
+color = { setting = "icon_color" }
+x     = "0%"
+y     = "0%"
+w     = 18
+h     = "100%"
+
+[[element]]
+in     = "head"
 type   = "text"
-h      = 22
+x      = "0%"
+y      = "0%"
+w      = "100%"
+h      = "100%"
 format = "{calendar.title}"
 size   = 14
 color  = "accent"

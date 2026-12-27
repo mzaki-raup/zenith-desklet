@@ -533,6 +533,8 @@ As built (FEAT-0037):
 | `background`, `background_image`, `opacity`, `[instance.fonts]` | `layout.toml`, per instance | unset (follow the defaults) | `background_image` is a path the user chose: absolute, dropped from exports unless included (DESIGN §6.6) |
 | `size` | `layout.toml`, per instance | the definition's size | Already read and written; M2 makes the host honour it |
 | `[instance.settings] beep` | `layout.toml`, Volume | `true` | |
+| `[instance.settings] icons`, `icon_color` | `layout.toml`, every built-in widget but Wireframe and the scrollers | `true`, `accent` | FEAT-0058; a checkbox, and Icon Colour in the pane's Colours |
+| `[instance.settings] analog_digital_top`, `digital_ring_top` | `layout.toml`, Clock | `analog`, `digital` | FEAT-0058; On Top, for the face of two parts it goes with |
 | `[instance.settings] date`, `numbers`, `marks`, `second_hand` | `layout.toml`, Clock | `true`, `false`, `true`, `true` | FEAT-0043; all but `date` are the Analog face's ([widgets.md](widgets.md) §5) |
 
 The format numbers don't change: every key is new and optional, and an older

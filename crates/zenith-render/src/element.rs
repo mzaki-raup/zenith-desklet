@@ -18,11 +18,13 @@ use crate::text::{Face, Fonts, Line, over};
 use crate::theme::{Theme, Thresholds, Token};
 
 mod code;
+mod icon;
 mod lists;
 mod shapes;
 mod wireframe;
 
 pub use code::{Code, Motion, Playing};
+pub use icon::{Glyph, Icon};
 pub use lists::{Clicked, Column, Console, DataTable};
 pub use shapes::{Anim, Brackets, Chart, ChartStyle, Effect, Slice};
 pub use wireframe::{Shape, Wireframe};
@@ -126,6 +128,7 @@ pub enum Kind {
     Anim(Anim),
     Brackets(Brackets),
     Wireframe(Wireframe),
+    Icon(Icon),
     Code(Code),
     Group(Group),
 }
@@ -1257,7 +1260,7 @@ fn collect_keys(element: &Element, keys: &mut Vec<Key>) {
         Kind::Console(console) => &console.bind,
         Kind::Anim(anim) => &anim.bind,
         Kind::Code(code) => &code.bind,
-        Kind::Brackets(_) | Kind::Wireframe(_) => &None,
+        Kind::Brackets(_) | Kind::Wireframe(_) | Kind::Icon(_) => &None,
         Kind::Chart(chart) => {
             keys.extend(chart.slices.iter().map(|slice| slice.bind.clone()));
             &None
@@ -1551,6 +1554,12 @@ fn paint_static(
                 brackets.paint(1.0, rect, frame, pixmap);
             }
         }
+        Kind::Icon(icon) => {
+            node.static_rect = Some(rect);
+            if room {
+                icon.paint(rect, frame, pixmap);
+            }
+        }
         Kind::Chart(chart) => {
             node.static_rect = Some(rect);
             if room {
@@ -1702,6 +1711,8 @@ fn update(
             (Shown::Anim(through.map(|t| (t * 10_000.0) as u16)), 0)
         }
         Kind::Brackets(_) => (Shown::Anim(boot.map(|k| (k * 10_000.0) as u16)), 0),
+        // All of it is in the static layer.
+        Kind::Icon(_) => (Shown::Anim(None), 0),
         Kind::Code(_) => {
             let changes = node.code.as_ref().map_or(0, |state| state.changes);
             (Shown::Code(changes), 0)

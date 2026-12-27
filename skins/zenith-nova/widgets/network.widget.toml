@@ -2,11 +2,24 @@
 name        = "Network"
 description = "Download and upload speed, and the totals since Windows started"
 size        = [300, 160]
-min_size    = [250, 96]
+min_size    = [266, 96]
 
 [[source]]
 type     = "network"
 interval = "1s"
+
+[[setting]]
+key     = "icons"
+type    = "switch"
+title   = "Icons"
+default = true
+
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+default = "accent"
+when    = { icons = true }
 
 [[setting]]
 key     = "brackets"
@@ -48,21 +61,69 @@ type = "row"
 h    = 16
 
 [[element]]
-in     = "rates"
+id   = "down"
+in   = "rates"
+type = "row"
+w    = "50%"
+gap  = 5
+
+[[element]]
+in    = "down"
+when  = { icons = true }
+type  = "icon"
+name  = "download"
+color = { setting = "icon_color" }
+w     = 14
+
+# What the icon leaves of the row.
+[[element]]
+id   = "down-text"
+in   = "down"
+type = "layers"
+
+[[element]]
+in     = "down-text"
 type   = "text"
-w      = "50%"
+x      = "0%"
+y      = "0%"
+w      = "100%"
+h      = "100%"
 format = "Down {network.down:rate}"
 size   = 12
 color  = "accent"
 
 [[element]]
-in     = "rates"
+id   = "up"
+in   = "rates"
+type = "row"
+w    = "50%"
+gap  = 5
+
+# What the icon leaves of the row.
+[[element]]
+id   = "up-text"
+in   = "up"
+type = "layers"
+
+[[element]]
+in     = "up-text"
 type   = "text"
-w      = "50%"
+x      = "0%"
+y      = "0%"
+w      = "100%"
+h      = "100%"
 format = "Up {network.up:rate}"
 size   = 12
 color  = "accent_alt"
 align  = "end"
+
+[[element]]
+in    = "up"
+when  = { icons = true }
+type  = "icon"
+name  = "upload"
+color = { setting = "icon_color" }
+w     = 14
 
 [[element]]
 id   = "history"

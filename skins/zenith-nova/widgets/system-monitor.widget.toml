@@ -17,6 +17,19 @@ type     = "gpu"
 interval = "1s"
 
 [[setting]]
+key     = "icons"
+type    = "switch"
+title   = "Icons"
+default = true
+
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+default = "accent"
+when    = { icons = true }
+
+[[setting]]
 key     = "brackets"
 type    = "switch"
 title   = "Corner Brackets"
@@ -75,6 +88,17 @@ glow      = { radius = 6, strength = 0.6 }
 animate   = { ease = "out-cubic", ms = 400 }
 
 [[element]]
+in    = "cpu"
+when  = { icons = true }
+type  = "icon"
+name  = "cpu"
+color = { setting = "icon_color" }
+x     = "0%"
+y     = "16%"
+w     = "100%"
+h     = "18%"
+
+[[element]]
 in      = "cpu"
 type    = "text"
 x       = "0%"
@@ -119,6 +143,17 @@ glow      = { radius = 6, strength = 0.6 }
 animate   = { ease = "out-cubic", ms = 400 }
 
 [[element]]
+in    = "ram"
+when  = { icons = true }
+type  = "icon"
+name  = "memory"
+color = { setting = "icon_color" }
+x     = "0%"
+y     = "16%"
+w     = "100%"
+h     = "18%"
+
+[[element]]
 in      = "ram"
 type    = "text"
 x       = "0%"
@@ -161,6 +196,17 @@ warn_at   = 0.75
 crit_at   = 0.9
 glow      = { radius = 6, strength = 0.6 }
 animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in    = "gpu"
+when  = { icons = true }
+type  = "icon"
+name  = "gpu"
+color = { setting = "icon_color" }
+x     = "0%"
+y     = "16%"
+w     = "100%"
+h     = "18%"
 
 [[element]]
 in      = "gpu"

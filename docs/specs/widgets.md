@@ -50,7 +50,7 @@ anything else, so a skin never reaches a Windows call of its own.
 
 | Widget | Size (DIPs) | Sources and intervals | Shows | Thresholds |
 |---|---|---|---|---|
-| Clock | 272 × 88 (Digital), 200 × 216 (Analog, Neon Ring) | `time` 1 s | One of three faces, the short date under each: the time in Windows' format; a dial with three hands; the time inside a ring of sixty segments lit by the second | none |
+| Clock | 272 × 88 (Digital), 200 × 216 (Analog, Neon Ring), 220 × 268 (the two of two parts) | `time` 1 s | One of five faces, the short date under each: the time in Windows' format; a dial with three hands; the time inside a ring of sixty segments lit by the second | none |
 | Calendar | 272 × 236 | `calendar` 1 h, and at midnight | Month and year, the weekday heads, a 6 × 7 grid with today in the accent | none |
 | Volume | 240 × 84 | `audio` 66 ms while something plays, else 500 ms | The volume as a figure and a bar, "muted", the peak level as a second bar | peak: warn 0.8, crit 0.95 |
 | Battery | 160 × 160 | `battery` (event-driven) | Charge as an arc and a figure, the state, the time left | falling: warn 0.2, crit 0.1 |
@@ -83,6 +83,25 @@ anything else, so a skin never reaches a Windows call of its own.
   setting, the options and how to build each); the host, the menu and
   Settings read that and know nothing of clocks. Every face ticks once a
   second and none moves between seconds.
+- **Faces of two parts** (FEAT-0058; owner, 2026-12-27). **Analog + Digital**
+  (`analog-digital`) has the dial and the time, **Digital + Neon Ring**
+  (`digital-ring`) the time and the ring, one over the other with the date
+  under both. **On Top** in the clock's pane says which is over the other:
+  `analog_digital_top` (`analog`, the default, or `digital`) and
+  `digital_ring_top` (`digital`, the default, or `ring`). The ring beside a
+  time has the second alone inside it, not the time again. The dial's
+  options are offered for Analog + Digital too. Smallest: 170 × 218.
+- **Icons** (FEAT-0058; owner, 2026-12-27). Outline icons
+  ([elements.md](elements.md) §4.25), shown or hidden per widget (`icons`,
+  on): a clock in the clock's top left corner, a calendar beside the month,
+  a speaker beside Volume, a battery in the corner, a processor, memory and
+  graphics card over System Monitor's figures, a drive beside each volume,
+  and an arrow beside Network's two rates. **Icon Colour** (`icon_color`)
+  is the widget's accent, or one the user picks for that widget. Neither
+  changes the widget's size; a Digital clock with its icon cannot be made
+  narrower than 200 DIPs (170 without), where the two would meet. Volume and
+  Network keep room for theirs always: at least 188 and 266 wide. Wireframe
+  and the scrollers have none.
 - **Clock options** (FEAT-0043; owner, 2026-12-23). Per clock, as on/off
   settings in its `[instance.settings]`, shown as checkboxes in its pane in
   Settings: **Show the Date** (`date`, on) for every face; and for the

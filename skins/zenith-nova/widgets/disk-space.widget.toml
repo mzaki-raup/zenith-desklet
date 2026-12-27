@@ -18,6 +18,19 @@ each = "disks.letters"
 add  = [0, 34]
 
 [[setting]]
+key     = "icons"
+type    = "switch"
+title   = "Icons"
+default = true
+
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+default = "accent"
+when    = { icons = true }
+
+[[setting]]
 key     = "brackets"
 type    = "switch"
 title   = "Corner Brackets"
@@ -66,9 +79,33 @@ type = "row"
 h    = 16
 
 [[element]]
-in     = "volume-head"
+id   = "volume-name"
+in   = "volume-head"
+type = "row"
+w    = "40%"
+gap  = 5
+
+[[element]]
+in    = "volume-name"
+when  = { icons = true }
+type  = "icon"
+name  = "drive"
+color = { setting = "icon_color" }
+w     = 14
+
+# What the icon leaves of the row.
+[[element]]
+id   = "volume-name-text"
+in   = "volume-name"
+type = "layers"
+
+[[element]]
+in     = "volume-name-text"
 type   = "text"
-w      = "40%"
+x      = "0%"
+y      = "0%"
+w      = "100%"
+h      = "100%"
 format = "${item:upper}: {disks.${item:lower}.label}"
 size   = 12
 color  = "text"

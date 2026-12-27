@@ -17,7 +17,32 @@ options = [
     { value = "digital", name = "Digital" },
     { value = "analog", name = "Analog" },
     { value = "ring", name = "Neon Ring" },
+    { value = "analog-digital", name = "Analog + Digital" },
+    { value = "digital-ring", name = "Digital + Neon Ring" },
 ]
+
+# A face of two parts: which of them is over the other.
+[[setting]]
+key     = "analog_digital_top"
+type    = "choice"
+title   = "On Top"
+default = "analog"
+options = [
+    { value = "analog", name = "Analog" },
+    { value = "digital", name = "Digital" },
+]
+when    = { face = "analog-digital" }
+
+[[setting]]
+key     = "digital_ring_top"
+type    = "choice"
+title   = "On Top"
+default = "digital"
+options = [
+    { value = "digital", name = "Digital" },
+    { value = "ring", name = "Neon Ring" },
+]
+when    = { face = "digital-ring" }
 
 [[setting]]
 key     = "date"
@@ -30,21 +55,21 @@ key     = "numbers"
 type    = "switch"
 title   = "Hour Numbers"
 default = false
-when    = { face = "analog" }
+when    = { face = ["analog", "analog-digital"] }
 
 [[setting]]
 key     = "marks"
 type    = "switch"
 title   = "Hour Marks"
 default = true
-when    = { face = "analog" }
+when    = { face = ["analog", "analog-digital"] }
 
 [[setting]]
 key     = "second_hand"
 type    = "switch"
 title   = "Second Hand"
 default = true
-when    = { face = "analog" }
+when    = { face = ["analog", "analog-digital"] }
 
 [[size]]
 when     = { face = "analog" }
@@ -56,11 +81,35 @@ when     = { face = "ring" }
 size     = [200, 216]
 min_size = [170, 186]
 
+[[size]]
+when     = { face = ["analog-digital", "digital-ring"] }
+size     = [220, 268]
+min_size = [170, 218]
+
+# The icon stands beside the time.
+[[size]]
+when     = { face = "digital", icons = true }
+size     = [272, 88]
+min_size = [200, 84]
+
 # Without the date it is that much shorter: the date's line and the gap
 # over it.
 [[resize]]
 when = { date = false }
 add  = [0, -24]
+
+[[setting]]
+key     = "icons"
+type    = "switch"
+title   = "Icon"
+default = true
+
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+default = "accent"
+when    = { icons = true }
 
 [[setting]]
 key     = "brackets"
@@ -88,14 +137,45 @@ in   = "frame"
 when = { brackets = true }
 type = "brackets"
 
+# In the top left corner, which every face leaves free.
+[[element]]
+id      = "corner"
+in      = "frame"
+type    = "layers"
+padding = 12
+
+[[element]]
+in    = "corner"
+when  = { icons = true }
+type  = "icon"
+name  = "clock"
+color = { setting = "icon_color" }
+x     = "0%"
+y     = "0%"
+w     = 16
+h     = 16
+
 # The analog face: a dial with hour marks and three hands.
 [[element]]
 id      = "analog"
 in      = "frame"
-when    = { face = "analog" }
+when    = { face = ["analog", "analog-digital"] }
 type    = "column"
 padding = 12
 gap     = 6
+
+# The time over or under it, on the face of two parts.
+[[element]]
+in     = "analog"
+when   = { face = "analog-digital", analog_digital_top = "digital" }
+type   = "text"
+h      = 28
+bind   = "time.now"
+format = "{:time}"
+size   = 18
+color  = "accent"
+role   = "widget_display"
+align  = "center"
 
 [[element]]
 in      = "analog"
@@ -104,6 +184,18 @@ bind    = "time.now"
 seconds = { setting = "second_hand" }
 numbers = { setting = "numbers" }
 marks   = { setting = "marks" }
+
+[[element]]
+in     = "analog"
+when   = { face = "analog-digital", analog_digital_top = "analog" }
+type   = "text"
+h      = 28
+bind   = "time.now"
+format = "{:time}"
+size   = 18
+color  = "accent"
+role   = "widget_display"
+align  = "center"
 
 [[element]]
 in     = "analog"
@@ -120,10 +212,22 @@ align  = "center"
 [[element]]
 id      = "ring"
 in      = "frame"
-when    = { face = "ring" }
+when    = { face = ["ring", "digital-ring"] }
 type    = "column"
 padding = 12
 gap     = 6
+
+[[element]]
+in     = "ring"
+when   = { face = "digital-ring", digital_ring_top = "digital" }
+type   = "text"
+h      = 28
+bind   = "time.now"
+format = "{:time}"
+size   = 18
+color  = "accent"
+role   = "widget_display"
+align  = "center"
 
 [[element]]
 id   = "ring-face"
@@ -145,6 +249,7 @@ glow        = { radius = 6, strength = 0.6 }
 
 [[element]]
 in     = "ring-face"
+when   = { face = "ring" }
 type   = "text"
 x      = "0%"
 y      = "0%"
@@ -159,12 +264,40 @@ align  = "center"
 
 [[element]]
 in     = "ring"
+when   = { face = "digital-ring", digital_ring_top = "ring" }
+type   = "text"
+h      = 28
+bind   = "time.now"
+format = "{:time}"
+size   = 18
+color  = "accent"
+role   = "widget_display"
+align  = "center"
+
+[[element]]
+in     = "ring"
 when   = { date = true }
 type   = "text"
 bind   = "time.now"
 format = "{:date}"
 size   = 13
 color  = "text_dim"
+align  = "center"
+
+# The time is beside the ring already: inside it, the second alone.
+[[element]]
+in     = "ring-face"
+when   = { face = "digital-ring" }
+type   = "text"
+x      = "0%"
+y      = "0%"
+w      = "100%"
+h      = "100%"
+bind   = "time.second"
+format = "{:.0}"
+size   = 26
+color  = "accent"
+role   = "widget_display"
 align  = "center"
 
 # The digital face: the time in the display font.

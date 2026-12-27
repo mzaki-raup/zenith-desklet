@@ -73,6 +73,17 @@ pub struct Number {
     pub unit: String,
 }
 
+/// A colour an instance of a widget can set: its icons'.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColorChoice {
+    /// The instance setting that holds it: `#RRGGBB`, or a theme token.
+    pub setting: String,
+    /// Its name in Settings.
+    pub title: String,
+    /// The token an instance that doesn't set it is drawn in.
+    pub default: String,
+}
+
 /// One instance's widget, ready to be drawn.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Definition {
@@ -97,6 +108,8 @@ pub struct Definition {
     pub switches: Vec<Switch>,
     /// The numbers that apply to it.
     pub numbers: Vec<Number>,
+    /// The colours that apply to it.
+    pub colors: Vec<ColorChoice>,
     /// Every key the widget can show with any of its settings, each once:
     /// what it subscribes to, so another look has its values at once.
     pub keys: Vec<Key>,

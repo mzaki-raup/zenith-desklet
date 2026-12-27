@@ -125,7 +125,7 @@ Refs: FEAT-0005
 
 ```
 Version : v0.0.4
-Features : FEAT-0057
+Features : FEAT-0058
 Bugs : BUG-0003
 Change Request : CR-0004
 ```
@@ -1385,6 +1385,21 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
   - Release build on a scratch folder, by the animation log: six widgets started about 90 ms apart, played for 1.1 s with Spring and their clocks stopped; another entrance written in `config.toml` was played by all six at once. The log's draw times leave out the entrance's own pass. Not tried: hiding, removing and Settings in the app.
   - With the preview, 2026-12-27: the gate passed again, 599 tests. The preview was not seen on screen by me.
   - The owner tried the release (2026-12-27) and said "All work", having been asked to try the preview in both places, Random, and hiding, showing, adding and removing. Still open in the App box: a light and a dark wallpaper, and the CPU afterwards measured rather than read from the clocks having stopped.
+
+### FEAT-0058 · Outline icons on the widgets, and clock faces of two parts
+- **State:** Completed · **Spec:** docs/specs/widgets.md §5; docs/specs/elements.md §4.25; docs/specs/skin-format.md §4.5, §4.6 · **Milestone:** M3
+- **Source:** owner request, 2026-12-27
+- **Depends on:** FEAT-0045, FEAT-0050
+- [x] An `icon` element of ten line drawings; icons on seven widgets
+- [x] A switch and a colour of its own per widget, through a new `color` setting any skin can use
+- [x] Clock faces Analog + Digital and Digital + Neon Ring, with which is on top
+- [x] Test: every widget's icons shown, hidden and coloured; both faces in both orders; golden pictures; nothing overlaps at the smallest size; the loader's errors; IPC
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — each icon, off and on, in another colour; both faces both ways; a restart keeps them
+- [x] Docs: elements.md · skin-format.md · widgets.md · settings-app.md · DESIGN · README · CHANGELOG · CHECKLIST
+- **Notes:** My decisions, for the owner to overrule: icons are on by default, as the brackets are; one switch and one colour a widget, not one an icon; Battery has one too; the ring beside a time shows the second alone. The Dock (FEAT-0053) was started and put aside for this, before anything of it was built: its four questions are still open.
+  - Gate, 2026-12-27, `--locked`: fmt, clippy, 603 tests, deny and the self-test passed. All ten icons, every built-in widget with one and both new faces were looked at as golden pictures. Volume and Network cannot be made as narrow as before (188 and 266 DIPs, were 165 and 250), to keep room for their icons.
+  - App, 2026-12-27: the owner tried the release and reported "All work"; that is their check, not mine. After it a restart kept the clock's Digital + Neon Ring face and its icon, read from `layout.toml`, with no warning logged. A picked icon colour was not among what was saved, so its return after a restart rests on the tests.
 
 ### BUG-0003 · Asking Windows about a file's kind can end the app while a picture is decoded
 - **State:** Completed · **Spec:** docs/specs/code-scroller.md (Open File) · **Milestone:** M3

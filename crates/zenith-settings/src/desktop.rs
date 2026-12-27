@@ -814,6 +814,30 @@ impl DesktopPage {
                     }
                 });
                 ui.end_row();
+
+                // Its type's own: Icon Colour.
+                for color in &instance.colors {
+                    let set = |own| Change::Color(color.setting.clone(), own);
+                    form::label(ui, color.title.as_str());
+                    form::centred_row(ui, |ui| {
+                        let mut own = color.own.is_some();
+                        if ui
+                            .checkbox(&mut own, "Own Colour")
+                            .on_hover_text("Off follows this widget's accent")
+                            .changed()
+                        {
+                            let accent = instance.accent.unwrap_or_else(|| drawn_accent(state));
+                            change(asks, set(own.then_some(accent)));
+                        }
+                        if let Some(now) = color.own
+                            && let Some(picked) =
+                                crate::color::button(ui, (&color.setting, &instance.id), now)
+                        {
+                            change(asks, set(Some(picked)));
+                        }
+                    });
+                    ui.end_row();
+                }
             });
         }
         form::subsection(ui, "Entrance");

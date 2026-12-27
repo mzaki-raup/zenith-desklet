@@ -7,9 +7,11 @@ use zenith_core::format::Format;
 use zenith_core::value::Key;
 use zenith_core::widget::{Setting, Settings};
 use zenith_core::widget::{TypeId, WidgetType};
-use zenith_render::{Definition, Element, Group, Kind, Looks, Number, Source, Switch};
+use zenith_render::{ColorChoice, Definition, Element, Group, Kind, Looks, Number, Source, Switch};
 
-use crate::schema::{Body, Each, Leaf, Node, Repeat, SettingKind, SettingSpec, When, Widget};
+use crate::schema::{
+    Body, Each, Leaf, Node, Picked, Repeat, SettingKind, SettingSpec, When, Widget,
+};
 
 /// The smallest a widget may be, in DIPs.
 pub(crate) const SMALLEST: (f32, f32) = (40.0, 24.0);
@@ -120,6 +122,15 @@ pub(crate) fn build_leaf(
                 wireframe.speed = n as f32;
             }
         }
+        Kind::Icon(icon) => {
+            if let Some(Setting::Text(text)) = leaf.color.as_deref().and_then(value) {
+                match Picked::parse(&text) {
+                    Some(Picked::Token(token)) => icon.color = token,
+                    Some(Picked::Own(own)) => icon.own = Some(own),
+                    None => {}
+                }
+            }
+        }
         Kind::Code(code) => {
             code.bind = bind;
             code.follow(value);
@@ -163,14 +174,17 @@ impl Widget {
                 options.iter().any(|(value, _)| value == text)
             }
             (SettingKind::Number { min, max, .. }, Setting::Integer(n)) => (min..=max).contains(&n),
+            (SettingKind::Color { .. }, Setting::Text(text)) => Picked::parse(text).is_some(),
             _ => false,
         });
         Some(own.cloned().unwrap_or_else(|| spec.default()))
     }
 
     fn holds(&self, when: &When, settings: &Settings) -> bool {
-        when.iter()
-            .all(|(key, value)| self.value(settings, key).as_ref() == Some(value))
+        when.iter().all(|(key, values)| {
+            self.value(settings, key)
+                .is_some_and(|v| values.contains(&v))
+        })
     }
 
     /// Whether `spec` applies to an instance with `settings`: Settings
@@ -252,7 +266,7 @@ impl Widget {
                                 .unwrap_or_default(),
                         })
                     }
-                    SettingKind::Switch { .. } | SettingKind::Number { .. } => None,
+                    _ => None,
                 });
         // The first is the widget's look, in its menu too.
         let looks = choices.next();
@@ -267,7 +281,7 @@ impl Widget {
                     title: spec.title.clone(),
                     default,
                 }),
-                SettingKind::Choice { .. } | SettingKind::Number { .. } => None,
+                _ => None,
             })
             .collect();
         let numbers = self
@@ -288,7 +302,20 @@ impl Widget {
                     default: *default,
                     unit: unit.clone(),
                 }),
-                SettingKind::Switch { .. } | SettingKind::Choice { .. } => None,
+                _ => None,
+            })
+            .collect();
+        let colors = self
+            .settings
+            .iter()
+            .filter(applies)
+            .filter_map(|spec| match &spec.kind {
+                SettingKind::Color { default } => Some(ColorChoice {
+                    setting: spec.key.clone(),
+                    title: spec.title.clone(),
+                    default: default.clone(),
+                }),
+                _ => None,
             })
             .collect();
         // Any widget may carry a `halo` switch; one without it has the halo.
@@ -323,6 +350,7 @@ impl Widget {
             description: self.description.clone(),
             switches,
             numbers,
+            colors,
             keys: self.keys(),
             rebuilt_on: self.rebuilt_on().map(Key::from).collect(),
         }

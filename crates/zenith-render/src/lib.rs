@@ -12,11 +12,11 @@ pub mod widgets;
 
 pub use element::{
     Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Chart, ChartStyle, Clicked, Code, Column,
-    Console, DataTable, Dial, Direction, Drawn, Ease, Effect, Element, Fit, Frame, Glow, Graph,
-    GraphStyle, Group, Histogram, Image, Kind, Layout, Length, Motion, Playing, Scene, Shape,
-    Slice, Text, Wireframe, outline,
+    Console, DataTable, Dial, Direction, Drawn, Ease, Effect, Element, Fit, Frame, Glow, Glyph,
+    Graph, GraphStyle, Group, Histogram, Icon, Image, Kind, Layout, Length, Motion, Playing, Scene,
+    Shape, Slice, Text, Wireframe, outline,
 };
 pub use frame_clock::{ClockEvent, FrameClock};
 pub use text::{Face, FontNotice, Fonts, Line, LocateSystemFont};
 pub use theme::{Overrides, Theme, Thresholds, Token};
-pub use widgets::{Action, Definition, Looks, Number, Source, Switch};
+pub use widgets::{Action, ColorChoice, Definition, Looks, Number, Source, Switch};

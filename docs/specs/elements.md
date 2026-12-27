@@ -553,6 +553,22 @@ at once where it is, so that the user sees the choice.
   Widget Play-In or Animation Effects off, or Windows' own, nothing plays.
   A name Zenith does not know warns and is the default.
 
+### 4.25 `icon`
+
+A small line drawing, never a filled one, that says what a widget or a part
+of it is about (owner, 2026-12-27, FEAT-0058). It is drawn as strokes on a
+grid of 24, so it is sharp at every size and scale and needs no font or
+picture. It shows no value (`bind` is an error) and is part of the static
+layer: it costs nothing once drawn.
+
+| Field | Default | |
+|---|---|---|
+| `name` | required | `cpu`, `memory`, `gpu`, `download`, `upload`, `drive`, `volume`, `calendar`, `clock` or `battery` |
+| `color` | `accent` | A theme token, or `{ setting = "…" }` naming a `color` setting ([skin-format.md](skin-format.md) §4.5) |
+| `thickness` | 1.25 | The line, in DIPs; thinner where the icon is very small |
+
+It is as large as fits in the middle of its area, and square.
+
 ## 5. Data
 
 None yet. Definitions are built in code until M3's loader; no `config.toml`

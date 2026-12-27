@@ -4,8 +4,9 @@
 
 use std::collections::BTreeSet;
 
+use zenith_core::config::Rgb;
 use zenith_core::widget::{Setting, Settings};
-use zenith_render::{Action, ArcMeter, Definition, Element, Kind, Token, Wireframe};
+use zenith_render::{Action, ArcMeter, Definition, Element, Icon, Kind, Token, Wireframe};
 use zenith_skin::{BUILT_IN_ID, Widget, built_in, built_in_files};
 
 fn widgets() -> Vec<Widget> {
@@ -142,6 +143,8 @@ fn a_clocks_settings_choose_its_face_its_date_its_numbers_and_its_second_hand() 
         ("digital", "Digital"),
         ("analog", "Analog"),
         ("ring", "Neon Ring"),
+        ("analog-digital", "Analog + Digital"),
+        ("digital-ring", "Digital + Neon Ring"),
     ]
     .into_iter()
     .enumerate()
@@ -154,16 +157,18 @@ fn a_clocks_settings_choose_its_face_its_date_its_numbers_and_its_second_hand() 
             ("Face", "face")
         );
         assert_eq!(looks.current, i);
-        assert_eq!(looks.options.len(), 3);
+        assert_eq!(looks.options.len(), 5);
         assert_eq!(looks.options[i], (face.to_owned(), name.to_owned()));
         assert!(dated(&with));
         // Only the dial has numbers, marks and a second hand to switch;
-        // every face has the frame's two after its own.
+        // every face has the icon's and the frame's two after its own.
         let names: Vec<&str> = with.switches.iter().map(|s| s.setting.as_str()).collect();
-        let (own, frame) = names.split_at(names.len() - 2);
-        assert_eq!(frame, ["brackets", "halo"]);
+        let (own, frame) = names.split_at(names.len() - 3);
+        assert_eq!(frame, ["icons", "brackets", "halo"]);
         match face {
-            "analog" => assert_eq!(own, ["date", "numbers", "marks", "second_hand"]),
+            "analog" | "analog-digital" => {
+                assert_eq!(own, ["date", "numbers", "marks", "second_hand"])
+            }
             _ => assert_eq!(own, ["date"]),
         }
         // Without the date it is shorter by the date's line, at its
@@ -259,9 +264,9 @@ fn only_the_volume_widget_acts_on_a_click_or_the_wheel() {
     let volume = plain("volume");
     assert_eq!(volume.on_click, Some(Action::ToggleMute));
     assert_eq!(volume.on_scroll, Some(Action::ChangeVolume));
-    // Its own switch, then the two every Zenith Nova widget has.
+    // Its own switch, its icon's, then the two every Zenith Nova widget has.
     let names: Vec<&str> = volume.switches.iter().map(|s| s.setting.as_str()).collect();
-    assert_eq!(names, ["beep", "brackets", "halo"]);
+    assert_eq!(names, ["beep", "icons", "brackets", "halo"]);
     assert!(volume.switches[0].default);
 }
 
@@ -302,6 +307,99 @@ fn every_widget_can_hide_its_brackets_and_its_halo() {
         let flat = made(&[("halo", false)]);
         assert!(has_brackets(&flat.root) && !flat.halo, "{}", widget.id);
     }
+}
+
+/// Every icon under `element`.
+fn icons(element: &Element) -> Vec<&Icon> {
+    match &element.kind {
+        Kind::Icon(icon) => vec![icon],
+        Kind::Group(group) => group.children.iter().flat_map(icons).collect(),
+        _ => Vec::new(),
+    }
+}
+
+#[test]
+fn each_widget_shows_or_hides_its_icons_in_a_colour_of_its_own() {
+    for widget in widgets() {
+        let made = |settings: &[(&str, Setting)]| {
+            let settings: Settings = settings
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), value.clone()))
+                .collect();
+            widget.definition(BUILT_IN_ID, &settings, &|_| None)
+        };
+        let plain = made(&[]);
+        let shown = icons(&plain.root);
+        let expected = match widget.id.as_str() {
+            "system-monitor" => 3,
+            "network" => 2,
+            "wireframe" | "log-scroller" | "code-scroller" => 0,
+            _ => 1,
+        };
+        assert_eq!(shown.len(), expected, "{}", widget.id);
+        if expected == 0 {
+            assert!(plain.colors.is_empty(), "{}", widget.id);
+            continue;
+        }
+        // In the accent until it has a colour of its own.
+        assert!(
+            shown
+                .iter()
+                .all(|i| i.color == Token::Accent && i.own.is_none())
+        );
+        assert_eq!(plain.colors[0].setting, "icon_color");
+        let own = made(&[("icon_color", Setting::Text("#0A141E".into()))]);
+        assert!(
+            icons(&own.root)
+                .iter()
+                .all(|i| i.own == Some(Rgb(10, 20, 30)))
+        );
+        let warn = made(&[("icon_color", Setting::Text("warn".into()))]);
+        assert!(icons(&warn.root).iter().all(|i| i.color == Token::Warn));
+        // What is no colour is the default.
+        assert_eq!(made(&[("icon_color", Setting::Text("#12".into()))]), plain);
+        // Hidden, they are gone and so is their colour's row, and the
+        // widget is the size it was.
+        let bare = made(&[("icons", Setting::Bool(false))]);
+        assert!(icons(&bare.root).is_empty(), "{}", widget.id);
+        assert!(bare.colors.is_empty(), "{}", widget.id);
+        assert_eq!(bare.size, plain.size, "{}", widget.id);
+    }
+}
+
+#[test]
+fn a_clock_of_two_faces_has_the_chosen_one_on_top() {
+    /// The parts of the face from the top: a dial, a ring, or a time.
+    fn parts(element: &Element, out: &mut Vec<&'static str>) {
+        match &element.kind {
+            Kind::Dial(_) => out.push("analog"),
+            Kind::Arc(_) => out.push("ring"),
+            Kind::Text(text) if text.size == 18.0 => out.push("digital"),
+            Kind::Group(group) => group.children.iter().for_each(|c| parts(c, out)),
+            _ => {}
+        }
+    }
+    let text = |value: &str| Setting::Text(value.into());
+    for (face, key, tops) in [
+        (
+            "analog-digital",
+            "analog_digital_top",
+            ["analog", "digital"],
+        ),
+        ("digital-ring", "digital_ring_top", ["digital", "ring"]),
+    ] {
+        for top in tops {
+            let made = clock(&[("face", text(face)), (key, text(top))]);
+            let mut found = Vec::new();
+            parts(&made.root, &mut found);
+            assert_eq!(found.len(), 2, "{face}: {found:?}");
+            assert_eq!(found[0], top, "{face}: {found:?}");
+            // Its pane offers which is on top, and only its own.
+            let offered: Vec<&str> = made.choices.iter().map(|c| c.setting.as_str()).collect();
+            assert_eq!(offered, [key]);
+        }
+    }
+    assert!(clock(&[]).choices.is_empty());
 }
 
 #[test]

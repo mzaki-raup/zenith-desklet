@@ -2,8 +2,9 @@
 
 use std::time::Duration;
 
+use zenith_core::config::Rgb;
 use zenith_core::widget::Setting;
-use zenith_render::{Action, Area, Kind, Layout};
+use zenith_render::{Action, Area, Kind, Layout, Token};
 
 /// What is wrong with a skin's file, and where.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -68,8 +69,9 @@ pub struct SourceSpec {
     pub interval: Duration,
 }
 
-/// Settings and the value each must have; all of them must hold.
-pub(crate) type When = Vec<(String, Setting)>;
+/// Settings and the values each may have, one of which it must; all of them
+/// must hold.
+pub(crate) type When = Vec<(String, Vec<Setting>)>;
 
 /// Something each instance of a widget can set.
 #[derive(Clone, Debug, PartialEq)]
@@ -102,6 +104,10 @@ pub enum SettingKind {
         /// Written after it.
         unit: String,
     },
+    /// `#RRGGBB`, or a theme token by name.
+    Color {
+        default: String,
+    },
 }
 
 impl SettingSpec {
@@ -111,6 +117,7 @@ impl SettingSpec {
             SettingKind::Switch { default } => Setting::Bool(*default),
             SettingKind::Choice { default, .. } => Setting::Text(default.clone()),
             SettingKind::Number { default, .. } => Setting::Integer(*default),
+            SettingKind::Color { default } => Setting::Text(default.clone()),
         }
     }
 }
@@ -184,6 +191,42 @@ pub(crate) struct Leaf {
     pub prefix: Vec<(String, Option<String>)>,
     /// The number setting a wireframe's speed follows, if it follows one.
     pub speed: Option<String>,
+    /// The colour setting an icon's colour follows, if it follows one.
+    pub color: Option<String>,
+}
+
+/// The theme tokens by the names a skin writes.
+pub(crate) const TOKENS: &[(&str, Token)] = &[
+    ("bg", Token::Bg),
+    ("panel_line", Token::PanelLine),
+    ("accent", Token::Accent),
+    ("accent_alt", Token::AccentAlt),
+    ("text", Token::Text),
+    ("text_dim", Token::TextDim),
+    ("warn", Token::Warn),
+    ("crit", Token::Crit),
+    ("code_keyword", Token::CodeKeyword),
+    ("code_type", Token::CodeType),
+    ("code_function", Token::CodeFunction),
+    ("code_string", Token::CodeString),
+    ("code_number", Token::CodeNumber),
+    ("code_comment", Token::CodeComment),
+    ("info", Token::Info),
+];
+
+/// A colour as a setting holds it.
+pub(crate) enum Picked {
+    Token(Token),
+    Own(Rgb),
+}
+
+impl Picked {
+    pub fn parse(text: &str) -> Option<Self> {
+        let named = TOKENS.iter().find(|(name, _)| *name == text);
+        named
+            .map(|(_, token)| Self::Token(*token))
+            .or_else(|| Rgb::parse(text).map(Self::Own))
+    }
 }
 
 /// One widget of a skin.

@@ -184,6 +184,7 @@ A `[[setting]]` is something each instance of the widget can set, kept in
 | `switch` | `default` (true or false) | A checkbox in the widget's pane |
 | `choice` | `options = [{ value = "digital", name = "Digital" }, ...]`, `default` | A dropdown in the pane; the first one also a submenu in the widget's right-click menu |
 | `number` | `min`, `max`, `default` (whole numbers, `min` below `max`), `unit` (written after it; optional) | A slider in the pane. A value outside the bounds is the default |
+| `color` | `default`, a theme token by name | **Own Colour** and a swatch in the pane's Colours. An instance holds `#RRGGBB` or a token; anything else is the default |
 
 `title` is the control's label, in Title Case. A setting may carry a `when`
 (§4.6) saying when it applies; the pane hides it otherwise.
@@ -195,6 +196,7 @@ hold.
 
 ```toml
 when = { face = "analog", date = true }
+when = { face = ["analog", "analog-digital"] }   # either will do
 ```
 
 It may be on an element (and so on everything inside it), on a
@@ -206,6 +208,9 @@ needs more is a script's job, later.
 A wireframe's `speed` may follow a `number` setting the same way:
 `speed = { setting = "globe_speed" }`. The setting's bounds must lie within
 what the field takes.
+
+An icon's `color` may follow a `color` setting: `color = { setting =
+"icon_color" }`.
 
 A `code` element takes every setting it knows by its name, without being told
 (elements.md §4.23).

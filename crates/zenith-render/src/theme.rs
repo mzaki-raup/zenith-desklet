@@ -1,6 +1,7 @@
 //! Theme tokens (DESIGN §4.4): every colour a widget draws comes from here.
 
 use tiny_skia::Color;
+use zenith_core::config::Rgb;
 
 /// The name of a colour in the theme. An element says which token it draws
 /// with, never a colour.
@@ -243,6 +244,11 @@ impl Thresholds {
 fn rgb(hex: u32, alpha: f32) -> Color {
     let [_, r, g, b] = hex.to_be_bytes();
     Color::from_rgba8(r, g, b, (alpha * 255.0).round() as u8)
+}
+
+/// A colour the user picked for one element, as it is drawn.
+pub(crate) fn own_colour(Rgb(r, g, b): Rgb) -> Color {
+    Color::from_rgba8(r, g, b, 255)
 }
 
 #[cfg(test)]

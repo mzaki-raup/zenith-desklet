@@ -10,6 +10,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: outline icons on the built-in widgets (clock, calendar, volume, battery, processor, memory, graphics, drives, download and upload), shown or hidden and coloured per widget (FEAT-0058)
+- Added: two clock faces, Analog + Digital and Digital + Neon Ring, each with a choice of which part is on top (FEAT-0058)
+- Added: skins can use an `icon` element, a `color` setting, and a list of values in `when` (FEAT-0058)
 - Added: widgets come onto the desktop with an entrance and leave it with the same one backwards: slides, Grow, Appear, Checker, Old TV, Glitch, Hologram, Digital Rain, Pixelate, Iris, Blinds, Wipe or Random, with eight easings such as Spring, Braking and Bounce (FEAT-0057)
 - Added: Settings → Appearance → Animations → Entrance, Easing and One After Another for every widget, and an Entrance section on the Desktop page for one, saved as `entrance`, `entrance_easing` and `entrance_in_turn` (FEAT-0057)
 - Added: a preview with a Play button under both, which also plays each new choice (FEAT-0057)

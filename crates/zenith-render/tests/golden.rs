@@ -22,8 +22,9 @@ use zenith_core::value::{ImageRef, Key, Table, Value};
 use zenith_core::widget::{Setting, Settings};
 use zenith_render::{
     Align, Anim, ArcMeter, Area, Bar, Chart, ChartStyle, Column, Console, DataTable, Definition,
-    Direction, Effect, Element, Fit, Fonts, Frame, Graph, GraphStyle, Group, Histogram, Image,
-    Kind, Layout, Length, Scene, Shape, Slice, Text, Theme, Thresholds, Token, Wireframe, widgets,
+    Direction, Effect, Element, Fit, Fonts, Frame, Glyph, Graph, GraphStyle, Group, Histogram,
+    Icon, Image, Kind, Layout, Length, Scene, Shape, Slice, Text, Theme, Thresholds, Token,
+    Wireframe, widgets,
 };
 
 /// The canvas, in DIPs.
@@ -727,7 +728,7 @@ fn clock(face: &str, switches: &[(&str, bool)]) -> Definition {
 
 /// The clock's faces other than the digital one `built_in` has.
 fn other_clock_faces() -> Vec<(&'static str, Definition)> {
-    ["analog", "ring"]
+    ["analog", "ring", "analog-digital", "digital-ring"]
         .into_iter()
         .map(|face| (face, clock(face, &[])))
         .collect()
@@ -748,7 +749,13 @@ fn every_definition() -> Vec<Definition> {
 /// the dial numbered without its second hand.
 fn clocks_with_other_switches() -> Vec<Definition> {
     let mut all = Vec::new();
-    for face in ["digital", "analog", "ring"] {
+    for face in [
+        "digital",
+        "analog",
+        "ring",
+        "analog-digital",
+        "digital-ring",
+    ] {
         for numbers in [false, true] {
             all.push(clock(
                 face,
@@ -763,6 +770,40 @@ fn clocks_with_other_switches() -> Vec<Definition> {
     }
     all.push(clock("analog", &[("numbers", true)]));
     all
+}
+
+/// Every icon at three sizes, the last in a colour of its own.
+#[test]
+fn icons() {
+    let across = Glyph::ALL.len() as f32;
+    let children = Glyph::ALL
+        .into_iter()
+        .enumerate()
+        .flat_map(|(n, glyph)| {
+            [(4.0, 14.0), (22.0, 16.0), (42.0, 30.0)].map(|(y, side)| {
+                let mut icon = Icon::new(glyph);
+                if side == 30.0 {
+                    icon.own = Some(zenith_core::config::Rgb(255, 170, 0));
+                }
+                Element::new(Kind::Icon(icon)).at(Area {
+                    x: Length::Percent(100.0 * n as f32 / across),
+                    y: Length::Dip(y),
+                    w: Some(Length::Percent(100.0 / across)),
+                    h: Some(Length::Dip(side)),
+                })
+            })
+        })
+        .collect();
+    let sheet = Definition {
+        root: Element::new(Kind::Group(Group {
+            layout: Layout::Absolute,
+            children,
+            ..Group::default()
+        })),
+        size: (360.0, 78.0),
+        ..clock("digital", &[])
+    };
+    check_definition("icons", &sheet, "normal");
 }
 
 #[test]

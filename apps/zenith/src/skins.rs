@@ -460,6 +460,7 @@ pub fn missing(type_id: &TypeId, why: &str) -> Definition {
         description: String::new(),
         switches: Vec::new(),
         numbers: Vec::new(),
+        colors: Vec::new(),
         keys: Vec::new(),
         rebuilt_on: Vec::new(),
     }

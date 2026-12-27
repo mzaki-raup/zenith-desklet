@@ -11,15 +11,15 @@ use zenith_core::value::Key;
 use zenith_core::widget::Setting;
 use zenith_render::{
     Action, Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Chart, ChartStyle, Code, Column,
-    Console, DataTable, Dial, Direction, Ease, Effect, Fit, Glow, Graph, GraphStyle, Histogram,
-    Image, Kind, Layout, Length, Shape, Slice, Text, Thresholds, Token, Wireframe,
+    Console, DataTable, Dial, Direction, Ease, Effect, Fit, Glow, Glyph, Graph, GraphStyle,
+    Histogram, Icon, Image, Kind, Layout, Length, Shape, Slice, Text, Thresholds, Token, Wireframe,
 };
 
 use crate::built_in::{CODE_SOURCE, LOG_SOURCE};
 use crate::resolve::{SMALLEST, Sub, build_leaf};
 use crate::schema::{
-    Body, Each, Leaf, Loaded, Manifest, Node, Permissions, ProviderSpec, Repeat, Resize,
-    SettingKind, SettingSpec, SizeRule, SkinError, SourceSpec, When, Widget,
+    Body, Each, Leaf, Loaded, Manifest, Node, Permissions, Picked, ProviderSpec, Repeat, Resize,
+    SettingKind, SettingSpec, SizeRule, SkinError, SourceSpec, TOKENS, When, Widget,
 };
 
 /// The format this build reads.
@@ -213,24 +213,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-const TOKENS: &[(&str, Token)] = &[
-    ("bg", Token::Bg),
-    ("panel_line", Token::PanelLine),
-    ("accent", Token::Accent),
-    ("accent_alt", Token::AccentAlt),
-    ("text", Token::Text),
-    ("text_dim", Token::TextDim),
-    ("warn", Token::Warn),
-    ("crit", Token::Crit),
-    ("code_keyword", Token::CodeKeyword),
-    ("code_type", Token::CodeType),
-    ("code_function", Token::CodeFunction),
-    ("code_string", Token::CodeString),
-    ("code_number", Token::CodeNumber),
-    ("code_comment", Token::CodeComment),
-    ("info", Token::Info),
-];
-
 const ACTIONS: &[(&str, Action)] = &[
     ("toggle-mute", Action::ToggleMute),
     ("change-volume", Action::ChangeVolume),
@@ -375,17 +357,26 @@ fn when(cx: &Cx, reader: &mut Reader) -> Result<When, SkinError> {
         .ok_or_else(|| cx.err(line, "when must be a table: { setting = value }"))?;
     let mut when = When::new();
     for (key, value) in table.iter() {
-        let value = match (value.as_bool(), value.as_str()) {
-            (Some(on), _) => Setting::Bool(on),
-            (_, Some(text)) => Setting::Text(text.into()),
+        let one = |value: &toml_edit::Value| match (value.as_bool(), value.as_str()) {
+            (Some(on), _) => Some(Setting::Bool(on)),
+            (_, Some(text)) => Some(Setting::Text(text.into())),
+            _ => None,
+        };
+        let values: Option<Vec<Setting>> = match value.as_value() {
+            Some(toml_edit::Value::Array(list)) => list.iter().map(one).collect(),
+            Some(value) => one(value).map(|value| vec![value]),
+            None => None,
+        };
+        let values = match values {
+            Some(values) if !values.is_empty() => values,
             _ => {
                 return Err(cx.err(
                     line,
-                    format!("when's {key} must be true, false or text in quotes"),
+                    format!("when's {key} must be true, false, text in quotes or a list of them"),
                 ));
             }
         };
-        when.push((key.into(), value));
+        when.push((key.into(), values));
     }
     Ok(when)
 }
@@ -517,6 +508,19 @@ const SHAPES: &[(&str, Shape)] = &[
     ("helix", Shape::Helix),
 ];
 
+const GLYPHS: &[(&str, Glyph)] = &[
+    ("cpu", Glyph::Cpu),
+    ("memory", Glyph::Memory),
+    ("gpu", Glyph::Gpu),
+    ("download", Glyph::Download),
+    ("upload", Glyph::Upload),
+    ("drive", Glyph::Drive),
+    ("volume", Glyph::Volume),
+    ("calendar", Glyph::Calendar),
+    ("clock", Glyph::Clock),
+    ("battery", Glyph::Battery),
+];
+
 /// Whether `n` is a speed a wireframe can have.
 fn is_speed(n: f64) -> bool {
     let range = Wireframe::SPEED;
@@ -604,6 +608,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
         flags: Vec::new(),
         prefix: Vec::new(),
         speed: None,
+        color: None,
     });
     let padded = std::cell::Cell::new(false);
     let group = |layout, reader: &mut Reader, cx: &Cx| -> Result<Body, SkinError> {
@@ -865,6 +870,31 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             leaf.kind = Kind::Wireframe(wireframe);
             Body::Leaf(leaf)
         }
+        "icon" => {
+            if leaf.bind.is_some() {
+                return Err(cx.err(line, "an icon shows no value: it has no bind"));
+            }
+            let glyph = reader.word(cx, "name", GLYPHS)?.ok_or_else(|| {
+                cx.err(
+                    line,
+                    "name is missing: cpu, memory, gpu, download, upload, drive, volume, \
+                     calendar, clock or battery",
+                )
+            })?;
+            let mut icon = Icon::new(glyph);
+            icon.thickness = reader.dips(cx, "thickness", icon.thickness)?;
+            // A token, or a colour setting of the widget's.
+            if reader.table.get("color").is_some_and(Item::is_table_like) {
+                if let Some(mut table) = reader.table(cx, "color")? {
+                    leaf.color = Some(table.need(cx, "setting")?.to_owned());
+                    table.finish(cx);
+                }
+            } else {
+                icon.color = reader.token(cx, "color")?.unwrap_or(icon.color);
+            }
+            leaf.kind = Kind::Icon(icon);
+            Body::Leaf(leaf)
+        }
         "code" => {
             // How it plays follows the widget's own settings, by name.
             let mut code = Code::default();
@@ -902,7 +932,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
                 line,
                 format!(
                     "{other} is not an element: text, bar, arc, dial, graph, histogram, image, \
-                     table, console, chart, anim, brackets, wireframe, code, row, column, grid or layers"
+                     table, console, chart, anim, brackets, wireframe, icon, code, row, column, grid or layers"
                 ),
             ));
         }
@@ -1036,7 +1066,10 @@ struct Checker<'a> {
 
 impl Checker<'_> {
     fn when(&self, when: &When, line: usize) -> Result<(), SkinError> {
-        for (key, value) in when {
+        for (key, value) in when
+            .iter()
+            .flat_map(|(k, all)| all.iter().map(move |v| (k, v)))
+        {
             let Some(spec) = self.settings.iter().find(|spec| &spec.key == key) else {
                 return Err(self.cx.err(
                     line,
@@ -1140,6 +1173,18 @@ impl Checker<'_> {
                 ));
             }
         }
+        if let Some(setting) = &leaf.color {
+            let fits = self
+                .settings
+                .iter()
+                .any(|spec| &spec.key == setting && matches!(spec.kind, SettingKind::Color { .. }));
+            if !fits {
+                return Err(self.cx.err(
+                    line,
+                    format!("color names {setting}, which is not a color [[setting]]"),
+                ));
+            }
+        }
         let build = |sub| {
             build_leaf(leaf, sub, &|_| None)
                 .map(drop)
@@ -1230,10 +1275,23 @@ fn setting(cx: &mut Cx, mut reader: Reader) -> Result<SettingSpec, SkinError> {
                 unit: reader.text(cx, "unit")?.unwrap_or_default().to_owned(),
             }
         }
+        "color" => {
+            let default = reader.need(cx, "default")?;
+            // A colour of its own would not follow the user's accent.
+            if !matches!(Picked::parse(default), Some(Picked::Token(_))) {
+                return Err(cx.err(
+                    line,
+                    format!("default is {default}, which is not a theme colour such as accent"),
+                ));
+            }
+            SettingKind::Color {
+                default: default.to_owned(),
+            }
+        }
         other => {
             return Err(cx.err(
                 line,
-                format!("{other} is not a setting type: switch, choice or number"),
+                format!("{other} is not a setting type: switch, choice, number or color"),
             ));
         }
     };
@@ -1978,6 +2036,38 @@ mod tests {
         assert_eq!((brackets.inset, brackets.color), (3.0, Token::AccentAlt));
         let e = error("[[element]]\ntype = \"brackets\"\nbind = \"cpu.total\"\n");
         assert!(e.message.contains("they have no bind"), "{}", e.message);
+    }
+
+    #[test]
+    fn an_icon_needs_a_name_and_follows_only_a_colour_setting() {
+        let Kind::Icon(plain) = only("type = \"icon\"\nname = \"cpu\"\n") else {
+            panic!("not an icon");
+        };
+        assert_eq!(plain, Icon::new(Glyph::Cpu));
+        let Kind::Icon(own) =
+            only("type = \"icon\"\nname = \"drive\"\ncolor = \"warn\"\nthickness = 2\n")
+        else {
+            panic!("not an icon");
+        };
+        assert_eq!(
+            (own.glyph, own.color, own.thickness),
+            (Glyph::Drive, Token::Warn, 2.0)
+        );
+        for written in [
+            "",
+            "name = \"toaster\"\n",
+            "name = \"cpu\"\nbind = \"cpu.total\"\n",
+            "name = \"cpu\"\ncolor = { setting = \"nowhere\" }\n",
+        ] {
+            let e = error(&format!("[[element]]\ntype = \"icon\"\n{written}"));
+            assert!(e.line >= 1, "{written}");
+        }
+        // A colour setting starts as one of the theme's, not one that
+        // would stay when the user's accent changes.
+        let e = error(
+            "[[setting]]\nkey = \"tint\"\ntype = \"color\"\ntitle = \"Tint\"\ndefault = \"#FF0000\"\n",
+        );
+        assert!(e.message.contains("theme colour"), "{e}");
     }
 
     #[test]

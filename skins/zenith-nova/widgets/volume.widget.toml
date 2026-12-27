@@ -2,7 +2,7 @@
 name        = "Volume"
 description = "The volume and what is playing; the wheel changes it, a click mutes"
 size        = [240, 84]
-min_size    = [165, 80]
+min_size    = [188, 80]
 on_click    = "toggle-mute"
 on_scroll   = "change-volume"
 
@@ -15,6 +15,19 @@ key     = "beep"
 type    = "switch"
 title   = "Beep When the Wheel Changes the Volume"
 default = true
+
+[[setting]]
+key     = "icons"
+type    = "switch"
+title   = "Icon"
+default = true
+
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+default = "accent"
+when    = { icons = true }
 
 [[setting]]
 key     = "brackets"
@@ -56,9 +69,33 @@ type = "row"
 h    = 22
 
 [[element]]
-in     = "head"
+id   = "name"
+in   = "head"
+type = "row"
+w    = "40%"
+gap  = 5
+
+[[element]]
+in    = "name"
+when  = { icons = true }
+type  = "icon"
+name  = "volume"
+color = { setting = "icon_color" }
+w     = 15
+
+# What the icon leaves of the row.
+[[element]]
+id   = "name-text"
+in   = "name"
+type = "layers"
+
+[[element]]
+in     = "name-text"
 type   = "text"
-w      = "34%"
+x      = "0%"
+y      = "0%"
+w      = "100%"
+h      = "100%"
 format = "Volume"
 size   = 12
 color  = "text_dim"
@@ -66,7 +103,7 @@ color  = "text_dim"
 [[element]]
 in     = "head"
 type   = "text"
-w      = "32%"
+w      = "24%"
 format = "{audio.state}"
 size   = 12
 color  = "warn"
@@ -75,7 +112,7 @@ align  = "center"
 [[element]]
 in     = "head"
 type   = "text"
-w      = "34%"
+w      = "36%"
 bind   = "audio.volume"
 format = "{:.0}%"
 size   = 16

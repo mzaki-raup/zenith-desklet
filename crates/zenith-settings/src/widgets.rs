@@ -420,6 +420,7 @@ mod tests {
             choice: None,
             switches: Vec::new(),
             numbers: Vec::new(),
+            colors: Vec::new(),
             logs: None,
             choices: Vec::new(),
             code: None,

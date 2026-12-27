@@ -34,7 +34,8 @@ what is in it ([how](docs/specs/packs.md)). Nothing is released yet.
 
 What runs today (`ZenithDesklet.exe`):
 
-- **Ten widgets** — Clock (digital, analog or a ring of seconds), Calendar,
+- **Ten widgets** — Clock (digital, analog, a ring of seconds, or
+  two of them together in the order you choose), Calendar,
   Volume, Battery (on a PC that has one), System Monitor, Disk Space,
   Network, Wireframe (a globe, a cube or another outline shape that keeps
   turning), Log Scroller (Windows event logs, files, a file in WSL or on a
@@ -45,6 +46,7 @@ What runs today (`ZenithDesklet.exe`):
 - **A supervisor** that starts them, and starts them again after a crash or a
   hang.
 - **A tray icon** with Settings, Start with Windows and Exit.
+- **Outline icons** on the widgets, shown or hidden and coloured per widget.
 - **The settings app**, with these pages built so far:
   - **Desktop** — a live preview of your monitors; drag a widget to move it,
     its edges to resize it, and change its background, colours and fonts in

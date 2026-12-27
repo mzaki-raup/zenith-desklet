@@ -10,6 +10,19 @@ type     = "battery"
 interval = "60s"
 
 [[setting]]
+key     = "icons"
+type    = "switch"
+title   = "Icon"
+default = true
+
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+default = "accent"
+when    = { icons = true }
+
+[[setting]]
 key     = "brackets"
 type    = "switch"
 title   = "Corner Brackets"
@@ -40,6 +53,18 @@ id      = "face"
 in      = "frame"
 type    = "layers"
 padding = 12
+
+# In the corner the round meter leaves free.
+[[element]]
+in    = "face"
+when  = { icons = true }
+type  = "icon"
+name  = "battery"
+color = { setting = "icon_color" }
+x     = "0%"
+y     = "0%"
+w     = 16
+h     = 16
 
 # Low is what warns: `crit_at` under `warn_at`.
 [[element]]
