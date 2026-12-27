@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use toml_edit::{Document, DocumentMut, Item, Table, TableLike, Value};
 
+use crate::entrance::{Easing, Entrance};
 use crate::fonts::{EmojiStyle, FontId, Role, UserFonts};
 use crate::snap::SnapSettings;
 
@@ -480,6 +481,12 @@ pub struct Motion {
     pub shapes: bool,
     /// Code Scrollers glide and type; otherwise they turn pages.
     pub code: bool,
+    /// How a widget with no choice of its own comes in and goes, while
+    /// `appear` is on.
+    pub entrance: Entrance,
+    pub easing: Easing,
+    /// Widgets that come together do so one after another.
+    pub in_turn: bool,
 }
 
 impl Default for Motion {
@@ -490,12 +497,17 @@ impl Default for Motion {
             effects: true,
             shapes: true,
             code: true,
+            entrance: Entrance::default(),
+            easing: Easing::default(),
+            in_turn: true,
         }
     }
 }
 
 impl Motion {
-    /// The six switches as one number, the one for all first.
+    /// All of it as one number: the switches from the lowest bit, the one
+    /// for all first, then the entrance's and the easing's places in their
+    /// lists.
     pub fn bits(self, all: bool) -> i64 {
         i64::from(all)
             | i64::from(self.meters) << 1
@@ -503,11 +515,15 @@ impl Motion {
             | i64::from(self.effects) << 3
             | i64::from(self.shapes) << 4
             | i64::from(self.code) << 5
+            | i64::from(self.in_turn) << 6
+            | (self.entrance as i64) << 8
+            | (self.easing as i64) << 16
     }
 
-    /// The switches [`Self::bits`] wrote.
+    /// What [`Self::bits`] wrote.
     pub fn from_bits(bits: i64) -> (bool, Self) {
         let on = |n: u32| bits >> n & 1 == 1;
+        let place = |n: u32| (bits >> n & 0xFF) as usize;
         (
             on(0),
             Self {
@@ -516,6 +532,9 @@ impl Motion {
                 effects: on(3),
                 shapes: on(4),
                 code: on(5),
+                entrance: Entrance::ALL.get(place(8)).copied().unwrap_or_default(),
+                easing: Easing::ALL.get(place(16)).copied().unwrap_or_default(),
+                in_turn: on(6),
             },
         )
     }
@@ -1213,12 +1232,37 @@ fn read_appearance(
         ("animate_effects", &mut appearance.motion.effects),
         ("animate_shapes", &mut appearance.motion.shapes),
         ("animate_code", &mut appearance.motion.code),
+        ("entrance_in_turn", &mut appearance.motion.in_turn),
     ] {
         if let Some(item) = table.get(key) {
             match item.as_bool() {
                 Some(on) => *part = on,
                 None => warn(item, format!("{key} is not true or false; using true")),
             }
+        }
+    }
+    if let Some(item) = table.get("entrance") {
+        match item.as_str().and_then(Entrance::parse) {
+            Some(entrance) => appearance.motion.entrance = entrance,
+            None => warn(
+                item,
+                format!(
+                    "entrance is not one Zenith has; using {}",
+                    Entrance::default().as_str()
+                ),
+            ),
+        }
+    }
+    if let Some(item) = table.get("entrance_easing") {
+        match item.as_str().and_then(Easing::parse) {
+            Some(easing) => appearance.motion.easing = easing,
+            None => warn(
+                item,
+                format!(
+                    "entrance_easing is not one Zenith has; using {}",
+                    Easing::default().as_str()
+                ),
+            ),
         }
     }
     if let Some(item) = table.get("background") {
@@ -1300,6 +1344,9 @@ fn read_appearance(
             "animate_effects",
             "animate_shapes",
             "animate_code",
+            "entrance",
+            "entrance_easing",
+            "entrance_in_turn",
             "background",
             "opacity",
             "backdrop",
@@ -1403,6 +1450,9 @@ pub fn save_animations(path: &Path, all: bool, motion: Motion) -> Result<(), Con
             ("animate_effects", Value::from(motion.effects)),
             ("animate_shapes", Value::from(motion.shapes)),
             ("animate_code", Value::from(motion.code)),
+            ("entrance", Value::from(motion.entrance.as_str())),
+            ("entrance_easing", Value::from(motion.easing.as_str())),
+            ("entrance_in_turn", Value::from(motion.in_turn)),
         ],
     )
 }
@@ -1457,7 +1507,7 @@ pub fn save_look_appearance(path: &Path, appearance: &Appearance) -> Result<(), 
 
 /// The keys of `[appearance]` and of `[fonts]` that stay the app's when
 /// the rest is a skin's.
-const APP_APPEARANCE: [&str; 7] = [
+const APP_APPEARANCE: [&str; 10] = [
     "theme",
     "animations",
     "animate_meters",
@@ -1465,6 +1515,9 @@ const APP_APPEARANCE: [&str; 7] = [
     "animate_effects",
     "animate_shapes",
     "animate_code",
+    "entrance",
+    "entrance_easing",
+    "entrance_in_turn",
 ];
 const APP_FONTS: [&str; 2] = ["settings", "use_my_fonts_in_every_skin"];
 
@@ -2187,6 +2240,23 @@ pause_fullscreen = true
     }
 
     #[test]
+    fn an_entrance_zenith_does_not_have_is_the_default_with_a_warning() {
+        let (dir, file) = scratch("entrance");
+        let text = "[appearance]\nentrance = \"explode\"\nentrance_easing = \"none\"\n";
+        fs::write(&file, text).unwrap();
+        let loaded = load(&file).unwrap();
+        assert_eq!(loaded.appearance.motion, Motion::default());
+        assert_eq!(
+            loaded.warnings,
+            [
+                "config.toml, line 2: [appearance] entrance is not one Zenith has; using tv-horizontal",
+                "config.toml, line 3: [appearance] entrance_easing is not one Zenith has; using braking",
+            ]
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn the_animation_switches_are_saved_together_and_stay_the_apps() {
         let (dir, file) = scratch("save-motion");
         let before = "[appearance]\naccent = \"#B44CFF\"\nanimate_appear = \"yes\"\n";
@@ -2203,11 +2273,14 @@ pause_fullscreen = true
             effects: false,
             shapes: true,
             code: false,
+            entrance: Entrance::Random,
+            easing: Easing::Ticking,
+            in_turn: false,
         };
         save_animations(&file, true, motion).unwrap();
         assert_eq!(
             fs::read_to_string(&file).unwrap(),
-            "[appearance]\naccent = \"#B44CFF\"\nanimate_appear = false\nanimations = true\nanimate_meters = true\nanimate_effects = false\nanimate_shapes = true\nanimate_code = false\n"
+            "[appearance]\naccent = \"#B44CFF\"\nanimate_appear = false\nanimations = true\nanimate_meters = true\nanimate_effects = false\nanimate_shapes = true\nanimate_code = false\nentrance = \"random\"\nentrance_easing = \"ticking\"\nentrance_in_turn = false\n"
         );
         let loaded = load(&file).unwrap();
         assert_eq!(
@@ -2225,7 +2298,7 @@ pause_fullscreen = true
         assert!(
             appearance_values(&loaded.appearance)
                 .iter()
-                .all(|(key, _)| !key.starts_with("animat"))
+                .all(|(key, _)| !key.starts_with("animat") && !key.starts_with("entrance"))
         );
         fs::remove_dir_all(&dir).unwrap();
     }

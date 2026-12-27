@@ -97,6 +97,7 @@ Last updated: 2026-12-25
 | Spinning outline shapes (Wireframe) | In-Progress | FEAT-0056 (2026-12-26): seven shapes, a speed for each, built; gate green; CPU measured inside DESIGN §14; the owner looked in the running app ("All work"). Not checked: every background; pausing behind a full-screen app and on battery saver is M5's |
 | Log Scroller | In-Progress | FEAT-0052 (2026-12-26): sources, dialog and mouse built; gate green; CPU measured; the owner tried it and said "All work". Level words then coloured as HyperStack does. Not checked: a rotated file in the app, other scales and backgrounds. The Code Scroller is FEAT-0011 |
 | Code Scroller | In-Progress | FEAT-0011 (2026-12-27): sources, motions, mouse, menu and dialog built; gate green; CPU measured inside DESIGN §14; the owner tried it and said "All work". Not checked: CPU paused or hidden in the app, a multi-gigabyte file, other scales; README's pictures not retaken |
+| Entrances and easings | In-Progress | FEAT-0057 (2026-12-27): sixteen entrances, Random and eight easings built, for every widget and per widget; a preview in Settings; gate green; the owner tried it and said all work. Open: both wallpapers, CPU measured |
 | Safe mode | Pending |FEAT-0054 |
 | Dock | Pending |FEAT-0053 |
 

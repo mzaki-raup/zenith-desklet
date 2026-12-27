@@ -852,6 +852,12 @@ impl Scene {
         Some(Ease::OutCubic.at(t))
     }
 
+    /// The picture the last [`Self::render`] made.
+    pub fn picture(&self) -> Option<&Pixmap> {
+        let layers = self.layers.as_ref()?;
+        Some(layers.haloed.as_ref().unwrap_or(&layers.frame))
+    }
+
     /// Every key the scene shows, each once: what its widget subscribes to.
     pub fn keys(&self) -> Vec<Key> {
         self.root.keys()

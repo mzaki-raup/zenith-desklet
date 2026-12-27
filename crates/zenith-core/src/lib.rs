@@ -6,6 +6,7 @@ pub mod bus;
 pub mod clock;
 pub mod config;
 pub mod data_dir;
+pub mod entrance;
 pub mod fonts;
 pub mod format;
 pub mod ipc;

@@ -14,13 +14,14 @@ use zenith_core::fonts::{EmojiStyle, Role};
 use zenith_core::ipc::{AppearanceChange, FontsChange, State};
 
 use crate::color;
-use crate::desktop::background_title;
+use crate::desktop::{DesktopPage, background_title};
 use crate::fonts::{FontPicker, default_name};
 use crate::form::{self, Column, card, icon};
 
 /// How wide the page's dropdowns are, and its font pickers.
 const CONTROL_WIDTH: f32 = 200.0;
 const FONT_WIDTH: f32 = 230.0;
+const PREVIEW_WIDTH: f32 = 300.0;
 
 /// Draws the page from `state`; what the user changed goes in `asks`.
 /// `picking`: the Open dialog is up. True when the user asked to choose a
@@ -28,6 +29,7 @@ const FONT_WIDTH: f32 = 230.0;
 pub fn ui(
     ui: &mut egui::Ui,
     state: &State,
+    desktop: &mut DesktopPage,
     picking: bool,
     asks: &mut Vec<AppearanceChange>,
     picker: &mut FontPicker,
@@ -301,7 +303,7 @@ pub fn ui(
                         (
                             &mut motion.appear,
                             "Widget Play-In",
-                            "When a widget appears its numbers count up and its brackets draw in.",
+                            "When a widget appears it comes in as chosen below, its numbers count up and its brackets draw in.",
                         ),
                         (
                             &mut motion.shapes,
@@ -324,6 +326,37 @@ pub fn ui(
                         });
                         form::row_hint(ui, hint);
                     }
+                    let plays = all && motion.appear;
+                    form::label(ui, "Entrance");
+                    ui.add_enabled_ui(plays, |ui| {
+                        crate::desktop::entrance_box(ui, "entrance", &mut motion.entrance);
+                    });
+                    ui.end_row();
+                    form::label(ui, "Easing");
+                    ui.add_enabled_ui(plays, |ui| {
+                        crate::desktop::easing_box(ui, "easing", &mut motion.easing);
+                    });
+                    ui.end_row();
+                    form::row_hint(
+                        ui,
+                        "How widgets come in when Zenith starts and when they are added or shown. Hidden or removed, they go the same way backwards. A widget can have its own on the Desktop page.",
+                    );
+                    form::control_row(ui, |ui| {
+                        ui.add_enabled(
+                            plays,
+                            egui::Checkbox::new(&mut motion.in_turn, "One After Another"),
+                        );
+                    });
+                    form::row_hint(ui, "Widgets that come together start a moment apart.");
+                });
+                form::tall_row(ui, "Preview", 0.0, |ui| {
+                    ui.add_enabled_ui(all && motion.appear, |ui| {
+                        // The first type there is a picture of: what it
+                        // shows matters less than that it is the same one.
+                        let type_id = state.types.first().map_or("", |t| t.id.as_str());
+                        let chosen = (motion.entrance, motion.easing);
+                        desktop.entrance_preview(ui, PREVIEW_WIDTH, state, type_id, chosen);
+                    });
                 });
                 if (all, motion) != (state.animations, state.motion) {
                     asks.push(AppearanceChange::Animations(all, motion));

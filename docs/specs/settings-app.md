@@ -325,11 +325,24 @@ default on the Appearance page and per instance:
 - **Animations** (owner, 2026-12-26): a card with the **Animation Effects**
   checkbox and, under it, **Meter Movement**, **Widget Play-In**,
   **Spinning Shapes** (FEAT-0056), **Scrolling Code** (FEAT-0011) and **Scanline and Effects**, each with a one-line hint and each disabled
-  while Animation Effects is off (elements.md §4.21). One message carries
-  all five (`SetAppearance` `animations`, a number: bit 0 all, 1 meters,
-  2 play-in, 3 effects, 4 shapes); `State` carries the same number. Saved in
+  while Animation Effects is off (elements.md §4.21). Below them, live while
+  Widget Play-In is on, are **Entrance**, **Easing** and **One After
+  Another** (FEAT-0057, elements.md §4.24); choosing one plays it on every
+  widget that follows it. The Desktop page's pane has an **Entrance**
+  section for one widget, whose first option follows these
+  (`Change` `entrance`). Both have a **Preview** under them with a **Play**
+  button (owner, 2026-12-27): a widget comes in, stays 0.8 s, goes, and is
+  shown whole again. It plays by itself when the entrance or easing chosen
+  there changes. It is the type's gallery picture (§4.6; the first type's on
+  this page) drawn by the desktop's own function, so it has made-up values
+  and the colours the page was opened with. The window is drawn again only
+  while it moves, and it is disabled with Widget Play-In. One message carries all of the card
+  (`SetAppearance` `animations`, a number: bit 0 all, 1 meters, 2 play-in,
+  3 effects, 4 shapes, 5 code, 6 one after another, 8–15 the entrance's and
+  16–23 the easing's place in its list); `State` carries the same number. Saved in
   `config.toml` (`animations`, `animate_meters`, `animate_appear`,
-  `animate_effects`, `animate_shapes`, `animate_code`), never in a skin.
+  `animate_effects`, `animate_shapes`, `animate_code`, `entrance`,
+  `entrance_easing`, `entrance_in_turn`), never in a skin.
 - Every change applies live to the desktop and the preview and is saved.
 - Not in M2 (DESIGN §9 lists them): editing theme tokens other than the
   accent and the secondary colour, glow strength. (The animation toggle

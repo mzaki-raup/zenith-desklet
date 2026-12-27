@@ -96,6 +96,8 @@ struct Shown {
     /// How much of its solid panel shows, if it has its own; its content
     /// reads it.
     panel_opacity: Rc<Cell<Option<u8>>>,
+    /// Its own entrance and easing; its content reads them.
+    coming: Rc<Cell<definition_widget::Coming>>,
     /// Its own fonts as they are now; its content reads them.
     fonts: Shared<InstanceFonts>,
     /// Reads what it plays, if it is a Code Scroller.
@@ -372,6 +374,8 @@ struct HostApp {
     appearance: Appearance,
     /// `appearance`, as every widget reads it when it draws.
     global: Rc<Cell<Appearance>>,
+    /// How many widgets have come in at this start; none counts after it.
+    arriving: Option<usize>,
     user_fonts: UserFonts,
     /// `user_fonts`, as every widget reads it when it draws.
     shared_fonts: Shared<UserFonts>,
@@ -528,6 +532,7 @@ impl App for HostApp {
             }
             Start::Done => {}
         }
+        self.arriving = None;
         self.show_desktop_backdrop();
         // The log line was written where the font was replaced; this is
         // the part the user sees (DESIGN §13.2), once however many widgets
@@ -787,6 +792,7 @@ impl HostApp {
         );
         let key = widget.0;
         let panel_opacity = Rc::new(Cell::new(placed.background_opacity));
+        let coming = Rc::new(Cell::new((placed.entrance, placed.easing)));
         let background = Rc::new(Cell::new(
             placed.background.unwrap_or(self.appearance.background),
         ));
@@ -811,6 +817,7 @@ impl HostApp {
             .with_code(Rc::clone(&code))
             .with_background(Rc::clone(&background), backdrop_key.clone())
             .with_panel_opacity(Rc::clone(&panel_opacity))
+            .with_coming(Rc::clone(&coming))
             .with_secondary(resolved.secondary)
             .with_text(resolved.text, resolved.label_colour)
             .with_outline(resolved.outline)
@@ -833,6 +840,10 @@ impl HostApp {
             locked: placed.locked,
             click_through: placed.click_through,
             visible: placed.visible,
+            nth: match &mut self.arriving {
+                Some(n) if placed.visible => std::mem::replace(n, *n + 1),
+                _ => 0,
+            },
             size: placed.size,
             opacity: placed.opacity.unwrap_or(self.appearance.opacity),
         };
@@ -857,6 +868,7 @@ impl HostApp {
                 placed,
                 background,
                 panel_opacity,
+                coming,
                 fonts: own_fonts,
                 code,
             },
@@ -864,6 +876,24 @@ impl HostApp {
         self.request_backdrop(key);
         self.follow(key);
         self.play(key, code::Begin::New, None);
+    }
+
+    /// The switches for what moves, and how widgets come in. Another
+    /// entrance is played at once by every widget that follows it, to be
+    /// seen.
+    fn set_motion(&mut self, all: bool, motion: Motion) {
+        let old = self.appearance.motion;
+        self.appearance.animations = all;
+        self.appearance.motion = motion;
+        self.global.set(self.appearance);
+        for (&key, shown) in &self.widgets {
+            let (entrance, easing) = shown.coming.get();
+            if (old.entrance != motion.entrance && entrance.is_none())
+                || (old.easing != motion.easing && easing.is_none())
+            {
+                widget::change(key, Change::Enter);
+            }
+        }
     }
 
     /// Has the widget `key` play what its settings say, if it is a Code
@@ -1508,9 +1538,7 @@ impl HostApp {
         }
         // No page sets this one: the widgets read it as they draw.
         if old.animations != now.animations || old.motion != now.motion {
-            self.appearance.animations = now.animations;
-            self.appearance.motion = now.motion;
-            self.global.set(self.appearance);
+            self.set_motion(now.animations, now.motion);
             for &key in self.widgets.keys() {
                 widget::change(key, Change::Redraw);
             }
@@ -2212,6 +2240,15 @@ impl HostApp {
                 widget::change(key, Change::Redraw);
                 self.save_layout();
             }
+            ipc::Change::Entrance(entrance, easing) => {
+                if let Some(shown) = self.widgets.get_mut(&key) {
+                    shown.placed.entrance = entrance;
+                    shown.placed.easing = easing;
+                    shown.coming.set((entrance, easing));
+                }
+                widget::change(key, Change::Enter);
+                self.save_layout();
+            }
             ipc::Change::Opacity(opacity) => {
                 let opacity = opacity.clamp(*OPACITY.start(), *OPACITY.end());
                 if let Some(shown) = self.widgets.get_mut(&key) {
@@ -2391,10 +2428,7 @@ impl HostApp {
                 self.request_wallpaper_backdrops();
                 self.show_desktop_backdrop();
             }
-            AppearanceChange::Animations(all, motion) => {
-                self.appearance.animations = all;
-                self.appearance.motion = motion;
-            }
+            AppearanceChange::Animations(all, motion) => self.set_motion(all, motion),
             AppearanceChange::Theme(theme) => {
                 self.appearance.theme = theme;
                 let menus = menu_theme(theme);
@@ -2505,6 +2539,8 @@ impl HostApp {
                     (theme.color(Token::Bg).alpha() * 100.0).round() as u8
                 }),
                 opacity: shown.placed.opacity.unwrap_or(self.appearance.opacity),
+                entrance: shown.placed.entrance,
+                easing: shown.placed.easing,
                 fonts: shown.placed.fonts.clone(),
                 choice: shown.definition.looks.as_ref().map(choice_info),
                 choices: shown.definition.choices.iter().map(choice_info).collect(),
@@ -3149,6 +3185,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         frozen,
         #[cfg(debug_assertions)]
         debug_first,
+        arriving: Some(0),
     };
     for notice in &notices {
         app.notify(notice);

@@ -10,6 +10,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: widgets come onto the desktop with an entrance and leave it with the same one backwards: slides, Grow, Appear, Checker, Old TV, Glitch, Hologram, Digital Rain, Pixelate, Iris, Blinds, Wipe or Random, with eight easings such as Spring, Braking and Bounce (FEAT-0057)
+- Added: Settings → Appearance → Animations → Entrance, Easing and One After Another for every widget, and an Entrance section on the Desktop page for one, saved as `entrance`, `entrance_easing` and `entrance_in_turn` (FEAT-0057)
+- Added: a preview with a Play button under both, which also plays each new choice (FEAT-0057)
 - Fixed: the app could end when a Code Scroller's file was opened while a picture was being decoded (BUG-0003)
 - Added: a Code Scroller widget: plays through a file, a folder of files, a pasted text or a built-in sample by itself, typed, scrolling, or both at once, with the language found out and coloured as an editor does, and any other file as a hex dump (FEAT-0011)
 - Added: the Code Scroller's mouse and menu: a click pauses, the wheel scrolls while it stands, Ctrl + wheel changes the speed, a double click opens the file after asking once (FEAT-0011)

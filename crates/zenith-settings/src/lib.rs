@@ -17,6 +17,7 @@ mod look;
 mod packs;
 mod pages;
 mod place;
+mod preview;
 mod skins;
 mod startup;
 mod widgets;
@@ -257,7 +258,7 @@ struct SettingsApp {
     subscribed: Option<u64>,
     /// The connection the Widgets page asked for its gallery on, while it
     /// shows.
-    gallery_for: Option<u64>,
+    gallery_for: Option<(u64, Page)>,
     /// The connection the page last saw.
     connection: u64,
     /// The window had the focus last frame.
@@ -370,10 +371,12 @@ impl eframe::App for SettingsApp {
         // After any Unsubscribe, which drops the pictures not yet sent. Asked
         // again each time the page opens, so the pictures have the colours
         // and fonts of now.
-        if self.page != Page::Widgets || !connected {
+        // The other two preview an entrance on them.
+        let pictured = matches!(self.page, Page::Widgets | Page::Desktop | Page::Appearance);
+        if !pictured || !connected {
             self.gallery_for = None;
-        } else if self.gallery_for != Some(self.connection) {
-            self.gallery_for = Some(self.connection);
+        } else if self.gallery_for != Some((self.connection, self.page)) {
+            self.gallery_for = Some((self.connection, self.page));
             self.send(Message::Gallery);
         }
         let theme = theme.unwrap_or(self.start_theme);
@@ -495,6 +498,7 @@ impl eframe::App for SettingsApp {
                         pick_backdrop = appearance::ui(
                             ui,
                             state,
+                            &mut self.desktop,
                             self.picking,
                             &mut appearance,
                             &mut self.font_picker,

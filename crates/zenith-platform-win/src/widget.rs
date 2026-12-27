@@ -172,6 +172,17 @@ pub trait WidgetContent {
     /// What it is made from changed outside it: be drawn from that from
     /// the next tick.
     fn remake(&mut self) {}
+    /// It is being put on the desktop, as number `nth` of those coming
+    /// together: the next ticks may play it in.
+    fn enter(&mut self, _nth: usize) {}
+    /// It is being taken off the desktop: true if the next ticks play it
+    /// out, until [`Self::leaving`] says it is gone.
+    fn leave(&mut self) -> bool {
+        false
+    }
+    fn leaving(&self) -> bool {
+        false
+    }
 }
 
 /// What a click on a widget's content asks for.
@@ -216,6 +227,8 @@ pub struct WidgetOptions {
     pub click_through: bool,
     /// `false` starts it hidden, until something shows every widget.
     pub visible: bool,
+    /// Its number among the widgets put on the desktop together.
+    pub nth: usize,
     /// Its size in DIPs, if not its content's own ([`WidgetContent::resize`]).
     pub size: Option<(f32, f32)>,
     /// How opaque the whole widget is, in percent: applied when it is
@@ -271,6 +284,8 @@ pub enum Change {
     Name(String),
     /// Bring it back after Close.
     Show,
+    /// Come in again where it is, for the user to see how.
+    Enter,
 }
 
 /// The caller's name for a widget, given to [`add`] and handed back with
@@ -538,6 +553,8 @@ struct Widget {
     locked: Cell<bool>,
     click_through: Cell<bool>,
     visible: Cell<bool>,
+    /// Not visible any more, but still being played out.
+    leaving: Cell<Option<Leaving>>,
     /// The press now held has moved the widget.
     dragged: Cell<bool>,
     /// When and where the last click was, for a double click while locked.
@@ -547,6 +564,13 @@ struct Widget {
     /// The constant alpha it is shown with, 0–255.
     alpha: Cell<u8>,
     inner: RefCell<Inner>,
+}
+
+/// What happens to a widget once it has been played out.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Leaving {
+    Hide,
+    Remove,
 }
 
 struct Inner {
@@ -742,6 +766,7 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
         locked: Cell::new(options.locked),
         click_through: Cell::new(options.click_through),
         visible: Cell::new(options.visible),
+        leaving: Cell::new(None),
         dragged: Cell::new(false),
         last_click: Cell::new(None),
         pointed: Cell::new(false),
@@ -754,6 +779,9 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
     WIDGETS.with_borrow_mut(|all| all.push(Rc::clone(&widget)));
     if let Some(size) = options.size {
         widget.inner.borrow_mut().content.resize(size);
+    }
+    if options.visible {
+        widget.inner.borrow_mut().content.enter(options.nth);
     }
     redraw(&widget, true);
     bring_onto_a_monitor(&widget);
@@ -1002,7 +1030,13 @@ pub fn change(key: WidgetKey, change: Change) {
         }
         Change::Redraw => redraw(&widget, true),
         Change::Name(name) => *widget.label.borrow_mut() = name,
-        Change::Show => set_visible(&widget, true),
+        Change::Show => set_visible(&widget, true, 0),
+        Change::Enter => {
+            if widget.visible.get() {
+                widget.inner.borrow_mut().content.enter(0);
+                redraw(&widget, true);
+            }
+        }
         Change::Opacity(opacity) => {
             widget.alpha.set(alpha_of(opacity));
             let inner = widget.inner.borrow();
@@ -1078,11 +1112,33 @@ fn emit_app(event: AppEvent) {
 }
 
 /// Asks the content for a frame (forced with `redraw`), presents it, and
-/// sets the timer for the next tick.
+/// sets the timer for the next tick. A widget that has been played out goes
+/// for good here.
 fn redraw(widget: &Widget, redraw: bool) {
-    if !widget.visible.get() {
+    let leaving = widget.leaving.get();
+    if !widget.visible.get() && leaving.is_none() {
         return;
     }
+    draw(widget, redraw);
+    let Some(leaving) = leaving else {
+        return;
+    };
+    if widget.inner.borrow().content.leaving() {
+        return;
+    }
+    widget.leaving.set(None);
+    match leaving {
+        Leaving::Hide => {
+            hide(widget);
+            // Whole again, for the settings window's picture of it.
+            draw(widget, true);
+            stop_ticking(widget);
+        }
+        Leaving::Remove => destroy(widget),
+    }
+}
+
+fn draw(widget: &Widget, redraw: bool) {
     let hwnd = widget.hwnd;
     let mut presented = false;
     {
@@ -1704,7 +1760,7 @@ fn run_command(widget: &Widget, cmd: usize) {
         CMD_DUPLICATE => WidgetEvent::Duplicate,
         CMD_EDIT_IN_SETTINGS => WidgetEvent::EditInSettings,
         CMD_CLOSE => {
-            set_visible(widget, false);
+            set_visible(widget, false, 0);
             WidgetEvent::Closed
         }
         CMD_REMOVE => {
@@ -1737,9 +1793,22 @@ fn command(widget: &Widget, n: usize) {
     emit(widget, WidgetEvent::Command(n));
 }
 
-/// Takes the widget off the desktop for good; the user has said so.
+/// Takes the widget off the desktop for good; the user has said so. The
+/// app hears of it at once, and the window goes when it has been played
+/// out.
 fn remove(widget: &Widget) {
+    // Before the app lets go of what the widget shows.
+    let plays = widget.visible.get() && widget.inner.borrow_mut().content.leave();
     emit(widget, WidgetEvent::Removed);
+    if plays {
+        widget.visible.set(false);
+        start_leaving(widget, Leaving::Remove);
+    } else {
+        destroy(widget);
+    }
+}
+
+fn destroy(widget: &Widget) {
     // SAFETY: our own window, from its own thread.
     let _ = unsafe { DestroyWindow(widget.hwnd) };
     apply_click_through_hook();
@@ -1769,11 +1838,40 @@ pub fn ask(question: &str) -> bool {
     answer == IDYES
 }
 
-fn set_visible(widget: &Widget, visible: bool) {
-    if widget.visible.get() == visible {
+/// Plays the widget out; nothing on it can be clicked meanwhile.
+fn start_leaving(widget: &Widget, then: Leaving) {
+    widget.leaving.set(Some(then));
+    set_transparent(widget.hwnd, true);
+    redraw(widget, true);
+}
+
+fn hide(widget: &Widget) {
+    // SAFETY: hides our own window.
+    let _ = unsafe { ShowWindow(widget.hwnd, SW_HIDE) };
+    stop_ticking(widget);
+    apply_click_through(widget);
+}
+
+fn stop_ticking(widget: &Widget) {
+    // SAFETY: our own window's timer; fails harmlessly if none is set.
+    let _ = unsafe { KillTimer(Some(widget.hwnd), TICK) };
+}
+
+/// Shows or hides the widget; `nth` is its number among those shown
+/// together.
+fn set_visible(widget: &Widget, visible: bool, nth: usize) {
+    if widget.visible.get() == visible || widget.leaving.get() == Some(Leaving::Remove) {
         return;
     }
+    let plays = {
+        let content = &mut widget.inner.borrow_mut().content;
+        if visible {
+            content.enter(nth);
+        }
+        !visible && content.leave()
+    };
     widget.visible.set(visible);
+    widget.leaving.set(None);
     // First, so a resumed subscription is already sampling while the
     // window comes back.
     emit(widget, WidgetEvent::Visible(visible));
@@ -1781,13 +1879,13 @@ fn set_visible(widget: &Widget, visible: bool) {
         // SAFETY: shows our own window without activating it.
         let _ = unsafe { ShowWindow(widget.hwnd, SW_SHOWNOACTIVATE) };
         apply_z_order(widget);
+        // It may have been on its way out.
+        apply_click_through(widget);
         redraw(widget, true);
+    } else if plays {
+        start_leaving(widget, Leaving::Hide);
     } else {
-        // SAFETY: hides our own window and stops its tick.
-        unsafe {
-            let _ = ShowWindow(widget.hwnd, SW_HIDE);
-            let _ = KillTimer(Some(widget.hwnd), TICK);
-        }
+        hide(widget);
     }
 }
 
@@ -1803,9 +1901,14 @@ fn set_locked(widget: &Widget, locked: bool) {
 /// to every widget.
 fn run_widget_command(control: HWND, code: usize) {
     match code {
-        c if c == WidgetCommand::Show.code() => widgets().iter().for_each(|w| set_visible(w, true)),
+        c if c == WidgetCommand::Show.code() => {
+            let hidden = widgets().into_iter().filter(|w| !w.visible.get());
+            hidden
+                .enumerate()
+                .for_each(|(n, w)| set_visible(&w, true, n));
+        }
         c if c == WidgetCommand::Hide.code() => {
-            widgets().iter().for_each(|w| set_visible(w, false))
+            widgets().iter().for_each(|w| set_visible(w, false, 0))
         }
         c if c == WidgetCommand::LockAll.code() => {
             widgets().iter().for_each(|w| set_locked(w, true))

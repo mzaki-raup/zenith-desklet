@@ -17,6 +17,7 @@ use crate::config::{
     AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, LogLevel, Motion,
     OPACITY, Recovery, Rgb, SecondaryMode, Startup, TextMode,
 };
+use crate::entrance::{Easing, Entrance};
 use crate::fonts::{EmojiStyle, FontId, InstanceFonts, Role, UserFonts};
 use crate::layout::ZOrder;
 use crate::snap::{Rect, SnapSettings};
@@ -174,6 +175,9 @@ pub enum Change {
     BackgroundOpacity(u8),
     /// Percent, within [`OPACITY`].
     Opacity(u8),
+    /// How it comes in and goes, and how that moves; `None` follows the
+    /// Appearance page. It plays at once, to be seen.
+    Entrance(Option<Entrance>, Option<Easing>),
     Duplicate,
     /// Already confirmed by the user.
     Remove,
@@ -545,6 +549,9 @@ pub struct InstanceInfo {
     pub background_opacity: u8,
     /// Its opacity in percent, its own or the default.
     pub opacity: u8,
+    /// Its own entrance and easing, if it has them.
+    pub entrance: Option<Entrance>,
+    pub easing: Option<Easing>,
     /// Its own fonts, `default` where it follows the app's.
     pub fonts: InstanceFonts,
     /// The looks it can take, if its type has more than one.
@@ -838,6 +845,12 @@ fn encode(message: &Message) -> String {
                     ("background-opacity", Some(Value::from(i64::from(*n))))
                 }
                 Change::Opacity(n) => ("opacity", Some(Value::from(i64::from(*n)))),
+                Change::Entrance(entrance, easing) => {
+                    if let Some(easing) = easing {
+                        doc["easing"] = value(easing.as_str());
+                    }
+                    ("entrance", entrance.map(|e| Value::from(e.as_str())))
+                }
                 Change::Duplicate => ("duplicate", None),
                 Change::Remove => ("remove", None),
                 Change::Rename(name) => ("rename", Some(Value::from(name.as_str()))),
@@ -1084,6 +1097,12 @@ fn encode(message: &Message) -> String {
                 }
                 table["background_opacity"] = value(i64::from(instance.background_opacity));
                 table["opacity"] = value(i64::from(instance.opacity));
+                if let Some(entrance) = instance.entrance {
+                    table["entrance"] = value(entrance.as_str());
+                }
+                if let Some(easing) = instance.easing {
+                    table["easing"] = value(easing.as_str());
+                }
                 for (role, key) in InstanceFonts::ROLES {
                     if let Some(id) = instance.fonts.for_role(role)
                         && *id != FontId::Default
@@ -1485,6 +1504,24 @@ fn numbers(table: &Table) -> Result<Vec<NumberInfo>, IpcError> {
         .collect()
 }
 
+/// The entrance under `key`, if there is one there.
+fn entrance_of(table: &Table, key: &str) -> Result<Option<Entrance>, IpcError> {
+    let read = |item: &Item| item.as_str().and_then(Entrance::parse);
+    table
+        .get(key)
+        .map(|item| read(item).ok_or_else(|| missing(key)))
+        .transpose()
+}
+
+/// The same for `easing`.
+fn easing_of(table: &Table) -> Result<Option<Easing>, IpcError> {
+    let read = |item: &Item| item.as_str().and_then(Easing::parse);
+    table
+        .get("easing")
+        .map(|item| read(item).ok_or_else(|| missing("easing")))
+        .transpose()
+}
+
 /// The state's animation switches, as [`Motion::bits`] wrote them.
 fn moving(table: &Table) -> Result<i64, IpcError> {
     table
@@ -1779,6 +1816,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     Change::BackgroundOpacity(percent(to).ok_or_else(|| missing("to"))?)
                 }
                 "opacity" => Change::Opacity(opacity(to).ok_or_else(|| missing("to"))?),
+                "entrance" => Change::Entrance(entrance_of(root, "to")?, easing_of(root)?),
                 "duplicate" => Change::Duplicate,
                 "remove" => Change::Remove,
                 "rename" => Change::Rename(
@@ -1964,6 +2002,8 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     background_opacity: percent(table.get("background_opacity"))
                         .ok_or_else(|| missing("background_opacity"))?,
                     opacity: opacity(table.get("opacity")).ok_or_else(|| missing("opacity"))?,
+                    entrance: entrance_of(table, "entrance")?,
+                    easing: easing_of(table)?,
                     fonts: {
                         let mut fonts = InstanceFonts::default();
                         for (role, key) in InstanceFonts::ROLES {
@@ -2373,6 +2413,14 @@ pub fn samples() -> Vec<Message> {
             id: "clock#1".into(),
             change: Change::Opacity(55),
         },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Entrance(Some(Entrance::Rain), None),
+        },
+        Message::Change {
+            id: "clock#1".into(),
+            change: Change::Entrance(None, Some(Easing::Bounce)),
+        },
         Message::SetAppearance(AppearanceChange::AccentMode(AccentMode::Windows)),
         Message::SetAppearance(AppearanceChange::Accent(Rgb(0xB4, 0x4C, 0xFF))),
         Message::SetAppearance(AppearanceChange::SecondaryMode(SecondaryMode::Custom)),
@@ -2395,6 +2443,9 @@ pub fn samples() -> Vec<Message> {
                 effects: false,
                 shapes: false,
                 code: true,
+                entrance: Entrance::Wipe,
+                easing: Easing::Spring,
+                in_turn: false,
             },
         )),
         Message::SetAppearance(AppearanceChange::BackdropArea(BackdropArea::Screen)),
@@ -2624,6 +2675,8 @@ pub fn samples() -> Vec<Message> {
                     background_note: Some("The picture could not be read".into()),
                     background_opacity: 85,
                     opacity: 40,
+                    entrance: Some(Entrance::None),
+                    easing: Some(Easing::Steady),
                     fonts: InstanceFonts {
                         text: FontId::System("Georgia".into()),
                         display: FontId::Default,
@@ -2682,6 +2735,8 @@ pub fn samples() -> Vec<Message> {
                     background_note: None,
                     background_opacity: 85,
                     opacity: 100,
+                    entrance: None,
+                    easing: None,
                     fonts: InstanceFonts::default(),
                     choice: None,
                     switches: vec![SwitchInfo {

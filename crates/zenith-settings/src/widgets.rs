@@ -414,6 +414,8 @@ mod tests {
             background_note: None,
             background_opacity: 55,
             opacity: 100,
+            entrance: None,
+            easing: None,
             fonts: InstanceFonts::default(),
             choice: None,
             switches: Vec::new(),

@@ -13,6 +13,7 @@ use toml_edit::{
 };
 
 use crate::config::{Background, ConfigError, OPACITY, Rgb, file_name, line_of, malformed, read};
+use crate::entrance::{Easing, Entrance};
 use crate::fonts::{FontId, InstanceFonts};
 use crate::snap::Rect;
 use crate::widget::{InstanceId, OUTLINE_WIDTH_MAX, Outline, Setting, Settings, TypeId};
@@ -89,6 +90,9 @@ pub struct Placed {
     pub background_opacity: Option<u8>,
     /// Its own opacity in percent, else `[appearance] opacity`.
     pub opacity: Option<u8>,
+    /// How it comes in and goes, and how that moves, else `[appearance]`'s.
+    pub entrance: Option<Entrance>,
+    pub easing: Option<Easing>,
     /// Its own font for each role a widget draws in (DESIGN §13.2).
     pub fonts: InstanceFonts,
     /// Only what this instance sets; the rest follows its type.
@@ -119,6 +123,8 @@ impl Placed {
             background_image: None,
             background_opacity: None,
             opacity: None,
+            entrance: None,
+            easing: None,
             fonts: InstanceFonts::default(),
             settings: Settings::new(),
         }
@@ -133,7 +139,7 @@ pub struct Loaded {
     pub warnings: Vec<String>,
 }
 
-const KEYS: [&str; 25] = [
+const KEYS: [&str; 27] = [
     "id",
     "type",
     "name",
@@ -156,6 +162,8 @@ const KEYS: [&str; 25] = [
     "background_image",
     "background_opacity",
     "opacity",
+    "entrance",
+    "entrance_easing",
     "font_text",
     "font_display",
     "font_mono",
@@ -417,6 +425,24 @@ fn read_instance(
                 item,
                 "background_opacity is not a percentage from 0 to 100; using the theme's".into(),
             ),
+        }
+    }
+    if let Some(item) = table.get("entrance") {
+        placed.entrance = item.as_str().and_then(Entrance::parse);
+        if placed.entrance.is_none() {
+            warn(
+                item,
+                "entrance is not one Zenith has; using the default".into(),
+            );
+        }
+    }
+    if let Some(item) = table.get("entrance_easing") {
+        placed.easing = item.as_str().and_then(Easing::parse);
+        if placed.easing.is_none() {
+            warn(
+                item,
+                "entrance_easing is not one Zenith has; using the default".into(),
+            );
         }
     }
     if let Some(item) = table.get("opacity") {
@@ -683,6 +709,16 @@ fn write_instance(table: &mut Table, placed: &Placed) {
         "opacity",
         placed.opacity.map(|n| Value::from(i64::from(n))),
     );
+    put(
+        table,
+        "entrance",
+        placed.entrance.map(|e| Value::from(e.as_str())),
+    );
+    put(
+        table,
+        "entrance_easing",
+        placed.easing.map(|e| Value::from(e.as_str())),
+    );
     for (role, key) in InstanceFonts::ROLES {
         let own = placed
             .fonts
@@ -870,6 +906,8 @@ background = "image"
 background_image = 'D:\Pictures\nebula.png'
 background_opacity = 85
 opacity  = 70
+entrance = "glitch"
+entrance_easing = "spring"
 "##;
 
     #[test]
@@ -928,6 +966,8 @@ opacity  = 70
                     background_image: Some(r"D:\Pictures\nebula.png".into()),
                     background_opacity: Some(85),
                     opacity: Some(70),
+                    entrance: Some(Entrance::Glitch),
+                    easing: Some(Easing::Spring),
                     fonts: InstanceFonts {
                         text: FontId::System("Georgia".into()),
                         display: FontId::Default,
@@ -1044,6 +1084,24 @@ opacity  = 70
                 "layout.toml, line 13: a second clock#1; left out",
                 "layout.toml, line 16: an instance whose id is wrong (\"clock\" is not a widget id: expected a name, \"#\" and a number from 1, like clock#1); left out",
                 "layout.toml, line 19: an instance (clock#3) without a type like \"zenith-nova/clock\"; left out",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_entrance_zenith_does_not_have_follows_the_app_with_a_warning() {
+        let loaded = load_text(
+            "entrance",
+            "[[instance]]\nid = \"clock#1\"\ntype = \"zenith-nova/clock\"\nentrance = \"explode\"\nentrance_easing = 3\n",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(loaded.instances, [placed("clock#1", "zenith-nova/clock")]);
+        assert_eq!(
+            loaded.warnings,
+            [
+                "layout.toml, line 4: clock#1: entrance is not one Zenith has; using the default",
+                "layout.toml, line 5: clock#1: entrance_easing is not one Zenith has; using the default",
             ]
         );
     }

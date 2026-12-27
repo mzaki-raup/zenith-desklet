@@ -414,7 +414,7 @@ skin's: `config.toml` keeps them and no skin's look replaces them.
 |---|---|---|
 | Animation Effects | `animations` | Nothing moves, whatever the four below say; Windows' own "Animation effects" off does the same |
 | Meter Movement | `animate_meters` | A bar, ring, dial or graph jumps to a new value |
-| Widget Play-In | `animate_appear` | A widget is complete in its first frame (§4.19) |
+| Widget Play-In | `animate_appear` | A widget is there at once and complete in its first frame (§4.19), and goes at once (§4.24) |
 | Spinning Shapes | `animate_shapes` | A `wireframe` stands still where it is (§4.22): `Frame.turning` |
 | Scrolling Code | `animate_code` | A `code` turns pages instead of scrolling (§4.23): `Frame.scrolling` |
 | Scanline and Effects | `animate_effects` | No `anim` plays (§4.17): `Frame.effects` |
@@ -487,6 +487,71 @@ Lines of a `Table` that play by themselves (code-scroller.md, FEAT-0011).
   shows for a moment, it asks once for the time it is to go on
   (`Drawn.wake`).
 - With nothing allowed to scroll it turns a page every 6 seconds.
+
+### 4.24 Coming in and going
+
+A widget comes onto the desktop with an **entrance** and leaves it with the
+same one backwards (owner, 2026-12-27, FEAT-0057). It is no part of a skin:
+each frame is made from the widget's finished picture
+(`zenith_render::entrance::draw`), after its values, halo and dimming, so
+every widget of every skin has it.
+
+It plays when Zenith starts, when a widget is added, duplicated or shown
+again, and backwards when one is closed, hidden or removed. Closing Zenith
+itself is immediate. A widget chosen another entrance or easing for plays it
+at once where it is, so that the user sees the choice.
+
+| Entrance | `entrance` | What is seen |
+|---|---|---|
+| None | `none` | It is there at once |
+| Slide from Left, Right, Top, Bottom | `slide-left`, `slide-right`, `slide-top`, `slide-bottom` | It slides in from that edge of its own rectangle |
+| Grow | `grow` | It grows from its middle |
+| Appear | `appear` | It fades in |
+| Checker | `checker` | One half of a chessboard's squares grows, then the other |
+| Old TV, Up and Down (the default) | `tv-horizontal` | A lit line draws itself across the middle, splits in two and the two part |
+| Old TV, Sideways | `tv-vertical` | The same with an upright line |
+| Glitch | `glitch` | Bands jump aside with their colours pulled apart, less and less |
+| Hologram | `hologram` | A flickering, swaying projection in the accent settles as a bright line passes |
+| Digital Rain | `rain` | Narrow columns fall in, each at its own time, lit at the head |
+| Pixelate | `pixelate` | Large blocks sharpen |
+| Iris | `iris` | A lit circle opens |
+| Blinds | `blinds` | Slats open |
+| Wipe | `wipe` | A lit edge crosses it |
+| Random | `random` | Another of these each time a widget comes; it goes the way it came |
+
+| Easing | `entrance_easing` | |
+|---|---|---|
+| Smooth | `smooth` | Starts and stops gently |
+| Steady | `steady` | One speed |
+| Braking (the default) | `braking` | Fast, then slowing to a stop |
+| Speeding Up | `speeding-up` | Slow, then faster |
+| Spring | `spring` | Swings past the end until it rests |
+| Overshoot | `overshoot` | Goes too far once and comes back |
+| Bounce | `bounce` | Falls onto the end and bounces |
+| Ticking | `ticking` | Eight jumps |
+
+- It takes 700 ms, or 1,100 ms with Spring and Bounce, which have to come
+  to rest. One that only uncovers the picture (a wipe, an iris) stops at
+  whole where a slide or Grow goes past it.
+- Nothing is drawn outside the widget's own rectangle, so no neighbour and
+  no other monitor is ever drawn over.
+- Its lines and light are the widget's accent.
+- Widgets that come together (at the start, Show All) begin 90 ms apart in
+  the order of the layout, while **One After Another** is on
+  (`entrance_in_turn`, on by default). A widget waiting its turn is clear
+  and draws nothing; its counting up (§4.19) begins with its turn.
+- A widget that goes is played from a still of its last picture. Its
+  subscriptions stop at once, and it takes no clicks. The settings window's
+  picture of a hidden widget is the whole one again afterwards.
+- Hidden while it comes in, or shown while it goes, it turns round from
+  where it is.
+- The frame clock runs for that time only. Another frame is one pass over
+  the widget's pixels; nothing is left running or drawn afterwards.
+- The app's choice is in `config.toml` with the other animation switches
+  and never in a skin. A widget's own is `entrance` and `entrance_easing`
+  in its `[[instance]]`; each follows the app's when it is not there. With
+  Widget Play-In or Animation Effects off, or Windows' own, nothing plays.
+  A name Zenith does not know warns and is the default.
 
 ## 5. Data
 

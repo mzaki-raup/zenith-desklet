@@ -4,6 +4,7 @@
 
 pub mod backdrop;
 mod element;
+pub mod entrance;
 mod frame_clock;
 pub mod text;
 pub mod theme;

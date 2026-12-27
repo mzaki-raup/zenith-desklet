@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use zenith_core::bus::Bus;
 use zenith_core::clock::TimeFormat;
 use zenith_core::config::{self, AccentMode, Appearance, Background, Rgb};
+use zenith_core::entrance::{Easing, Entrance};
 use zenith_core::fonts::{InstanceFonts, UserFonts};
 use zenith_core::format::Locale;
 use zenith_core::snap::{Rect, SnapSettings, snap};
@@ -43,6 +44,84 @@ pub type Shared<T> = Rc<RefCell<(u64, T)>>;
 /// How long a widget plays in for when its window first draws
 /// (docs/specs/elements.md §4.19).
 const APPEAR: Duration = Duration::from_millis(450);
+
+/// How long after the one before it each widget that comes in with others
+/// starts (docs/specs/elements.md §4.24).
+const IN_TURN: Duration = Duration::from_millis(90);
+
+/// A widget's own entrance and easing, where it has them.
+pub type Coming = (Option<Entrance>, Option<Easing>);
+
+/// A widget on its way in, or out.
+struct Passing {
+    entrance: Entrance,
+    easing: Easing,
+    /// Going: the same backwards.
+    out: bool,
+    /// How long it waits for the ones before it.
+    wait: Duration,
+    /// When its first frame was drawn, on the scene's clock.
+    began: Option<Duration>,
+    seed: u32,
+    /// The picture that goes: its size and its pixels. What the widget
+    /// shows has stopped already.
+    still: (u32, u32, Vec<u8>),
+}
+
+/// Where a [`Passing`] is.
+enum At {
+    /// It starts after this long.
+    Waiting(Duration),
+    /// How much of its time has gone, 0 to 1.
+    Playing(f32),
+    Done,
+}
+
+impl Passing {
+    fn at(&mut self, now: Duration) -> At {
+        let gone = now.saturating_sub(*self.began.get_or_insert(now));
+        if gone < self.wait {
+            return At::Waiting(self.wait - gone);
+        }
+        let t = (gone - self.wait).as_secs_f32() / self.easing.length().as_secs_f32();
+        if t >= 1.0 { At::Done } else { At::Playing(t) }
+    }
+
+    /// The same one the other way, from where it is at `now`.
+    fn turn(&mut self, now: Duration) {
+        let length = self.easing.length();
+        let gone = match self.at(now) {
+            At::Waiting(_) => Duration::ZERO,
+            At::Playing(t) => length.mul_f32(t),
+            At::Done => length,
+        };
+        self.out = !self.out;
+        self.wait = Duration::ZERO;
+        // Near the clock's own start there may be no time to go back to.
+        self.began = Some(now.saturating_sub(length - gone));
+    }
+
+    /// The frame at `t`, from the finished picture `rgba`, into `into`.
+    fn draw(
+        &self,
+        t: f32,
+        scale: f32,
+        accent: tiny_skia::Color,
+        rgba: &[u8],
+        size: (u32, u32),
+        into: &mut Vec<u8>,
+    ) {
+        let time = if self.out { 1.0 - t } else { t };
+        let step = zenith_render::entrance::Step {
+            open: self.easing.at(time),
+            time,
+            seed: self.seed,
+            scale,
+            accent,
+        };
+        zenith_render::entrance::draw(self.entrance, &step, rgba, size, into);
+    }
+}
 
 pub struct DefinitionWidget {
     /// The instance's id (`clock#1`), for the animation log.
@@ -120,6 +199,15 @@ pub struct DefinitionWidget {
     panel_opacity: Rc<Cell<Option<u8>>>,
     /// Where the `backdrop` thread publishes its panel picture.
     backdrop: Key,
+    /// Its own entrance and easing; the host changes them.
+    coming: Rc<Cell<Coming>>,
+    /// While it comes in or goes, and the frame made for that.
+    passing: Option<Passing>,
+    /// What Random was when it last came in: it goes the same way.
+    came: Option<Entrance>,
+    passed: Vec<u8>,
+    /// The scale it was last drawn at.
+    scale: f32,
     /// `[appearance]` as the Appearance page sets it now; `appearance` is
     /// the one it was last drawn with.
     global: Rc<Cell<Appearance>>,
@@ -176,6 +264,11 @@ impl DefinitionWidget {
             background: Rc::new(Cell::new(appearance.background)),
             panel_opacity: Rc::new(Cell::new(None)),
             backdrop: Key::from(""),
+            coming: Rc::default(),
+            passing: None,
+            came: None,
+            passed: Vec::new(),
+            scale: 1.0,
             lines: Key::from(""),
             code_lines: Key::from(""),
             code: Rc::default(),
@@ -233,6 +326,64 @@ impl DefinitionWidget {
         self.background = background;
         self.backdrop = backdrop;
         self
+    }
+
+    /// Comes in and goes as `coming` says, and the app's choice for the
+    /// rest.
+    pub fn with_coming(mut self, coming: Rc<Cell<Coming>>) -> Self {
+        self.coming = coming;
+        self
+    }
+
+    /// One frame of it going, from the picture kept of it: what it shows
+    /// has stopped.
+    fn tick_out(&mut self, began: Duration) -> Tick<'_> {
+        let accent = self.theme.color(Token::Accent);
+        let Some(passing) = &mut self.passing else {
+            return Tick {
+                frame: None,
+                next: None,
+            };
+        };
+        let going = if let At::Playing(t) = passing.at(began) {
+            let size = (passing.still.0, passing.still.1);
+            passing.draw(
+                t,
+                self.scale,
+                accent,
+                &passing.still.2,
+                size,
+                &mut self.passed,
+            );
+            Some(size)
+        } else {
+            None
+        };
+        if going.is_none() {
+            self.passing = None;
+        }
+        let ended = self.started.elapsed();
+        self.clock.set_rate(FRAMES_PER_SECOND);
+        let (next, event) = self.clock.drawn(began, ended, going.is_some());
+        log_animation(&self.id, self.clock.is_running(), event, ended - began);
+        Tick {
+            frame: going.map(|(width, height)| Frame {
+                width,
+                height,
+                rgba: &self.passed,
+            }),
+            next,
+        }
+    }
+
+    /// The entrance and easing to play now; `None` when it plays none.
+    fn to_play(&self) -> Option<(Entrance, Easing)> {
+        let global = self.global.get();
+        let moves = global.animations && global.motion.appear && system::animations_enabled();
+        let (entrance, easing) = self.coming.get();
+        let entrance = entrance.unwrap_or(global.motion.entrance);
+        (moves && entrance != Entrance::None)
+            .then(|| (entrance, easing.unwrap_or(global.motion.easing)))
     }
 
     /// Draws in its own secondary colour, if it has one.
@@ -569,6 +720,32 @@ impl WidgetContent for DefinitionWidget {
             self.scrolling = moves && global.motion.code;
         }
         let began = self.started.elapsed();
+        self.scale = dpi as f32 / 96.0;
+        if self.leaving() {
+            return self.tick_out(began);
+        }
+        let mut coming = self.passing.as_mut().map(|p| p.at(began));
+        if let Some(At::Waiting(left)) = coming {
+            // Not drawn yet, so that its own play-in starts with it: a
+            // clear window of its size, for where it goes.
+            let (w, h) = self.size();
+            let (w, h) = ((w * self.scale).round(), (h * self.scale).round());
+            self.passed.clear();
+            self.passed.resize(w as usize * h as usize * 4, 0);
+            return Tick {
+                frame: Some(Frame {
+                    width: w as u32,
+                    height: h as u32,
+                    rgba: &self.passed,
+                }),
+                next: Some(left),
+            };
+        }
+        let arrived = matches!(coming, Some(At::Done));
+        if arrived {
+            self.passing = None;
+            coming = None;
+        }
         self.follow_fonts();
         self.reshape();
         let dimmed = self.bus.any_cached(&self.keys);
@@ -644,14 +821,16 @@ impl WidgetContent for DefinitionWidget {
         let ended = self.started.elapsed();
         let turning = drawn.turning.then_some(TURNING_FRAMES_PER_SECOND);
         let rate = turning.max(drawn.rate);
-        self.clock.set_rate(if drawn.animating {
+        self.clock.set_rate(if drawn.animating || coming.is_some() {
             FRAMES_PER_SECOND
         } else {
             rate.unwrap_or(TURNING_FRAMES_PER_SECOND)
         });
-        let (mut next, event) = self
-            .clock
-            .drawn(began, ended, drawn.animating || rate.is_some());
+        let (mut next, event) = self.clock.drawn(
+            began,
+            ended,
+            drawn.animating || coming.is_some() || rate.is_some(),
+        );
         if let Some(wake) = drawn.wake {
             next = Some(next.map_or(wake, |n| n.min(wake)));
         }
@@ -685,6 +864,14 @@ impl WidgetContent for DefinitionWidget {
         } else {
             drawn.pixmap.data()
         };
+        let rgba = match (&self.passing, &coming) {
+            (Some(passing), Some(At::Playing(t))) => {
+                let accent = self.theme.color(Token::Accent);
+                passing.draw(*t, scale, accent, rgba, (w, h), &mut self.passed);
+                &self.passed
+            }
+            _ => rgba,
+        };
         let playing = drawn.playing;
         if playing.map(|p| p.top) != self.playing.map(|p| p.top)
             && let Some(playing) = playing
@@ -693,13 +880,85 @@ impl WidgetContent for DefinitionWidget {
         }
         self.playing = playing;
         Tick {
-            frame: (redraw || turned || changed || flash.is_some()).then_some(Frame {
-                width: w,
-                height: h,
-                rgba,
-            }),
+            frame: (redraw || turned || changed || flash.is_some() || arrived || coming.is_some())
+                .then_some(Frame {
+                    width: w,
+                    height: h,
+                    rgba,
+                }),
             next,
         }
+    }
+
+    fn enter(&mut self, nth: usize) {
+        let now = self.started.elapsed();
+        // Shown again on its way out: back in from where it is.
+        if let Some(passing) = self.passing.as_mut().filter(|p| p.out) {
+            passing.turn(now);
+            passing.still = (0, 0, Vec::new());
+            return;
+        }
+        let in_turn = self.global.get().motion.in_turn;
+        self.passing = self.to_play().map(|(entrance, easing)| {
+            // Enough chance for a picture: the clock's fastest digits.
+            let seed = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.subsec_nanos() / 100)
+                .wrapping_add(self.id.bytes().fold(0, |n, b| n * 31 % 9973 + u32::from(b)));
+            Passing {
+                entrance: entrance.picked(seed),
+                easing,
+                out: false,
+                wait: if in_turn {
+                    IN_TURN * nth as u32
+                } else {
+                    Duration::ZERO
+                },
+                began: None,
+                seed,
+                still: (0, 0, Vec::new()),
+            }
+        });
+        self.came = self.passing.as_ref().map(|p| p.entrance);
+    }
+
+    fn leave(&mut self) -> bool {
+        let Some((entrance, _)) = self.to_play() else {
+            self.passing = None;
+            return false;
+        };
+        let Some(picture) = self.scene.picture() else {
+            // Nothing of it was seen yet.
+            self.passing = None;
+            return false;
+        };
+        let mut still = (picture.width(), picture.height(), Vec::new());
+        if self.dimmed {
+            dim(picture.data(), &mut still.2);
+        } else {
+            still.2.extend_from_slice(picture.data());
+        }
+        let now = self.started.elapsed();
+        if self.passing.is_none() {
+            let came = self.came.filter(|_| entrance == Entrance::Random);
+            self.enter(0);
+            if let (Some(passing), Some(came)) = (&mut self.passing, came) {
+                passing.entrance = came;
+            }
+        }
+        if let Some(passing) = &mut self.passing {
+            if passing.began.is_some() {
+                passing.turn(now);
+            } else {
+                passing.out = true;
+            }
+            passing.still = still;
+        }
+        self.leaving()
+    }
+
+    fn leaving(&self) -> bool {
+        self.passing.as_ref().is_some_and(|p| p.out)
     }
 
     fn snap(&mut self, proposed: PxRect, work_area: PxRect, others: &[PxRect], dpi: u32) -> PxRect {
@@ -1011,6 +1270,72 @@ mod tests {
             (full.red(), full.green(), full.blue()),
             (bg.red(), bg.green(), bg.blue())
         );
+    }
+
+    fn passing(easing: super::Easing, wait: u64) -> super::Passing {
+        super::Passing {
+            entrance: super::Entrance::Appear,
+            easing,
+            out: false,
+            wait: std::time::Duration::from_millis(wait),
+            began: None,
+            seed: 1,
+            still: (0, 0, Vec::new()),
+        }
+    }
+
+    /// FEAT-0057: one of several waits its turn, plays for the easing's
+    /// time and is over, so the frame clock can stop.
+    #[test]
+    fn an_entrance_waits_its_turn_plays_and_is_over() {
+        use super::At;
+        use std::time::Duration;
+        let ms = Duration::from_millis;
+        let mut one = passing(super::Easing::Steady, 180);
+        // Counted from its first frame, not from when it was made.
+        assert!(matches!(one.at(ms(5000)), At::Waiting(left) if left == ms(180)));
+        assert!(matches!(one.at(ms(5100)), At::Waiting(left) if left == ms(80)));
+        assert!(matches!(one.at(ms(5180)), At::Playing(0.0)));
+        assert!(matches!(one.at(ms(5530)), At::Playing(t) if (t - 0.5).abs() < 0.01));
+        assert!(matches!(one.at(ms(5880)), At::Done));
+    }
+
+    /// Hidden while it comes in, or shown while it goes, it turns round
+    /// where it is instead of starting again.
+    #[test]
+    fn a_widget_turned_round_on_its_way_goes_on_from_where_it_is() {
+        use super::At;
+        use std::time::Duration;
+        let ms = Duration::from_millis;
+        let open = |one: &mut super::Passing, now| {
+            let At::Playing(t) = one.at(now) else {
+                panic!("it is not on its way");
+            };
+            one.easing.at(if one.out { 1.0 - t } else { t })
+        };
+        for easing in super::Easing::ALL {
+            let mut one = passing(easing, 0);
+            one.at(ms(9000));
+            let before = open(&mut one, ms(9210));
+            one.turn(ms(9210));
+            assert!(one.out);
+            assert!(
+                (open(&mut one, ms(9210)) - before).abs() < 0.001,
+                "{easing:?}"
+            );
+            // As long out as it was in.
+            assert!(matches!(one.at(ms(9211 + 210)), At::Done), "{easing:?}");
+            // And round once more.
+            one.began = Some(ms(9210));
+            let before = open(&mut one, ms(9300));
+            one.turn(ms(9300));
+            assert!((open(&mut one, ms(9300)) - before).abs() < 0.001);
+        }
+        // One still waiting for its turn was never seen, and is gone.
+        let mut one = passing(super::Easing::Steady, 500);
+        one.at(ms(9000));
+        one.turn(ms(9100));
+        assert!(matches!(one.at(ms(9100)), At::Done));
     }
 
     #[test]

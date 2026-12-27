@@ -3,12 +3,14 @@
 //! its edges to resize, and the selected widget's row underneath.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use eframe::egui::{
     self, Align2, Color32, CursorIcon, FontId, Pos2, RichText, Sense, StrokeKind, TextureHandle,
     TextureOptions, Vec2,
 };
 use zenith_core::config::{self, Background, OPACITY, Rgb};
+use zenith_core::entrance::{Easing, Entrance};
 use zenith_core::fonts::Role;
 use zenith_core::ipc::{Change, InstanceInfo, Message, Snapshot, State};
 use zenith_core::layout::ZOrder;
@@ -19,6 +21,7 @@ use crate::appearance::drawn_accent;
 use crate::fonts::FontPicker;
 use crate::form::{self, icon};
 use crate::place::{self, Edges};
+use crate::preview::{Choice, EntrancePreview, Still};
 
 /// How near an edge, in screen points, a press takes that edge.
 const EDGE: f32 = 6.0;
@@ -37,6 +40,9 @@ pub struct DesktopPage {
     /// Each type's picture for the Widgets page's gallery, by the id it
     /// was sent under (`ipc::gallery_id`).
     pub(crate) gallery: BTreeMap<String, TextureHandle>,
+    /// The same pictures as they came, for [`Self::entrance_preview`].
+    stills: BTreeMap<String, Arc<Still>>,
+    preview: EntrancePreview,
     pub(crate) selected: Option<String>,
     /// The widget being renamed on the Widgets page, and what is typed.
     pub(crate) renaming: Option<(String, String)>,
@@ -86,6 +92,8 @@ impl DesktopPage {
             titles,
             textures: BTreeMap::new(),
             gallery: BTreeMap::new(),
+            stills: BTreeMap::new(),
+            preview: EntrancePreview::default(),
             selected: first_selected(),
             renaming: None,
             drag: None,
@@ -116,9 +124,17 @@ impl DesktopPage {
     /// Takes in snapshots the pipe thread received.
     pub fn take(&mut self, ctx: &egui::Context, snapshots: BTreeMap<String, Snapshot>) {
         for (id, snapshot) in snapshots {
-            let image = color_image(&snapshot);
+            let (width, height, rgba) = (snapshot.width, snapshot.height, rgba(snapshot));
+            let image =
+                egui::ColorImage::from_rgba_premultiplied([width as usize, height as usize], &rgba);
             // A type's picture for the gallery, not a widget's.
             let textures = if id.starts_with("type:") {
+                let still = Still {
+                    width,
+                    height,
+                    rgba,
+                };
+                self.stills.insert(id.clone(), Arc::new(still));
                 &mut self.gallery
             } else {
                 &mut self.textures
@@ -134,6 +150,27 @@ impl DesktopPage {
         }
     }
 
+    /// The entrance and easing `chosen`, played on the picture of the widget
+    /// type `type_id`: a picture of made-up values, so there is one of a
+    /// hidden widget too, and never one half way through its own entrance.
+    pub(crate) fn entrance_preview(
+        &mut self,
+        ui: &mut egui::Ui,
+        width: f32,
+        state: &State,
+        type_id: &str,
+        (entrance, easing): (Entrance, Easing),
+    ) {
+        let still = self.stills.get(&zenith_core::ipc::gallery_id(type_id));
+        let choice = Choice {
+            type_id: type_id.to_owned(),
+            entrance,
+            easing,
+        };
+        self.preview
+            .ui(ui, width, still, choice, drawn_accent(state));
+    }
+
     /// Selects the widget `id` on both pages, as a click on it does.
     pub fn select(&mut self, id: String) {
         self.selected = Some(id);
@@ -143,6 +180,7 @@ impl DesktopPage {
     pub fn forget(&mut self) {
         self.textures.clear();
         self.gallery.clear();
+        self.stills.clear();
         self.renaming = None;
         self.drag = None;
         self.settling = None;
@@ -778,6 +816,63 @@ impl DesktopPage {
                 ui.end_row();
             });
         }
+        form::subsection(ui, "Entrance");
+        {
+            let plays = state.animations && state.motion.appear;
+            let (mut entrance, mut easing) = (instance.entrance, instance.easing);
+            grid(ui, "entrance", &mut |ui| {
+                form::label(ui, "Comes In");
+                ui.add_enabled_ui(plays, |ui| {
+                    let app = format!("Default ({})", entrance_title(state.motion.entrance));
+                    egui::ComboBox::from_id_salt(("entrance", &instance.id))
+                        .width(CONTROL_WIDTH)
+                        .selected_text(entrance.map_or(app.as_str(), |e| entrance_title(e)))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut entrance, None, app.as_str());
+                            for option in Entrance::ALL {
+                                ui.selectable_value(
+                                    &mut entrance,
+                                    Some(option),
+                                    entrance_title(option),
+                                );
+                            }
+                        });
+                });
+                ui.end_row();
+                form::label(ui, "Easing");
+                ui.add_enabled_ui(plays, |ui| {
+                    let app = format!("Default ({})", easing_title(state.motion.easing));
+                    egui::ComboBox::from_id_salt(("easing", &instance.id))
+                        .width(CONTROL_WIDTH)
+                        .selected_text(easing.map_or(app.as_str(), |e| easing_title(e)))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut easing, None, app.as_str());
+                            for option in Easing::ALL {
+                                ui.selectable_value(
+                                    &mut easing,
+                                    Some(option),
+                                    easing_title(option),
+                                );
+                            }
+                        });
+                });
+                ui.end_row();
+                if !plays {
+                    form::row_hint(ui, "Widget Play-In is off on the Appearance page.");
+                }
+            });
+            if (entrance, easing) != (instance.entrance, instance.easing) {
+                change(asks, Change::Entrance(entrance, easing));
+            }
+            let chosen = (
+                entrance.unwrap_or(state.motion.entrance),
+                easing.unwrap_or(state.motion.easing),
+            );
+            ui.add_enabled_ui(plays, |ui| {
+                let width = ui.available_width();
+                self.entrance_preview(ui, width, state, &instance.type_id, chosen);
+            });
+        }
         // Its own frame line; off follows the theme's hairline.
         form::subsection(ui, "Outline");
         {
@@ -909,6 +1004,66 @@ impl DesktopPage {
     }
 }
 
+pub(crate) fn entrance_title(entrance: Entrance) -> &'static str {
+    match entrance {
+        Entrance::None => "None",
+        Entrance::SlideLeft => "Slide from Left",
+        Entrance::SlideRight => "Slide from Right",
+        Entrance::SlideTop => "Slide from Top",
+        Entrance::SlideBottom => "Slide from Bottom",
+        Entrance::Grow => "Grow",
+        Entrance::Appear => "Appear",
+        Entrance::Checker => "Checker",
+        Entrance::TvHorizontal => "Old TV, Up and Down",
+        Entrance::TvVertical => "Old TV, Sideways",
+        Entrance::Glitch => "Glitch",
+        Entrance::Hologram => "Hologram",
+        Entrance::Rain => "Digital Rain",
+        Entrance::Pixelate => "Pixelate",
+        Entrance::Iris => "Iris",
+        Entrance::Blinds => "Blinds",
+        Entrance::Wipe => "Wipe",
+        Entrance::Random => "Random",
+    }
+}
+
+pub(crate) fn easing_title(easing: Easing) -> &'static str {
+    match easing {
+        Easing::Smooth => "Smooth",
+        Easing::Steady => "Steady",
+        Easing::Braking => "Braking",
+        Easing::SpeedingUp => "Speeding Up",
+        Easing::Spring => "Spring",
+        Easing::Overshoot => "Overshoot",
+        Easing::Bounce => "Bounce",
+        Easing::Ticking => "Ticking",
+    }
+}
+
+/// The list of entrances, for every widget's.
+pub(crate) fn entrance_box(ui: &mut egui::Ui, salt: &str, now: &mut Entrance) {
+    egui::ComboBox::from_id_salt(salt)
+        .width(CONTROL_WIDTH)
+        .selected_text(entrance_title(*now))
+        .show_ui(ui, |ui| {
+            for option in Entrance::ALL {
+                ui.selectable_value(now, option, entrance_title(option));
+            }
+        });
+}
+
+/// The same for the easings.
+pub(crate) fn easing_box(ui: &mut egui::Ui, salt: &str, now: &mut Easing) {
+    egui::ComboBox::from_id_salt(salt)
+        .width(CONTROL_WIDTH)
+        .selected_text(easing_title(*now))
+        .show_ui(ui, |ui| {
+            for option in Easing::ALL {
+                ui.selectable_value(now, option, easing_title(option));
+            }
+        });
+}
+
 pub(crate) fn background_title(background: Background) -> &'static str {
     match background {
         Background::Solid => "Solid",
@@ -977,16 +1132,14 @@ fn cursor(edges: Edges) -> CursorIcon {
     }
 }
 
-/// A snapshot as egui takes it: premultiplied RGBA from premultiplied BGRA.
-fn color_image(snapshot: &Snapshot) -> egui::ColorImage {
-    let mut rgba = snapshot.bgra.clone();
+/// A snapshot's pixels as egui takes them: premultiplied RGBA from
+/// premultiplied BGRA.
+fn rgba(snapshot: Snapshot) -> Vec<u8> {
+    let mut rgba = snapshot.bgra;
     for pixel in rgba.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
-    egui::ColorImage::from_rgba_premultiplied(
-        [snapshot.width as usize, snapshot.height as usize],
-        &rgba,
-    )
+    rgba
 }
 
 /// The monitors scaled to fit the page and centred in it.
