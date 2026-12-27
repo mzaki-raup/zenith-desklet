@@ -12,6 +12,10 @@ pub const NOW: &str = "time.now";
 /// The second of the minute, 0–59, as a number: what a ring of seconds
 /// is a meter of.
 pub const SECOND: &str = "time.second";
+/// The minute of the hour, 0–59, and the hour on a dial, 0–11, for the
+/// rings inside that one.
+pub const MINUTE: &str = "time.minute";
+pub const HOUR: &str = "time.hour";
 
 /// The provider key of the one `time` instance every clock shares.
 pub fn key() -> ProviderKey {
@@ -53,12 +57,12 @@ impl Provider for TimeProvider {
             unix_ms,
             offset_minutes: (self.offset)(),
         };
+        let local = now.local();
         Ok(vec![
             (Key::from(NOW), Value::Time(now)),
-            (
-                Key::from(SECOND),
-                Value::Number(f64::from(now.local().second)),
-            ),
+            (Key::from(SECOND), Value::Number(f64::from(local.second))),
+            (Key::from(MINUTE), Value::Number(f64::from(local.minute))),
+            (Key::from(HOUR), Value::Number(f64::from(local.hour % 12))),
         ])
     }
 
@@ -101,6 +105,8 @@ mod tests {
                     })
                 ),
                 (Key::from(SECOND), Value::Number(20.0)),
+                (Key::from(MINUTE), Value::Number(53.0)),
+                (Key::from(HOUR), Value::Number(9.0)),
             ]
         );
     }

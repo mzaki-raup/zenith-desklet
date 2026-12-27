@@ -51,6 +51,8 @@ enum Spec {
     Duration,
     Time,
     Date,
+    /// One cell of a table: the row from 0, and the column by name.
+    Cell(usize, Key),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -108,12 +110,24 @@ impl Format {
                         "duration" => Spec::Duration,
                         "time" => Spec::Time,
                         "date" => Spec::Date,
+                        other if other.starts_with("row ") => {
+                            let cell = other[4..].split_once(' ');
+                            let cell = cell.and_then(|(row, column)| {
+                                Some(Spec::Cell(row.parse().ok()?, Key::from(column)))
+                            });
+                            cell.ok_or_else(|| {
+                                error(
+                                    i + 1 + key.chars().count() + 1,
+                                    "a cell is its row's number and its column: row 3 name",
+                                )
+                            })?
+                        }
                         other => match other.strip_prefix('.').map(str::parse::<u8>) {
                             Some(Ok(n)) if n <= 6 => Spec::Decimals(n),
                             _ => {
                                 return Err(error(
                                     i + 1 + key.chars().count() + 1,
-                                    "not a spec: use .0 to .6, bytes, rate, duration, time or date",
+                                    "not a spec: use .0 to .6, bytes, rate, duration, time, date or row",
                                 ));
                             }
                         },
@@ -214,6 +228,14 @@ fn write_value(out: &mut String, value: &Value, spec: &Spec, locale: &Locale) ->
         (Spec::Date, Value::Time(time)) => {
             let t = time.local();
             write_date(out, &locale.short_date, t.year, t.month, t.day);
+        }
+        // A table that has no such row or column has nothing to say there.
+        (Spec::Cell(row, column), Value::Table(table)) => {
+            let at = table.column(column);
+            let row = table.rows.get(*row);
+            if let Some(cell) = row.zip(at).and_then(|(row, at)| row.get(at)) {
+                return write_value(out, cell, &Spec::Plain, locale);
+            }
         }
         _ => return false,
     }
@@ -355,6 +377,24 @@ mod tests {
             &Locale::fallback(),
         );
         out
+    }
+
+    #[test]
+    fn a_field_can_be_one_cell_of_a_table() {
+        let table = Value::Table(Arc::new(crate::value::Table {
+            columns: vec!["a".into(), "b".into()],
+            rows: vec![
+                vec![Value::Number(1.0), Value::Text("one".into())],
+                vec![Value::Number(2.0), Value::Text("".into())],
+            ],
+        }));
+        assert_eq!(show("<{:row 0 b}>", table.clone()), "<one>");
+        assert_eq!(show("<{:row 1 a}>", table.clone()), "<2>");
+        // An empty cell, and a row or a column there isn't.
+        assert_eq!(show("<{:row 1 b}>", table.clone()), "<>");
+        assert_eq!(show("<{:row 2 a}{:row 0 c}>", table), "<>");
+        assert_eq!(show("<{:row 0 a}>", Value::Number(1.0)), "<-->");
+        assert!(Format::parse("{:row}").is_err() && Format::parse("{:row x a}").is_err());
     }
 
     #[test]

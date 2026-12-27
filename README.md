@@ -34,19 +34,29 @@ what is in it ([how](docs/specs/packs.md)). Nothing is released yet.
 
 What runs today (`ZenithDesklet.exe`):
 
-- **Ten widgets** — Clock (digital, analog, a ring of seconds, or
-  two of them together in the order you choose), Calendar,
+- **Twelve widgets** — Clock (digital, analog, rings of hours, minutes and
+  seconds, or two of them together in the order you choose), Calendar (in any
+  of seventeen calendars, from Gregorian and Islamic to Chinese and Maya, with
+  a second one's date under each day if you like),
   Volume, Battery (on a PC that has one), System Monitor, Disk Space,
-  Network, Wireframe (a globe, a cube or another outline shape that keeps
-  turning), Log Scroller (Windows event logs, files, a file in WSL or on a
-  server you reach by SSH, or what any command prints, in one timeline) and
+  Network, Uptime, Wireframe (a globe, a cube or another outline shape that
+  keeps turning), Log Scroller (Windows event logs, files, a file in WSL or on
+  a server you reach by SSH, or what any command prints, in one timeline),
   Code Scroller (a file, a folder or a pasted text that types and scrolls by
-  itself in an editor's colours); add the last three from Settings. Their places are saved in `layout.toml` and come back at the next
-  start.
+  itself in an editor's colours) and a Dock; add the last five from Settings.
+  Their places are saved in `layout.toml` and come back at the next start.
+- **A dock** on any edge of the screen, beside the Windows taskbar: apps,
+  files, folders, links and actions, starting with the apps you pinned to the
+  taskbar. Icons magnify, lift, bounce, spin or glow under the pointer; hold
+  one and drag it to rearrange them.
 - **A supervisor** that starts them, and starts them again after a crash or a
   hang.
 - **A tray icon** with Settings, Start with Windows and Exit.
-- **Outline icons** on the widgets, shown or hidden and coloured per widget.
+- **Outline icons** on the widgets, shown or hidden and coloured per widget,
+  and titles of your own on the scrollers and Uptime.
+- **Skins** — folders of TOML files, with sandboxed Rhai scripts if a skin
+  wants values of its own. A saved edit shows on the desktop at once. A skin
+  you import asks before it reads anything sensitive or runs a script.
 - **The settings app**, with these pages built so far:
   - **Desktop** — a live preview of your monitors; drag a widget to move it,
     its edges to resize it, and change its background, colours and fonts in
@@ -59,11 +69,14 @@ What runs today (`ZenithDesklet.exe`):
     easings), which animations play, the app theme and a font for each role.
   - **Startup & Recovery** — Start with Windows, the session, restarts after
     a crash, and the crash reports.
+  - **Skins** — the skins you have: make one current, start a new one,
+    duplicate, rename or delete it, and approve what it asks for.
+  - **Import / Export** — a skin or your whole setup as one `.zdpack` file.
   - **Logs** — every log live, filtered by category, level, widget and text;
     a level per category; and Export Logs, a zip with addresses, coordinates
     and your folders' names masked.
 
-![The built-in widgets, drawn with fixed values](docs/screenshots/widgets.png)
+![Eleven of the built-in widgets and the dock, drawn with fixed values](docs/screenshots/widgets.png)
 
 The accent and the secondary colour are yours to pick, so the widgets can be
 made to suit the wallpaper — here over three, with Acrylic and Mica panels
@@ -75,6 +88,7 @@ blurring what is behind them:
 
 | | |
 |---|---|
+| ![The Desktop page: a live preview of the monitor](docs/screenshots/settings-desktop.png) | ![The Skins page: each skin with what can be done with it](docs/screenshots/settings-skins.png) |
 | ![The Widgets page: a gallery of cards and your widgets listed](docs/screenshots/settings-widgets.png) | ![The Appearance page: the accent wheel, secondary and text colours](docs/screenshots/settings-appearance.png) |
 | ![The Logs page: filters and the live view](docs/screenshots/settings-logs.png) | ![The Startup & Recovery page](docs/screenshots/settings-startup.png) |
 

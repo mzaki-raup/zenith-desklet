@@ -22,9 +22,9 @@ use zenith_core::value::{ImageRef, Key, Table, Value};
 use zenith_core::widget::{Setting, Settings};
 use zenith_render::{
     Align, Anim, ArcMeter, Area, Bar, Chart, ChartStyle, Column, Console, DataTable, Definition,
-    Direction, Effect, Element, Fit, Fonts, Frame, Glyph, Graph, GraphStyle, Group, Histogram,
-    Icon, Image, Kind, Layout, Length, Scene, Shape, Slice, Text, Theme, Thresholds, Token,
-    Wireframe, widgets,
+    Direction, Dock, Edge, Effect, Element, Fit, Fonts, Frame, Glyph, Graph, GraphStyle, Group,
+    Histogram, Icon, Image, Kind, Layout, Length, Scene, Shape, Slice, Text, Theme, Thresholds,
+    Token, Wireframe, widgets,
 };
 
 /// The canvas, in DIPs.
@@ -806,6 +806,63 @@ fn icons() {
     check_definition("icons", &sheet, "normal");
 }
 
+/// A dock on each edge, the pointer on an item: the bar alone is a panel,
+/// and the label is beside it.
+#[test]
+fn a_dock_on_each_edge() {
+    for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
+        check_with(&format!("dock-{}", edge.as_str()), &|scale| {
+            let theme = Theme::nova();
+            let locale = Locale::fallback();
+            let values = |key: &str| widgets::sample("normal", key);
+            let frame = Frame {
+                theme: &theme,
+                locale: &locale,
+                values: &values,
+                scale,
+                background: theme.color(Token::Bg),
+                radius: 8.0,
+                now: Duration::ZERO,
+                animations: false,
+                picture: None,
+                halo: false,
+                effects: false,
+                turning: false,
+                scrolling: false,
+            };
+            let dock = Dock {
+                bind: Some(Key::from("dock.items")),
+                edge,
+                ..Dock::default()
+            };
+            let kinds = [false, false, false, true, false, false];
+            let (w, h) = dock.size(kinds.into_iter());
+            let (w, h) = ((w * scale).round() as u32, (h * scale).round() as u32);
+            let mut fonts = Fonts::bundled();
+            let root = Element::new(Kind::Dock(dock));
+            let mut scene = Scene::new(root, &mut fonts, &UserFonts::default());
+            scene.render(&mut fonts, &frame, w, h).expect("drawn");
+            // On the second icon from the start, in the middle of the bar.
+            let along = if edge.lies() { w } else { h } as f32 / 2.0;
+            // The bar is as long to each side: five icons, a separator and
+            // the gaps between them.
+            let bar = (5.0 * 48.0 + 5.0 * 8.0 + 6.0) * scale;
+            let (along, across) = (along - bar / 2.0 + 80.0 * scale, 32.0 * scale);
+            let over = Some(match edge {
+                Edge::Bottom => (along, h as f32 - across),
+                Edge::Top => (along, across),
+                Edge::Left => (across, along),
+                Edge::Right => (w as f32 - across, along),
+            });
+            assert!(scene.hover(over) && !scene.hover(over));
+            assert_eq!(scene.hovered(), Some(1));
+            let drawn = scene.render(&mut fonts, &frame, w, h).expect("drawn");
+            assert!(drawn.changed.is_some());
+            drawn.pixmap.clone()
+        });
+    }
+}
+
 #[test]
 fn the_clocks_other_faces() {
     for (face, definition) in other_clock_faces() {
@@ -814,6 +871,18 @@ fn the_clocks_other_faces() {
             check_definition(&name, &definition, state);
         }
     }
+}
+
+/// A second calendar's date is a line under the month's name.
+#[test]
+fn a_calendar_with_another_ones_date() {
+    let text = |text: &str| Setting::Text(text.into());
+    let settings = Settings::from([
+        ("system".to_owned(), text("persian")),
+        ("also".to_owned(), text("islamic")),
+    ]);
+    let definition = made("calendar", &settings);
+    check_definition("widget-calendar-also", &definition, "normal");
 }
 
 #[test]
@@ -898,7 +967,9 @@ fn widgets_reflow_at_their_minimum_default_and_twice_default_size() {
         // The check can fail: at half its minimum, every widget is cramped,
         // but for the one that has no text to cut and those whose lines
         // are cut at any size.
-        if ["wireframe", "log-scroller", "code-scroller"].contains(&definition.widget.id.name()) {
+        if ["wireframe", "log-scroller", "code-scroller", "dock"]
+            .contains(&definition.widget.id.name())
+        {
             continue;
         }
         let (mw, mh) = definition.min_size;

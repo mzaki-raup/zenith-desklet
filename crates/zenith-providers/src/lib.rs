@@ -12,6 +12,7 @@ use zenith_core::value::{Key, Value};
 pub mod audio;
 pub mod battery;
 pub mod calendar;
+pub mod calendars;
 pub mod code;
 pub mod cpu;
 pub mod diskio;
@@ -21,6 +22,7 @@ pub mod logs;
 pub mod memory;
 pub mod network;
 pub mod time;
+pub mod uptime;
 
 /// Reads a set of Windows performance counters: for each counter path
 /// asked for, in order, its instances and their values. A counter with no

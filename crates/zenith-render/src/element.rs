@@ -10,20 +10,24 @@ use tiny_skia::{
     FillRule, FilterQuality, LineCap, LineJoin, Paint, PathBuilder, Pattern, Pixmap, PixmapRef,
     Rect, SpreadMode, Stroke, Transform,
 };
+use zenith_core::config::Rgb;
 use zenith_core::fonts::{FontId, InstanceFonts, Role, UserFonts};
 use zenith_core::format::{Format, FormatError, Locale};
-use zenith_core::value::{ImageRef, Key, Value};
+use zenith_core::value::{ImageRef, Key, Table, Value};
 
 use crate::text::{Face, Fonts, Line, over};
-use crate::theme::{Theme, Thresholds, Token};
+use crate::theme::{Theme, Thresholds, Token, own_colour};
 
 mod code;
+mod dock;
+mod dock_live;
 mod icon;
 mod lists;
 mod shapes;
 mod wireframe;
 
 pub use code::{Code, Motion, Playing};
+pub use dock::{Click as DockClick, Dock, Edge, Hover as DockHover, Tint as DockTint, dock_rows};
 pub use icon::{Glyph, Icon};
 pub use lists::{Clicked, Column, Console, DataTable};
 pub use shapes::{Anim, Brackets, Chart, ChartStyle, Effect, Slice};
@@ -130,6 +134,7 @@ pub enum Kind {
     Wireframe(Wireframe),
     Icon(Icon),
     Code(Code),
+    Dock(Dock),
     Group(Group),
 }
 
@@ -304,6 +309,8 @@ pub struct ArcMeter {
     /// 0 is a solid ring; otherwise this many segments, lit whole.
     pub segments: u32,
     pub color: Token,
+    /// The user's own colour, in place of `color`'s.
+    pub own: Option<Rgb>,
     pub thresholds: Thresholds,
     pub glow: Option<Glow>,
     pub animate: Option<Animate>,
@@ -320,6 +327,7 @@ impl Default for ArcMeter {
             thickness: 8.0,
             segments: 0,
             color: Token::Accent,
+            own: None,
             thresholds: Thresholds::default(),
             glow: None,
             animate: None,
@@ -504,12 +512,22 @@ struct Node {
     turned_at: Option<Duration>,
     /// How far a `code` has got.
     code: Option<Box<code::State>>,
+    /// How a `dock` is being pointed at and moves, and its icons in another
+    /// colouring.
+    dock: dock_live::State,
+    pictures: dock::Pictures,
 }
 
 impl Px {
     fn holds(&self, x: f32, y: f32) -> bool {
         (self.x..self.x + self.w).contains(&x) && (self.y..self.y + self.h).contains(&y)
     }
+}
+
+/// Where a dock's bar is now.
+fn dock_panel(dock: &Dock, node: &Node, items: Option<&Table>, scale: f32) -> Px {
+    let laid = dock.lay_out(&node.dock.kinds(dock, items), node.rect, scale);
+    node.dock.poses(dock, &laid).0
 }
 
 /// Every console under `element`, with what the scene keeps for it.
@@ -526,6 +544,18 @@ fn each_console(element: &Element, node: &mut Node, f: &mut dyn FnMut(&Console, 
 }
 
 /// Every `code` under `element`, with what the scene keeps for it.
+fn each_dock(element: &Element, node: &mut Node, f: &mut dyn FnMut(&Dock, &mut Node)) {
+    match &element.kind {
+        Kind::Dock(dock) => f(dock, node),
+        Kind::Group(group) => {
+            for (child, node) in group.children.iter().zip(&mut node.children) {
+                each_dock(child, node, f);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn each_code(element: &Element, node: &mut Node, f: &mut dyn FnMut(&Code, &mut Node)) {
     match &element.kind {
         Kind::Group(group) => {
@@ -560,6 +590,8 @@ enum Shown {
     Turn(u16),
     /// How often a `code` has looked different.
     Code(u32),
+    /// A dock's items, and how often what is seen of them changed.
+    Dock(Option<Arc<zenith_core::value::Table>>, u64),
 }
 
 /// A meter on its way from one part of its range to another.
@@ -843,6 +875,124 @@ impl Scene {
         clicked
     }
 
+    /// Calls `f` for every dock that has been drawn, with its items, its
+    /// rectangle and the scale.
+    fn each_shown_dock(
+        &mut self,
+        f: &mut dyn FnMut(&Dock, &mut dock_live::State, &Table, Px, f32),
+    ) {
+        let scale = self.layers.as_ref().map_or(1.0, |l| l.scale);
+        each_dock(&self.root, &mut self.node, &mut |dock, node| {
+            if let Some((rect, Shown::Dock(Some(items), _))) = &node.painted {
+                f(dock, &mut node.dock, items, *rect, scale);
+            }
+        });
+    }
+
+    /// The pointer is at `at` in the picture, or gone from it: whether a
+    /// dock is to be drawn for that.
+    pub fn hover(&mut self, at: Option<(f32, f32)>) -> bool {
+        let mut changed = false;
+        self.each_shown_dock(&mut |dock, state, items, rect, scale| {
+            let kinds = state.kinds(dock, Some(items));
+            let laid = dock.lay_out(&kinds, rect, scale);
+            let over = at.and_then(|at| {
+                // An icon that came out of the bar is still that icon.
+                let on = dock.hit(&kinds, &laid, at);
+                on.or_else(|| {
+                    let (_, poses) = state.poses(dock, &laid);
+                    let now = state.over?;
+                    poses.get(now)?.at.holds(at.0, at.1).then_some(now)
+                })
+            });
+            let on = at.filter(|at| over.is_some() || laid.panel.holds(at.0, at.1));
+            changed |= state.point(dock, on.map(|at| dock.along(at)), over);
+        });
+        changed
+    }
+
+    /// The item of a dock the pointer is on, by its place on the bar.
+    pub fn hovered(&mut self) -> Option<usize> {
+        let mut over = None;
+        each_dock(&self.root, &mut self.node, &mut |_, node| {
+            over = node.dock.over
+        });
+        over
+    }
+
+    /// The item at the place `n` of a dock was clicked: its click effect.
+    pub fn pressed(&mut self, n: usize) {
+        self.each_shown_dock(&mut |_, state, _, _, _| state.press(n));
+    }
+
+    /// How long a press at `at` is held for something there to be taken up.
+    pub fn holds(&mut self, at: (f32, f32)) -> Option<Duration> {
+        let mut hold = None;
+        self.each_shown_dock(&mut |dock, state, items, rect, scale| {
+            let kinds = state.kinds(dock, Some(items));
+            let on = dock.hit(&kinds, &dock.lay_out(&kinds, rect, scale), at);
+            hold = dock.hold.filter(|_| on.is_some() && kinds.len() > 1);
+        });
+        hold
+    }
+
+    /// Takes up the icon at `at`; whether there is one.
+    pub fn take(&mut self, at: (f32, f32)) -> bool {
+        let mut taken = false;
+        self.each_shown_dock(&mut |dock, state, items, rect, scale| {
+            let kinds = state.kinds(dock, Some(items));
+            let laid = dock.lay_out(&kinds, rect, scale);
+            if let Some(n) = dock.hit(&kinds, &laid, at) {
+                state.take(dock, &laid, n, dock.along(at));
+                taken = true;
+            }
+        });
+        taken
+    }
+
+    /// Carries what was taken up to `at`; whether to draw for it now.
+    pub fn carry(&mut self, at: (f32, f32)) -> bool {
+        let mut draw = false;
+        self.each_shown_dock(&mut |dock, state, items, rect, scale| {
+            draw |= state.carry(dock, items, rect, scale, at);
+        });
+        draw
+    }
+
+    /// There is a dock whose icons can be taken up.
+    pub fn holdable(&mut self) -> bool {
+        let mut can = false;
+        each_dock(&self.root, &mut self.node, &mut |dock, _| {
+            can |= dock.hold.is_some();
+        });
+        can
+    }
+
+    /// Lets it go where it is, or without `done` where it was: from which
+    /// place it went to which.
+    pub fn let_go(&mut self, done: bool) -> Option<(usize, usize)> {
+        let mut went = None;
+        self.each_shown_dock(&mut |dock, state, items, rect, scale| {
+            went = state.drop(dock, items, rect, scale, done);
+        });
+        went
+    }
+
+    /// Goes on with every dock; whether one is moving.
+    fn move_docks(&mut self, frame: &Frame<'_>) -> bool {
+        let mut moving = false;
+        each_dock(&self.root, &mut self.node, &mut |dock, node| {
+            let items = match dock.bind.as_deref().and_then(frame.values) {
+                Some(Value::Table(table)) => Some(table),
+                _ => None,
+            };
+            moving |= node
+                .dock
+                .advance(dock, items.as_ref(), frame.now, frame.animations);
+        });
+        moving
+    }
+
     /// How far in the widget is at this draw.
     fn boot(&mut self, frame: &Frame<'_>) -> Boot {
         let length = self.appear?;
@@ -853,6 +1003,20 @@ impl Scene {
             return None;
         }
         Some(Ease::OutCubic.at(t))
+    }
+
+    /// A dock's bar is not where its panel was drawn.
+    fn bar_moved(&mut self, frame: &Frame<'_>) -> bool {
+        let mut moved = false;
+        each_dock(&self.root, &mut self.node, &mut |dock, node| {
+            let items = dock.bind.as_deref().and_then(frame.values);
+            let items = match &items {
+                Some(Value::Table(table)) => Some(&**table),
+                _ => None,
+            };
+            moved |= node.static_rect != Some(dock_panel(dock, node, items, frame.scale));
+        });
+        moved
     }
 
     /// The picture the last [`Self::render`] made.
@@ -918,6 +1082,7 @@ impl Scene {
         };
         let rect = place(&self.root, &self.node, all, frame.scale);
         layout(&self.root, &mut self.node, rect, frame.scale);
+        let docks_move = self.move_docks(frame);
         let background = frame.background.to_color_u8();
         let fits = |l: &Layers| l.frame.width() == width && l.frame.height() == height;
         let fresh = self.layers.as_ref().is_some_and(|l| {
@@ -931,7 +1096,8 @@ impl Scene {
                     (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                     (a, b) => a.is_none() && b.is_none(),
                 }
-        }) && !static_moved(&self.root, &self.node);
+        }) && !static_moved(&self.root, &self.node)
+            && !self.bar_moved(frame);
         if !fresh {
             let (mut statics, shown, haloed) = match self.layers.take().filter(fits) {
                 Some(layers) => (layers.statics, layers.frame, layers.haloed),
@@ -941,7 +1107,33 @@ impl Scene {
                     None,
                 ),
             };
-            paint_background(&mut statics, frame);
+            let mut bar = None;
+            each_dock(&self.root, &mut self.node, &mut |dock, node| {
+                let items = dock.bind.as_deref().and_then(frame.values);
+                let items = match &items {
+                    Some(Value::Table(table)) => Some(&**table),
+                    _ => None,
+                };
+                bar = Some(dock_panel(dock, node, items, frame.scale));
+                node.static_rect = bar;
+            });
+            match bar {
+                None => paint_background(&mut statics, frame),
+                // The panel is the bar alone.
+                Some(bar) => {
+                    statics.fill(tiny_skia::Color::TRANSPARENT);
+                    let mut panel = Pixmap::new((bar.w as u32).max(1), (bar.h as u32).max(1))?;
+                    paint_background(&mut panel, frame);
+                    statics.draw_pixmap(
+                        bar.x as i32,
+                        bar.y as i32,
+                        panel.as_ref(),
+                        &tiny_skia::PixmapPaint::default(),
+                        Transform::identity(),
+                        None,
+                    );
+                }
+            }
             paint_static(&self.root, &mut self.node, fonts, frame, boot, &mut statics);
             self.static_builds += 1;
             tracing::debug!(
@@ -984,7 +1176,7 @@ impl Scene {
             &mut self.leaves,
             &mut moving,
         );
-        moving.animating |= boot.is_some();
+        moving.animating |= boot.is_some() || docks_move;
         let layers = self.layers.as_mut()?;
         let changed = if fresh {
             spread(&mut self.leaves);
@@ -1100,6 +1292,11 @@ fn build(
             let id = user_fonts.resolve(code.role, None, own.for_role(code.role), None);
             node.face = Some(fonts.face(&id, code.role));
             node.code = Some(Box::default());
+        }
+        Kind::Dock(_) => {
+            let role = Role::DockLabels;
+            let id = user_fonts.resolve(role, None, own.for_role(role), None);
+            node.face = Some(fonts.face(&id, role));
         }
         _ => {}
     }
@@ -1260,6 +1457,7 @@ fn collect_keys(element: &Element, keys: &mut Vec<Key>) {
         Kind::Console(console) => &console.bind,
         Kind::Anim(anim) => &anim.bind,
         Kind::Code(code) => &code.bind,
+        Kind::Dock(dock) => &dock.bind,
         Kind::Brackets(_) | Kind::Wireframe(_) | Kind::Icon(_) => &None,
         Kind::Chart(chart) => {
             keys.extend(chart.slices.iter().map(|slice| slice.bind.clone()));
@@ -1717,6 +1915,13 @@ fn update(
             let changes = node.code.as_ref().map_or(0, |state| state.changes);
             (Shown::Code(changes), 0)
         }
+        Kind::Dock(dock) => {
+            let items = match value(&dock.bind) {
+                Some(Value::Table(table)) => Some(table),
+                _ => None,
+            };
+            (Shown::Dock(items, node.dock.changes), 0)
+        }
         Kind::Wireframe(wireframe) => {
             let turning = frame.turning && wireframe.speed > 0.0;
             // Counted from draw to draw, so it goes on from where it
@@ -1926,7 +2131,10 @@ fn paint_dynamic(
             if part <= 0.0 {
                 return;
             }
-            let color = frame.theme.color(token);
+            let color = match arc.own {
+                Some(own) if token == arc.color => own_colour(own),
+                _ => frame.theme.color(token),
+            };
             if let Some(glow) = &node.glow {
                 let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
                 let sweep = arc.sweep.clamp(-360.0, 360.0);
@@ -1979,6 +2187,12 @@ fn paint_dynamic(
         (Kind::Code(code), Shown::Code(_)) => {
             if let Some(state) = &mut node.code {
                 code.paint(state, rect, fonts, frame, pixmap);
+            }
+        }
+        (Kind::Dock(dock), Shown::Dock(Some(items), _)) => {
+            if let Some(face) = &node.face {
+                let (state, pictures) = (&node.dock, &mut node.pictures);
+                dock.paint(&items, state, pictures, rect, face, fonts, frame, pixmap);
             }
         }
         (Kind::Anim(anim), Shown::Anim(Some(through))) => {

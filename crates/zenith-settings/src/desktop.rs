@@ -12,10 +12,10 @@ use eframe::egui::{
 use zenith_core::config::{self, Background, OPACITY, Rgb};
 use zenith_core::entrance::{Easing, Entrance};
 use zenith_core::fonts::Role;
-use zenith_core::ipc::{Change, InstanceInfo, Message, Snapshot, State};
+use zenith_core::ipc::{Change, InstanceInfo, Message, Snapshot, State, TextInfo};
 use zenith_core::layout::ZOrder;
 use zenith_core::snap::Rect;
-use zenith_core::widget::{OUTLINE_WIDTH_MAX, Outline};
+use zenith_core::widget::{LINE_CHARS, OUTLINE_WIDTH_MAX, Outline};
 
 use crate::appearance::drawn_accent;
 use crate::fonts::FontPicker;
@@ -78,6 +78,31 @@ pub enum Ask {
     EditLogs(String, String),
     /// Choose What to Play… for the Code Scroller with this id, called this.
     EditCode(String, String, zenith_core::ipc::CodeInfo),
+    /// Items… for the dock with this id, called this.
+    EditDock(String, String),
+}
+
+/// A text setting's field: what is typed, once it is left or Enter is
+/// pressed, if that is another text.
+fn words_edit(ui: &mut egui::Ui, text: &TextInfo, instance: &str) -> Option<String> {
+    let id = egui::Id::unique(("words", &text.setting, instance));
+    let typed = ui.data(|d| d.get_temp::<String>(id));
+    let mut words = typed.unwrap_or_else(|| text.now.clone());
+    let edit = form::line_edit(&mut words)
+        .id(id)
+        .hint_text(text.default.as_str())
+        .char_limit(LINE_CHARS)
+        .desired_width(CONTROL_WIDTH);
+    let response = ui.add(edit);
+    if response.lost_focus() {
+        ui.data_mut(|d| d.remove::<String>(id));
+        let words = words.trim();
+        return (words != text.now).then(|| words.to_owned());
+    }
+    if response.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, words));
+    }
+    None
 }
 
 impl DesktopPage {
@@ -466,6 +491,101 @@ impl DesktopPage {
         }
     }
 
+    /// What its type can be set to of its own, a section for each group its
+    /// settings name and one for the rest: a clock's Face, a dock's Hover.
+    fn own_settings(&self, ui: &mut egui::Ui, instance: &InstanceInfo, asks: &mut Vec<Ask>) {
+        let group_of = |setting: &str| {
+            let of = instance.groups.iter().find(|(key, _)| key == setting);
+            of.map_or("Options", |(_, group)| group.as_str())
+        };
+        let mut sections = vec!["Options"];
+        for (_, group) in &instance.groups {
+            if !sections.contains(&group.as_str()) {
+                sections.push(group);
+            }
+        }
+        // The look is the first choice, and has a message of its own.
+        let looks = instance.choice.iter().map(|choice| (choice, true));
+        let choices: Vec<_> = looks
+            .chain(instance.choices.iter().map(|choice| (choice, false)))
+            .collect();
+        for section in sections {
+            let here = |setting: &str| group_of(setting) == section;
+            let choices: Vec<_> = choices.iter().filter(|(c, _)| here(&c.setting)).collect();
+            let numbers: Vec<_> = instance
+                .numbers
+                .iter()
+                .filter(|n| here(&n.setting))
+                .collect();
+            let texts: Vec<_> = instance.texts.iter().filter(|t| here(&t.setting)).collect();
+            let switches: Vec<_> = instance
+                .switches
+                .iter()
+                .filter(|s| here(&s.setting))
+                .collect();
+            if choices.is_empty() && numbers.is_empty() && texts.is_empty() && switches.is_empty() {
+                continue;
+            }
+            let mut change = |change| {
+                asks.push(Ask::Send(Message::Change {
+                    id: instance.id.clone(),
+                    change,
+                }));
+            };
+            form::subsection(ui, section);
+            form::field_grid(
+                ui,
+                ("own settings", section, &instance.id),
+                LABEL_WIDTH,
+                |ui| {
+                    for (choice, look) in choices {
+                        form::label(ui, choice.title.as_str());
+                        let mut current = usize::from(choice.current);
+                        egui::ComboBox::from_id_salt((&choice.setting, &instance.id))
+                            .width(CONTROL_WIDTH)
+                            .selected_text(choice.options.get(current).map_or("", String::as_str))
+                            .show_ui(ui, |ui| {
+                                for (i, option) in choice.options.iter().enumerate() {
+                                    ui.selectable_value(&mut current, i, option.as_str());
+                                }
+                            });
+                        if current != usize::from(choice.current) {
+                            change(if *look {
+                                Change::Choose(current as u8)
+                            } else {
+                                Change::Option(choice.setting.clone(), current as u8)
+                            });
+                        }
+                        ui.end_row();
+                    }
+                    for text in texts {
+                        form::label(ui, text.title.as_str());
+                        if let Some(words) = words_edit(ui, text, &instance.id) {
+                            change(Change::Words(text.setting.clone(), words));
+                        }
+                        ui.end_row();
+                    }
+                    for number in numbers {
+                        form::label(ui, number.title.as_str());
+                        let mut now = number.now;
+                        let slider = egui::Slider::new(&mut now, number.min..=number.max)
+                            .suffix(number.unit.as_str());
+                        if form::slider(ui, slider).changed() && now != number.now {
+                            change(Change::Number(number.setting.clone(), now));
+                        }
+                        ui.end_row();
+                    }
+                },
+            );
+            for switch in switches {
+                let mut on = switch.on;
+                if ui.checkbox(&mut on, switch.title.as_str()).changed() {
+                    change(Change::Switch(switch.setting.clone(), on));
+                }
+            }
+        }
+    }
+
     /// The selected widget's pane (DESIGN §9): its name and actions on
     /// top, its settings below in sections, a label and a control a row.
     #[allow(
@@ -588,68 +708,24 @@ impl DesktopPage {
                     change(asks, Change::Opacity(opacity));
                 }
                 ui.end_row();
-
-                // What its type offers of its own: a clock's Face.
-                if let Some(choice) = &instance.choice {
-                    form::label(ui, choice.title.as_str());
-                    let mut current = usize::from(choice.current);
-                    egui::ComboBox::from_id_salt(("choice", &instance.id))
-                        .width(CONTROL_WIDTH)
-                        .selected_text(choice.options.get(current).map_or("", String::as_str))
-                        .show_ui(ui, |ui| {
-                            for (i, option) in choice.options.iter().enumerate() {
-                                ui.selectable_value(&mut current, i, option.as_str());
-                            }
-                        });
-                    if current != usize::from(choice.current) {
-                        change(asks, Change::Choose(current as u8));
-                    }
-                    ui.end_row();
-                }
-                for choice in &instance.choices {
-                    form::label(ui, choice.title.as_str());
-                    let mut current = usize::from(choice.current);
-                    egui::ComboBox::from_id_salt((&choice.setting, &instance.id))
-                        .width(CONTROL_WIDTH)
-                        .selected_text(choice.options.get(current).map_or("", String::as_str))
-                        .show_ui(ui, |ui| {
-                            for (i, option) in choice.options.iter().enumerate() {
-                                ui.selectable_value(&mut current, i, option.as_str());
-                            }
-                        });
-                    if current != usize::from(choice.current) {
-                        change(asks, Change::Option(choice.setting.clone(), current as u8));
-                    }
-                    ui.end_row();
-                }
-                // Its type's numbers: a wireframe's Speed.
-                for number in &instance.numbers {
-                    form::label(ui, number.title.as_str());
-                    let mut now = number.now;
-                    let slider = egui::Slider::new(&mut now, number.min..=number.max)
-                        .suffix(number.unit.as_str());
-                    if form::slider(ui, slider).changed() && now != number.now {
-                        change(asks, Change::Number(number.setting.clone(), now));
-                    }
-                    ui.end_row();
-                }
             });
-            // Its type's own on/off settings: Volume's beep.
-            for switch in &instance.switches {
-                let mut on = switch.on;
-                if ui.checkbox(&mut on, switch.title.as_str()).changed() {
-                    change(asks, Change::Switch(switch.setting.clone(), on));
-                }
-            }
             if let Some(note) = &instance.background_note {
                 form::warning(ui, note);
             }
         }
+        self.own_settings(ui, instance, asks);
         if let Some(logs) = instance.logs {
             form::subsection(ui, "Logs");
             form::hint(ui, &crate::log_sources::summary(logs));
             if form::button(ui, icon::EDIT, "Edit Sources…").clicked() {
                 asks.push(Ask::EditLogs(instance.id.clone(), self.name(instance)));
+            }
+        }
+        if let Some(items) = instance.dock {
+            form::subsection(ui, "Items");
+            form::hint(ui, &crate::dock_items::summary(items));
+            if form::button(ui, icon::EDIT, "Items…").clicked() {
+                asks.push(Ask::EditDock(instance.id.clone(), self.name(instance)));
             }
         }
         if let Some(code) = &instance.code {
@@ -823,7 +899,7 @@ impl DesktopPage {
                         let mut own = color.own.is_some();
                         if ui
                             .checkbox(&mut own, "Own Colour")
-                            .on_hover_text("Off follows this widget's accent")
+                            .on_hover_text("Off follows the theme")
                             .changed()
                         {
                             let accent = instance.accent.unwrap_or_else(|| drawn_accent(state));

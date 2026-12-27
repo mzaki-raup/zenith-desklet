@@ -99,6 +99,14 @@ pub enum Setting {
     Table(Settings),
 }
 
+/// How long a text setting may be, in characters.
+pub const LINE_CHARS: usize = 60;
+
+/// `text` can be a text setting: one line, and not too long.
+pub fn is_line(text: &str) -> bool {
+    text.chars().count() <= LINE_CHARS && !text.contains(char::is_control)
+}
+
 /// Settings by name.
 pub type Settings = BTreeMap<String, Setting>;
 

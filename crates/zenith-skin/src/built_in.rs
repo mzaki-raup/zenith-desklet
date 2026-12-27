@@ -13,6 +13,8 @@ pub const LOG_SOURCE: &str = "log";
 /// The source of a Code Scroller: the lines of the text the user chose for
 /// it (docs/specs/code-scroller.md).
 pub const CODE_SOURCE: &str = "code";
+/// The source of a Dock: the items the user put on it (docs/specs/dock.md).
+pub const DOCK_SOURCE: &str = "dock";
 
 /// The providers that come with Zenith, by name: what a `[[source]]` may
 /// ask for (docs/specs/providers.md). The app checks that it has each.
@@ -27,8 +29,10 @@ pub const PROVIDERS: &[&str] = &[
     "disks",
     "diskio",
     "network",
+    "uptime",
     LOG_SOURCE,
     CODE_SOURCE,
+    DOCK_SOURCE,
 ];
 
 const MANIFEST: &str = include_str!("../../../skins/zenith-nova/skin.toml");
@@ -64,6 +68,10 @@ const WIDGETS: &[(&str, &str)] = &[
         include_str!("../../../skins/zenith-nova/widgets/network.widget.toml"),
     ),
     (
+        "widgets/uptime.widget.toml",
+        include_str!("../../../skins/zenith-nova/widgets/uptime.widget.toml"),
+    ),
+    (
         "widgets/wireframe.widget.toml",
         include_str!("../../../skins/zenith-nova/widgets/wireframe.widget.toml"),
     ),
@@ -74,6 +82,10 @@ const WIDGETS: &[(&str, &str)] = &[
     (
         "widgets/log-scroller.widget.toml",
         include_str!("../../../skins/zenith-nova/widgets/log-scroller.widget.toml"),
+    ),
+    (
+        "widgets/dock.widget.toml",
+        include_str!("../../../skins/zenith-nova/widgets/dock.widget.toml"),
     ),
 ];
 

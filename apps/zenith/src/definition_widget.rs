@@ -132,6 +132,11 @@ pub struct DefinitionWidget {
     /// The same for its `code.lines`; what reads them, and how they play.
     code_lines: Key,
     code: Rc<code::Feed>,
+    /// The same for its `dock.items`; what is on it, and the item the
+    /// pointer is on.
+    dock_items: Key,
+    dock: Rc<crate::dock::Shared>,
+    on_item: Option<usize>,
     playing: Option<Playing>,
     /// What its last click asked for, for a second one to undo.
     clicked: Option<usize>,
@@ -272,6 +277,9 @@ impl DefinitionWidget {
             lines: Key::from(""),
             code_lines: Key::from(""),
             code: Rc::default(),
+            dock_items: Key::from(""),
+            dock: Rc::default(),
+            on_item: None,
             playing: None,
             clicked: None,
             turned: 0,
@@ -310,6 +318,7 @@ impl DefinitionWidget {
     pub fn named(mut self, id: String) -> Self {
         self.lines = crate::logs::key(&id);
         self.code_lines = code::key(&id);
+        self.dock_items = crate::dock::key(&id);
         self.id = id;
         self
     }
@@ -317,6 +326,12 @@ impl DefinitionWidget {
     /// Tells `code` where it is in the text it plays.
     pub fn with_code(mut self, code: Rc<code::Feed>) -> Self {
         self.code = code;
+        self
+    }
+
+    /// Tells `dock` which item is clicked.
+    pub fn with_dock(mut self, dock: Rc<crate::dock::Shared>) -> Self {
+        self.dock = dock;
         self
     }
 
@@ -756,12 +771,15 @@ impl WidgetContent for DefinitionWidget {
         let scale = dpi as f32 / 96.0;
         let bus = &self.bus;
         let (lines, code_lines) = (&self.lines, &self.code_lines);
+        let dock_items = &self.dock_items;
         // A widget has no log or code lines but its own.
         let values = |key: &str| {
             if key.starts_with(crate::logs::PREFIX) {
                 bus.get(lines)
             } else if key.starts_with(code::PREFIX) {
                 bus.get(code_lines)
+            } else if key.starts_with(crate::dock::PREFIX) {
+                bus.get(dock_items)
             } else {
                 bus.get(key)
             }
@@ -987,6 +1005,37 @@ impl WidgetContent for DefinitionWidget {
     fn pointer(&mut self, over: bool) {
         self.pointed = over;
         self.scene.point(over);
+        if !over {
+            self.scene.hover(None);
+            self.on_item = None;
+        }
+    }
+
+    fn moved(&mut self, at: (i32, i32)) -> bool {
+        let changed = self.scene.hover(Some((at.0 as f32, at.1 as f32)));
+        self.on_item = self.scene.hovered();
+        changed
+    }
+
+    fn holdable(&mut self) -> bool {
+        self.scene.holdable()
+    }
+
+    fn holds(&mut self, at: (i32, i32)) -> Option<Duration> {
+        self.scene.holds((at.0 as f32, at.1 as f32))
+    }
+
+    fn take(&mut self, at: (i32, i32)) -> bool {
+        self.on_item = None;
+        self.scene.take((at.0 as f32, at.1 as f32))
+    }
+
+    fn carry(&mut self, at: (i32, i32)) -> bool {
+        self.scene.carry((at.0 as f32, at.1 as f32))
+    }
+
+    fn let_go(&mut self, done: bool) -> Option<(usize, usize)> {
+        self.scene.let_go(done)
     }
 
     fn wheel(&mut self, at: (i32, i32), delta: i32) -> bool {
@@ -996,6 +1045,12 @@ impl WidgetContent for DefinitionWidget {
     }
 
     fn click(&mut self, at: (i32, i32)) -> Option<Clicked> {
+        self.moved(at);
+        if self.on_item.is_some() {
+            self.dock.pick(self.on_item);
+            // The first of an item's commands opens it.
+            return Some(Clicked::Command(0));
+        }
         self.scene
             .click((at.0 as f32, at.1 as f32), &self.locale)
             .map(|clicked| match clicked {
@@ -1034,6 +1089,10 @@ impl WidgetContent for DefinitionWidget {
     }
 
     fn commands(&self) -> Vec<String> {
+        if self.on_item.is_some() {
+            self.dock.pick(self.on_item);
+            return self.dock.titles();
+        }
         let Some(playing) = self.playing else {
             return Vec::new();
         };
@@ -1050,6 +1109,13 @@ impl WidgetContent for DefinitionWidget {
     }
 
     fn command(&mut self, n: usize) {
+        if let Some(item) = self.on_item {
+            // Opening it is the first; the rest is the host's part.
+            if n == 0 {
+                self.scene.pressed(item);
+            }
+            return;
+        }
         match n {
             code::PAUSE => {
                 self.scene.toggle_pause();

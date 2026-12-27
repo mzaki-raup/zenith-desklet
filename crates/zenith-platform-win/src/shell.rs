@@ -3,12 +3,21 @@
 //! folder in File Explorer, a Code Scroller's file.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
-use windows::Win32::UI::Shell::{AssocIsDangerous, ShellExecuteW};
+use windows::Win32::Foundation::{ERROR_CANCELLED, MAX_PATH};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    CoUninitialize, IPersistFile, STGM_READ,
+};
+use windows::Win32::System::Power::SetSuspendState;
+use windows::Win32::System::Shutdown::LockWorkStation;
+use windows::Win32::UI::Shell::{
+    AssocIsDangerous, IShellLinkW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
+    ShellExecuteExW, ShellExecuteW, ShellLink,
+};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{HSTRING, PCWSTR, w};
+use windows::core::{HSTRING, Interface, PCWSTR, w};
 
 /// Opens `path` as a double-click in File Explorer would. Only the verb
 /// `open` is used, with no arguments: nothing is run that Windows wouldn't
@@ -40,7 +49,7 @@ pub fn is_dangerous(path: &Path) -> bool {
 /// `call` with COM entered on this thread, for what the shell may load.
 /// Without it, another thread that leaves COM last takes that away while
 /// the shell uses it.
-fn in_com<T>(call: impl FnOnce() -> T) -> T {
+pub(crate) fn in_com<T>(call: impl FnOnce() -> T) -> T {
     // SAFETY: left again below when it was entered here; a thread that has
     // COM in its other mode already is as good.
     let entered = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
@@ -71,11 +80,160 @@ fn execute(target: &HSTRING, arguments: Option<&HSTRING>) -> io::Result<()> {
     }
 }
 
+/// What a dock's item opens, and how.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Launch {
+    /// A path, a web address or a `shell:` name.
+    pub target: String,
+    pub args: String,
+    /// The folder it starts in; empty is Windows' choice.
+    pub folder: String,
+    /// Ask Windows to run it as administrator, which asks the user.
+    pub admin: bool,
+}
+
+/// How [`launch`] went when it did not fail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Launched {
+    Started,
+    /// The user said no to Windows' administrator question.
+    Cancelled,
+}
+
+/// Opens `what` as File Explorer would. It may wait on a slow disk: call it
+/// from a worker thread. The caller says what may be opened.
+pub fn launch(what: &Launch) -> io::Result<Launched> {
+    let target = HSTRING::from(what.target.as_str());
+    let args = HSTRING::from(what.args.as_str());
+    let folder = HSTRING::from(what.folder.as_str());
+    let or_null = |text: &HSTRING| {
+        if text.is_empty() {
+            PCWSTR::null()
+        } else {
+            PCWSTR(text.as_ptr())
+        }
+    };
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        // Finished before this thread leaves COM; an error is ours to show.
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpVerb: if what.admin { w!("runas") } else { w!("open") },
+        lpFile: PCWSTR(target.as_ptr()),
+        lpParameters: or_null(&args),
+        lpDirectory: or_null(&folder),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    // SAFETY: the struct has its size set, and every string in it is
+    // NUL-terminated or null and lives through the call.
+    match in_com(|| unsafe { ShellExecuteExW(&mut info) }) {
+        Ok(()) => Ok(Launched::Started),
+        Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => Ok(Launched::Cancelled),
+        Err(e) => Err(io::Error::other(e)),
+    }
+}
+
+/// Shows `path` selected in its folder in File Explorer.
+pub fn show_in_folder(path: &Path) -> io::Result<()> {
+    let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    let explorer = Path::new(&windows).join("explorer.exe");
+    // A path has no quote in it.
+    let select = HSTRING::from(format!("/select,\"{}\"", path.display()));
+    execute(&HSTRING::from(explorer.as_os_str()), Some(&select))
+}
+
+/// Locks this PC, as Win+L does.
+pub fn lock() -> io::Result<()> {
+    // SAFETY: no arguments.
+    unsafe { LockWorkStation() }.map_err(io::Error::other)
+}
+
+/// Puts this PC to sleep. Returns once it is awake again.
+pub fn sleep() -> io::Result<()> {
+    // SAFETY: three flags: sleep rather than hibernate, not forced, and what
+    // may wake the PC still may.
+    if unsafe { SetSuspendState(0, 0, 0) } != 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// What the shortcut at `path` opens. `None` if it names no file, as one
+/// to a Store app does not.
+pub fn shortcut(path: &Path) -> Option<Launch> {
+    in_com(|| {
+        // SAFETY: COM is entered on this thread; every buffer is given with
+        // its length and every string is NUL-terminated.
+        unsafe {
+            let link: IShellLinkW =
+                CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+            let file: IPersistFile = link.cast().ok()?;
+            file.Load(&HSTRING::from(path.as_os_str()), STGM_READ)
+                .ok()?;
+            let text = |buffer: &[u16]| {
+                let end = buffer.iter().position(|c| *c == 0).unwrap_or(buffer.len());
+                String::from_utf16_lossy(&buffer[..end])
+            };
+            let mut target = [0u16; MAX_PATH as usize];
+            link.GetPath(&mut target, std::ptr::null_mut(), 0).ok()?;
+            let target = text(&target);
+            // Arguments and folder are extra: without them it still opens.
+            let mut args = [0u16; 1024];
+            let args = link
+                .GetArguments(&mut args)
+                .map_or(String::new(), |()| text(&args));
+            let mut folder = [0u16; MAX_PATH as usize];
+            let folder = link
+                .GetWorkingDirectory(&mut folder)
+                .map_or(String::new(), |()| text(&folder));
+            (!target.is_empty()).then_some(Launch {
+                target,
+                args,
+                folder,
+                admin: false,
+            })
+        }
+    })
+}
+
+/// The shortcuts of the apps pinned to the taskbar, by name. Only read:
+/// nothing is ever written there.
+pub fn taskbar_pins() -> Vec<PathBuf> {
+    let Some(roaming) = std::env::var_os("APPDATA") else {
+        return Vec::new();
+    };
+    let pinned =
+        Path::new(&roaming).join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+    let mut pins: Vec<PathBuf> = std::fs::read_dir(pinned)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+        })
+        .collect();
+    pins.sort_by_key(|path| path.file_name().map(|n| n.to_ascii_lowercase()));
+    pins
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::*;
+
+    #[test]
+    fn what_is_not_there_does_not_launch_and_is_no_shortcut() {
+        let nothing = r"C:\no such folder\nothing.exe";
+        let what = Launch {
+            target: nothing.into(),
+            ..Launch::default()
+        };
+        assert!(launch(&what).is_err());
+        assert_eq!(shortcut(Path::new(nothing)), None);
+    }
 
     /// Pictures are decoded on threads that enter and leave COM. When the
     /// last one leaves, Windows unloads what this call may be using on a

@@ -7,7 +7,9 @@ use zenith_core::format::Format;
 use zenith_core::value::Key;
 use zenith_core::widget::{Setting, Settings};
 use zenith_core::widget::{TypeId, WidgetType};
-use zenith_render::{ColorChoice, Definition, Element, Group, Kind, Looks, Number, Source, Switch};
+use zenith_render::{
+    ColorChoice, Definition, Element, Group, Kind, Looks, Number, Source, Switch, TextChoice,
+};
 
 use crate::schema::{
     Body, Each, Leaf, Node, Picked, Repeat, SettingKind, SettingSpec, When, Widget,
@@ -48,6 +50,18 @@ pub(crate) fn substitute(text: &str, sub: Option<Sub>) -> String {
     out
 }
 
+/// The setting the first `${setting.<key>}` of `text` names.
+fn named_setting(text: &str) -> Option<&str> {
+    let (_, rest) = text.split_once("${setting.")?;
+    rest.split_once('}').map(|(key, _)| key)
+}
+
+/// The choice a leaf's key or format goes by, if it goes by one.
+fn chosen_by(leaf: &Leaf) -> Option<&str> {
+    let mut texts = leaf.bind.iter().chain(&leaf.format);
+    texts.find_map(|text| named_setting(text))
+}
+
 /// The element `leaf` is in one turn of its `repeat`, with `value` saying
 /// what a setting is.
 pub(crate) fn build_leaf(
@@ -56,7 +70,14 @@ pub(crate) fn build_leaf(
     value: &dyn Fn(&str) -> Option<Setting>,
 ) -> Result<Kind, String> {
     let filled = |text: &String| {
-        let text = substitute(text, sub);
+        let mut text = substitute(text, sub);
+        // A choice names what is shown: the Calendar's calendar.
+        while let Some(setting) = named_setting(&text).map(str::to_owned) {
+            let Some(Setting::Text(chosen)) = value(&setting) else {
+                break;
+            };
+            text = text.replace(&format!("${{setting.{setting}}}"), &chosen);
+        }
         match text.find("${") {
             Some(_) => Err(format!(
                 "{text} has a ${{…}} that no repeat around it fills in"
@@ -75,9 +96,23 @@ pub(crate) fn build_leaf(
             if let Some(format) = &leaf.format {
                 text.format = Format::parse(&filled(format)?).map_err(|e| e.to_string())?;
             }
+            // The user's words, whatever braces are in them.
+            if let Some(Setting::Text(words)) = leaf.text.as_deref().and_then(value) {
+                let words = words.replace('{', "{{").replace('}', "}}");
+                text.format = Format::parse(&words).map_err(|e| e.to_string())?;
+            }
         }
         Kind::Bar(bar) => bar.bind = bind,
-        Kind::Arc(arc) => arc.bind = bind,
+        Kind::Arc(arc) => {
+            arc.bind = bind;
+            if let Some(Setting::Text(text)) = leaf.color.as_deref().and_then(value) {
+                match Picked::parse(&text) {
+                    Some(Picked::Token(token)) => arc.color = token,
+                    Some(Picked::Own(own)) => arc.own = Some(own),
+                    None => {}
+                }
+            }
+        }
         Kind::Dial(dial) => {
             dial.bind = bind;
             for (field, setting) in &leaf.flags {
@@ -135,6 +170,10 @@ pub(crate) fn build_leaf(
             code.bind = bind;
             code.follow(value);
         }
+        Kind::Dock(dock) => {
+            dock.bind = bind;
+            dock.follow(value);
+        }
         Kind::Brackets(_) => {}
         Kind::Group(_) => {}
     }
@@ -175,6 +214,9 @@ impl Widget {
             }
             (SettingKind::Number { min, max, .. }, Setting::Integer(n)) => (min..=max).contains(&n),
             (SettingKind::Color { .. }, Setting::Text(text)) => Picked::parse(text).is_some(),
+            (SettingKind::Text { .. }, Setting::Text(text)) => {
+                !text.trim().is_empty() && zenith_core::widget::is_line(text)
+            }
             _ => false,
         });
         Some(own.cloned().unwrap_or_else(|| spec.default()))
@@ -197,18 +239,31 @@ impl Widget {
     /// what an instance subscribes to, so another look or another drive
     /// has its values at once.
     pub fn keys(&self) -> Vec<Key> {
-        fn walk(node: &Node, around: Option<&Repeat>, keys: &mut Vec<Key>) {
+        fn walk(widget: &Widget, node: &Node, around: Option<&Repeat>, keys: &mut Vec<Key>) {
             let repeat = node.repeat.as_ref().or(around);
             match &node.body {
                 Body::Group { children, .. } => {
                     for child in children {
-                        walk(child, repeat, keys);
+                        walk(widget, child, repeat, keys);
                     }
                 }
                 Body::Leaf(leaf) => {
+                    let chosen = chosen_by(leaf).and_then(|key| widget.spec(key));
+                    let options = match chosen.map(|spec| &spec.kind) {
+                        Some(SettingKind::Choice { options, .. }) => options.as_slice(),
+                        _ => &[],
+                    };
                     let mut add = |sub| {
-                        if let Ok(kind) = build_leaf(leaf, sub, &|_| None) {
-                            keys.extend(Element::new(kind).keys());
+                        let mut with = |value: &dyn Fn(&str) -> Option<Setting>| {
+                            if let Ok(kind) = build_leaf(leaf, sub, value) {
+                                keys.extend(Element::new(kind).keys());
+                            }
+                        };
+                        if options.is_empty() {
+                            with(&|_| None);
+                        }
+                        for (option, _) in options {
+                            with(&|_| Some(Setting::Text(option.clone())));
                         }
                     };
                     match repeat {
@@ -232,7 +287,7 @@ impl Widget {
         }
         let mut keys: Vec<Key> = self.rebuilt_on().map(Key::from).collect();
         for root in &self.roots {
-            walk(root, None, &mut keys);
+            walk(self, root, None, &mut keys);
         }
         keys.sort();
         keys.dedup();
@@ -318,6 +373,20 @@ impl Widget {
                 _ => None,
             })
             .collect();
+        let texts = self.settings.iter().filter(applies).filter_map(|spec| {
+            let SettingKind::Text { default } = &spec.kind else {
+                return None;
+            };
+            Some(TextChoice {
+                setting: spec.key.clone(),
+                title: spec.title.clone(),
+                default: default.clone(),
+            })
+        });
+        let groups = self.settings.iter().filter(applies).filter_map(|spec| {
+            let group = spec.group.as_ref()?;
+            Some((spec.key.clone(), group.clone()))
+        });
         // Any widget may carry a `halo` switch; one without it has the halo.
         let halo = self.value(settings, "halo") != Some(Setting::Bool(false));
         Definition {
@@ -351,6 +420,8 @@ impl Widget {
             switches,
             numbers,
             colors,
+            texts: texts.collect(),
+            groups: groups.collect(),
             keys: self.keys(),
             rebuilt_on: self.rebuilt_on().map(Key::from).collect(),
         }

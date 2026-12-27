@@ -158,6 +158,7 @@ sound that lets the new volume be heard.
 |---|---|---|
 | `time.now` | Time | Now, with the local offset; ticks on the second |
 | `time.second` | Number | The second of the local minute, 0–59, published with `time.now`: what the clock's Neon Ring face is a meter of (FEAT-0040) |
+| `time.minute`, `time.hour` | Number | The local minute, 0–59, and the hour of the half day, 0–11: its two inner rings (FEAT-0063) |
 
 ### 4.10 `calendar`
 
@@ -170,6 +171,41 @@ past the next local midnight or after its interval, whichever is sooner.
 | `calendar.weekday.<0–6>` | Text | The two-letter heads, from the first day of the week Windows gives |
 | `calendar.day.<0–41>` | Text | The day number in that cell of a 6 × 7 grid; empty outside the month and for today |
 | `calendar.today.<0–41>` | Text | Today's number in today's cell, empty elsewhere |
+| `calendar.system.<system>.title`, `.day.<n>`, `.today.<n>` | Text | The same month grid in one of the systems below |
+| `calendar.system.<system>.with` | Table | A row for each cell of that grid and a column for each other system: the number that day has there |
+| `calendar.system.<system>.date` | Text | Today's whole date in it: `17 Rajab 1448 AH` |
+
+**The systems** (FEAT-0064, ADR-043), each by the civil day, midnight to
+midnight, though several of them begin a day at sunset:
+
+| System | |
+|---|---|
+| `gregorian` | The one Windows' date is in |
+| `islamic`, `islamic-civil` | Umm al-Qura, Saudi Arabia's; and the 30-year arithmetic one. Neither is a sighting of the moon, so a country's own date can differ by a day. JAKIM's comes with Prayer Times (M4) |
+| `chinese`, `korean` | Months by number, leap months said, the year by element and animal |
+| `japanese`, `buddhist`, `minguo` | Gregorian months with the year of the era: Reiwa, BE (Thailand), Minguo (Taiwan) |
+| `hebrew`, `persian`, `indian`, `ethiopian`, `coptic` | Month names in Latin letters |
+| `julian` | Old Style, English names |
+| `greek` | The Julian calendar with Greek month names, the Greek church's Old Calendar |
+| `attic` | Ancient Athens as reconstructed: months from the new moon, the year from the first after the summer solstice, years by Olympiad. Moons are those of the Chinese calendar, so a day may differ from another reconstruction |
+| `maya` | The Haab' month from its seating (day 0); the title has the Long Count and the date the Tzolk'in and Haab' too, by the correlation 584283 |
+
+Only the Gregorian values are kept for the next start; the rest are worked out
+at once.
+
+### 4.11 `uptime`
+
+How long Windows has been running, from `GetTickCount64`, which counts sleep;
+due just past each of its own seconds (FEAT-0065). With Fast Startup on, Shut
+Down does not reset it; Restart does.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `uptime.days`, `.hours`, `.minutes`, `.seconds` | Number | Whole days, and the rest |
+| `uptime.clock` | Text | The rest: `04:33:21` |
+| `uptime.since` | Time | When Windows started; it stands still while the two clocks drift less than two minutes apart |
+| `uptime.goal`, `uptime.progress` | Text, Percent | The next of 1, 3, 7, 30, 100 days and each year, and how far from the last one |
+| `uptime.stage` | Text | Fresh Start, Steady (1 day), Long Run (7), Marathon (30), Unstoppable (100) |
 
 ## 5. Data
 
@@ -238,4 +274,4 @@ None.
 
 Everything above (`calendar`, `audio.state` and the audio requests with
 FEAT-0024, 2026-12-19). Not yet: a per-adapter `network` parameter, volume
-notifications, processes and uptime.
+notifications and processes.

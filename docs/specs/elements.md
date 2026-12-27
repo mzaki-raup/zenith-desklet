@@ -49,6 +49,7 @@ the keys it binds. It never reads a provider, a file or a setting.
 | Field | Meaning | Default |
 |---|---|---|
 | `format` | The text, with `{…}` fields (§4.9) | `"{}"` |
+| `text` | `{ setting = "…" }`: the user's own words instead of `format` ([skin-format.md](skin-format.md) §4.5) | none |
 | `role` | The font role (DESIGN §13.2) | `widget_text` |
 | `font` | A font id overriding the role's | none |
 | `size` | Text size in DIPs | 14 |
@@ -75,7 +76,8 @@ A ring meter centred in its rect, as large as fits. `start_angle` (degrees,
 0 at three o'clock, clockwise; default 135), `sweep` (default 270),
 `thickness` (DIPs, default 8), `segments` (0, the default, is a solid ring;
 otherwise that many segments with a gap between them, and the value lights
-whole segments). Value, colours and no-value as the bar.
+whole segments). Value, colours and no-value as the bar; `color` may also be
+`{ setting = "…" }`, as an icon's (§4.25).
 
 ### 4.5 `graph`
 
@@ -147,6 +149,7 @@ never a panic.
 | `duration` | Number (seconds) | `45s`, `12m 05s`, `3h 07m`, `2d 4h` |
 | `time` | Time | Windows' time format, as the clock |
 | `date` | Time | Windows' short date. A date pattern may also hold `ddd` / `dddd` and `MMM` / `MMMM`: the day's and the month's name, short or full, in English |
+| `row N name` | Table | The cell of row N, from 0, in the column `name`, as with no spec; nothing if the table has no such row or column |
 
 Any other combination, an unknown spec, a missing key or an unavailable value
 is `--`. Thousands separators, month and day names, and long dates arrive with
@@ -563,7 +566,7 @@ layer: it costs nothing once drawn.
 
 | Field | Default | |
 |---|---|---|
-| `name` | required | `cpu`, `memory`, `gpu`, `download`, `upload`, `drive`, `volume`, `calendar`, `clock` or `battery` |
+| `name` | required | `cpu`, `memory`, `gpu`, `download`, `upload`, `drive`, `volume`, `calendar`, `clock`, `battery`, `log`, `code` or `uptime` |
 | `color` | `accent` | A theme token, or `{ setting = "…" }` naming a `color` setting ([skin-format.md](skin-format.md) §4.5) |
 | `thickness` | 1.25 | The line, in DIPs; thinner where the icon is very small |
 

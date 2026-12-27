@@ -43,6 +43,35 @@ title   = "Show Source"
 default = false
 
 [[setting]]
+key     = "icons"
+type    = "switch"
+title   = "Icon"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+default = "accent"
+when    = { icons = true }
+
+[[setting]]
+key     = "show_title"
+type    = "switch"
+title   = "Title"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "title"
+type    = "text"
+title   = "Title Text"
+group   = "Heading"
+default = "Logs"
+when    = { show_title = true }
+
+[[setting]]
 key     = "brackets"
 type    = "switch"
 title   = "Corner Brackets"
@@ -71,8 +100,42 @@ type = "brackets"
 [[element]]
 id      = "body"
 in      = "frame"
-type    = "layers"
+type    = "column"
 padding = 12
+gap     = 6
+
+# The heading: an icon, a title, both or neither.
+[[element]]
+id   = "head"
+in   = "body"
+when = { icons = true }
+type = "row"
+h    = 18
+gap  = 8
+
+[[element]]
+in    = "head"
+type  = "icon"
+name  = "log"
+color = { setting = "icon_color" }
+w     = 16
+
+[[element]]
+in    = "head"
+when  = { show_title = true }
+type  = "text"
+text  = { setting = "title" }
+size  = 13
+color = "accent"
+
+[[element]]
+in    = "body"
+when  = { icons = false, show_title = true }
+type  = "text"
+h     = 18
+text  = { setting = "title" }
+size  = 13
+color = "accent"
 
 [[element]]
 in           = "body"

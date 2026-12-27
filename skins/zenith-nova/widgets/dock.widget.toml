@@ -1,0 +1,179 @@
+# What is on it is the user's to choose, and is not a setting of the skin
+# (docs/specs/dock.md). Its place is an edge of the screen, and its size
+# follows its items.
+[widget]
+name        = "Dock"
+description = "Your apps, folders and files on an edge of the screen"
+size        = [420, 98]
+min_size    = [120, 40]
+
+[[source]]
+type = "dock"
+
+[[setting]]
+key     = "edge"
+type    = "choice"
+title   = "Edge"
+group   = "Place"
+default = "bottom"
+options = [
+    { value = "bottom", name = "Bottom" },
+    { value = "top", name = "Top" },
+    { value = "left", name = "Left" },
+    { value = "right", name = "Right" },
+]
+
+[[setting]]
+key     = "offset"
+type    = "number"
+title   = "Position"
+group   = "Place"
+min     = 0
+max     = 100
+default = 50
+unit    = "%"
+
+[[setting]]
+key     = "icon_size"
+type    = "number"
+title   = "Size"
+group   = "Icons"
+min     = 24
+max     = 128
+default = 48
+
+[[setting]]
+key     = "spacing"
+type    = "number"
+title   = "Spacing"
+group   = "Icons"
+min     = 0
+max     = 32
+default = 8
+
+[[setting]]
+key     = "icon_style"
+type    = "choice"
+title   = "Style"
+group   = "Icons"
+default = "own"
+options = [
+    { value = "own", name = "Full Colour" },
+    { value = "grey", name = "Greyscale" },
+    { value = "hover", name = "Colour on Hover" },
+    { value = "accent", name = "Accent Tint" },
+]
+
+[[setting]]
+key     = "labels"
+type    = "switch"
+title   = "Labels"
+group   = "Icons"
+default = true
+
+[[setting]]
+key     = "hover"
+type    = "choice"
+title   = "Effect"
+group   = "Hover"
+default = "magnify"
+options = [
+    { value = "magnify", name = "Magnify" },
+    { value = "grow", name = "Grow" },
+    { value = "lift", name = "Lift" },
+    { value = "jump", name = "Jump" },
+    { value = "bounce", name = "Bounce" },
+    { value = "wiggle", name = "Wiggle" },
+    { value = "pulse", name = "Pulse" },
+    { value = "spin", name = "Spin" },
+    { value = "flip", name = "Flip" },
+    { value = "glow", name = "Glow" },
+    { value = "none", name = "None" },
+]
+
+[[setting]]
+key     = "hover_size"
+type    = "number"
+title   = "Grows To"
+group   = "Hover"
+when    = { hover = ["magnify", "grow", "pulse"] }
+min     = 110
+max     = 200
+default = 150
+unit    = "%"
+
+[[setting]]
+key     = "spread"
+type    = "number"
+title   = "Reach"
+group   = "Hover"
+when    = { hover = "magnify" }
+min     = 1
+max     = 5
+default = 3
+unit    = " icons"
+
+[[setting]]
+key     = "hover_repeat"
+type    = "switch"
+title   = "Repeat While Hovering"
+group   = "Hover"
+when    = { hover = ["jump", "bounce", "wiggle", "pulse", "spin", "flip"] }
+default = false
+
+[[setting]]
+key     = "plate"
+type    = "switch"
+title   = "Highlight Plate"
+group   = "Hover"
+default = true
+
+[[setting]]
+key     = "dim_others"
+type    = "switch"
+title   = "Dim the Others"
+group   = "Hover"
+default = false
+
+[[setting]]
+key     = "click"
+type    = "choice"
+title   = "Effect"
+group   = "Click"
+default = "bounce"
+options = [
+    { value = "bounce", name = "Bounce" },
+    { value = "press", name = "Press" },
+    { value = "flash", name = "Flash" },
+    { value = "none", name = "None" },
+]
+
+[[setting]]
+key     = "rearrange"
+type    = "switch"
+title   = "Hold and Drag to Rearrange"
+group   = "Rearranging"
+default = true
+
+[[setting]]
+key     = "hold_time"
+type    = "number"
+title   = "Hold Time"
+group   = "Rearranging"
+when    = { rearrange = true }
+min     = 200
+max     = 3000
+default = 500
+unit    = " ms"
+
+# Read by Zenith itself: the dark edge a widget has on the Transparent
+# background.
+[[setting]]
+key     = "halo"
+type    = "switch"
+title   = "Halo on Transparent"
+default = true
+
+[[element]]
+type = "dock"
+bind = "dock.items"

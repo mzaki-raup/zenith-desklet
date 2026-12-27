@@ -1,0 +1,1017 @@
+//! The `dock` element: a bar of icons on a screen edge (docs/specs/dock.md).
+//! The bar is a panel of its own inside a larger, clear picture, which has
+//! room beside the bar for a label.
+
+use std::sync::Arc;
+
+use tiny_skia::{
+    FillRule, FilterQuality, Paint, Pattern, Pixmap, PixmapRef, SpreadMode, Stroke, Transform,
+};
+use zenith_core::value::{ImageRef, Key, Table, Value};
+use zenith_core::widget::{Setting, Settings};
+
+use super::dock_live::{Pose, State};
+use super::{Frame, Px, rounded_rect, solid};
+use crate::text::{Face, Fonts};
+use crate::theme::Token;
+
+/// Around the icons.
+const PAD: f32 = 8.0;
+/// What a separator takes along the bar.
+const SEPARATOR: f32 = 6.0;
+/// Beside the bar, for the label: over a bar that lies, next to one that
+/// stands.
+const LABEL_OVER: f32 = 34.0;
+const LABEL_BESIDE: f32 = 190.0;
+/// The shortest a lying bar's picture is, for a label to fit.
+const SHORTEST: f32 = 190.0;
+const LABEL_SIZE: f32 = 12.0;
+/// How much of an icon shows whose target is not there.
+const GONE: f32 = 0.35;
+
+/// The screen edge a dock is on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Edge {
+    #[default]
+    Bottom,
+    Top,
+    Left,
+    Right,
+}
+
+impl Edge {
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "bottom" => Self::Bottom,
+            "top" => Self::Top,
+            "left" => Self::Left,
+            "right" => Self::Right,
+            _ => return None,
+        })
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Bottom => "bottom",
+            Self::Top => "top",
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+
+    /// Whether the bar lies, its icons side by side.
+    pub fn lies(self) -> bool {
+        matches!(self, Self::Bottom | Self::Top)
+    }
+}
+
+/// What the icon under the pointer does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hover {
+    None,
+    /// It grows with its neighbours, which move aside.
+    #[default]
+    Magnify,
+    Grow,
+    Lift,
+    Jump,
+    Bounce,
+    Wiggle,
+    Pulse,
+    Spin,
+    Flip,
+    Glow,
+}
+
+impl Hover {
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "none" => Self::None,
+            "magnify" => Self::Magnify,
+            "grow" => Self::Grow,
+            "lift" => Self::Lift,
+            "jump" => Self::Jump,
+            "bounce" => Self::Bounce,
+            "wiggle" => Self::Wiggle,
+            "pulse" => Self::Pulse,
+            "spin" => Self::Spin,
+            "flip" => Self::Flip,
+            "glow" => Self::Glow,
+            _ => return None,
+        })
+    }
+
+    /// How long it plays, for one that is over by itself.
+    pub(super) fn seconds(self) -> f32 {
+        match self {
+            Self::None | Self::Magnify | Self::Grow | Self::Lift | Self::Glow => 0.0,
+            Self::Jump => 0.45,
+            Self::Bounce => 0.9,
+            Self::Wiggle | Self::Pulse => 0.6,
+            Self::Spin | Self::Flip => 0.7,
+        }
+    }
+}
+
+/// What a clicked icon does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Click {
+    None,
+    #[default]
+    Bounce,
+    Press,
+    Flash,
+}
+
+impl Click {
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "none" => Self::None,
+            "bounce" => Self::Bounce,
+            "press" => Self::Press,
+            "flash" => Self::Flash,
+            _ => return None,
+        })
+    }
+
+    pub(super) fn seconds(self) -> f32 {
+        match self {
+            Self::None => 0.0,
+            Self::Bounce => 0.9,
+            Self::Press => 0.25,
+            Self::Flash => 0.45,
+        }
+    }
+}
+
+/// How the icons are coloured.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tint {
+    #[default]
+    Own,
+    Grey,
+    /// Grey but for the one under the pointer.
+    GreyUntilHover,
+    Accent,
+}
+
+impl Tint {
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "own" => Self::Own,
+            "grey" => Self::Grey,
+            "hover" => Self::GreyUntilHover,
+            "accent" => Self::Accent,
+            _ => return None,
+        })
+    }
+}
+
+/// Icons from a `Table` value with the columns `label`, `kind`
+/// (`separator`, or anything else), `icon` and `state` (`gone`, or nothing).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dock {
+    pub bind: Option<Key>,
+    pub edge: Edge,
+    /// An icon's side in DIPs.
+    pub icon: f32,
+    /// The name of the item under the pointer is shown.
+    pub labels: bool,
+    /// Between two icons, in DIPs.
+    pub gap: f32,
+    pub hover: Hover,
+    /// How large an effect that grows makes an icon, over its own size.
+    pub hover_size: f32,
+    /// How many icons to each side Magnify reaches.
+    pub spread: f32,
+    /// An effect that is over by itself plays again while the pointer stays.
+    pub repeat: bool,
+    pub click: Click,
+    pub tint: Tint,
+    /// A plate behind the icon under the pointer.
+    pub plate: bool,
+    /// The others step back while the pointer is on one.
+    pub dim: bool,
+    /// How long an icon is held before it can be carried; `None` and it
+    /// can't.
+    pub hold: Option<std::time::Duration>,
+}
+
+impl Default for Dock {
+    fn default() -> Self {
+        Self {
+            bind: None,
+            edge: Edge::Bottom,
+            icon: 48.0,
+            labels: true,
+            gap: 8.0,
+            hover: Hover::default(),
+            hover_size: 1.5,
+            spread: 3.0,
+            repeat: false,
+            click: Click::default(),
+            tint: Tint::default(),
+            plate: true,
+            dim: false,
+            hold: Some(std::time::Duration::from_millis(500)),
+        }
+    }
+}
+
+/// Where a dock's parts are, in pixels.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Laid {
+    pub panel: Px,
+    /// One a row, separators too.
+    pub cells: Vec<Px>,
+    /// An icon's side, and from one to the next.
+    pub icon: f32,
+    pub pitch: f32,
+}
+
+impl Laid {
+    /// `at` is on the bar or no further from it than an icon is large.
+    pub(super) fn near(&self, at: (f32, f32)) -> bool {
+        let p = self.panel;
+        let around = Px {
+            x: p.x - self.icon,
+            y: p.y - self.icon,
+            w: p.w + 2.0 * self.icon,
+            h: p.h + 2.0 * self.icon,
+        };
+        around.holds(at.0, at.1)
+    }
+}
+
+impl Dock {
+    pub const ICON: std::ops::RangeInclusive<i64> = 24..=128;
+
+    /// Follows the widget's own settings, each by its name.
+    pub fn follow(&mut self, value: &dyn Fn(&str) -> Option<Setting>) {
+        if let Some(Setting::Text(edge)) = value("edge") {
+            self.edge = Edge::parse(&edge).unwrap_or(self.edge);
+        }
+        if let Some(Setting::Integer(n)) = value("icon_size") {
+            self.icon = n.clamp(*Self::ICON.start(), *Self::ICON.end()) as f32;
+        }
+        if let Some(Setting::Bool(on)) = value("labels") {
+            self.labels = on;
+        }
+        let text = |name| match value(name) {
+            Some(Setting::Text(text)) => Some(text),
+            _ => None,
+        };
+        let number = |name, low: i64, high: i64| match value(name) {
+            Some(Setting::Integer(n)) => Some(n.clamp(low, high)),
+            _ => None,
+        };
+        let on = |name| match value(name) {
+            Some(Setting::Bool(on)) => Some(on),
+            _ => None,
+        };
+        let word = |name| text(name).unwrap_or_default();
+        self.hover = Hover::parse(&word("hover")).unwrap_or(self.hover);
+        self.click = Click::parse(&word("click")).unwrap_or(self.click);
+        self.tint = Tint::parse(&word("icon_style")).unwrap_or(self.tint);
+        if let Some(n) = number("spacing", 0, 32) {
+            self.gap = n as f32;
+        }
+        if let Some(n) = number("hover_size", 110, 200) {
+            self.hover_size = n as f32 / 100.0;
+        }
+        if let Some(n) = number("spread", 1, 5) {
+            self.spread = n as f32;
+        }
+        self.repeat = on("hover_repeat").unwrap_or(self.repeat);
+        self.plate = on("plate").unwrap_or(self.plate);
+        self.dim = on("dim_others").unwrap_or(self.dim);
+        if let Some(n) = number("hold_time", 200, 3000) {
+            self.hold = Some(std::time::Duration::from_millis(n as u64));
+        }
+        if on("rearrange") == Some(false) {
+            self.hold = None;
+        }
+    }
+
+    /// The same from an instance's settings alone.
+    pub fn of(settings: &Settings) -> Self {
+        let mut dock = Self::default();
+        dock.follow(&|name| settings.get(name).cloned());
+        dock
+    }
+
+    /// The bar's length and thickness in DIPs.
+    fn bar(&self, separators: impl Iterator<Item = bool>) -> (f32, f32) {
+        let mut along = 0.0;
+        for (n, separator) in separators.enumerate() {
+            along += if n > 0 { self.gap } else { 0.0 };
+            along += if separator { SEPARATOR } else { self.icon };
+        }
+        // An empty bar is still something to see and right-click.
+        (along.max(self.icon) + 2.0 * PAD, self.icon + 2.0 * PAD)
+    }
+
+    /// The size in DIPs of the picture for these items, each a separator or
+    /// not.
+    pub fn size(&self, separators: impl Iterator<Item = bool>) -> (f32, f32) {
+        let (along, across) = self.bar(separators);
+        let along = along + 2.0 * self.beyond();
+        let across = across + self.rise();
+        if self.edge.lies() {
+            (along.max(SHORTEST), across + LABEL_OVER)
+        } else {
+            (across + LABEL_BESIDE, along)
+        }
+    }
+
+    /// How far the bar, or an icon on it, may grow past each end at rest, in
+    /// DIPs.
+    fn beyond(&self) -> f32 {
+        let extra = self.hover_size - 1.0;
+        let wave = extra * self.spread * (self.icon + self.gap) / 2.0;
+        (match self.hover {
+            Hover::Magnify => wave,
+            Hover::Grow | Hover::Pulse => (extra * self.icon / 2.0 - PAD).max(0.0),
+            Hover::Wiggle | Hover::Spin => (0.21 * self.icon - PAD).max(0.0),
+            _ => 0.0,
+        })
+        .ceil()
+    }
+
+    /// How far an icon may come out of the bar, in DIPs.
+    fn rise(&self) -> f32 {
+        let hover = match self.hover {
+            Hover::Magnify | Hover::Grow | Hover::Pulse => self.hover_size - 1.0,
+            Hover::Lift => 0.22,
+            Hover::Jump | Hover::Bounce => 0.4,
+            Hover::Wiggle | Hover::Spin => 0.21,
+            _ => 0.0,
+        };
+        let click = if self.click == Click::Bounce {
+            0.35
+        } else {
+            0.0
+        };
+        ((hover + click) * self.icon - PAD).max(0.0).ceil()
+    }
+
+    /// The side of the largest an icon gets, in DIPs: what its picture is
+    /// fetched for.
+    pub fn largest(&self) -> f32 {
+        match self.hover {
+            Hover::Magnify | Hover::Grow | Hover::Pulse => self.icon * self.hover_size,
+            _ => self.icon,
+        }
+    }
+
+    /// The middle of `cell` along the bar.
+    pub(super) fn middle(&self, cell: &Px) -> f32 {
+        if self.edge.lies() {
+            cell.x + cell.w / 2.0
+        } else {
+            cell.y + cell.h / 2.0
+        }
+    }
+
+    /// Where `panel` starts and ends along the bar.
+    pub(super) fn ends(&self, panel: &Px) -> (f32, f32) {
+        if self.edge.lies() {
+            (panel.x, panel.x + panel.w)
+        } else {
+            (panel.y, panel.y + panel.h)
+        }
+    }
+
+    /// `at` along the bar.
+    pub(super) fn along(&self, at: (f32, f32)) -> f32 {
+        if self.edge.lies() { at.0 } else { at.1 }
+    }
+
+    /// `cell` with its middle at `middle`, `size` times as large and `away`
+    /// from the screen's edge, which it otherwise grows from.
+    pub(super) fn grown(&self, cell: &Px, middle: f32, size: f32, away: f32) -> Px {
+        let (w, h) = (cell.w * size, cell.h * size);
+        let (x, y) = match self.edge {
+            Edge::Bottom => (middle - w / 2.0, cell.y + cell.h - h - away),
+            Edge::Top => (middle - w / 2.0, cell.y + away),
+            Edge::Left => (cell.x + away, middle - h / 2.0),
+            Edge::Right => (cell.x + cell.w - w - away, middle - h / 2.0),
+        };
+        Px { x, y, w, h }
+    }
+
+    /// Where the bar is in a picture of `width` by `height` pixels: left,
+    /// top, width and height.
+    pub fn panel(
+        &self,
+        separators: impl Iterator<Item = bool>,
+        (width, height): (f32, f32),
+        scale: f32,
+    ) -> (i32, i32, i32, i32) {
+        let all = Px {
+            x: 0.0,
+            y: 0.0,
+            w: width,
+            h: height,
+        };
+        let kinds: Vec<bool> = separators.collect();
+        let p = self.lay_out(&kinds, all, scale).panel;
+        (p.x as i32, p.y as i32, p.w as i32, p.h as i32)
+    }
+
+    /// Which rows of `table` are separators.
+    pub(super) fn separators(&self, table: Option<&Table>) -> Vec<bool> {
+        table.map_or_else(Vec::new, |table| {
+            let kind = table.column("kind");
+            let of = |row: &Vec<Value>| kind.is_some_and(|k| text(row.get(k)) == "separator");
+            table.rows.iter().map(of).collect()
+        })
+    }
+
+    /// Where the bar and each item, a separator or not, are in `rect` at
+    /// rest. A bar too long for it is made smaller as a whole.
+    pub(super) fn lay_out(&self, separators: &[bool], rect: Px, scale: f32) -> Laid {
+        let (along, across) = self.bar(separators.iter().copied());
+        let room = if self.edge.lies() { rect.w } else { rect.h };
+        let scale = scale.min(room / (along + 2.0 * self.beyond()));
+        let (along, across) = (along * scale, across * scale);
+        let (w, h) = if self.edge.lies() {
+            (along, across)
+        } else {
+            (across, along)
+        };
+        let panel = Px {
+            x: match self.edge {
+                Edge::Left => rect.x,
+                Edge::Right => rect.x + rect.w - w,
+                _ => rect.x + (rect.w - w) / 2.0,
+            }
+            .round(),
+            y: match self.edge {
+                Edge::Top => rect.y,
+                Edge::Bottom => rect.y + rect.h - h,
+                _ => rect.y + (rect.h - h) / 2.0,
+            }
+            .round(),
+            w: w.round(),
+            h: h.round(),
+        };
+        let icon = self.icon * scale;
+        let mut at = PAD * scale;
+        let cells = separators
+            .iter()
+            .map(|&separator| {
+                let long = if separator { SEPARATOR * scale } else { icon };
+                let from = at;
+                at += long + self.gap * scale;
+                if self.edge.lies() {
+                    Px {
+                        x: panel.x + from,
+                        y: panel.y + PAD * scale,
+                        w: long,
+                        h: icon,
+                    }
+                } else {
+                    Px {
+                        x: panel.x + PAD * scale,
+                        y: panel.y + from,
+                        w: icon,
+                        h: long,
+                    }
+                }
+            })
+            .collect();
+        Laid {
+            panel,
+            cells,
+            icon,
+            pitch: icon + self.gap * scale,
+        }
+    }
+
+    /// The place of the item at `at` on the bar at rest, the gap around it
+    /// shared with its neighbours, so the pointer going along the bar is
+    /// always on one. Magnify keeps the point under the pointer where it is,
+    /// so the bar at rest says what is there while it is grown too.
+    pub(super) fn hit(&self, kinds: &[bool], laid: &Laid, at: (f32, f32)) -> Option<usize> {
+        if !laid.panel.holds(at.0, at.1) {
+            return None;
+        }
+        let away = |cell: &Px| {
+            let long = if self.edge.lies() { cell.w } else { cell.h };
+            (self.middle(cell) - self.along(at)).abs() - long / 2.0
+        };
+        let nearest = laid
+            .cells
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b)))?
+            .0;
+        (kinds.get(nearest) == Some(&false)).then_some(nearest)
+    }
+
+    #[allow(clippy::too_many_arguments, reason = "each is one place or tool")]
+    pub(super) fn paint(
+        &self,
+        table: &Table,
+        state: &State,
+        pictures: &mut Pictures,
+        rect: Px,
+        face: &Face,
+        fonts: &mut Fonts,
+        frame: &Frame<'_>,
+        pixmap: &mut Pixmap,
+    ) {
+        let kinds = state.kinds(self, Some(table));
+        let laid = self.lay_out(&kinds, rect, frame.scale);
+        let (panel, poses) = state.poses(self, &laid);
+        let column = |name: &str| table.column(name);
+        let (label, icon, gone) = (column("label"), column("icon"), column("state"));
+        let row_at = |place: usize| {
+            let row = state.order().map_or(place, |order| order[place]);
+            (row, table.rows.get(row))
+        };
+        fn cell(row: &[Value], column: Option<usize>) -> Option<&Value> {
+            column.and_then(|c| row.get(c))
+        }
+        // The one carried is over all the others.
+        let carried = state.carrying();
+        let places = (0..poses.len()).filter(|n| Some(*n) != carried);
+        for place in places.chain(carried) {
+            let ((n, Some(row)), Some(pose)) = (row_at(place), poses.get(place)) else {
+                continue;
+            };
+            if kinds[place] {
+                self.paint_separator(pose.at, frame, pixmap);
+                continue;
+            }
+            let here = if text(cell(row, gone)) == "gone" {
+                GONE
+            } else {
+                1.0
+            };
+            self.paint_behind(pose, frame, pixmap);
+            match cell(row, icon) {
+                Some(Value::Image(picture)) => {
+                    let tinted = match self.tint {
+                        Tint::Own => None,
+                        Tint::Grey => Some((None, 1.0)),
+                        Tint::GreyUntilHover => Some((None, 1.0 - pose.lit)),
+                        Tint::Accent => Some((Some(frame.theme.color(Token::Accent)), 1.0)),
+                    };
+                    let shown = here * pose.dim;
+                    match tinted {
+                        Some((color, much)) if much > 0.0 => {
+                            if much < 1.0 {
+                                paint_picture(picture.rgba(), picture, pose, shown, pixmap);
+                            }
+                            let grey = pictures.tinted(n, picture, color);
+                            paint_picture(grey, picture, pose, shown * much, pixmap);
+                        }
+                        _ => paint_picture(picture.rgba(), picture, pose, shown, pixmap),
+                    }
+                }
+                _ => {
+                    let first = text(cell(row, label)).chars().next();
+                    paint_letter(first, pose.at, here * pose.dim, face, fonts, frame, pixmap);
+                }
+            }
+            if pose.flash > 0.0 {
+                let mut color = frame.theme.color(Token::Text);
+                color.apply_opacity(0.55 * pose.flash);
+                fill_plate(pose.at, 0.0, color, pixmap);
+            }
+        }
+        let named = state.over.filter(|_| self.labels && carried.is_none());
+        if let Some((row, pose)) = named.and_then(|n| row_at(n).1.zip(poses.get(n))) {
+            let name = text(cell(row, label));
+            if !name.is_empty() {
+                self.paint_label(name, pose.at, panel, rect, face, fonts, frame, pixmap);
+            }
+        }
+    }
+
+    /// The plate or the glow behind an icon under the pointer.
+    fn paint_behind(&self, pose: &Pose, frame: &Frame<'_>, pixmap: &mut Pixmap) {
+        if pose.lit <= 0.0 {
+            return;
+        }
+        let accent = frame.theme.color(Token::Accent);
+        if self.plate {
+            let mut color = accent;
+            color.apply_opacity(0.18 * pose.lit);
+            fill_plate(pose.at, 3.0 * frame.scale, color, pixmap);
+        }
+        if self.hover != Hover::Glow {
+            return;
+        }
+        let (x, y) = (pose.at.x + pose.at.w / 2.0, pose.at.y + pose.at.h / 2.0);
+        let reach = pose.at.w * 0.8;
+        let faded = |much: f32| {
+            let mut color = accent;
+            color.apply_opacity(much * pose.lit);
+            color
+        };
+        let stops = vec![
+            tiny_skia::GradientStop::new(0.0, faded(0.85)),
+            tiny_skia::GradientStop::new(0.55, faded(0.4)),
+            tiny_skia::GradientStop::new(1.0, faded(0.0)),
+        ];
+        let middle = tiny_skia::Point::from_xy(x, y);
+        let shader = tiny_skia::RadialGradient::new(
+            middle,
+            0.0,
+            middle,
+            reach,
+            stops,
+            SpreadMode::Pad,
+            Transform::identity(),
+        );
+        let all = tiny_skia::Rect::from_xywh(x - reach, y - reach, 2.0 * reach, 2.0 * reach);
+        if let (Some(shader), Some(all)) = (shader, all) {
+            let paint = Paint {
+                shader,
+                ..Paint::default()
+            };
+            pixmap.fill_rect(all, &paint, Transform::identity(), None);
+        }
+    }
+
+    fn paint_separator(&self, at: Px, frame: &Frame<'_>, pixmap: &mut Pixmap) {
+        let line = frame.scale.max(1.0);
+        let (w, h) = if self.edge.lies() {
+            (line, at.h * 0.7)
+        } else {
+            (at.w * 0.7, line)
+        };
+        let (x, y) = (at.x + (at.w - w) / 2.0, at.y + (at.h - h) / 2.0);
+        if let Some(bar) = tiny_skia::Rect::from_xywh(x.round(), y.round(), w, h) {
+            let paint = solid(frame.theme.color(Token::TextDim));
+            pixmap.fill_rect(bar, &paint, Transform::identity(), None);
+        }
+    }
+
+    /// The name of the item at `at` in a small panel of its own, on the
+    /// side of the bar away from the screen's edge.
+    #[allow(clippy::too_many_arguments, reason = "each is one place or tool")]
+    fn paint_label(
+        &self,
+        name: &str,
+        at: Px,
+        panel: Px,
+        rect: Px,
+        face: &Face,
+        fonts: &mut Fonts,
+        frame: &Frame<'_>,
+        pixmap: &mut Pixmap,
+    ) {
+        let scale = frame.scale;
+        let (pad, away) = (8.0 * scale, 5.0 * scale);
+        let room = if self.edge.lies() {
+            rect.w
+        } else {
+            rect.w - (at.x + at.w - panel.x).max(panel.x + panel.w - at.x) - away
+        };
+        let mut line = fonts.line(face, name, LABEL_SIZE * scale, false);
+        let (mut w, h) = fonts.measure(&mut line);
+        if w > room - 2.0 * pad {
+            w = super::cut_to_fit(fonts, &mut line, name, room - 2.0 * pad);
+        }
+        let (bw, bh) = ((w + 2.0 * pad).round(), (h + 0.6 * pad).round());
+        let (x, y) = match self.edge {
+            Edge::Bottom => (at.x + (at.w - bw) / 2.0, panel.y.min(at.y) - away - bh),
+            Edge::Top => (
+                at.x + (at.w - bw) / 2.0,
+                (panel.y + panel.h).max(at.y + at.h) + away,
+            ),
+            Edge::Left => (
+                (panel.x + panel.w).max(at.x + at.w) + away,
+                at.y + (at.h - bh) / 2.0,
+            ),
+            Edge::Right => (panel.x.min(at.x) - away - bw, at.y + (at.h - bh) / 2.0),
+        };
+        // An end's label stays in the picture.
+        let x = x.min(rect.x + rect.w - bw).max(rect.x).round();
+        let y = y.min(rect.y + rect.h - bh).max(rect.y).round();
+        let edge = scale.max(1.0);
+        if let Some(bubble) = rounded_rect(
+            x + edge / 2.0,
+            y + edge / 2.0,
+            bw - edge,
+            bh - edge,
+            5.0 * scale,
+        ) {
+            let mut fill = frame.theme.color(Token::Bg);
+            fill.set_alpha(0.94);
+            let none = Transform::identity();
+            pixmap.fill_path(&bubble, &solid(fill), FillRule::Winding, none, None);
+            let stroke = Stroke {
+                width: edge,
+                ..Stroke::default()
+            };
+            let edge = solid(frame.theme.color(Token::PanelLine));
+            pixmap.stroke_path(&bubble, &edge, &stroke, none, None);
+        }
+        let clip = (x as i32, y as i32, (x + bw) as i32, (y + bh) as i32);
+        fonts.draw_within(
+            &mut line,
+            pixmap,
+            (x + (bw - w) / 2.0).round() as i32,
+            (y + (bh - h) / 2.0).round() as i32,
+            &frame.theme.color(Token::Text).into(),
+            clip,
+        );
+    }
+}
+
+/// Icons in another colouring, kept so a moving dock does not make them
+/// again at every frame.
+#[derive(Default)]
+pub(super) struct Pictures(Vec<Option<Tinted>>);
+
+struct Tinted {
+    of: Arc<ImageRef>,
+    color: Option<tiny_skia::ColorU8>,
+    rgba: Vec<u8>,
+}
+
+impl Pictures {
+    /// The row `n`'s `picture` in grey, or in the light of `color`.
+    fn tinted(
+        &mut self,
+        n: usize,
+        picture: &Arc<ImageRef>,
+        color: Option<tiny_skia::Color>,
+    ) -> &[u8] {
+        if self.0.len() <= n {
+            self.0.resize_with(n + 1, || None);
+        }
+        let wanted = color.map(|c| c.to_color_u8());
+        let kept = self.0[n]
+            .take()
+            .filter(|t| Arc::ptr_eq(&t.of, picture) && t.color == wanted);
+        let tinted = kept.unwrap_or_else(|| Tinted {
+            of: Arc::clone(picture),
+            color: wanted,
+            rgba: tint(picture.rgba(), wanted),
+        });
+        &self.0[n].insert(tinted).rgba
+    }
+}
+
+/// Premultiplied pixels in grey, or as light and dark of `color`.
+fn tint(rgba: &[u8], color: Option<tiny_skia::ColorU8>) -> Vec<u8> {
+    let mut out = rgba.to_vec();
+    for pixel in out.as_chunks_mut::<4>().0 {
+        let [r, g, b, a] = pixel.map(u32::from);
+        let light = (r * 54 + g * 183 + b * 19) / 256;
+        match color {
+            None => pixel[..3].fill(light as u8),
+            Some(color) => {
+                // Dark parts keep a third, so the shape stays whole.
+                let light = (a + 2 * light) / 3;
+                for (to, c) in pixel
+                    .iter_mut()
+                    .zip([color.red(), color.green(), color.blue()])
+                {
+                    *to = (light * u32::from(c) / 255) as u8;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `rgba`, as large as `picture`, in `pose`'s place, turned and flipped
+/// about its middle.
+fn paint_picture(rgba: &[u8], picture: &ImageRef, pose: &Pose, shown: f32, pixmap: &mut Pixmap) {
+    let Some(source) = PixmapRef::from_bytes(rgba, picture.width(), picture.height()) else {
+        return;
+    };
+    let at = pose.at;
+    let (iw, ih) = (picture.width() as f32, picture.height() as f32);
+    let size = (at.w / iw).min(at.h / ih);
+    let still = pose.turn == 0.0 && pose.flip == 1.0;
+    let (mx, my) = (at.x + at.w / 2.0, at.y + at.h / 2.0);
+    // Edge on, there is nothing to see of it, and nothing to divide by.
+    let flip = if pose.flip.abs() < 0.02 {
+        return;
+    } else {
+        pose.flip
+    };
+    let place = if still {
+        Transform::from_translate(mx - iw * size / 2.0, my - ih * size / 2.0)
+    } else {
+        Transform::from_translate(-iw * size / 2.0, -ih * size / 2.0)
+            .post_scale(flip, 1.0)
+            .post_concat(Transform::from_rotate(pose.turn.to_degrees()))
+            .post_translate(mx, my)
+    };
+    let paint = Paint {
+        shader: Pattern::new(
+            source,
+            SpreadMode::Pad,
+            FilterQuality::Bicubic,
+            shown,
+            Transform::from_scale(size, size),
+        ),
+        ..Paint::default()
+    };
+    if let Some(all) = tiny_skia::Rect::from_xywh(0.0, 0.0, iw * size, ih * size) {
+        pixmap.fill_rect(all, &paint, place, None);
+    }
+}
+
+/// A rounded plate over `at`, `more` past it on each side.
+fn fill_plate(at: Px, more: f32, color: tiny_skia::Color, pixmap: &mut Pixmap) {
+    let (w, h) = (at.w + 2.0 * more, at.h + 2.0 * more);
+    if let Some(plate) = rounded_rect(at.x - more, at.y - more, w, h, w * 0.2) {
+        let none = Transform::identity();
+        pixmap.fill_path(&plate, &solid(color), FillRule::Winding, none, None);
+    }
+}
+
+/// The stand-in for an icon there is none of: an outline with the label's
+/// first letter.
+fn paint_letter(
+    first: Option<char>,
+    at: Px,
+    shown: f32,
+    face: &Face,
+    fonts: &mut Fonts,
+    frame: &Frame<'_>,
+    pixmap: &mut Pixmap,
+) {
+    let mut color = frame.theme.color(Token::Accent);
+    color.apply_opacity(shown);
+    let line = (1.5 * frame.scale).min(at.w / 8.0);
+    let inset = at.w * 0.1;
+    if let Some(page) = rounded_rect(
+        at.x + inset,
+        at.y + inset,
+        at.w - 2.0 * inset,
+        at.h - 2.0 * inset,
+        at.w * 0.18,
+    ) {
+        let stroke = Stroke {
+            width: line,
+            ..Stroke::default()
+        };
+        pixmap.stroke_path(&page, &solid(color), &stroke, Transform::identity(), None);
+    }
+    let Some(first) = first else {
+        return;
+    };
+    let letter: String = first.to_uppercase().collect();
+    let mut text = fonts.line(face, &letter, at.h * 0.42, false);
+    let (w, h) = fonts.measure(&mut text);
+    let clip = (
+        at.x as i32,
+        at.y as i32,
+        (at.x + at.w).ceil() as i32,
+        (at.y + at.h).ceil() as i32,
+    );
+    fonts.draw_within(
+        &mut text,
+        pixmap,
+        (at.x + (at.w - w) / 2.0).round() as i32,
+        (at.y + (at.h - h) / 2.0).round() as i32,
+        &color.into(),
+        clip,
+    );
+}
+
+fn text(value: Option<&Value>) -> &str {
+    match value {
+        Some(Value::Text(text)) => text,
+        _ => "",
+    }
+}
+
+/// The rows a `dock` shows, from `(label, separator, icon, gone)`.
+pub fn dock_rows(items: impl IntoIterator<Item = (Arc<str>, bool, Option<Value>, bool)>) -> Value {
+    let word = |word: &str| Value::Text(word.into());
+    Value::Table(Arc::new(Table {
+        columns: ["label", "kind", "icon", "state"].map(Key::from).to_vec(),
+        rows: items
+            .into_iter()
+            .take(Table::MAX_ROWS)
+            .map(|(label, separator, icon, gone)| {
+                vec![
+                    Value::Text(label),
+                    word(if separator { "separator" } else { "item" }),
+                    icon.unwrap_or_else(|| Value::Unavailable("".into())),
+                    word(if gone { "gone" } else { "" }),
+                ]
+            })
+            .collect(),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EDGES: [Edge; 4] = [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right];
+
+    fn table(separators: &[bool]) -> Arc<Table> {
+        match dock_rows(separators.iter().map(|&s| ("App".into(), s, None, false))) {
+            Value::Table(table) => table,
+            _ => unreachable!(),
+        }
+    }
+
+    fn whole(size: (f32, f32), scale: f32) -> Px {
+        Px {
+            x: 0.0,
+            y: 0.0,
+            // A window is whole pixels.
+            w: (size.0 * scale).ceil(),
+            h: (size.1 * scale).ceil(),
+        }
+    }
+
+    #[test]
+    fn the_bar_is_against_its_edge_with_every_item_inside_it() {
+        let kinds = [false, false, true, false];
+        let table = table(&kinds);
+        for edge in EDGES {
+            for scale in [1.0, 1.5, 2.0] {
+                let dock = Dock {
+                    edge,
+                    ..Dock::default()
+                };
+                let all = whole(dock.size(kinds.into_iter()), scale);
+                let laid = dock.lay_out(&dock.separators(Some(&table)), all, scale);
+                let p = laid.panel;
+                match edge {
+                    Edge::Bottom => assert_eq!(p.y + p.h, all.h),
+                    Edge::Top => assert_eq!(p.y, 0.0),
+                    Edge::Left => assert_eq!(p.x, 0.0),
+                    Edge::Right => assert_eq!(p.x + p.w, all.w),
+                }
+                assert_eq!(laid.cells.len(), 4);
+                for (cell, separator) in laid.cells.iter().zip(kinds) {
+                    assert!(p.holds(cell.x, cell.y), "{edge:?} x{scale}: {cell:?}");
+                    assert!(p.holds(cell.x + cell.w, cell.y + cell.h));
+                    let long = if edge.lies() { cell.w } else { cell.h };
+                    let of = if separator { SEPARATOR } else { dock.icon };
+                    assert!((long - of * scale).abs() < 0.01);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_bar_too_long_for_its_screen_is_made_smaller() {
+        let kinds = [false; 40];
+        let dock = Dock::default();
+        let all = Px {
+            x: 0.0,
+            y: 0.0,
+            w: 800.0,
+            h: 98.0,
+        };
+        let laid = dock.lay_out(&kinds, all, 1.0);
+        assert!(laid.panel.x >= 0.0 && laid.panel.w <= 800.0);
+        let last = laid.cells[39];
+        assert!(last.x + last.w <= 800.0 && last.w > 8.0);
+    }
+
+    #[test]
+    fn a_point_on_the_bar_is_on_its_nearest_item_and_never_on_a_separator() {
+        let kinds = [false, true, false];
+        for edge in EDGES {
+            let dock = Dock {
+                edge,
+                ..Dock::default()
+            };
+            let all = whole(dock.size(kinds.into_iter()), 1.0);
+            let laid = dock.lay_out(&kinds, all, 1.0);
+            let hit = |n: usize| {
+                let c = laid.cells[n];
+                dock.hit(&kinds, &laid, (c.x + c.w / 2.0, c.y + c.h / 2.0))
+            };
+            assert_eq!((hit(0), hit(1), hit(2)), (Some(0), None, Some(2)));
+            // The bar's own margin is its end item's; the clear part is
+            // nobody's.
+            let p = laid.panel;
+            assert_eq!(dock.hit(&kinds, &laid, (p.x + 1.0, p.y + 1.0)), Some(0));
+            let clear = match edge {
+                Edge::Bottom => (all.w / 2.0, 2.0),
+                Edge::Top => (all.w / 2.0, all.h - 2.0),
+                Edge::Left => (all.w - 2.0, all.h / 2.0),
+                Edge::Right => (2.0, all.h / 2.0),
+            };
+            assert_eq!(dock.hit(&kinds, &laid, clear), None);
+        }
+    }
+
+    #[test]
+    fn a_dock_with_nothing_on_it_is_still_there() {
+        let dock = Dock::default();
+        let all = whole(dock.size(std::iter::empty()), 1.0);
+        let laid = dock.lay_out(&[], all, 1.0);
+        assert!(laid.panel.w >= dock.icon && laid.cells.is_empty());
+    }
+}

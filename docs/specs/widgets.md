@@ -46,12 +46,13 @@ One epsilon is used for every key: 0.002.
 The actions are `ToggleMute` and `ChangeVolume`. A definition can't name
 anything else, so a skin never reaches a Windows call of its own.
 
-## 5. The nine
+## 5. The twelve
 
 | Widget | Size (DIPs) | Sources and intervals | Shows | Thresholds |
 |---|---|---|---|---|
 | Clock | 272 × 88 (Digital), 200 × 216 (Analog, Neon Ring), 220 × 268 (the two of two parts) | `time` 1 s | One of five faces, the short date under each: the time in Windows' format; a dial with three hands; the time inside a ring of sixty segments lit by the second | none |
-| Calendar | 272 × 236 | `calendar` 1 h, and at midnight | Month and year, the weekday heads, a 6 × 7 grid with today in the accent | none |
+| Calendar | 272 × 236 | `calendar` 1 h, and at midnight | Month and year, the weekday heads, a 6 × 7 grid with today in the accent, in any of seventeen calendars | none |
+| Uptime | 320 × 172 | `uptime` 1 s | How long Windows has run: rings for hours, minutes and seconds around the days over a turning core, since when, and the way to the next milestone | none |
 | Volume | 240 × 84 | `audio` 66 ms while something plays, else 500 ms | The volume as a figure and a bar, "muted", the peak level as a second bar | peak: warn 0.8, crit 0.95 |
 | Battery | 160 × 160 | `battery` (event-driven) | Charge as an arc and a figure, the state, the time left | falling: warn 0.2, crit 0.1 |
 | System Monitor | 320 × 200 | `cpu`, `memory`, `gpu` 1 s | Three segmented rings, the CPU history, RAM and GPU memory used and total | warn 0.75, crit 0.9 |
@@ -101,7 +102,29 @@ anything else, so a skin never reaches a Windows call of its own.
   changes the widget's size; a Digital clock with its icon cannot be made
   narrower than 200 DIPs (170 without), where the two would meet. Volume and
   Network keep room for theirs always: at least 188 and 266 wide. Wireframe
-  and the scrollers have none.
+  and the Dock have none.
+- **Three rings** (FEAT-0063; owner, 2026-12-27). Neon Ring, alone or beside a
+  time, has the seconds outermost (sixty thin segments), the minutes inside
+  them (sixty, thicker) and the hours innermost (twelve, thickest). Each has a
+  switch and a colour in the pane: `ring_seconds`, `ring_minutes`, `ring_hours`
+  (on) and `ring_second_color` (secondary), `ring_minute_color` (main text),
+  `ring_hour_color` (accent). The face is 220 × 236, at least 200 × 216.
+- **Headings** (FEAT-0062, FEAT-0065; owner, 2026-12-27). Log Scroller, Code
+  Scroller and Uptime have a line at the top with an icon and a title, each
+  shown or hidden (`icons`, `show_title`, on); the title is the user's own
+  (`title`, up to 60 characters; empty is Logs, Code or Uptime). With both
+  hidden the content has the room.
+- **Calendars** (FEAT-0064; owner, 2026-12-27). **Calendar** (`system`) is the
+  calendar the month is drawn in and **Also Show** (`also`, none) a second one,
+  whose date for today is a line under the title and whose number for each day
+  is under that day, smaller, in the secondary colour; 56 DIPs more. The systems are
+  in [providers.md](providers.md) §4.10. The weekday heads are the same in all.
+- **Uptime** (FEAT-0065; owner, 2026-12-27) has the clock's three rings with
+  the days in the middle; **Rings**, their colours, **Turning Core** (the slow
+  outline shape behind the days), **Started At** and **Next Milestone** are
+  settings. The core keeps turning, which costs what a Wireframe does (§14 of
+  DESIGN), so it can be switched off; without the rings the days are a line of
+  text. It is not on a new desktop.
 - **Clock options** (FEAT-0043; owner, 2026-12-23). Per clock, as on/off
   settings in its `[instance.settings]`, shown as checkboxes in its pane in
   Settings: **Show the Date** (`date`, on) for every face; and for the

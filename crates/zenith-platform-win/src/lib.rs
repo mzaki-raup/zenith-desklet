@@ -11,6 +11,7 @@ pub mod dialog;
 pub mod eventlog;
 pub mod fonts;
 pub mod heartbeat;
+pub mod icons;
 pub mod image;
 pub mod instance;
 pub mod ipc;

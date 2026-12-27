@@ -163,8 +163,9 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
         let Some(mut seen) = sampled else {
             return Err("the providers gave nothing to draw".into());
         };
-        // A scroller's lines come from its feed, not a provider.
-        for lines in ["log.lines", "code.lines"] {
+        // A scroller's lines and a dock's items come from the host, not a
+        // provider.
+        for lines in ["log.lines", "code.lines", "dock.items"] {
             if let Some(rows) = zenith_render::widgets::sample("normal", lines) {
                 seen.insert(lines.into(), rows);
             }

@@ -28,9 +28,10 @@ use zenith_core::snap::{Rect, SnapSettings};
 use zenith_core::value::{Key, Value};
 use zenith_core::widget::{Instances, Setting, Settings, TypeId, resolve};
 use zenith_providers::audio;
-use zenith_render::{Action, Definition, Fonts, Number, Switch, Theme, Token};
+use zenith_render::{Action, Definition, Dock, Edge, Fonts, Number, Switch, Theme, Token};
 
 use crate::code;
+use crate::dock;
 use crate::skins::{self, definition_of};
 
 use zenith_platform_win::appearance::{self, MenuTheme};
@@ -102,6 +103,8 @@ struct Shown {
     fonts: Shared<InstanceFonts>,
     /// Reads what it plays, if it is a Code Scroller.
     code: Rc<code::Feed>,
+    /// What is on it, if it is a dock.
+    dock: Rc<dock::Shared>,
 }
 
 impl Shown {
@@ -402,6 +405,10 @@ struct HostApp {
     /// something else than the settings window was told.
     logs: Option<crate::logs::Feeds>,
     logs_changed: Arc<AtomicBool>,
+    /// Fetches the docks' icons, and has what their threads say.
+    docks: dock::Docks,
+    /// A setting of a dock that its place goes by was changed.
+    docks_moved: bool,
     /// The files the user just let Open File open.
     opened: Arc<Mutex<Vec<String>>>,
     /// The layout as it was last saved, to add the places to at the end.
@@ -574,6 +581,17 @@ impl App for HostApp {
                 }
                 return;
             }
+            WidgetEvent::Command(n) if dock::is_dock(&shown.definition) => {
+                self.dock_command(key, n);
+                return;
+            }
+            WidgetEvent::Rearranged(from, to) => {
+                if let Some(items) = dock::rearranged(&shown.placed.settings, from, to) {
+                    tracing::info!(target: "activity", "dock: item {from} moved to {to}");
+                    self.set_dock_items(key, items, &[]);
+                }
+                return;
+            }
             WidgetEvent::Command(n) => {
                 self.code_command(key, n);
                 return;
@@ -623,9 +641,13 @@ impl App for HostApp {
             WidgetEvent::Closed => shown.placed.visible = false,
             WidgetEvent::Locked(locked) => shown.placed.locked = locked,
             WidgetEvent::ClickThrough(on) => shown.placed.click_through = on,
-            WidgetEvent::ZOrder(z) => shown.placed.z_order = saved_z_order(z),
+            WidgetEvent::ZOrder(z) => {
+                shown.placed.z_order = saved_z_order(z);
+                self.watch_full_screen(false);
+            }
             WidgetEvent::Moved => {
                 locate(key, &mut shown.placed, &work_areas());
+                self.dock_dropped(key);
                 // The crop follows once the drag or resize has ended.
                 self.request_backdrop(key);
             }
@@ -643,14 +665,17 @@ impl App for HostApp {
                 self.scheduler.unsubscribe(WidgetId(key));
                 self.instances.remove(WidgetId(key));
                 self.widgets.remove(&key);
+                self.watch_full_screen(false);
             }
             // Where the Desktop page draws it, or the monitors, changed.
             WidgetEvent::DpiChanged(_) => {
+                self.show_dock(key);
                 self.request_backdrop(key);
                 self.send_settings_state();
                 return;
             }
             WidgetEvent::BroughtBack { .. } => {
+                self.place_dock(key);
                 self.send_settings_state();
                 return;
             }
@@ -662,6 +687,15 @@ impl App for HostApp {
                     && !widget::desktop_backdrop_shown()
                 {
                     self.show_desktop_backdrop();
+                }
+                if self
+                    .widgets
+                    .get(&key)
+                    .is_some_and(|shown| dock::is_dock(&shown.definition))
+                {
+                    // It forgot who asked about full-screen apps.
+                    self.watch_full_screen(true);
+                    self.place_dock(key);
                 }
                 self.send_settings_state();
                 return;
@@ -719,6 +753,7 @@ impl App for HostApp {
                     }
                     self.save_approvals();
                 }
+                self.heard_from_docks();
                 let imported = self
                     .imported
                     .lock()
@@ -736,10 +771,15 @@ impl App for HostApp {
                     self.desktop_backdrop_made(asked, picture);
                 }
             }
-            AppEvent::DisplayChanged => self.show_desktop_backdrop(),
+            AppEvent::DisplayChanged => {
+                self.show_desktop_backdrop();
+                self.place_docks();
+            }
+            AppEvent::FullScreen(monitor) => self.full_screen(monitor),
             // The user's picture fills the work area, and the Desktop page
             // draws the monitors by theirs.
             AppEvent::WorkAreaChanged => {
+                self.place_docks();
                 if self.backdrop_source().is_some() {
                     self.show_desktop_backdrop();
                     self.request_wallpaper_backdrops();
@@ -802,6 +842,7 @@ impl HostApp {
             placed.fonts.clone(),
         )));
         let code: Rc<code::Feed> = Rc::default();
+        let dock: Rc<dock::Shared> = Rc::default();
         #[allow(unused_mut, reason = "a debug build may show something else instead")]
         let mut content: Box<dyn WidgetContent> = Box::new(
             DefinitionWidget::new(
@@ -815,6 +856,7 @@ impl HostApp {
             )
             .named(placed.id.to_string())
             .with_code(Rc::clone(&code))
+            .with_dock(Rc::clone(&dock))
             .with_background(Rc::clone(&background), backdrop_key.clone())
             .with_panel_opacity(Rc::clone(&panel_opacity))
             .with_coming(Rc::clone(&coming))
@@ -871,8 +913,11 @@ impl HostApp {
                 coming,
                 fonts: own_fonts,
                 code,
+                dock,
             },
         );
+        self.show_dock(key);
+        self.watch_full_screen(false);
         self.request_backdrop(key);
         self.follow(key);
         self.play(key, code::Begin::New, None);
@@ -1069,6 +1114,14 @@ impl HostApp {
                 // The same, from its own thread ([`Self::play`]).
                 if let Some(instance) = self.instances.get_mut(widget) {
                     let key = code::key(&instance.id.to_string());
+                    self.bus.subscribe(widget, key, 0.0);
+                }
+                continue;
+            }
+            if wanted.kind == zenith_skin::DOCK_SOURCE {
+                // Its items, from the thread that fetches their icons.
+                if let Some(instance) = self.instances.get_mut(widget) {
+                    let key = dock::key(&instance.id.to_string());
                     self.bus.subscribe(widget, key, 0.0);
                 }
                 continue;
@@ -1777,9 +1830,25 @@ impl HostApp {
                 return;
             }
         };
-        let Some(rect) = widget::rect(key) else {
+        let Some(mut rect) = widget::rect(key) else {
             return;
         };
+        if dock::is_dock(&shown.definition) {
+            // Only what is behind the bar, not behind its clear window.
+            let scale = widget::dpi(key).unwrap_or(96) as f32 / 96.0;
+            let size = (rect.right - rect.left, rect.bottom - rect.top);
+            let (x, y, w, h) = Dock::of(&shown.placed.settings).panel(
+                separators(&shown.dock).into_iter(),
+                (size.0 as f32, size.1 as f32),
+                scale,
+            );
+            rect = PxRect {
+                left: rect.left + x,
+                top: rect.top + y,
+                right: rect.left + x + w,
+                bottom: rect.top + y + h,
+            };
+        }
         let panel = Theme::nova().color(Token::Bg);
         self.backdrops.request(Job {
             id,
@@ -1904,7 +1973,12 @@ impl HostApp {
                 let color = |s: &zenith_render::ColorChoice| {
                     s.setting == setting && (*text == s.default || Rgb::parse(text).is_some())
                 };
-                definition.choices.iter().any(option) || definition.colors.iter().any(color)
+                let words = |s: &zenith_render::TextChoice| {
+                    s.setting == setting && zenith_core::widget::is_line(text)
+                };
+                definition.choices.iter().any(option)
+                    || definition.colors.iter().any(color)
+                    || definition.texts.iter().any(words)
             }
             _ => false,
         };
@@ -1932,6 +2006,8 @@ impl HostApp {
         if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
             instance.settings.insert(setting.to_owned(), value);
         }
+        // The window is told of the setting first.
+        self.docks_moved |= DOCK_PLACED_BY.contains(&setting);
         true
     }
 
@@ -1943,8 +2019,253 @@ impl HostApp {
         }
     }
 
+    /// Reads what the dock `key` has on it from its settings, has its icons
+    /// fetched for the scale it is shown at, and puts it in its place. One
+    /// that never had an item is given its first ones.
+    fn show_dock(&mut self, key: WidgetKey) {
+        let Some(shown) = self.widgets.get(&key) else {
+            return;
+        };
+        if !dock::is_dock(&shown.definition) {
+            return;
+        }
+        let id = shown.placed.id.to_string();
+        let items = match dock::items(&shown.placed.settings) {
+            None => {
+                self.docks.first(&id);
+                Vec::new()
+            }
+            Some((items, problems)) => {
+                for why in problems {
+                    tracing::warn!(target: "config", "{id}: {why}");
+                }
+                items
+            }
+        };
+        shown.dock.items.borrow_mut().clone_from(&items);
+        self.place_dock(key);
+        let scale = widget::dpi(key).unwrap_or(96) as f32 / 96.0;
+        if let Some(shown) = self.widgets.get(&key) {
+            let side = (Dock::of(&shown.placed.settings).largest() * scale).ceil() as u32;
+            self.docks.show(&id, items, side);
+        }
+    }
+
+    /// Puts the dock `key` on its edge, in the middle or as far along as
+    /// its setting says, as large as its items make it.
+    fn place_dock(&mut self, key: WidgetKey) {
+        let Some(shown) = self.widgets.get(&key) else {
+            return;
+        };
+        if !dock::is_dock(&shown.definition) {
+            return;
+        }
+        let monitors = widget::monitor_info();
+        let on = monitors.get(shown.placed.monitor as usize);
+        let Some(monitor) = on.or(monitors.first()) else {
+            return;
+        };
+        let dock = Dock::of(&shown.placed.settings);
+        let (w, h) = dock.size(separators(&shown.dock).into_iter());
+        let scale = monitor.dpi as f32 / 96.0;
+        let size = ((w * scale).ceil() as i32, (h * scale).ceil() as i32);
+        let offset = match shown.placed.settings.get("offset") {
+            Some(Setting::Integer(n)) => (*n).clamp(0, 100) as i32,
+            _ => 50,
+        };
+        let gap = (DOCK_GAP * scale).round() as i32;
+        let to = dock_place(dock.edge, offset, size, rect(monitor.work), gap);
+        // Kept on the monitor the user gave it while that one is unplugged.
+        let (kept, there) = (shown.placed.monitor, on.is_some());
+        let at = PxRect {
+            left: to.left,
+            top: to.top,
+            right: to.right,
+            bottom: to.bottom,
+        };
+        if widget::rect(key) != Some(at) {
+            widget::place(key, at, false);
+        }
+        if let Some(shown) = self.widgets.get_mut(&key) {
+            locate(key, &mut shown.placed, &work_areas());
+            if !there {
+                shown.placed.monitor = kept;
+            }
+        }
+    }
+
+    fn place_docks(&mut self) {
+        for key in self.widgets.keys().copied().collect::<Vec<_>>() {
+            self.place_dock(key);
+            if self
+                .widgets
+                .get(&key)
+                .is_some_and(|s| dock::is_dock(&s.definition))
+            {
+                self.request_backdrop(key);
+            }
+        }
+    }
+
+    /// The dock `key` was dragged somewhere: it takes the nearest edge of
+    /// the monitor it is on now.
+    fn dock_dropped(&mut self, key: WidgetKey) {
+        let (Some(shown), Some(at)) = (self.widgets.get(&key), widget::rect(key)) else {
+            return;
+        };
+        if !dock::is_dock(&shown.definition) {
+            return;
+        }
+        let was = Dock::of(&shown.placed.settings);
+        let scale = widget::dpi(key).unwrap_or(96) as f32 / 96.0;
+        let size = ((at.right - at.left) as f32, (at.bottom - at.top) as f32);
+        // Its bar is what the user dragged, not the clear window.
+        let (x, y, w, h) = was.panel(separators(&shown.dock).into_iter(), size, scale);
+        let middle = (at.left + x + w / 2, at.top + y + h / 2);
+        let areas = work_areas();
+        let Some(work) = areas.get(shown.placed.monitor as usize) else {
+            return;
+        };
+        // It is placed by its whole window, so that is what goes along.
+        let long = if was.edge.lies() { size.0 } else { size.1 };
+        let (edge, offset) = nearest_edge(middle, *work, (long as i32, 0));
+        for (setting, value) in [
+            ("edge", Setting::Text(edge.as_str().into())),
+            ("offset", Setting::Integer(i64::from(offset))),
+        ] {
+            if self.set_own(key, setting, value.clone()) {
+                widget::change(
+                    key,
+                    match value {
+                        Setting::Text(text) => Change::Option(setting.into(), text),
+                        _ => Change::Number(setting.into(), i64::from(offset)),
+                    },
+                );
+            }
+        }
+        self.docks_moved = false;
+        self.place_dock(key);
+    }
+
+    /// The user asked for command `n` of the picked item of the dock `key`.
+    fn dock_command(&mut self, key: WidgetKey, n: usize) {
+        let Some(shown) = self.widgets.get_mut(&key) else {
+            return;
+        };
+        let (Some((at, item)), Some(command)) =
+            (shown.dock.picked(), shown.dock.commands().get(n).copied())
+        else {
+            return;
+        };
+        let approved = item
+            .identity()
+            .is_none_or(|identity| self.approvals.allows_open(&identity));
+        match command {
+            dock::Command::Open if item.target == "settings" => self.open_settings(),
+            dock::Command::Open => dock::open(item, false, approved, &self.docks.answers),
+            dock::Command::OpenAsAdministrator => {
+                dock::open(item, true, approved, &self.docks.answers);
+            }
+            dock::Command::ShowInFolder => dock::show_in_folder(&item),
+            dock::Command::Remove => {
+                tracing::info!(target: "activity", "dock: {item:?} removed");
+                if let Some(items) = dock::without(&shown.placed.settings, at) {
+                    self.set_dock_items(key, items, &[]);
+                }
+            }
+        }
+    }
+
+    /// The dialog changed what is on the dock `key`.
+    fn choose_items(&mut self, key: WidgetKey, mut lists: Settings) {
+        let Some(shown) = self.widgets.get(&key) else {
+            return;
+        };
+        if !dock::is_dock(&shown.definition) {
+            return;
+        }
+        let had = shown.placed.settings.get("items");
+        match dock::chosen(lists.remove("items"), had) {
+            Ok((items, new)) => self.set_dock_items(key, items, &new),
+            Err(reason) => self.settings.send(Message::Refused { reason }),
+        }
+    }
+
+    /// Puts `items` on the dock `key` in place of what is there. The `new`
+    /// ones are the user's choice and open without asking.
+    fn set_dock_items(&mut self, key: WidgetKey, items: Setting, new: &[dock::Item]) {
+        let Some(shown) = self.widgets.get_mut(&key) else {
+            return;
+        };
+        let settings = &mut shown.placed.settings;
+        settings.insert("items".to_owned(), items);
+        if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
+            instance.settings.clone_from(settings);
+        }
+        if !new.is_empty() {
+            for identity in new.iter().filter_map(dock::Item::identity) {
+                self.approvals.allow_open(identity);
+            }
+            self.save_approvals();
+        }
+        self.show_dock(key);
+        self.request_backdrop(key);
+        self.save_layout();
+    }
+
+    /// What the docks' threads had to say since the last time.
+    fn heard_from_docks(&mut self) {
+        let heard =
+            std::mem::take(&mut *self.docks.answers.lock().unwrap_or_else(|e| e.into_inner()));
+        for answer in heard {
+            match answer {
+                dock::Answer::First(id, items) => {
+                    let empty = |key: &WidgetKey| {
+                        let settings = &self.widgets[key].placed.settings;
+                        !settings.contains_key("items")
+                    };
+                    if let Some(key) = self.key_of(&id).filter(empty) {
+                        self.set_dock_items(key, dock::setting(&items), &items);
+                    }
+                }
+                dock::Answer::Approved(identity) => {
+                    self.approvals.allow_open(identity);
+                    self.save_approvals();
+                }
+                dock::Answer::Notice(text) => self.notify(&text),
+            }
+        }
+    }
+
+    /// Has Windows say when an app is full screen, while a dock is above
+    /// the other windows; `again` after Explorer started anew.
+    fn watch_full_screen(&self, again: bool) {
+        let wanted = self.widgets.values().any(|shown| {
+            dock::is_dock(&shown.definition) && shown.placed.z_order == layout::ZOrder::Topmost
+        });
+        widget::watch_full_screen(wanted, again);
+    }
+
+    /// An app is full screen on the monitor numbered `monitor`, or none is:
+    /// the docks above the other windows there are out of its way.
+    fn full_screen(&self, monitor: Option<usize>) {
+        for (key, shown) in &self.widgets {
+            if dock::is_dock(&shown.definition) {
+                let covered = shown.placed.z_order == layout::ZOrder::Topmost
+                    && monitor == Some(shown.placed.monitor as usize);
+                widget::cover(*key, covered);
+            }
+        }
+    }
+
     /// Sends the layout as it is now to the saver.
     fn save_layout(&mut self) {
+        if std::mem::take(&mut self.docks_moved) {
+            for key in self.widgets.keys().copied().collect::<Vec<_>>() {
+                self.show_dock(key);
+                self.request_backdrop(key);
+            }
+        }
         if self.frozen {
             tracing::debug!(
                 target: "config",
@@ -2034,7 +2355,7 @@ impl HostApp {
                     let told = self
                         .key_of(&id)
                         .and_then(|key| self.widgets.get(&key))
-                        .and_then(|shown| self.logs_told(shown));
+                        .and_then(|shown| self.logs_told(shown).or_else(|| dock_told(shown)));
                     if let Some(told) = told {
                         self.settings.send(Message::Logs(Box::new(told)));
                     }
@@ -2156,8 +2477,15 @@ impl HostApp {
                     self.save_layout();
                 }
             }
+            ipc::Change::Words(setting, words) => {
+                if self.set_own(key, &setting, Setting::Text(words.clone())) {
+                    widget::change(key, Change::Option(setting, words));
+                    self.save_layout();
+                }
+            }
             ipc::Change::Source(source) => self.set_source(key, source.0),
             ipc::Change::Logs(lists) => self.set_logs(key, lists.0),
+            ipc::Change::Items(items) => self.choose_items(key, items.0),
             ipc::Change::Duplicate => {
                 self.duplicate(key);
                 self.update_tray();
@@ -2301,7 +2629,11 @@ impl HostApp {
         let sizes: Vec<(f32, f32)> = self.widgets.values().map(|s| s.definition.size).collect();
         let at = next_position(&sizes, size, start_position(), system::system_dpi());
         let instance = self.instances.add(&type_id);
-        let placed = Placed::new(instance.id.clone(), type_id);
+        let mut placed = Placed::new(instance.id.clone(), type_id);
+        if definition_of(&placed.type_id, &placed.settings).is_some_and(|d| dock::is_dock(&d)) {
+            // A dock under the windows would be of little use.
+            placed.z_order = layout::ZOrder::Topmost;
+        }
         let widget = instance.widget;
         self.add(placed, widget, at);
         if let Some(shown) = self.widgets.get_mut(&widget.0) {
@@ -2568,6 +2900,21 @@ impl HostApp {
                         self.approvals.allows_log(identity)
                     })
                 }),
+                groups: shown.definition.groups.clone(),
+                texts: shown
+                    .definition
+                    .texts
+                    .iter()
+                    .map(|text| ipc::TextInfo {
+                        setting: text.setting.clone(),
+                        title: text.title.clone(),
+                        now: match shown.placed.settings.get(&text.setting) {
+                            Some(Setting::Text(now)) => now.clone(),
+                            _ => String::new(),
+                        },
+                        default: text.default.clone(),
+                    })
+                    .collect(),
                 switches: shown
                     .definition
                     .switches
@@ -2613,6 +2960,10 @@ impl HostApp {
                         waiting: count(|s| *s == ipc::SourceState::NeedsApproval),
                         problems: count(|s| matches!(s, ipc::SourceState::Problem(_))),
                     }
+                }),
+                dock: dock_told(shown).map(|told| match told.lists.0.get("items") {
+                    Some(Setting::List(items)) => items.len().min(usize::from(u8::MAX)) as u8,
+                    _ => 0,
                 }),
             })
             .collect();
@@ -2877,8 +3228,8 @@ pub(crate) fn number_now(number: &Number, settings: &Settings) -> i64 {
 }
 
 /// What a desktop without a `layout.toml` shows: one of each built-in
-/// widget but Wireframe and the scrollers, which are the user's to add, and
-/// Battery only on a PC that has one. A debug build shows the
+/// widget but Wireframe, Uptime, the scrollers and the Dock, which are the
+/// user's to add, and Battery only on a PC that has one. A debug build shows the
 /// Battery widget anyway with `ZENITH_DEBUG_BATTERY=1`.
 fn new_desktop() -> Vec<TypeId> {
     #[allow(unused_mut, reason = "a debug build can force it")]
@@ -2891,10 +3242,101 @@ fn new_desktop() -> Vec<TypeId> {
     skins::types()
         .into_iter()
         .filter(|id| {
-            !matches!(id.name(), "wireframe" | "log-scroller" | "code-scroller")
-                && (battery || id.name() != "battery")
+            !matches!(
+                id.name(),
+                "wireframe" | "uptime" | "log-scroller" | "code-scroller" | "dock"
+            ) && (battery || id.name() != "battery")
         })
         .collect()
+}
+
+/// The settings a dock's window and the size of its icons go by.
+const DOCK_PLACED_BY: [&str; 7] = [
+    "edge",
+    "offset",
+    "icon_size",
+    "spacing",
+    "hover",
+    "hover_size",
+    "spread",
+];
+
+/// Between a dock and its edge, in DIPs.
+const DOCK_GAP: f32 = 6.0;
+
+/// What is on the widget, if it is a dock, for its dialog.
+fn dock_told(shown: &Shown) -> Option<ipc::LogsInfo> {
+    dock::is_dock(&shown.definition).then(|| {
+        let items = shown.placed.settings.get("items").cloned();
+        let lists = items.map(|items| ("items".to_owned(), items));
+        ipc::LogsInfo {
+            id: shown.placed.id.to_string(),
+            lists: ipc::LogLists(lists.into_iter().collect()),
+            states: Vec::new(),
+        }
+    })
+}
+
+/// Which of a dock's items are separators.
+fn separators(dock: &dock::Shared) -> Vec<bool> {
+    let items = dock.items.borrow();
+    items
+        .iter()
+        .map(|item| item.kind == dock::Kind::Separator)
+        .collect()
+}
+
+/// Where a dock of `size` pixels goes on `edge` of `work`, `offset` percent
+/// along it.
+fn dock_place(edge: Edge, offset: i32, size: (i32, i32), work: Rect, gap: i32) -> Rect {
+    let room = (work.right - work.left, work.bottom - work.top);
+    let (w, h) = (size.0.min(room.0), size.1.min(room.1));
+    let along = |room: i32, long: i32| (room - long) * offset / 100;
+    let (left, top) = match edge {
+        Edge::Bottom => (work.left + along(room.0, w), work.bottom - h - gap),
+        Edge::Top => (work.left + along(room.0, w), work.top + gap),
+        Edge::Left => (work.left + gap, work.top + along(room.1, h)),
+        Edge::Right => (work.right - w - gap, work.top + along(room.1, h)),
+    };
+    // A bar with no room for the gap does without it.
+    let left = left.clamp(work.left, work.right - w);
+    let top = top.clamp(work.top, work.bottom - h);
+    Rect {
+        left,
+        top,
+        right: left + w,
+        bottom: top + h,
+    }
+}
+
+/// The edge of `work` nearest to a bar with its middle at `middle`, and how
+/// far along it that is in percent, for a bar of `bar` pixels.
+fn nearest_edge(middle: (i32, i32), work: Rect, bar: (i32, i32)) -> (Edge, i32) {
+    let (x, y) = middle;
+    let edge = [
+        (work.bottom - y, Edge::Bottom),
+        (y - work.top, Edge::Top),
+        (x - work.left, Edge::Left),
+        (work.right - x, Edge::Right),
+    ]
+    .into_iter()
+    .min_by_key(|(far, _)| *far)
+    .map_or(Edge::Bottom, |(_, edge)| edge);
+    let long = bar.0.max(bar.1);
+    let (from, room) = if edge.lies() {
+        (x - work.left, work.right - work.left)
+    } else {
+        (y - work.top, work.bottom - work.top)
+    };
+    let free = (room - long).max(1);
+    let offset = ((from - long / 2) * 100 + free / 2) / free;
+    // Near the middle is the middle.
+    let offset = if (45..=55).contains(&offset) {
+        50
+    } else {
+        offset
+    };
+    (edge, offset.clamp(0, 100))
 }
 
 /// Every monitor's work area, the primary first, as the layout counts
@@ -3155,6 +3597,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         };
     let (settings, goodbye) = SettingsPipe::start(data);
     let backdrops = Backdrops::start(Arc::clone(&bus));
+    let docks = dock::Docks::start(Arc::clone(&bus), data);
     let logs_changed = Arc::new(AtomicBool::new(false));
     let logs = {
         let changed = Arc::clone(&logs_changed);
@@ -3193,6 +3636,8 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         backdrops,
         logs,
         logs_changed,
+        docks,
+        docks_moved: false,
         opened: Arc::default(),
         last_saved: None,
         data: data.to_path_buf(),
@@ -4028,10 +4473,18 @@ fn write_layout(files: &mut SaverFiles, latest: &Mutex<Option<Vec<Placed>>>) {
     }
 }
 
+/// Whether the next start begins with the last value of `key`. The other
+/// calendars are over a thousand values, and worked out at once.
+fn worth_keeping(key: &str) -> bool {
+    key.strip_prefix("calendar.system.")
+        .is_none_or(|rest| rest.starts_with("gregorian.") && !rest.ends_with(".with"))
+}
+
 /// Writes the values on show for the next start to begin with.
 fn write_values(files: &SaverFiles) {
     let Some(file) = &files.values else { return };
-    let values = files.bus.snapshot();
+    let mut values = files.bus.snapshot();
+    values.retain(|(key, _)| worth_keeping(key));
     match session::save_values(file, unix_ms(), &values) {
         Ok(()) => tracing::debug!(
             target: "config",
@@ -4331,6 +4784,48 @@ mod tests {
         );
         assert!(!start.on);
         assert!(saves.try_recv().is_err(), "nothing was sent to be saved");
+    }
+
+    #[test]
+    fn a_dock_goes_on_its_edge_and_back_where_it_was_dropped() {
+        let work = Rect {
+            left: 100,
+            top: 0,
+            right: 2020,
+            bottom: 1040,
+        };
+        for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
+            for offset in [0, 25, 50, 100] {
+                let size = if edge.lies() { (400, 98) } else { (254, 400) };
+                let at = super::dock_place(edge, offset, size, work, 6);
+                assert_eq!((at.right - at.left, at.bottom - at.top), size);
+                assert!(at.left >= 100 && at.right <= 2020);
+                assert!(at.top >= 0 && at.bottom <= 1040);
+                // Its bar, against the edge.
+                let middle = match edge {
+                    Edge::Bottom => ((at.left + at.right) / 2, at.bottom - 32),
+                    Edge::Top => ((at.left + at.right) / 2, at.top + 32),
+                    Edge::Left => (at.left + 32, (at.top + at.bottom) / 2),
+                    Edge::Right => (at.right - 32, (at.top + at.bottom) / 2),
+                };
+                let bar = if edge.lies() { (400, 64) } else { (64, 400) };
+                // A corner is as near to the other edge.
+                if (1..100).contains(&offset) {
+                    assert_eq!(super::nearest_edge(middle, work, bar), (edge, offset));
+                }
+            }
+        }
+        // More than the screen holds is the screen.
+        let wide = super::dock_place(Edge::Bottom, 50, (5000, 98), work, 6);
+        assert_eq!((wide.left, wide.right), (100, 2020));
+    }
+
+    #[test]
+    fn the_other_calendars_are_not_written_every_minute() {
+        assert!(worth_keeping("cpu.total") && worth_keeping("calendar.title"));
+        assert!(worth_keeping("calendar.system.gregorian.day.3"));
+        assert!(!worth_keeping("calendar.system.maya.day.3"));
+        assert!(!worth_keeping("calendar.system.gregorian.with"));
     }
 
     #[test]

@@ -379,7 +379,7 @@ impl DesktopPage {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use zenith_core::config::Background;
     use zenith_core::fonts::InstanceFonts;
@@ -393,7 +393,7 @@ mod tests {
         }
     }
 
-    fn instance(id: &str, type_id: &str) -> InstanceInfo {
+    pub(crate) fn instance(id: &str, type_id: &str) -> InstanceInfo {
         InstanceInfo {
             id: id.into(),
             type_id: type_id.into(),
@@ -423,6 +423,9 @@ mod tests {
             colors: Vec::new(),
             logs: None,
             choices: Vec::new(),
+            dock: None,
+            texts: Vec::new(),
+            groups: Vec::new(),
             code: None,
         }
     }

@@ -96,7 +96,7 @@ What is left out unless ticked:
   pack's `look.toml` and the picture stays home. Ticked, the picture goes
   into `wallpapers/`.
 - **Paths outside the data folder** (an instance's `background_image`
-  today; a dock item and a tailed log file when they exist). Unticked, the
+  today; a dock item and a tailed log file). Unticked, the
   key is removed from the pack's `layout.toml`. Ticked, the path's text
   stays; the file it names is never copied.
 

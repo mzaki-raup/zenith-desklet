@@ -359,7 +359,7 @@ impl PacksPage {
                 });
                 form::row_hint(
                     ui,
-                    "A widget's own background picture is such a path. Only the path's text goes into the pack, never the file it names.",
+                    "A widget's own background picture and what is on a dock are such paths. Only the path's text goes into the pack, never the file it names.",
                 );
             });
             ui.add_space(form::ROW_GAP);

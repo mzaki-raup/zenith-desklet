@@ -116,6 +116,15 @@ pub fn run(data: &Path) -> ExitCode {
         pick_log: Box::new(|folder, answer| {
             zenith_platform_win::dialog::pick_log(WINDOW_TITLE.to_string(), folder, answer);
         }),
+        pick_item: Box::new(|pick, answer| {
+            use zenith_platform_win::dialog::{self, ItemFile};
+            let what = match pick {
+                zenith_settings::ItemPick::App => ItemFile::App,
+                zenith_settings::ItemPick::File => ItemFile::File,
+                zenith_settings::ItemPick::Folder => ItemFile::Folder,
+            };
+            dialog::pick_item(WINDOW_TITLE.to_string(), what, answer);
+        }),
         pick_text: Box::new(|folder, answer| {
             zenith_platform_win::dialog::pick_text(WINDOW_TITLE.to_string(), folder, answer);
         }),

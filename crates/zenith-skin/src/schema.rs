@@ -81,6 +81,8 @@ pub struct SettingSpec {
     /// Its label in Settings and in the widget's menu.
     pub title: String,
     pub kind: SettingKind,
+    /// The section of the pane it is in, with the others of that name.
+    pub group: Option<String>,
     /// When it applies; empty is always.
     pub(crate) when: When,
 }
@@ -108,6 +110,10 @@ pub enum SettingKind {
     Color {
         default: String,
     },
+    /// A line of the user's own words; none is the default's.
+    Text {
+        default: String,
+    },
 }
 
 impl SettingSpec {
@@ -117,7 +123,9 @@ impl SettingSpec {
             SettingKind::Switch { default } => Setting::Bool(*default),
             SettingKind::Choice { default, .. } => Setting::Text(default.clone()),
             SettingKind::Number { default, .. } => Setting::Integer(*default),
-            SettingKind::Color { default } => Setting::Text(default.clone()),
+            SettingKind::Color { default } | SettingKind::Text { default } => {
+                Setting::Text(default.clone())
+            }
         }
     }
 }
@@ -191,8 +199,11 @@ pub(crate) struct Leaf {
     pub prefix: Vec<(String, Option<String>)>,
     /// The number setting a wireframe's speed follows, if it follows one.
     pub speed: Option<String>,
-    /// The colour setting an icon's colour follows, if it follows one.
+    /// The colour setting an icon's or an arc's colour follows, if it
+    /// follows one.
     pub color: Option<String>,
+    /// The text setting a text shows, if it shows one.
+    pub text: Option<String>,
 }
 
 /// The theme tokens by the names a skin writes.

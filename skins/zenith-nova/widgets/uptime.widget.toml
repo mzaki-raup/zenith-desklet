@@ -1,0 +1,307 @@
+[widget]
+name        = "Uptime"
+description = "How long Windows has been running, in rings around a turning core"
+size        = [320, 172]
+min_size    = [250, 150]
+
+[[source]]
+type     = "uptime"
+interval = "1s"
+
+[[setting]]
+key     = "icons"
+type    = "switch"
+title   = "Icon"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+default = "accent"
+when    = { icons = true }
+
+[[setting]]
+key     = "show_title"
+type    = "switch"
+title   = "Title"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "title"
+type    = "text"
+title   = "Title Text"
+group   = "Heading"
+default = "Uptime"
+when    = { show_title = true }
+
+[[setting]]
+key     = "rings"
+type    = "switch"
+title   = "Rings"
+default = true
+
+[[setting]]
+key     = "ring_hour_color"
+type    = "color"
+title   = "Hour Ring"
+default = "accent"
+when    = { rings = true }
+
+[[setting]]
+key     = "ring_minute_color"
+type    = "color"
+title   = "Minute Ring"
+default = "text"
+when    = { rings = true }
+
+[[setting]]
+key     = "ring_second_color"
+type    = "color"
+title   = "Second Ring"
+default = "accent_alt"
+when    = { rings = true }
+
+[[setting]]
+key     = "core"
+type    = "switch"
+title   = "Turning Core"
+default = true
+when    = { rings = true }
+
+[[setting]]
+key     = "since"
+type    = "switch"
+title   = "Started At"
+default = true
+
+[[setting]]
+key     = "goal"
+type    = "switch"
+title   = "Next Milestone"
+default = true
+
+[[setting]]
+key     = "brackets"
+type    = "switch"
+title   = "Corner Brackets"
+default = true
+
+# Read by Zenith itself: the dark edge a widget has on the Transparent
+# background.
+[[setting]]
+key     = "halo"
+type    = "switch"
+title   = "Halo on Transparent"
+default = true
+
+# The frame every Zenith Nova widget has: corner brackets around the whole
+# widget (DESIGN §13.3), under what the widget shows.
+[[element]]
+id      = "frame"
+type    = "layers"
+padding = 0
+
+[[element]]
+in   = "frame"
+when = { brackets = true }
+type = "brackets"
+
+[[element]]
+id      = "body"
+in      = "frame"
+type    = "column"
+padding = 12
+gap     = 6
+
+# The heading: an icon, a title, both or neither.
+[[element]]
+id   = "head"
+in   = "body"
+when = { icons = true }
+type = "row"
+h    = 18
+gap  = 8
+
+[[element]]
+in    = "head"
+type  = "icon"
+name  = "uptime"
+color = { setting = "icon_color" }
+w     = 16
+
+[[element]]
+in    = "head"
+when  = { show_title = true }
+type  = "text"
+text  = { setting = "title" }
+size  = 13
+color = "accent"
+
+[[element]]
+in    = "body"
+when  = { icons = false, show_title = true }
+type  = "text"
+h     = 18
+text  = { setting = "title" }
+size  = 13
+color = "accent"
+
+[[element]]
+id   = "main"
+in   = "body"
+type = "row"
+gap  = 14
+
+# Seconds around minutes around hours, as on the clock, with the days in
+# the middle over the core.
+[[element]]
+id   = "dial"
+in   = "main"
+when = { rings = true }
+type = "layers"
+w    = "40%"
+
+[[element]]
+id      = "core"
+in      = "dial"
+when    = { core = true }
+type    = "layers"
+padding = 26
+
+[[element]]
+in    = "core"
+type  = "wireframe"
+shape = "icosahedron"
+speed = 4
+color = "panel_line"
+
+[[element]]
+in          = "dial"
+type        = "arc"
+bind        = "uptime.seconds"
+min         = 0
+max         = 60
+start_angle = -90
+sweep       = 360
+thickness   = 3
+segments    = 60
+color       = { setting = "ring_second_color" }
+glow        = { radius = 4, strength = 0.5 }
+
+[[element]]
+id      = "dial-minutes"
+in      = "dial"
+type    = "layers"
+padding = 7
+
+[[element]]
+in          = "dial-minutes"
+type        = "arc"
+bind        = "uptime.minutes"
+min         = 0
+max         = 60
+start_angle = -90
+sweep       = 360
+thickness   = 5
+segments    = 60
+color       = { setting = "ring_minute_color" }
+glow        = { radius = 4, strength = 0.5 }
+
+[[element]]
+id      = "dial-hours"
+in      = "dial"
+type    = "layers"
+padding = 16
+
+[[element]]
+in          = "dial-hours"
+type        = "arc"
+bind        = "uptime.hours"
+min         = 0
+max         = 24
+start_angle = -90
+sweep       = 360
+thickness   = 6
+segments    = 24
+color       = { setting = "ring_hour_color" }
+glow        = { radius = 4, strength = 0.5 }
+
+[[element]]
+in     = "dial"
+type   = "text"
+x      = "0%"
+y      = "0%"
+w      = "100%"
+h      = "100%"
+format = "{uptime.days:.0}"
+size   = 22
+color  = "text"
+role   = "widget_display"
+align  = "center"
+
+[[element]]
+id   = "facts"
+in   = "main"
+type = "column"
+gap  = 3
+
+[[element]]
+in     = "facts"
+type   = "text"
+format = "{uptime.stage}"
+size   = 11
+color  = "accent_alt"
+
+[[element]]
+in     = "facts"
+type   = "text"
+h      = 26
+format = "{uptime.clock}"
+size   = 20
+color  = "accent"
+role   = "widget_display"
+
+[[element]]
+in     = "facts"
+when   = { rings = false }
+type   = "text"
+format = "{uptime.days:.0} days"
+size   = 13
+color  = "text"
+
+[[element]]
+in     = "facts"
+when   = { since = true }
+type   = "text"
+format = "Since {uptime.since:date}"
+size   = 11
+color  = "text_dim"
+
+[[element]]
+in     = "facts"
+when   = { goal = true }
+type   = "text"
+format = "Next: {uptime.goal}"
+size   = 11
+color  = "text_dim"
+
+[[element]]
+in    = "facts"
+when  = { goal = true }
+type  = "bar"
+h     = 5
+bind  = "uptime.progress"
+color = "accent"
+glow  = { radius = 4, strength = 0.5 }
+
+# Over everything, a thin line crosses the widget once a minute.
+[[element]]
+in        = "frame"
+type      = "anim"
+effect    = "scanline"
+bind      = "uptime.minutes"
+thickness = 1
+ms        = 500

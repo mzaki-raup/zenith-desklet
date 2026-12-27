@@ -8,12 +8,15 @@ mod appearance;
 mod code_source;
 mod color;
 mod desktop;
+mod dock_items;
 mod fonts;
 mod form;
 mod link;
 mod log_sources;
 mod logs;
 mod look;
+#[cfg(test)]
+mod overlaps;
 mod packs;
 mod pages;
 mod place;
@@ -39,6 +42,8 @@ use link::{Shared, Status};
 use pages::Page;
 
 use code_source::CodeSource;
+use dock_items::DockItems;
+pub use dock_items::ItemPick;
 pub use fonts::{ListFonts, LocateFonts};
 use log_sources::LogSources;
 pub use log_sources::{ListLogs, LogList};
@@ -77,6 +82,8 @@ pub type PickPicture = Box<dyn Fn(Box<dyn FnOnce(Option<PathBuf>) + Send>)>;
 
 /// The same for a log to follow, or with `true` for a folder of them.
 pub type PickLog = Box<dyn Fn(bool, Box<dyn FnOnce(Option<PathBuf>) + Send>)>;
+/// The same for something to put on a dock.
+pub type PickItem = Box<dyn Fn(ItemPick, Box<dyn FnOnce(Option<PathBuf>) + Send>)>;
 
 /// The backdrop behind each of these work areas, in order, as a small
 /// picture for the Desktop page (width, height, premultiplied RGBA): the
@@ -120,6 +127,8 @@ pub struct Options {
     pub pick_log: PickLog,
     /// Browse… in the Code Scroller's dialog.
     pub pick_text: PickLog,
+    /// The Add buttons in the dock's dialog.
+    pub pick_item: PickItem,
     pub list_logs: ListLogs,
     /// `skins/` in the data folder, for the review of a pack.
     pub skins_dir: PathBuf,
@@ -148,6 +157,8 @@ enum Picking {
     Log,
     /// What a Code Scroller plays.
     Text,
+    /// Something for a dock.
+    Item(ItemPick),
 }
 
 /// The files of an installed font family, from the platform layer.
@@ -169,6 +180,7 @@ pub fn run(options: Options) -> Result<(), String> {
         pick_pack,
         pick_log,
         pick_text,
+        pick_item,
         list_logs,
         skins_dir,
         preview_backdrop,
@@ -214,8 +226,10 @@ pub fn run(options: Options) -> Result<(), String> {
                 pick_pack,
                 pick_log,
                 pick_text,
+                pick_item,
                 log_sources: LogSources::new(list_logs),
                 code_source: CodeSource::default(),
+                dock_items: DockItems::default(),
                 packs: packs::PacksPage::new(skins_dir),
                 preview_backdrop,
                 backdrop_for: None,
@@ -267,8 +281,10 @@ struct SettingsApp {
     pick_pack: PickPicture,
     pick_log: PickLog,
     pick_text: PickLog,
+    pick_item: PickItem,
     log_sources: LogSources,
     code_source: CodeSource,
+    dock_items: DockItems,
     packs: packs::PacksPage,
     /// The Open dialog is up.
     picking: bool,
@@ -350,6 +366,7 @@ impl eframe::App for SettingsApp {
             self.desktop.forget();
             self.log_sources.close();
             self.code_source.close();
+            self.dock_items.close();
         }
         self.desktop.take(&ctx, snapshots);
         let connected = status == Status::Connected;
@@ -437,6 +454,12 @@ impl eframe::App for SettingsApp {
                 self.code_source.chosen(path);
                 continue;
             }
+            if let Picking::Item(pick) = target {
+                if let Some(message) = self.dock_items.chosen(pick, &path) {
+                    self.send(message);
+                }
+                continue;
+            }
             self.send(match target {
                 Picking::Widget(id) => Message::Change {
                     id,
@@ -444,7 +467,7 @@ impl eframe::App for SettingsApp {
                 },
                 Picking::Backdrop => Message::ImportBackdrop { path },
                 // Taken above.
-                Picking::Pack | Picking::Log | Picking::Text => continue,
+                Picking::Pack | Picking::Log | Picking::Text | Picking::Item(_) => continue,
             });
         }
         let mut pick_backdrop = false;
@@ -583,6 +606,7 @@ impl eframe::App for SettingsApp {
                 Ask::Edit => self.page = Page::Widgets,
                 Ask::PickPicture(id) => self.pick(&ctx, Picking::Widget(id)),
                 Ask::EditLogs(id, name) => self.log_sources.open(id, name),
+                Ask::EditDock(id, name) => self.dock_items.open(id, name),
                 Ask::EditCode(id, name, code) => self.code_source.open(id, name, &code),
             }
         }
@@ -594,8 +618,20 @@ impl eframe::App for SettingsApp {
                 .logs
                 .take();
             let (mut messages, mut browse) = (Vec::new(), None);
-            self.log_sources
-                .ui(&ctx, states, told, self.picking, &mut messages, &mut browse);
+            self.log_sources.ui(
+                &ctx,
+                states,
+                told.clone(),
+                self.picking,
+                &mut messages,
+                &mut browse,
+            );
+            let mut item = None;
+            self.dock_items
+                .ui(&ctx, states, told, self.picking, &mut messages, &mut item);
+            if let Some(pick) = item {
+                self.pick_item(&ctx, pick);
+            }
             if let Some(folder) = browse {
                 self.pick_log(&ctx, folder, Picking::Log);
             }
@@ -663,6 +699,20 @@ impl SettingsApp {
             Box::new(move |path| {
                 // The window is gone if this fails: nothing to tell.
                 let _ = send.send((target, path));
+                wake.request_repaint();
+            }),
+        );
+    }
+
+    fn pick_item(&mut self, ctx: &egui::Context, pick: ItemPick) {
+        let send = self.picked_send.clone();
+        let wake = ctx.clone();
+        self.picking = true;
+        (self.pick_item)(
+            pick,
+            Box::new(move |path| {
+                // The window is gone if this fails: nothing to tell.
+                let _ = send.send((Picking::Item(pick), path));
                 wake.request_repaint();
             }),
         );

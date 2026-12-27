@@ -1539,3 +1539,55 @@ when a page moves.
   coloured wrongly.
 - `layout.toml` may hold a `source` and a `place`; packs carry pasted texts
   under `widgets/`; `approvals.toml` gains `[opened_files]`.
+
+## ADR-042 · The Dock is a widget with one element, and its items are the user's
+
+**Status:** Accepted 2026-12-27 · **Milestone:** M3 · **Date:** 2026-12-27
+
+**Context.** A dock needs a place on an edge, room for a label outside its bar,
+icons from the shell, and to get out of the way of a full-screen app.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **A widget type `dock` with one `dock` element** | Theme, backgrounds, entrance, preview, Settings pane and packs come with it; skins can style it | Its window is larger than its bar, so the panel is painted over the bar only |
+| A window of its own beside the widgets | Free of the widget rules | A second renderer, pane and preview |
+| Polling the window in front for a full-screen app | No app bar | A poll, against the redraw and scheduling rules |
+
+**Decision.** The first. Its items are in the instance's settings, never in a
+skin's definition. One `dock` thread fetches icons and keeps them in
+`cache/icons/`; each launch has a short-lived thread. The control window
+registers as an app bar without a position only to be told of full-screen apps.
+
+**Consequences.**
+
+- `threads-and-scheduling.md` gains the threads.
+- `approvals.toml`'s `[opened_files]` also holds what a dock may open.
+- `layout.toml` may hold `items`; an export without paths writes them empty.
+
+## ADR-043 · Other calendars come from `icu_calendar`
+
+**Status:** Accepted 2026-12-27 · **Milestone:** M3 · **Date:** 2026-12-27
+
+**Context.** The owner asked for the Islamic, Chinese, Greek, Maya and other
+suitable calendars on the Calendar widget. The Chinese, Korean and Umm al-Qura
+calendars go by tables or astronomy, not by a formula.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **`icu_calendar` 2.4 without its default features** | The Unicode project's own; pure Rust; has the tables; Unicode-3.0, already allowed | Ten small packages |
+| Windows' `GetCalendarInfoEx` | No package | No Persian, Coptic, Ethiopian or Indian; Windows-only, against the crate rule for a provider that computes |
+| Our own formulas | No package | The three above would be tables to keep right |
+
+**Decision.** The first. Month names are ours, in Latin letters. The Maya and
+Attic calendars are computed here: the library has neither.
+
+**Consequences.**
+
+- One `calendar` provider publishes every system once a day, so a widget that
+  changes its calendar shows it at once. `session/values.bin` keeps only the
+  Gregorian one.
+- Tables run out centuries from now; the library then calculates.

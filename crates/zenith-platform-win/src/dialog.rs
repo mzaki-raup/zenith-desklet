@@ -11,8 +11,8 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog,
-    SIGDN_FILESYSPATH,
+    FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NODEREFERENCELINKS, FOS_PICKFOLDERS,
+    FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
 use windows::core::{HSTRING, w};
@@ -48,6 +48,24 @@ pub fn pick_text(
     pick(owner, what, answer);
 }
 
+/// What is to go on a dock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemFile {
+    App,
+    File,
+    Folder,
+}
+
+/// The same for something to put on a dock. A shortcut is chosen as itself,
+/// so what it starts its app with comes along.
+pub fn pick_item(
+    owner: String,
+    item: ItemFile,
+    answer: impl FnOnce(Option<PathBuf>) + Send + 'static,
+) {
+    pick(owner, What::Item(item), answer);
+}
+
 /// What the dialog is to choose.
 #[derive(Clone, Copy)]
 enum What {
@@ -57,6 +75,7 @@ enum What {
     Folder,
     Text,
     Texts,
+    Item(ItemFile),
 }
 
 fn pick(owner: String, what: What, answer: impl FnOnce(Option<PathBuf>) + Send + 'static) {
@@ -105,9 +124,19 @@ fn show(owner: &str, what: What) -> Option<PathBuf> {
                     ),
                 ),
                 What::Texts => (w!("Choose a Folder to Play"), w!(""), w!("")),
+                What::Item(ItemFile::App) => (
+                    w!("Choose an App"),
+                    w!("Apps and Shortcuts (*.exe, *.lnk)"),
+                    w!("*.exe;*.lnk"),
+                ),
+                What::Item(ItemFile::File) => (w!("Choose a File"), w!("All Files"), w!("*.*")),
+                What::Item(ItemFile::Folder) => (w!("Choose a Folder"), w!(""), w!("")),
             };
             dialog.SetTitle(title)?;
-            let kind = if matches!(what, What::Folder | What::Texts) {
+            let kind = if matches!(
+                what,
+                What::Folder | What::Texts | What::Item(ItemFile::Folder)
+            ) {
                 FOS_PICKFOLDERS
             } else {
                 dialog.SetFileTypes(&[
@@ -120,7 +149,11 @@ fn show(owner: &str, what: What) -> Option<PathBuf> {
                         pszSpec: w!("*.*"),
                     },
                 ])?;
-                FOS_FILEMUSTEXIST
+                if matches!(what, What::Item(ItemFile::App)) {
+                    FOS_FILEMUSTEXIST | FOS_NODEREFERENCELINKS
+                } else {
+                    FOS_FILEMUSTEXIST
+                }
             };
             dialog.SetOptions(dialog.GetOptions()? | kind | FOS_FORCEFILESYSTEM)?;
             let parent = FindWindowW(None, &HSTRING::from(owner)).ok();

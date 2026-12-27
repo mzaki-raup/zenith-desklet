@@ -99,8 +99,9 @@ Last updated: 2026-12-25
 | Code Scroller | In-Progress | FEAT-0011 (2026-12-27): sources, motions, mouse, menu and dialog built; gate green; CPU measured inside DESIGN §14; the owner tried it and said "All work". Not checked: CPU paused or hidden in the app, a multi-gigabyte file, other scales; README's pictures not retaken |
 | Entrances and easings | In-Progress | FEAT-0057 (2026-12-27): sixteen entrances, Random and eight easings built, for every widget and per widget; a preview in Settings; gate green; the owner tried it and said all work. Open: both wallpapers, CPU measured |
 | Icons and clock faces of two parts | Completed | FEAT-0058 (2026-12-27): tried by the owner in the release; the face and icon setting came back after a restart |
+| Scroller headings, clock rings, calendars, Uptime | Completed | FEAT-0062 to FEAT-0065 (2026-12-27): built, tested and tried by the owner ("all Ok"), and the second calendar's number under each day after it ("Looks right") |
 | Safe mode | Pending |FEAT-0054 |
-| Dock | Pending |FEAT-0053 |
+| Dock | In-Progress | FEAT-0053 (2026-12-27): the spec is written, in four parts (FEAT-0053, FEAT-0059 to FEAT-0061). Part one (the bar, items, icons, launching, the Items dialog) is built and tried by the owner ("All works"); effects under the pointer and rearranging by hold and drag too. Running apps, dragging in and out, folders and auto-hide are not built |
 
 ## M4 — Network and location widgets + updater
 > **Exit criteria:** to be confirmed when M4 starts.

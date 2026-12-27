@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 
 use zenith_core::config::Rgb;
+use zenith_core::format::Locale;
 use zenith_core::widget::{Setting, Settings};
 use zenith_render::{Action, ArcMeter, Definition, Element, Icon, Kind, Token, Wireframe};
 use zenith_skin::{BUILT_IN_ID, Widget, built_in, built_in_files};
@@ -73,7 +74,7 @@ fn the_table_of_files_is_the_folder() {
 }
 
 #[test]
-fn there_are_ten_built_in_widgets_each_with_its_own_type() {
+fn there_are_twelve_built_in_widgets_each_with_its_own_type() {
     let all: Vec<Definition> = widgets().iter().map(|w| plain(&w.id)).collect();
     let ids: Vec<&str> = all.iter().map(|d| d.widget.id.as_str()).collect();
     assert_eq!(
@@ -86,9 +87,11 @@ fn there_are_ten_built_in_widgets_each_with_its_own_type() {
             "zenith-nova/system-monitor",
             "zenith-nova/disk-space",
             "zenith-nova/network",
+            "zenith-nova/uptime",
             "zenith-nova/wireframe",
             "zenith-nova/code-scroller",
             "zenith-nova/log-scroller",
+            "zenith-nova/dock",
         ]
     );
     for definition in &all {
@@ -169,7 +172,8 @@ fn a_clocks_settings_choose_its_face_its_date_its_numbers_and_its_second_hand() 
             "analog" | "analog-digital" => {
                 assert_eq!(own, ["date", "numbers", "marks", "second_hand"])
             }
-            _ => assert_eq!(own, ["date"]),
+            "digital" => assert_eq!(own, ["date"]),
+            _ => assert_eq!(own, ["date", "ring_hours", "ring_minutes", "ring_seconds"]),
         }
         // Without the date it is shorter by the date's line, at its
         // minimum too, and the date is gone.
@@ -186,7 +190,7 @@ fn a_clocks_settings_choose_its_face_its_date_its_numbers_and_its_second_hand() 
     }
     assert_eq!(clock(&[]).size, (272.0, 88.0));
     assert_eq!(clock(&[("face", text("analog"))]).size, (200.0, 216.0));
-    assert_eq!(clock(&[("face", text("ring"))]).min_size, (170.0, 186.0));
+    assert_eq!(clock(&[("face", text("ring"))]).min_size, (200.0, 216.0));
     let kind =
         |face: &str, wanted: fn(&Kind) -> bool| any(&clock(&[("face", text(face))]).root, &wanted);
     assert!(kind("analog", |k| matches!(k, Kind::Dial(_))));
@@ -217,13 +221,14 @@ fn a_clocks_settings_choose_its_face_its_date_its_numbers_and_its_second_hand() 
 #[test]
 fn the_calendar_has_a_title_seven_heads_and_forty_two_days() {
     let calendar = plain("calendar");
-    assert_eq!(calendar.keys().len(), 1 + 7 + 42 * 2);
-    assert_eq!(calendar.root.keys().len(), 1 + 7 + 42 * 2);
+    // Its own calendar's, and the plain title the scanline goes by.
+    assert_eq!(calendar.root.keys().len(), 1 + 1 + 7 + 42 * 2);
     for name in [
         "calendar.title",
         "calendar.weekday.6",
-        "calendar.day.0",
-        "calendar.today.41",
+        "calendar.system.gregorian.title",
+        "calendar.system.gregorian.day.0",
+        "calendar.system.gregorian.today.41",
     ] {
         assert!(has(calendar.keys(), name), "{name}");
     }
@@ -291,7 +296,8 @@ fn the_battery_warns_as_it_runs_low() {
 #[test]
 fn every_widget_can_hide_its_brackets_and_its_halo() {
     let has_brackets = |root: &Element| any(root, &|kind| matches!(kind, Kind::Brackets(_)));
-    for widget in widgets() {
+    // A dock's frame is its bar, not the clear window around it.
+    for widget in widgets().iter().filter(|w| w.id != "dock") {
         let made = |settings: &[(&str, bool)]| {
             let settings: Settings = settings
                 .iter()
@@ -333,7 +339,7 @@ fn each_widget_shows_or_hides_its_icons_in_a_colour_of_its_own() {
         let expected = match widget.id.as_str() {
             "system-monitor" => 3,
             "network" => 2,
-            "wireframe" | "log-scroller" | "code-scroller" => 0,
+            "wireframe" | "dock" => 0,
             _ => 1,
         };
         assert_eq!(shown.len(), expected, "{}", widget.id);
@@ -362,7 +368,11 @@ fn each_widget_shows_or_hides_its_icons_in_a_colour_of_its_own() {
         // widget is the size it was.
         let bare = made(&[("icons", Setting::Bool(false))]);
         assert!(icons(&bare.root).is_empty(), "{}", widget.id);
-        assert!(bare.colors.is_empty(), "{}", widget.id);
+        assert!(
+            bare.colors.iter().all(|c| c.setting != "icon_color"),
+            "{}",
+            widget.id
+        );
         assert_eq!(bare.size, plain.size, "{}", widget.id);
     }
 }
@@ -392,6 +402,8 @@ fn a_clock_of_two_faces_has_the_chosen_one_on_top() {
             let made = clock(&[("face", text(face)), (key, text(top))]);
             let mut found = Vec::new();
             parts(&made.root, &mut found);
+            // The rings are one inside the other.
+            found.dedup();
             assert_eq!(found.len(), 2, "{face}: {found:?}");
             assert_eq!(found[0], top, "{face}: {found:?}");
             // Its pane offers which is on top, and only its own.
@@ -400,6 +412,115 @@ fn a_clock_of_two_faces_has_the_chosen_one_on_top() {
         }
     }
     assert!(clock(&[]).choices.is_empty());
+}
+
+#[test]
+fn a_clocks_rings_are_switched_and_coloured_one_by_one() {
+    fn arcs(element: &Element, inset: f32, out: &mut Vec<(String, f32, Option<Rgb>)>) {
+        match &element.kind {
+            Kind::Arc(arc) => {
+                let key = arc.bind.as_ref().map(|k| k.to_string());
+                out.push((key.unwrap_or_default(), inset, arc.own));
+            }
+            Kind::Group(group) => {
+                let inset = inset + group.padding;
+                group.children.iter().for_each(|c| arcs(c, inset, out));
+            }
+            _ => {}
+        }
+    }
+    for shown in 0..8 {
+        let on = |bit: i32| Setting::Bool(shown & bit != 0);
+        let made = clock(&[
+            ("face", Setting::Text("ring".into())),
+            ("ring_seconds", on(1)),
+            ("ring_minutes", on(2)),
+            ("ring_hours", on(4)),
+            ("ring_hour_color", Setting::Text("#0A141E".into())),
+        ]);
+        let mut found = Vec::new();
+        arcs(&made.root, 0.0, &mut found);
+        let keys: Vec<&str> = found.iter().map(|(key, ..)| key.as_str()).collect();
+        let all = [(1, "time.second"), (2, "time.minute"), (4, "time.hour")];
+        let wanted = all.iter().filter(|(bit, _)| shown & bit != 0);
+        assert_eq!(keys, wanted.map(|(_, key)| *key).collect::<Vec<_>>());
+        // The outermost has all the room, and each is inside the last.
+        assert!(found.first().is_none_or(|(_, inset, _)| *inset == 12.0));
+        assert!(found.windows(2).all(|two| two[0].1 < two[1].1));
+        let own = found.iter().find(|(key, ..)| key == "time.hour");
+        assert!(own.is_none_or(|(_, _, own)| *own == Some(Rgb(10, 20, 30))));
+    }
+}
+
+#[test]
+fn a_title_is_the_users_words_and_the_default_without_any() {
+    fn texts(element: &Element, out: &mut Vec<String>) {
+        match &element.kind {
+            Kind::Text(text) => {
+                let mut shown = String::new();
+                text.format
+                    .write(&mut shown, None, &|_| None, &Locale::fallback());
+                out.push(shown);
+            }
+            Kind::Group(group) => group.children.iter().for_each(|c| texts(c, out)),
+            _ => {}
+        }
+    }
+    for id in ["log-scroller", "code-scroller", "uptime"] {
+        let widgets = widgets();
+        let widget = widgets.iter().find(|w| w.id == id).expect("built in");
+        let shown = |settings: &[(&str, Setting)]| {
+            let settings: Settings = settings
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), value.clone()))
+                .collect();
+            let made = widget.definition(BUILT_IN_ID, &settings, &|_| None);
+            let mut all = Vec::new();
+            texts(&made.root, &mut all);
+            (all.first().cloned().unwrap_or_default(), made.texts)
+        };
+        let words = |text: &str| ("title", Setting::Text(text.into()));
+        let (plain, offered) = shown(&[]);
+        assert_eq!(plain, offered[0].default);
+        assert_eq!(shown(&[words("My {x} & co")]).0, "My {x} & co");
+        assert_eq!(shown(&[words("")]).0, plain);
+        assert_eq!(shown(&[words(&"x".repeat(61))]).0, plain);
+        let off = ("show_title", Setting::Bool(false));
+        let (first, offered) = shown(&[off, words("Mine")]);
+        assert!(first != "Mine" && offered.is_empty());
+        // Without the icon the title stays.
+        let bare = ("icons", Setting::Bool(false));
+        assert_eq!(shown(&[bare, words("Mine")]).0, "Mine");
+    }
+}
+
+#[test]
+fn a_calendar_shows_the_calendar_it_is_set_to() {
+    let widgets = widgets();
+    let widget = widgets
+        .iter()
+        .find(|w| w.id == "calendar")
+        .expect("built in");
+    let made = |system: &str, also: &str| {
+        let text = |text: &str| Setting::Text(text.into());
+        let settings = Settings::from([
+            ("system".to_owned(), text(system)),
+            ("also".to_owned(), text(also)),
+        ]);
+        widget.definition(BUILT_IN_ID, &settings, &|_| None)
+    };
+    let maya = made("maya", "none");
+    assert!(has(&maya.root.keys(), "calendar.system.maya.day.41"));
+    assert!(!has(&maya.root.keys(), "calendar.system.gregorian.title"));
+    let both = made("gregorian", "islamic");
+    assert!(has(&both.root.keys(), "calendar.system.islamic.date"));
+    assert_eq!(both.size.1, maya.size.1 + 56.0);
+    // Each day has the other calendar's number under it, from one table.
+    assert!(has(&both.root.keys(), "calendar.system.gregorian.with"));
+    assert!(!has(&maya.root.keys(), "calendar.system.maya.with"));
+    // It subscribes to every one, so another is there when it is chosen.
+    assert_eq!(both.keys(), maya.keys());
+    assert!(has(both.keys(), "calendar.system.attic.today.0"));
 }
 
 #[test]

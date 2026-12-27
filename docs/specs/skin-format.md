@@ -146,7 +146,7 @@ and the first whose `when` holds is the widget's.
 
 `type` is one of the element kinds of [elements.md](elements.md) — `text`,
 `bar`, `arc`, `dial`, `graph`, `histogram`, `image`, `table`, `console`,
-`chart`, `anim`, `brackets`, `wireframe`, `code` — or a group by its
+`chart`, `anim`, `brackets`, `wireframe`, `code`, `icon`, `dock` — or a group by its
 layout: `row`, `column`, `grid` (with `columns`) or `layers` (children one
 over another). Every other key is that element's own field from
 elements.md §4, under the name it has there (`bind`, `format`, `size`,
@@ -185,9 +185,15 @@ A `[[setting]]` is something each instance of the widget can set, kept in
 | `choice` | `options = [{ value = "digital", name = "Digital" }, ...]`, `default` | A dropdown in the pane; the first one also a submenu in the widget's right-click menu |
 | `number` | `min`, `max`, `default` (whole numbers, `min` below `max`), `unit` (written after it; optional) | A slider in the pane. A value outside the bounds is the default |
 | `color` | `default`, a theme token by name | **Own Colour** and a swatch in the pane's Colours. An instance holds `#RRGGBB` or a token; anything else is the default |
+| `text` | `default` | A line of text, at most 60 characters. Left empty it is the default. Shown by a text element with `text = { setting = "…" }`, braces and all |
 
 `title` is the control's label, in Title Case. A setting may carry a `when`
-(§4.6) saying when it applies; the pane hides it otherwise.
+(§4.6) saying when it applies; the pane hides it otherwise. `group` (optional)
+is the section of the pane it stands in; without one it is under **Options**.
+
+A `bind` or a `format` may name a `choice` setting: `${setting.system}` is the
+value chosen, so one element can show any of several keys. The widget
+subscribes to the key of every option. The Calendar picks its calendar so.
 
 ### 4.6 `when`
 

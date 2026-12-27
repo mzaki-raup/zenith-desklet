@@ -84,6 +84,17 @@ pub struct ColorChoice {
     pub default: String,
 }
 
+/// A line of text an instance of a widget can set: its title.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextChoice {
+    /// The instance setting that holds it.
+    pub setting: String,
+    /// Its name in Settings.
+    pub title: String,
+    /// What an instance that doesn't set it, or set it to nothing, shows.
+    pub default: String,
+}
+
 /// One instance's widget, ready to be drawn.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Definition {
@@ -110,6 +121,11 @@ pub struct Definition {
     pub numbers: Vec<Number>,
     /// The colours that apply to it.
     pub colors: Vec<ColorChoice>,
+    /// The texts that apply to it.
+    pub texts: Vec<TextChoice>,
+    /// Which of those settings are in a section of their own in the pane,
+    /// and what it is called.
+    pub groups: Vec<(String, String)>,
     /// Every key the widget can show with any of its settings, each once:
     /// what it subscribes to, so another look has its values at once.
     pub keys: Vec<Key>,
@@ -130,6 +146,16 @@ impl Definition {
 
 /// Lines as a Log Scroller has them, from two sources, one of them
 /// highlighted.
+/// The items of a dock no user has filled: only their letters.
+fn dock_items() -> Value {
+    let names = ["Files", "Browser", "Mail", "", "Notes", "Recycle Bin"];
+    crate::element::dock_rows(
+        names
+            .into_iter()
+            .map(|name| (Arc::from(name), name.is_empty(), None, name == "Notes")),
+    )
+}
+
 fn log_lines() -> Value {
     let text = |text: &str| Value::Text(Arc::from(text));
     let rows = [
@@ -284,6 +310,25 @@ pub fn sample(state: &str, key: &str) -> Option<Value> {
     let text = |text: &str| Value::Text(Arc::from(text));
     // The calendar: December 2026, which starts on a Tuesday, weeks from
     // Monday, today the 19th.
+    // Any other calendar is drawn as the Gregorian one, but for its date.
+    if let Some(rest) = key.strip_prefix("calendar.system.") {
+        let (_, name) = rest.split_once('.')?;
+        return match name {
+            "date" => Some(text("10 Rajab 1448 AH")),
+            // The Islamic month that began on the 10th.
+            "with" => Some(Value::Table(Arc::new(Table {
+                columns: vec![Key::from("islamic")],
+                rows: (0..42)
+                    .map(|cell| match cell {
+                        1..=9 => vec![Value::Number(f64::from(cell + 20))],
+                        10..=31 => vec![Value::Number(f64::from(cell - 9))],
+                        _ => vec![text("")],
+                    })
+                    .collect(),
+            }))),
+            name => sample(state, &format!("calendar.{name}")),
+        };
+    }
     if let Some(n) = key.strip_prefix("calendar.weekday.") {
         let n: usize = n.parse().ok()?;
         return Some(text(["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"][n]));
@@ -303,6 +348,20 @@ pub fn sample(state: &str, key: &str) -> Option<Value> {
             offset_minutes: 480,
         }),
         "time.second" => Value::Number(9.0),
+        "time.minute" => Value::Number(5.0),
+        "time.hour" => Value::Number(2.0),
+        "uptime.days" => Value::Number(12.0),
+        "uptime.hours" => Value::Number(4.0),
+        "uptime.minutes" => Value::Number(33.0),
+        "uptime.seconds" => Value::Number(21.0),
+        "uptime.clock" => text("04:33:21"),
+        "uptime.since" => Value::Time(Time {
+            unix_ms: 1_796_606_908_000,
+            offset_minutes: 480,
+        }),
+        "uptime.goal" => text("30 days"),
+        "uptime.progress" => Value::Percent(0.226),
+        "uptime.stage" => text("Long Run"),
         "calendar.title" => text("December 2026"),
         "cpu.total" => Value::Percent(load),
         "memory.percent" => Value::Percent(load + 0.03),
@@ -339,6 +398,7 @@ pub fn sample(state: &str, key: &str) -> Option<Value> {
         "audio.state" => text(if state == "crit" { "muted" } else { "" }),
         "log.lines" => log_lines(),
         "code.lines" => code_lines(),
+        "dock.items" => dock_items(),
         _ => return None,
     })
 }

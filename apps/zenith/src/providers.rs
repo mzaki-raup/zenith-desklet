@@ -6,7 +6,9 @@ use std::time::Duration;
 use zenith_core::provider::{Provider, ProviderKey};
 use zenith_core::value::Key;
 use zenith_platform_win::{metrics, system};
-use zenith_providers::{audio, battery, calendar, cpu, diskio, disks, gpu, memory, network, time};
+use zenith_providers::{
+    audio, battery, calendar, cpu, diskio, disks, gpu, memory, network, time, uptime,
+};
 
 /// One provider, ready to be subscribed to.
 pub struct Source {
@@ -97,6 +99,15 @@ pub fn system(volume_control: &audio::Control) -> Vec<Source> {
             )),
             keys: keys(&[calendar::TITLE]),
             interval: Duration::from_secs(3600),
+        },
+        Source {
+            key: uptime::provider_key(),
+            provider: Box::new(uptime::UptimeProvider::new(
+                system::uptime,
+                system::utc_offset_minutes,
+            )),
+            keys: keys(&[uptime::CLOCK, uptime::SINCE]),
+            interval: SECOND,
         },
         Source {
             key: cpu::provider_key(),

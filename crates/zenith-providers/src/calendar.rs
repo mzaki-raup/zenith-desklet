@@ -2,14 +2,15 @@
 //! (DESIGN §7, Calendar). Sampled again just past local midnight, so the
 //! grid turns over on time.
 
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use zenith_core::clock::TICK_SLACK;
-use zenith_core::format::{MONTHS, WEEKDAYS};
+use zenith_core::format::WEEKDAYS;
 use zenith_core::provider::{Provider, ProviderError, ProviderKey, SampleCtx};
-use zenith_core::value::{Key, Value, civil_from_days, days_from_civil, weekday};
+use zenith_core::value::{Key, Table, Value, weekday};
 
-use crate::key;
+use crate::{calendars, key};
 
 /// The month and the year: `December 2026`.
 pub const TITLE: &str = "calendar.title";
@@ -34,6 +35,13 @@ pub fn today_key(n: usize) -> String {
     format!("calendar.today.{n}")
 }
 
+/// The same in one of [`calendars::SYSTEMS`]: `name` is `title`, `day.<n>`,
+/// `today.<n>`, `date` for today's whole date, or `with`: a table with a row
+/// for each cell and what every other system numbers that day as a column.
+pub fn system_key(system: &str, name: &str) -> String {
+    format!("calendar.system.{system}.{name}")
+}
+
 pub fn provider_key() -> ProviderKey {
     ProviderKey::plain("calendar")
 }
@@ -55,6 +63,30 @@ fn text(text: &str) -> Value {
     Value::Text(text.into())
 }
 
+/// The number of each day of `month`, which is `system`'s and has `lead`
+/// cells before it, in every other system.
+fn others(system: &str, month: &calendars::Month, lead: i64) -> Value {
+    let others = calendars::SYSTEMS.iter().filter(|other| **other != system);
+    let columns: Vec<Key> = others.map(|other| key(other)).collect();
+    let mut rows = vec![vec![text(""); columns.len()]; CELLS];
+    for (at, other) in columns.iter().enumerate() {
+        let mut now: Option<calendars::Month> = None;
+        for of_month in 0..month.days {
+            let day = month.first + of_month;
+            // The month it was in yesterday, while that lasts.
+            if now.as_ref().is_none_or(|m| day >= m.first + m.days) {
+                now = calendars::month_of(other, day);
+            }
+            let cell = usize::try_from(lead + of_month).ok();
+            let cell = cell.and_then(|cell| rows.get_mut(cell));
+            if let (Some(now), Some(cell)) = (&now, cell) {
+                cell[at] = Value::Number((day - now.first + now.from) as f64);
+            }
+        }
+    }
+    Value::Table(Arc::new(Table { columns, rows }))
+}
+
 impl Provider for CalendarProvider {
     fn kind(&self) -> &'static str {
         "calendar"
@@ -73,36 +105,50 @@ impl Provider for CalendarProvider {
             .map_err(|_| ProviderError("the clock is out of range".into()))?
             + i64::from((self.offset)()) * 60;
         let today = local_s.div_euclid(DAY_S as i64);
-        let (year, month, day) = civil_from_days(today);
-        let first = days_from_civil(year, month, 1);
-        // The 1st of next month, whichever year that is in.
-        let days = days_from_civil(year, month + 1, 1) - first;
         let first_day = (self.first_day)() % 7;
-        // How many cells of the first week come before the 1st.
-        let lead = i64::from((weekday(first) + 7 - first_day) % 7);
 
-        let mut values = Vec::with_capacity(1 + 7 + 2 * CELLS);
-        let month_name = MONTHS[(month.clamp(1, 12) - 1) as usize];
-        values.push((key(TITLE), text(&format!("{month_name} {year}"))));
+        let grids = calendars::SYSTEMS.len() + 1;
+        let mut values = Vec::with_capacity(7 + grids * (2 + 2 * CELLS));
         for n in 0..7 {
             let name = WEEKDAYS[(first_day as usize + n) % 7];
             values.push((key(&weekday_key(n)), text(&name[..2])));
         }
-        for n in 0..CELLS {
-            let number = n as i64 - lead + 1;
-            let shown = if (1..=days).contains(&number) {
-                number.to_string()
-            } else {
-                String::new()
+        for system in calendars::SYSTEMS {
+            let Some(month) = calendars::month_of(system, today) else {
+                continue;
             };
-            let is_today = number == i64::from(day);
-            let (plain, marked) = if is_today {
-                ("", shown.as_str())
-            } else {
-                (shown.as_str(), "")
+            // The Gregorian month has its keys without a system too.
+            let plain = system == "gregorian";
+            // How many cells of the first week come before the month.
+            let lead = i64::from((weekday(month.first) + 7 - first_day) % 7);
+            values.push((
+                key(&system_key(system, "with")),
+                others(system, &month, lead),
+            ));
+            let mut add = |name: &str, shown: &str| {
+                if plain && name != "date" {
+                    values.push((key(&format!("calendar.{name}")), text(shown)));
+                }
+                values.push((key(&system_key(system, name)), text(shown)));
             };
-            values.push((key(&day_key(n)), text(plain)));
-            values.push((key(&today_key(n)), text(marked)));
+            add("title", &month.title);
+            add("date", &month.date);
+            for n in 0..CELLS {
+                let of_month = n as i64 - lead;
+                let shown = if (0..month.days).contains(&of_month) {
+                    (of_month + month.from).to_string()
+                } else {
+                    String::new()
+                };
+                let is_today = month.first + of_month == today;
+                let (day, marked) = if is_today {
+                    ("", shown.as_str())
+                } else {
+                    (shown.as_str(), "")
+                };
+                add(&format!("day.{n}"), day);
+                add(&format!("today.{n}"), marked);
+            }
         }
         Ok(values)
     }
@@ -147,7 +193,6 @@ mod tests {
     fn the_month_is_laid_out_from_the_first_day_of_the_week() {
         // December 2026 starts on a Tuesday; weeks from Monday.
         let values = sample(|| 0, || 0);
-        assert_eq!(values.len(), 1 + 7 + 2 * CELLS);
         assert_eq!(shown(&values, TITLE), "December 2026");
         let heads: Vec<String> = (0..7).map(|n| shown(&values, &weekday_key(n))).collect();
         assert_eq!(heads, ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]);
@@ -166,6 +211,57 @@ mod tests {
             .filter(|&n| !shown(&values, &today_key(n)).is_empty())
             .count();
         assert_eq!(marked, 1);
+    }
+
+    #[test]
+    fn every_other_calendar_has_the_same_day_in_the_same_column() {
+        let values = sample(|| 0, || 0);
+        let marked = |system: &str| {
+            let at =
+                |n: &usize| !shown(&values, &system_key(system, &format!("today.{n}"))).is_empty();
+            let found: Vec<usize> = (0..CELLS).filter(at).collect();
+            assert_eq!(found.len(), 1, "{system}");
+            found[0]
+        };
+        for system in calendars::SYSTEMS {
+            assert_eq!(marked(system) % 7, 5, "{system}: a Saturday");
+            assert!(!shown(&values, &system_key(system, "date")).is_empty());
+        }
+        let title = shown(&values, &system_key("islamic", "title"));
+        assert_eq!(title, "Rajab 1448 AH");
+        assert_eq!(shown(&values, &system_key("gregorian", "today.19")), "19");
+    }
+
+    #[test]
+    fn a_day_has_its_number_in_every_other_calendar_too() {
+        let values = sample(|| 0, || 0);
+        let find = |name: &str| {
+            let found = values.iter().find(|(k, _)| **k == *name);
+            found.expect("published").1.clone()
+        };
+        for system in calendars::SYSTEMS {
+            let Value::Table(table) = find(&system_key(system, "with")) else {
+                panic!("{system}: no table");
+            };
+            assert!(table.columns.len() <= Table::MAX_COLUMNS);
+            assert_eq!((table.rows.len(), table.column(system)), (CELLS, None));
+            // Each cell of the month has a number and no other cell has.
+            for (n, row) in table.rows.iter().enumerate() {
+                let own = |name: &str| !shown(&values, &system_key(system, name)).is_empty();
+                let of_month = own(&format!("day.{n}")) || own(&format!("today.{n}"));
+                let numbers = row.iter().all(|v| matches!(v, Value::Number(_)));
+                assert_eq!(numbers, of_month, "{system}: {n}");
+            }
+        }
+        // Saturday 19 December 2026 is 10 Rajab 1448; the 10th is the 1st.
+        let Value::Table(table) = find(&system_key("gregorian", "with")) else {
+            panic!("no table");
+        };
+        let islamic = table.column("islamic").expect("a column");
+        assert_eq!(table.rows[19][islamic], Value::Number(10.0));
+        assert_eq!(table.rows[10][islamic], Value::Number(1.0));
+        // Jumada II, from 11 November, had 29 days.
+        assert_eq!(table.rows[9][islamic], Value::Number(29.0));
     }
 
     #[test]

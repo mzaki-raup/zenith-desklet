@@ -10,6 +10,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: the Dock, part one: a bar of icons on a screen edge that opens apps, files, folders, links and actions. A new one starts with the apps pinned to your taskbar; Items… in its pane adds, orders, edits and removes them, its right-click menu has Open, Open as Administrator, Show in Folder and Remove from Dock, dragging it takes it to the nearest edge, and it hides while an app is full screen (FEAT-0053)
+- Added: the Dock's icons magnify, grow, lift, jump, bounce, wiggle, pulse, spin, flip or glow under the pointer, and bounce, press or flash on a click; spacing, greyscale and accent-tinted icons, a highlight plate and dimming the others (FEAT-0053)
+- Added: hold an icon on the Dock, then drag it along the bar to rearrange; the others make room as you go (FEAT-0053)
+- Added: an icon and a title of your own on the Log Scroller and Code Scroller, each shown or hidden (FEAT-0062)
+- Added: hour and minute rings beside the seconds on the clock's Neon Ring faces, each with a switch and a colour (FEAT-0063)
+- Added: the Calendar in seventeen calendars, among them Islamic, Chinese, Hebrew, Persian, Greek and Maya, and a second one's date under the month and under each day, in the secondary colour (FEAT-0064)
+- Added: an Uptime widget: rings for hours, minutes and seconds around the days and a turning core, since when, and the next milestone (FEAT-0065)
+- Added: skins can have `text` settings, sections in the pane, and a value chosen by a setting (FEAT-0062, FEAT-0064)
+- Changed: a widget's own settings stand in sections of their own in its pane (BUG-0004)
+- Fixed: Interaction and Layer lay over each other in the Dock's pane (BUG-0004)
+- Docs: ADR-043, the calendar library
+- Docs: the README has the dock, skins and calendars, a new picture of the widgets and six settings pages retaken
+- Changed: an export leaves a dock's items out unless Include Paths Outside the Data Folder is ticked (FEAT-0053)
+- Docs: the Dock's spec, in four parts (FEAT-0053, FEAT-0059 to FEAT-0061), and ADR-042
 - Added: outline icons on the built-in widgets (clock, calendar, volume, battery, processor, memory, graphics, drives, download and upload), shown or hidden and coloured per widget (FEAT-0058)
 - Added: two clock faces, Analog + Digital and Digital + Neon Ring, each with a choice of which part is on top (FEAT-0058)
 - Added: skins can use an `icon` element, a `color` setting, and a list of values in `when` (FEAT-0058)

@@ -461,6 +461,8 @@ pub fn missing(type_id: &TypeId, why: &str) -> Definition {
         switches: Vec::new(),
         numbers: Vec::new(),
         colors: Vec::new(),
+        texts: Vec::new(),
+        groups: Vec::new(),
         keys: Vec::new(),
         rebuilt_on: Vec::new(),
     }
@@ -682,14 +684,18 @@ mod tests {
     #[test]
     fn the_built_in_skin_loads_and_every_source_is_a_provider_this_app_has() {
         assert_eq!(load_error(), None);
-        assert_eq!(types().len(), 10);
+        assert_eq!(types().len(), 12);
         let have: Vec<String> =
             crate::providers::system(&zenith_providers::audio::Control::default())
                 .iter()
                 .map(|source| source.key.kind.to_string())
                 .collect();
-        // The feeds, not a provider, give the lines of `log` and `code`.
-        let from_feed = [zenith_skin::LOG_SOURCE, zenith_skin::CODE_SOURCE];
+        // The host, not a provider, gives these three.
+        let from_feed = [
+            zenith_skin::LOG_SOURCE,
+            zenith_skin::CODE_SOURCE,
+            zenith_skin::DOCK_SOURCE,
+        ];
         let asked = zenith_skin::PROVIDERS.iter();
         for name in asked.filter(|name| !from_feed.contains(name)) {
             assert!(have.iter().any(|kind| kind == name), "no {name} provider");

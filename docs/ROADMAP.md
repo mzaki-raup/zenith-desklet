@@ -105,7 +105,7 @@ The spec is [specs/settings-app.md](specs/settings-app.md).
 ### M4 — Network and location widgets + updater (≈ 3 weeks)
 - [ ] Weather (Open-Meteo, with geocoding search), Feed ticker, Local and Public IP, World Map with pin and day/night terminator.
 - [ ] Prayer Times (DESIGN §7.4): JAKIM e-Solat inside Malaysia with the cache → stale cache → bundled (if JAKIM's terms allow) → calculated fallback; local calculation elsewhere, JAKIM angles and Shafi'i Asr by default; Hijri date; the source shown on the widget; no audio. Validate against JAKIM's published tables for several zones and against reference tables elsewhere.
-- [ ] Calendar: the Hijri date beside the Gregorian one (moved from M1 by the owner, 2026-12-16).
+- [ ] Calendar: JAKIM's Hijri date beside the Gregorian one (moved from M1 by the owner, 2026-12-16). Umm al-Qura's, and sixteen other calendars, came in M3 at the owner's request (FEAT-0064, 2026-12-27).
 - [ ] Privacy page with all network and location toggles.
 - [ ] Updater: manifest, SHA-256 plus minisign verification, apply through the supervisor, rollback if the new version crash-loops, migrations.
 - [ ] `fetch` and `update` log categories with redaction.

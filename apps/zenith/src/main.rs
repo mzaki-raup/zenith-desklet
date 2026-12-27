@@ -17,6 +17,7 @@ mod debug_providers;
 #[cfg(debug_assertions)]
 mod debug_test_host;
 mod definition_widget;
+mod dock;
 mod host;
 mod logs;
 mod providers;

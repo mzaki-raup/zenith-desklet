@@ -1,12 +1,68 @@
 [widget]
 name        = "Calendar"
-description = "This month, with today marked"
+description = "This month in any of seventeen calendars, with today marked"
 size        = [272, 236]
 min_size    = [190, 180]
 
 [[source]]
 type     = "calendar"
 interval = "1h"
+
+[[setting]]
+key     = "system"
+type    = "choice"
+title   = "Calendar"
+default = "gregorian"
+options = [
+    { value = "gregorian", name = "Gregorian" },
+    { value = "islamic", name = "Islamic (Umm al-Qura)" },
+    { value = "islamic-civil", name = "Islamic (Civil)" },
+    { value = "chinese", name = "Chinese" },
+    { value = "korean", name = "Korean" },
+    { value = "japanese", name = "Japanese" },
+    { value = "buddhist", name = "Buddhist (Thai)" },
+    { value = "minguo", name = "Minguo (Taiwan)" },
+    { value = "hebrew", name = "Hebrew" },
+    { value = "persian", name = "Persian" },
+    { value = "indian", name = "Indian (Saka)" },
+    { value = "ethiopian", name = "Ethiopian" },
+    { value = "coptic", name = "Coptic" },
+    { value = "julian", name = "Julian" },
+    { value = "greek", name = "Greek (Julian)" },
+    { value = "attic", name = "Ancient Greek (Attic)" },
+    { value = "maya", name = "Maya" },
+]
+
+# Today in another calendar, in a line under the month and under each day.
+[[setting]]
+key     = "also"
+type    = "choice"
+title   = "Also Show"
+default = "none"
+options = [
+    { value = "none", name = "Nothing" },
+    { value = "gregorian", name = "Gregorian" },
+    { value = "islamic", name = "Islamic (Umm al-Qura)" },
+    { value = "islamic-civil", name = "Islamic (Civil)" },
+    { value = "chinese", name = "Chinese" },
+    { value = "korean", name = "Korean" },
+    { value = "japanese", name = "Japanese" },
+    { value = "buddhist", name = "Buddhist (Thai)" },
+    { value = "minguo", name = "Minguo (Taiwan)" },
+    { value = "hebrew", name = "Hebrew" },
+    { value = "persian", name = "Persian" },
+    { value = "indian", name = "Indian (Saka)" },
+    { value = "ethiopian", name = "Ethiopian" },
+    { value = "coptic", name = "Coptic" },
+    { value = "julian", name = "Julian" },
+    { value = "greek", name = "Greek (Julian)" },
+    { value = "attic", name = "Ancient Greek (Attic)" },
+    { value = "maya", name = "Maya" },
+]
+
+[[resize]]
+when = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
+add  = [0, 56]
 
 [[setting]]
 key     = "icons"
@@ -73,15 +129,41 @@ h     = "100%"
 
 [[element]]
 in     = "head"
+when   = { system = "gregorian" }
 type   = "text"
 x      = "0%"
 y      = "0%"
 w      = "100%"
 h      = "100%"
-format = "{calendar.title}"
+format = "{calendar.system.${setting.system}.title}"
 size   = 14
 color  = "accent"
 role   = "widget_display"
+align  = "center"
+
+# Months with long names: smaller, and clear of the icon.
+[[element]]
+in     = "head"
+when   = { system = ["islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
+type   = "text"
+x      = "10%"
+y      = "0%"
+w      = "80%"
+h      = "100%"
+format = "{calendar.system.${setting.system}.title}"
+size   = 11
+color  = "accent"
+role   = "widget_display"
+align  = "center"
+
+[[element]]
+in     = "rows"
+when   = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
+type   = "text"
+h      = 14
+format = "{calendar.system.${setting.also}.date}"
+size   = 11
+color  = "accent_alt"
 align  = "center"
 
 [[element]]
@@ -108,8 +190,8 @@ type    = "grid"
 columns = 7
 gap     = 2
 
-# Each cell holds two texts, of which one is empty: the day as any other,
-# or as today.
+# Each cell holds the day as any other and as today, of which one is empty;
+# with a second calendar, its number for the same day is under them.
 [[element]]
 id     = "cell"
 in     = "days"
@@ -118,27 +200,69 @@ type   = "layers"
 
 [[element]]
 in     = "cell"
+when   = { also = "none" }
 type   = "text"
 x      = "0%"
 y      = "0%"
 w      = "100%"
 h      = "100%"
-format = "{calendar.day.${n}}"
+format = "{calendar.system.${setting.system}.day.${n}}"
 size   = 12
 color  = "text"
 align  = "center"
 
 [[element]]
 in     = "cell"
+when   = { also = "none" }
 type   = "text"
 x      = "0%"
 y      = "0%"
 w      = "100%"
 h      = "100%"
-format = "{calendar.today.${n}}"
+format = "{calendar.system.${setting.system}.today.${n}}"
 size   = 12
 color  = "accent"
 role   = "widget_display"
+align  = "center"
+
+[[element]]
+in     = "cell"
+when   = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
+type   = "text"
+x      = "0%"
+y      = "0%"
+w      = "100%"
+h      = "58%"
+format = "{calendar.system.${setting.system}.day.${n}}"
+size   = 12
+color  = "text"
+align  = "center"
+
+[[element]]
+in     = "cell"
+when   = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
+type   = "text"
+x      = "0%"
+y      = "0%"
+w      = "100%"
+h      = "58%"
+format = "{calendar.system.${setting.system}.today.${n}}"
+size   = 12
+color  = "accent"
+role   = "widget_display"
+align  = "center"
+
+[[element]]
+in     = "cell"
+when   = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
+type   = "text"
+x      = "0%"
+y      = "58%"
+w      = "100%"
+h      = "42%"
+format = "{calendar.system.${setting.system}.with:row ${n} ${setting.also}}"
+size   = 9
+color  = "accent_alt"
 align  = "center"
 
 # Over everything, a thin line crosses the widget once when its value

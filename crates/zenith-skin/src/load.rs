@@ -11,11 +11,11 @@ use zenith_core::value::Key;
 use zenith_core::widget::Setting;
 use zenith_render::{
     Action, Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Chart, ChartStyle, Code, Column,
-    Console, DataTable, Dial, Direction, Ease, Effect, Fit, Glow, Glyph, Graph, GraphStyle,
+    Console, DataTable, Dial, Direction, Dock, Ease, Effect, Fit, Glow, Glyph, Graph, GraphStyle,
     Histogram, Icon, Image, Kind, Layout, Length, Shape, Slice, Text, Thresholds, Token, Wireframe,
 };
 
-use crate::built_in::{CODE_SOURCE, LOG_SOURCE};
+use crate::built_in::{CODE_SOURCE, DOCK_SOURCE, LOG_SOURCE};
 use crate::resolve::{SMALLEST, Sub, build_leaf};
 use crate::schema::{
     Body, Each, Leaf, Loaded, Manifest, Node, Permissions, Picked, ProviderSpec, Repeat, Resize,
@@ -519,7 +519,28 @@ const GLYPHS: &[(&str, Glyph)] = &[
     ("calendar", Glyph::Calendar),
     ("clock", Glyph::Clock),
     ("battery", Glyph::Battery),
+    ("log", Glyph::Log),
+    ("code", Glyph::Code),
+    ("uptime", Glyph::Uptime),
 ];
+
+/// `color`: a token, or `{ setting = "name" }` for a colour setting of the
+/// widget's, with `default` the token it has without.
+fn color(
+    cx: &mut Cx,
+    reader: &mut Reader,
+    default: Token,
+) -> Result<(Token, Option<String>), SkinError> {
+    if !reader.table.get("color").is_some_and(Item::is_table_like) {
+        return Ok((reader.token(cx, "color")?.unwrap_or(default), None));
+    }
+    let Some(mut table) = reader.table(cx, "color")? else {
+        return Ok((default, None));
+    };
+    let setting = table.need(cx, "setting")?.to_owned();
+    table.finish(cx);
+    Ok((default, Some(setting)))
+}
 
 /// Whether `n` is a speed a wireframe can have.
 fn is_speed(n: f64) -> bool {
@@ -609,6 +630,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
         prefix: Vec::new(),
         speed: None,
         color: None,
+        text: None,
     });
     let padded = std::cell::Cell::new(false);
     let group = |layout, reader: &mut Reader, cx: &Cx| -> Result<Body, SkinError> {
@@ -641,6 +663,13 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
         "text" => {
             let mut text = Text::new("").map_err(|e| cx.err(line, e.to_string()))?;
             leaf.format = reader.text(cx, "format")?.map(str::to_owned);
+            if let Some(mut table) = reader.table(cx, "text")? {
+                leaf.text = Some(table.need(cx, "setting")?.to_owned());
+                table.finish(cx);
+            }
+            if leaf.text.is_some() && (leaf.format.is_some() || leaf.bind.is_some()) {
+                return Err(cx.err(line, "a text with text has no format and no bind"));
+            }
             text.size = reader.dips(cx, "size", text.size)?;
             text.align = reader.word(cx, "align", ALIGNS)?.unwrap_or_default();
             text.role = role(cx, &mut reader)?.unwrap_or(text.role);
@@ -683,7 +712,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             arc.segments = reader
                 .whole(cx, "segments")?
                 .map_or(arc.segments, |n| n.min(360) as u32);
-            arc.color = reader.token(cx, "color")?.unwrap_or(arc.color);
+            (arc.color, leaf.color) = color(cx, &mut reader, arc.color)?;
             arc.thresholds = thresholds(cx, &mut reader)?;
             arc.glow = glow(cx, &mut reader)?;
             arc.animate = animate(cx, &mut reader)?;
@@ -878,20 +907,12 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
                 cx.err(
                     line,
                     "name is missing: cpu, memory, gpu, download, upload, drive, volume, \
-                     calendar, clock or battery",
+                     calendar, clock, battery, log, code or uptime",
                 )
             })?;
             let mut icon = Icon::new(glyph);
             icon.thickness = reader.dips(cx, "thickness", icon.thickness)?;
-            // A token, or a colour setting of the widget's.
-            if reader.table.get("color").is_some_and(Item::is_table_like) {
-                if let Some(mut table) = reader.table(cx, "color")? {
-                    leaf.color = Some(table.need(cx, "setting")?.to_owned());
-                    table.finish(cx);
-                }
-            } else {
-                icon.color = reader.token(cx, "color")?.unwrap_or(icon.color);
-            }
+            (icon.color, leaf.color) = color(cx, &mut reader, icon.color)?;
             leaf.kind = Kind::Icon(icon);
             Body::Leaf(leaf)
         }
@@ -900,6 +921,11 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             let mut code = Code::default();
             code.role = role(cx, &mut reader)?.unwrap_or(code.role);
             leaf.kind = Kind::Code(code);
+            Body::Leaf(leaf)
+        }
+        "dock" => {
+            // Its edge, icon size and labels follow the widget's settings.
+            leaf.kind = Kind::Dock(Dock::default());
             Body::Leaf(leaf)
         }
         "anim" => {
@@ -932,7 +958,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
                 line,
                 format!(
                     "{other} is not an element: text, bar, arc, dial, graph, histogram, image, \
-                     table, console, chart, anim, brackets, wireframe, icon, code, row, column, grid or layers"
+                     table, console, chart, anim, brackets, wireframe, icon, code, dock, row, column, grid or layers"
                 ),
             ));
         }
@@ -1185,8 +1211,23 @@ impl Checker<'_> {
                 ));
             }
         }
+        if let Some(setting) = &leaf.text {
+            let fits = |spec: &SettingSpec| {
+                &spec.key == setting && matches!(spec.kind, SettingKind::Text { .. })
+            };
+            if !self.settings.iter().any(fits) {
+                return Err(self.cx.err(
+                    line,
+                    format!("text names {setting}, which is not a text [[setting]]"),
+                ));
+            }
+        }
         let build = |sub| {
-            build_leaf(leaf, sub, &|_| None)
+            let choice = |key: &str| {
+                let spec = self.settings.iter().find(|spec| spec.key == key)?;
+                matches!(spec.kind, SettingKind::Choice { .. }).then(|| spec.default())
+            };
+            build_leaf(leaf, sub, &choice)
                 .map(drop)
                 .map_err(|message| self.cx.err(line, message))
         };
@@ -1213,6 +1254,7 @@ fn setting(cx: &mut Cx, mut reader: Reader) -> Result<SettingSpec, SkinError> {
     let line = reader.line;
     let key = reader.need(cx, "key")?.to_owned();
     let title = reader.need(cx, "title")?.to_owned();
+    let group = reader.text(cx, "group")?.map(str::to_owned);
     let when = when(cx, &mut reader)?;
     let kind = match reader.need(cx, "type")? {
         "switch" => SettingKind::Switch {
@@ -1288,10 +1330,19 @@ fn setting(cx: &mut Cx, mut reader: Reader) -> Result<SettingSpec, SkinError> {
                 default: default.to_owned(),
             }
         }
+        "text" => {
+            let default = reader.need(cx, "default")?;
+            if default.is_empty() || !zenith_core::widget::is_line(default) {
+                return Err(cx.err(line, "default must be from 1 to 60 characters on one line"));
+            }
+            SettingKind::Text {
+                default: default.to_owned(),
+            }
+        }
         other => {
             return Err(cx.err(
                 line,
-                format!("{other} is not a setting type: switch, choice, number or color"),
+                format!("{other} is not a setting type: switch, choice, number, color or text"),
             ));
         }
     };
@@ -1300,6 +1351,7 @@ fn setting(cx: &mut Cx, mut reader: Reader) -> Result<SettingSpec, SkinError> {
         key,
         title,
         kind,
+        group,
         when,
     })
 }
@@ -1363,7 +1415,7 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
             return Err(cx.err(line, format!("{kind} is not a provider Zenith has")));
         }
         // A widget's own lines come when they are written, or needed.
-        let interval = if [LOG_SOURCE, CODE_SOURCE].contains(&kind) {
+        let interval = if [LOG_SOURCE, CODE_SOURCE, DOCK_SOURCE].contains(&kind) {
             Duration::ZERO
         } else {
             duration(reader.need(&cx, "interval")?)

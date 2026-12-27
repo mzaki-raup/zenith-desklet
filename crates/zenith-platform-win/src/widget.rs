@@ -36,29 +36,33 @@ use windows::Win32::System::Power::RegisterPowerSettingNotification;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetDoubleClickTime, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
-    TrackMouseEvent, VK_CONTROL, VK_MENU,
+    GetAsyncKeyState, GetDoubleClickTime, ReleaseCapture, SetCapture, TME_LEAVE, TME_NONCLIENT,
+    TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_ESCAPE, VK_MENU,
+};
+use windows::Win32::UI::Shell::{
+    ABM_NEW, ABM_REMOVE, ABN_FULLSCREENAPP, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE,
     DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowExW, FindWindowW,
-    GWL_EXSTYLE, GWLP_HWNDPARENT, GetCursorPos, GetMessageTime, GetMessageW, GetWindowLongPtrW,
-    GetWindowRect, HC_ACTION, HHOOK, HTCAPTION, HTCLIENT, HWND_BOTTOM, HWND_NOTOPMOST,
-    HWND_TOPMOST, IDC_ARROW, IDYES, IsWindow, KillTimer, LoadCursorW, MB_DEFBUTTON2,
-    MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MF_CHECKED, MF_GRAYED, MF_POPUP,
-    MF_SEPARATOR, MF_STRING, MONITORINFOF_PRIMARY, MSG, MSLLHOOKSTRUCT, MessageBoxW,
+    GWL_EXSTYLE, GWLP_HWNDPARENT, GetCursorPos, GetForegroundWindow, GetMessageTime, GetMessageW,
+    GetWindowLongPtrW, GetWindowRect, HC_ACTION, HHOOK, HTCAPTION, HTCLIENT, HWND_BOTTOM,
+    HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDYES, IsWindow, KillTimer, LoadCursorW,
+    MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MF_CHECKED, MF_GRAYED,
+    MF_POPUP, MF_SEPARATOR, MF_STRING, MONITORINFOF_PRIMARY, MSG, MSLLHOOKSTRUCT, MessageBoxW,
     PBT_APMPOWERSTATUSCHANGE, PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE, PostMessageW,
     PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SC_MINIMIZE, SMTO_NORMAL,
     SPI_SETDESKWALLPAPER, SPI_SETWORKAREA, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow, SetTimer,
     SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     TrackPopupMenu, TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow,
-    WH_MOUSE_LL, WINDOWPOS, WM_APP, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_ENDSESSION, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVING, WM_NCHITTEST,
-    WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCRBUTTONUP, WM_NULL,
-    WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND,
-    WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CHILD, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    WH_MOUSE_LL, WINDOWPOS, WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_MOVING, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+    WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CHILD,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, Result, w};
 
@@ -100,6 +104,11 @@ pub trait WidgetContent {
     fn snap(&mut self, proposed: PxRect, work_area: PxRect, others: &[PxRect], dpi: u32) -> PxRect;
     /// The pointer came over the widget, or left it.
     fn pointer(&mut self, _over: bool) {}
+    /// The pointer moved to `at`, in pixels from the widget's corner:
+    /// whether something is to be drawn for it.
+    fn moved(&mut self, _at: (i32, i32)) -> bool {
+        false
+    }
     /// The wheel turned at `at`, in pixels from the widget's corner: 120 to
     /// a notch, away from the user positive. Whether the content took it.
     fn wheel(&mut self, _at: (i32, i32), _delta: i32) -> bool {
@@ -107,6 +116,29 @@ pub trait WidgetContent {
     }
     /// A click at `at`, if it is on something of the content's.
     fn click(&mut self, _at: (i32, i32)) -> Option<Clicked> {
+        None
+    }
+    /// It has things on it that can be held and carried to another place, so
+    /// a press on it is its own before it is a drag of the widget.
+    fn holdable(&mut self) -> bool {
+        false
+    }
+    /// How long the one at `at` is held before [`Self::take`], if there is
+    /// one.
+    fn holds(&mut self, _at: (i32, i32)) -> Option<Duration> {
+        None
+    }
+    /// It is taken up: whether there was one.
+    fn take(&mut self, _at: (i32, i32)) -> bool {
+        false
+    }
+    /// It is carried to `at`: whether something is to be drawn for it.
+    fn carry(&mut self, _at: (i32, i32)) -> bool {
+        false
+    }
+    /// It is let go where it is, or back where it was if not `done`: from
+    /// which place it went to which.
+    fn let_go(&mut self, _done: bool) -> Option<(usize, usize)> {
         None
     }
     /// Windows' region settings changed.
@@ -332,6 +364,8 @@ pub enum WidgetEvent {
     /// One of its content's [`WidgetContent::commands`] was asked for; the
     /// content has done its part.
     Command(usize),
+    /// The thing at the first place was carried to the second.
+    Rearranged(usize, usize),
     /// A new frame was presented; reported only while
     /// [`report_presents`] is on.
     Presented,
@@ -340,6 +374,9 @@ pub enum WidgetEvent {
 /// What the control window reports: things that belong to no one widget.
 #[derive(Debug)]
 pub enum AppEvent {
+    /// An app fills the monitor of this number (in the order of
+    /// [`monitors`]), or none does; told after [`watch_full_screen`].
+    FullScreen(Option<usize>),
     /// The user launched the exe again; it handed over to this copy, which
     /// opens Settings.
     HandedOver,
@@ -469,11 +506,18 @@ static DIRTY_TARGET: AtomicUsize = AtomicUsize::new(0);
 static REPORT_PRESENTS: AtomicBool = AtomicBool::new(false);
 
 const TICK: usize = 1;
+/// The timer of a press that is held, and how often a carry looks for Esc:
+/// a widget never has the keyboard focus.
+const HOLD: usize = 2;
+const CARRY_MS: u32 = 50;
+/// How far a press may stray and still be a hold, in DIPs.
+const STRAY: i32 = 6;
 /// `MK_CONTROL`: Ctrl was held.
 const MK_CONTROL: usize = 0x0008;
 const WM_APP_COMMAND: u32 = WM_APP + 1;
 const WM_APP_DIRTY: u32 = WM_APP + 2;
 const WM_APP_SETTINGS: u32 = WM_APP + 3;
+const WM_APP_BAR: u32 = WM_APP + 4;
 const CMD_LOCK: usize = 1;
 const CMD_CLICK_THROUGH: usize = 2;
 const CMD_ON_DESKTOP: usize = 3;
@@ -559,11 +603,24 @@ struct Widget {
     dragged: Cell<bool>,
     /// When and where the last click was, for a double click while locked.
     last_click: Cell<Option<(i32, (i32, i32))>>,
+    /// The left button is down on content that can be held.
+    press: Cell<Option<Press>>,
     /// The pointer is over it, and Windows will say when it leaves.
     pointed: Cell<bool>,
     /// The constant alpha it is shown with, 0–255.
     alpha: Cell<u8>,
     inner: RefCell<Inner>,
+}
+
+/// A press on content that can be held.
+#[derive(Clone, Copy)]
+struct Press {
+    /// Where it began, from the widget's corner.
+    at: (i32, i32),
+    /// It went too far to become a hold.
+    moved: bool,
+    /// It was held long enough: something is being carried.
+    carrying: bool,
 }
 
 /// What happens to a widget once it has been played out.
@@ -584,6 +641,8 @@ thread_local! {
     /// What the app has still to be told, in order ([`tell`]).
     static QUEUE: RefCell<VecDeque<Told>> = const { RefCell::new(VecDeque::new()) };
     static CONTROL: Cell<usize> = const { Cell::new(0) };
+    /// The control window is registered to hear of full-screen apps.
+    static WATCHING: Cell<bool> = const { Cell::new(false) };
     /// The Ctrl hook, installed exactly while some widget is click-through.
     static HOOK: Cell<Option<HHOOK>> = const { Cell::new(None) };
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
@@ -769,6 +828,7 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
         leaving: Cell::new(None),
         dragged: Cell::new(false),
         last_click: Cell::new(None),
+        press: Cell::new(None),
         pointed: Cell::new(false),
         alpha: Cell::new(alpha_of(options.opacity)),
         inner: RefCell::new(Inner {
@@ -797,6 +857,63 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
 /// The open widget `key`.
 fn by_key(key: WidgetKey) -> Option<Rc<Widget>> {
     WIDGETS.with_borrow(|all| all.iter().find(|w| w.key == key).cloned())
+}
+
+/// Has Explorer tell the control window when an app goes full screen, as it
+/// tells every app bar, or no longer. No space is reserved: that needs a
+/// position, which is never sent. `again` registers anew, for an Explorer
+/// that started after the last time.
+pub fn watch_full_screen(on: bool, again: bool) {
+    let control = CONTROL.get();
+    if control == 0 {
+        return;
+    }
+    let was = WATCHING.replace(on);
+    if was == on && !(on && again) {
+        return;
+    }
+    let mut bar = APPBARDATA {
+        cbSize: size_of::<APPBARDATA>() as u32,
+        hWnd: HWND(control as *mut _),
+        uCallbackMessage: WM_APP_BAR,
+        ..Default::default()
+    };
+    // SAFETY: a filled-in struct for our own window. Nothing is borrowed:
+    // the call may re-enter window procedures.
+    unsafe {
+        if was {
+            SHAppBarMessage(ABM_REMOVE, &mut bar);
+        }
+        if on {
+            SHAppBarMessage(ABM_NEW, &mut bar);
+        }
+    }
+}
+
+/// Which monitor the window in front is on, counted as [`monitors`] does.
+fn monitor_in_front() -> Option<usize> {
+    // SAFETY: lookups on whatever window is in front.
+    let front = unsafe { GetForegroundWindow() };
+    if front.is_invalid() {
+        return None;
+    }
+    let r = window_rect(front);
+    let middle = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    monitor_info().iter().position(|m| {
+        (m.full.left..m.full.right).contains(&middle.0)
+            && (m.full.top..m.full.bottom).contains(&middle.1)
+    })
+}
+
+/// Takes the widget `key` out of the way of a full-screen app, or puts it
+/// back; it stays shown in every other sense.
+pub fn cover(key: WidgetKey, covered: bool) {
+    let Some(widget) = by_key(key).filter(|w| w.visible.get()) else {
+        return;
+    };
+    let how = if covered { SW_HIDE } else { SW_SHOWNOACTIVATE };
+    // SAFETY: shows or hides our own window without activating it.
+    let _ = unsafe { ShowWindow(widget.hwnd, how) };
 }
 
 /// Where the widget `key` is, in physical pixels. `None` if there is no
@@ -1970,6 +2087,14 @@ extern "system" fn control_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             emit_app(AppEvent::Settings);
             LRESULT(0)
         }
+        WM_APP_BAR => {
+            if wparam.0 == ABN_FULLSCREENAPP as usize {
+                // It says whether one opened or closed, not where.
+                let open = lparam.0 != 0;
+                emit_app(AppEvent::FullScreen(open.then(monitor_in_front).flatten()));
+            }
+            LRESULT(0)
+        }
         WM_TIMECHANGE => {
             emit_app(AppEvent::ClockChanged);
             LRESULT(0)
@@ -2023,6 +2148,7 @@ extern "system" fn control_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             LRESULT(0)
         }
         WM_DESTROY => {
+            watch_full_screen(false, false);
             // SAFETY: ends this thread's message loop.
             unsafe { PostQuitMessage(0) };
             LRESULT(0)
@@ -2068,6 +2194,109 @@ fn clicked(widget: &Widget, at: (i32, i32)) {
     }
 }
 
+/// Drags the widget by a press at `at` on the screen, until the button is
+/// up. A press that never moved it was a click.
+fn drag(widget: &Widget, at: LPARAM) -> LRESULT {
+    widget.dragged.set(false);
+    // SAFETY: the default handler, which drags our own window.
+    let result = unsafe {
+        DefWindowProcW(
+            widget.hwnd,
+            WM_NCLBUTTONDOWN,
+            WPARAM(HTCAPTION as usize),
+            at,
+        )
+    };
+    if widget.dragged.get() {
+        emit(widget, WidgetEvent::Moved);
+    }
+    result
+}
+
+/// The press on the widget is over: what was carried is let go where it
+/// is, or back where it was if not `done`. The press, if there was one.
+fn end_press(widget: &Widget, done: bool) -> Option<Press> {
+    // Cleared first: letting the capture go tells this window at once.
+    let press = widget.press.take()?;
+    // SAFETY: our own window's timer and capture.
+    unsafe {
+        let _ = KillTimer(Some(widget.hwnd), HOLD);
+        let _ = ReleaseCapture();
+    }
+    if press.carrying {
+        let went = widget.inner.borrow_mut().content.let_go(done);
+        redraw(widget, false);
+        if let Some((from, to)) = went {
+            emit(widget, WidgetEvent::Rearranged(from, to));
+        }
+    }
+    Some(press)
+}
+
+/// The pointer is at `at` with the button down since `press`: whether that
+/// is all there is to do for it.
+fn press_moved(widget: &Widget, mut press: Press, at: (i32, i32)) -> bool {
+    if press.carrying {
+        let draw = widget.inner.borrow_mut().content.carry(at);
+        if draw {
+            redraw(widget, false);
+        }
+        return true;
+    }
+    // SAFETY: the DPI of our own window.
+    let dpi = unsafe { GetDpiForWindow(widget.hwnd) }.max(96) as i32;
+    let far = (at.0 - press.at.0).abs().max((at.1 - press.at.1).abs()) > STRAY * dpi / 96;
+    if press.moved || !far {
+        return false;
+    }
+    if widget.locked.get() {
+        press.moved = true;
+        widget.press.set(Some(press));
+        // SAFETY: our own window's timer.
+        let _ = unsafe { KillTimer(Some(widget.hwnd), HOLD) };
+        return false;
+    }
+    // Moved off at once: the whole widget is meant, as on its other parts.
+    end_press(widget, false);
+    let corner = window_rect(widget.hwnd);
+    let (x, y) = (corner.left + at.0, corner.top + at.1);
+    let packed = (x as u16 as u32) | ((y as u16 as u32) << 16);
+    drag(widget, LPARAM(packed as i32 as isize));
+    true
+}
+
+/// A press has been held for as long as it takes, or something is being
+/// carried and Esc may put it back.
+fn held(widget: &Widget) {
+    let press = widget.press.get();
+    // SAFETY: a key-state query.
+    let escape = unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE.0)) } < 0;
+    match press {
+        Some(press) if press.carrying => {
+            if escape {
+                end_press(widget, false);
+            }
+        }
+        Some(mut press) if widget.inner.borrow_mut().content.take(press.at) => {
+            press.carrying = true;
+            widget.press.set(Some(press));
+            // SAFETY: our own window's timer.
+            unsafe { SetTimer(Some(widget.hwnd), HOLD, CARRY_MS, None) };
+            redraw(widget, false);
+        }
+        // SAFETY: the same.
+        _ => unsafe {
+            let _ = KillTimer(Some(widget.hwnd), HOLD);
+        },
+    }
+}
+
+/// Windows may ask what a point is while the content is at work.
+fn holdable(widget: &Widget) -> bool {
+    let inner = widget.inner.try_borrow_mut();
+    inner.is_ok_and(|mut inner| inner.content.holdable())
+}
+
 /// A second click at `at` right after one: whether the content has a
 /// command for it, which is then done.
 fn double_clicked(widget: &Widget, at: (i32, i32)) -> bool {
@@ -2093,6 +2322,10 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         return LRESULT(0);
     }
     match msg {
+        WM_TIMER if wparam.0 == HOLD => {
+            held(widget);
+            LRESULT(0)
+        }
         WM_TIMER => {
             redraw(widget, false);
             LRESULT(0)
@@ -2150,20 +2383,52 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             // Unlocked, the whole widget is its caption: Windows runs the
             // drag inside this call and returns once the button is up. A
             // press that never moved the widget was a click.
-            widget.dragged.set(false);
             let at = from_corner(widget, lparam);
-            // SAFETY: the default handler, which drags the window.
-            let result = unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
-            if widget.dragged.get() {
-                emit(widget, WidgetEvent::Moved);
-            } else {
+            if wparam.0 != HTCAPTION as usize {
+                // SAFETY: the default handler.
+                return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+            }
+            let result = drag(widget, lparam);
+            if !widget.dragged.get() {
                 clicked(widget, at);
             }
             result
         }
+        WM_LBUTTONDOWN if holdable(widget) => {
+            let at = point(lparam);
+            let hold = widget.inner.borrow_mut().content.holds(at);
+            widget.press.set(Some(Press {
+                at,
+                moved: false,
+                carrying: false,
+            }));
+            // SAFETY: our own window's capture and timer.
+            unsafe {
+                SetCapture(hwnd);
+                if let Some(hold) = hold {
+                    let ms = u32::try_from(hold.as_millis()).unwrap_or(u32::MAX);
+                    SetTimer(Some(hwnd), HOLD, ms, None);
+                }
+            }
+            LRESULT(0)
+        }
+        // Another window took the button away.
+        WM_CAPTURECHANGED => {
+            end_press(widget, false);
+            LRESULT(0)
+        }
         // Locked, the widget is client area and gets the button itself.
         WM_LBUTTONUP => {
             let at = point(lparam);
+            if let Some(press) = widget.press.get() {
+                if press.carrying {
+                    widget.inner.borrow_mut().content.carry(at);
+                }
+                end_press(widget, true);
+                if press.carrying {
+                    return LRESULT(0);
+                }
+            }
             // SAFETY: queries with no arguments.
             let (now, within) = unsafe { (GetMessageTime(), GetDoubleClickTime()) };
             let second = widget.last_click.take().is_some_and(|(then, was)| {
@@ -2184,6 +2449,12 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         // Unlocked, a widget is all caption, and the pointer over it is
         // told as over the frame.
         WM_MOUSEMOVE | WM_NCMOUSEMOVE => {
+            if let Some(press) = widget.press.get()
+                && msg == WM_MOUSEMOVE
+                && press_moved(widget, press, point(lparam))
+            {
+                return LRESULT(0);
+            }
             if !widget.pointed.replace(true) {
                 let mut track = TRACKMOUSEEVENT {
                     cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
@@ -2203,6 +2474,15 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
                     // Without a leave it would stand still for good.
                     widget.pointed.set(false);
                 }
+            }
+            let at = if msg == WM_NCMOUSEMOVE {
+                from_corner(widget, lparam)
+            } else {
+                point(lparam)
+            };
+            let changed = widget.inner.borrow_mut().content.moved(at);
+            if changed {
+                redraw(widget, false);
             }
             // SAFETY: the default handler.
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
@@ -2291,12 +2571,13 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             let _ = unsafe { PostMessageW(Some(control), WM_CLOSE, WPARAM(0), LPARAM(0)) };
             LRESULT(0)
         }
-        WM_NCHITTEST => LRESULT(if widget.locked.get() {
+        WM_NCHITTEST => LRESULT(if widget.locked.get() || holdable(widget) {
             HTCLIENT
         } else {
             HTCAPTION
         } as isize),
         WM_NCRBUTTONUP | WM_RBUTTONUP => {
+            end_press(widget, false);
             show_menu(widget);
             LRESULT(0)
         }

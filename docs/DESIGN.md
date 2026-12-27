@@ -562,7 +562,7 @@ Every widget is a **live, multi-source, interactive card** (the idea taken from 
 | **Disk Space** | `disks` (`GetDiskFreeSpaceExW`) plus `diskio` (PDH) | Bar per volume and read/write graph | Hot-plug aware. |
 | **News / Feed Ticker** 🌐 | `feed` (`feed-rs`; RSS and Atom URLs chosen by the user) | Horizontal ticker or card list | Click opens the link in the browser (confirmed once per domain). Respects caching headers. |
 | **Clock** | `time` (ticks aligned to the second or minute boundary) | Digital, analog, neon-ring seconds, or two of them one over the other in the order the user chose; per clock, the date under it on or off, and for the analog face hour numbers, hour marks and the second hand (FEAT-0043) | A minute-only clock wakes once a minute. |
-| **Calendar** | `calendar` (the month grid, due again just past local midnight) plus optional local `.ics` file | Month grid with today highlighted | Hijri and Gregorian dual display. |
+| **Calendar** | `calendar` (the month grid, due again just past local midnight) plus optional local `.ics` file | Month grid with today highlighted, in any of seventeen calendars (FEAT-0064) | A second calendar's date beside it: Hijri and Gregorian, or any two. JAKIM's Hijri date comes with Prayer Times. |
 | **Battery** | `battery` (`GetSystemPowerStatus` plus `RegisterPowerSettingNotification`) | Arc, time remaining, charging glyph | Event-driven. Hidden automatically on desktops. |
 | **Volume** | `audio` (Core Audio `IAudioEndpointVolume` plus `IAudioMeterInformation` for peaks) | Volume level and live VU meter | Scroll to change volume, click to mute. The VU meter animates only while audio plays. |
 | **Wireframe** | none | An outline shape that keeps turning: globe, cube, pyramid, diamond, icosahedron, torus, DNA helix | Speed per shape. Not on a new desktop: it never rests while shown (§14). |
@@ -583,11 +583,13 @@ Every widget is a **live, multi-source, interactive card** (the idea taken from 
 | **Countdown** | local | Days or hours until a named event. |
 | **Sticky Note** | local, Markdown-lite | Quick notes kept on the desktop. |
 | **Clipboard History** 🔒 | `AddClipboardFormatListener` | The last N text clips, click to copy again. Opt-in for privacy. |
-| **Uptime and Session** | `GetTickCount64`, last boot time | Uptime and when the session started. |
+| **Uptime and Session** | `GetTickCount64`, last boot time | Built in M3 as **Uptime** (FEAT-0065): rings, days, since when and the next milestone. The session's start is not shown. |
 | **Audio Visualiser** | WASAPI loopback, FFT | Neon spectrum bars, active only while audio plays. Gated by a CPU budget. |
 | **HUD "Cockpit" Composite** | several providers | A large sci-fi panel that combines CPU, RAM, network and the clock. It's the built-in skin's showpiece. |
 
 ### 7.2 Dock (macOS-style app launcher)
+
+[specs/dock.md](specs/dock.md) is the spec and refines this section (FEAT-0053, 2026-12-27): it is built in four parts, with the hover and click effects and rearranging by hold and drag brought into the first, and running a skin's script from the dock is left out.
 
 A dock is a special widget: a bar of app icons on a screen edge, with hover magnification, running-app indicators and custom icons. You can have several docks (for example one per monitor, or one for apps and one for folders).
 
@@ -658,7 +660,7 @@ The dock lives **alongside** the Windows taskbar and the owner's own FlexTaskbar
 **Saving, sharing and security**
 
 - Dock items, icon choices and settings are part of the session (`layout.toml`), so they are restored at startup like every other widget.
-- In a `.zdpack` export, a dock's **look** (size, background, magnification, icon pack) is always included. **Items** are included only if the user ticks "Include my dock items", because paths are specific to one PC. On import, items whose app isn't found are shown greyed out with "Locate…".
+- In a `.zdpack` export, a dock's **look** (size, background, magnification, icon pack) is always included. **Items** are included only if the user ticks "Include Paths Outside the Data Folder", because paths are specific to one PC. On import, items whose app isn't found are shown greyed out with "Locate…".
 - An imported dock never launches anything by itself. The first launch of each item from an imported pack asks for confirmation.
 - Activity log: items added, removed and launched. Errors (missing exe, failed launch) go to the error log.
 

@@ -1,6 +1,6 @@
 [widget]
 name        = "Clock"
-description = "The time and date, as digits, a dial or a ring of seconds"
+description = "The time and date, as digits, a dial or rings of neon"
 size        = [272, 88]
 min_size    = [170, 84]
 
@@ -71,6 +71,51 @@ title   = "Second Hand"
 default = true
 when    = { face = ["analog", "analog-digital"] }
 
+[[setting]]
+key     = "ring_hours"
+type    = "switch"
+title   = "Hour Ring"
+group   = "Rings"
+default = true
+when    = { face = ["ring", "digital-ring"] }
+
+[[setting]]
+key     = "ring_hour_color"
+type    = "color"
+title   = "Hour Ring"
+default = "accent"
+when    = { face = ["ring", "digital-ring"], ring_hours = true }
+
+[[setting]]
+key     = "ring_minutes"
+type    = "switch"
+title   = "Minute Ring"
+group   = "Rings"
+default = true
+when    = { face = ["ring", "digital-ring"] }
+
+[[setting]]
+key     = "ring_minute_color"
+type    = "color"
+title   = "Minute Ring"
+default = "text"
+when    = { face = ["ring", "digital-ring"], ring_minutes = true }
+
+[[setting]]
+key     = "ring_seconds"
+type    = "switch"
+title   = "Second Ring"
+group   = "Rings"
+default = true
+when    = { face = ["ring", "digital-ring"] }
+
+[[setting]]
+key     = "ring_second_color"
+type    = "color"
+title   = "Second Ring"
+default = "accent_alt"
+when    = { face = ["ring", "digital-ring"], ring_seconds = true }
+
 [[size]]
 when     = { face = "analog" }
 size     = [200, 216]
@@ -78,8 +123,8 @@ min_size = [120, 136]
 
 [[size]]
 when     = { face = "ring" }
-size     = [200, 216]
-min_size = [170, 186]
+size     = [220, 236]
+min_size = [200, 216]
 
 [[size]]
 when     = { face = ["analog-digital", "digital-ring"] }
@@ -207,8 +252,9 @@ size   = 13
 color  = "text_dim"
 align  = "center"
 
-# The neon ring: a segment a second, from twelve o'clock; it empties as the
-# minute turns over.
+# The neon rings, from twelve o'clock: a segment a second around a segment a
+# minute around a thicker one an hour. Each empties as the next turns over,
+# and one that is not shown leaves its place to those inside it.
 [[element]]
 id      = "ring"
 in      = "frame"
@@ -236,16 +282,137 @@ type = "layers"
 
 [[element]]
 in          = "ring-face"
+when        = { ring_seconds = true }
 type        = "arc"
 bind        = "time.second"
 min         = 0
 max         = 60
 start_angle = -90
 sweep       = 360
-thickness   = 5
+thickness   = 4
 segments    = 60
-color       = "accent_alt"
-glow        = { radius = 6, strength = 0.6 }
+color       = { setting = "ring_second_color" }
+glow        = { radius = 4, strength = 0.5 }
+
+[[element]]
+id      = "minutes-inside"
+in      = "ring-face"
+when    = { ring_minutes = true, ring_seconds = true }
+type    = "layers"
+padding = 8
+
+[[element]]
+in          = "minutes-inside"
+type        = "arc"
+bind        = "time.minute"
+min         = 0
+max         = 60
+start_angle = -90
+sweep       = 360
+thickness   = 6
+segments    = 60
+color       = { setting = "ring_minute_color" }
+glow        = { radius = 4, strength = 0.5 }
+
+[[element]]
+id      = "minutes-outside"
+in      = "ring-face"
+when    = { ring_minutes = true, ring_seconds = false }
+type    = "layers"
+padding = 0
+
+[[element]]
+in          = "minutes-outside"
+type        = "arc"
+bind        = "time.minute"
+min         = 0
+max         = 60
+start_angle = -90
+sweep       = 360
+thickness   = 6
+segments    = 60
+color       = { setting = "ring_minute_color" }
+glow        = { radius = 4, strength = 0.5 }
+
+[[element]]
+id      = "hours-18"
+in      = "ring-face"
+when    = { ring_hours = true, ring_seconds = true, ring_minutes = true }
+type    = "layers"
+padding = 18
+
+[[element]]
+in          = "hours-18"
+type        = "arc"
+bind        = "time.hour"
+min         = 0
+max         = 12
+start_angle = -90
+sweep       = 360
+thickness   = 8
+segments    = 12
+color       = { setting = "ring_hour_color" }
+glow        = { radius = 4, strength = 0.5 }
+
+[[element]]
+id      = "hours-8"
+in      = "ring-face"
+when    = { ring_hours = true, ring_seconds = true, ring_minutes = false }
+type    = "layers"
+padding = 8
+
+[[element]]
+in          = "hours-8"
+type        = "arc"
+bind        = "time.hour"
+min         = 0
+max         = 12
+start_angle = -90
+sweep       = 360
+thickness   = 8
+segments    = 12
+color       = { setting = "ring_hour_color" }
+glow        = { radius = 4, strength = 0.5 }
+
+[[element]]
+id      = "hours-10"
+in      = "ring-face"
+when    = { ring_hours = true, ring_seconds = false, ring_minutes = true }
+type    = "layers"
+padding = 10
+
+[[element]]
+in          = "hours-10"
+type        = "arc"
+bind        = "time.hour"
+min         = 0
+max         = 12
+start_angle = -90
+sweep       = 360
+thickness   = 8
+segments    = 12
+color       = { setting = "ring_hour_color" }
+glow        = { radius = 4, strength = 0.5 }
+
+[[element]]
+id      = "hours-0"
+in      = "ring-face"
+when    = { ring_hours = true, ring_seconds = false, ring_minutes = false }
+type    = "layers"
+padding = 0
+
+[[element]]
+in          = "hours-0"
+type        = "arc"
+bind        = "time.hour"
+min         = 0
+max         = 12
+start_angle = -90
+sweep       = 360
+thickness   = 8
+segments    = 12
+color       = { setting = "ring_hour_color" }
+glow        = { radius = 4, strength = 0.5 }
 
 [[element]]
 in     = "ring-face"

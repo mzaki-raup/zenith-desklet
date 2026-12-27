@@ -64,6 +64,8 @@ pub(crate) mod icon {
     pub const DUPLICATE: &str = "\u{f0c5}";
     pub const REMOVE: &str = "\u{f1f8}";
     pub const ADD: &str = "\u{f067}";
+    pub const UP: &str = "\u{f062}";
+    pub const DOWN: &str = "\u{f063}";
     pub const SHOW: &str = "\u{f06e}";
     pub const PERMISSIONS: &str = "\u{f132}";
     pub const YES: &str = "\u{f00c}";
@@ -255,21 +257,24 @@ pub(crate) fn centred_row<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) 
 /// [`centred_row`] that goes on to the next line when it runs out of
 /// width.
 pub(crate) fn centred_row_wrapped<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    ui.horizontal_wrapped(|ui| {
-        ui.set_min_height(FIELD_HEIGHT);
-        add(ui)
+    // In a column of its own: a grid counts a wrapped row as one line high,
+    // and the next row would lie over the second line.
+    ui.vertical(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.set_min_height(FIELD_HEIGHT);
+            add(ui)
+        })
+        .inner
     })
     .inner
 }
 
 /// A row of checkboxes or radio buttons, [`OPTION_GAP`] apart.
 pub(crate) fn options<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    ui.horizontal_wrapped(|ui| {
-        ui.set_min_height(FIELD_HEIGHT);
+    centred_row_wrapped(ui, |ui| {
         ui.spacing_mut().item_spacing.x = OPTION_GAP;
         add(ui)
     })
-    .inner
 }
 
 /// A single-line text field as tall as a dropdown or a button beside it.

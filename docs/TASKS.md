@@ -125,8 +125,8 @@ Refs: FEAT-0005
 
 ```
 Version : v0.0.4
-Features : FEAT-0058
-Bugs : BUG-0003
+Features : FEAT-0065
+Bugs : BUG-0004
 Change Request : CR-0004
 ```
 
@@ -1032,7 +1032,7 @@ Branch for every item: `feat/m2-settings-app`.
 - [x] Test: the window's style gives every input one height and no growth on hover
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App (`--data-dir ./tmp-data`): every page in the dark and the light theme, at 100 % and 150 %; each button, the table rows' icons and the inline rename clicked; the window at its minimum size
-- [ ] Docs: spec · ui.md · CHANGELOG · GOTCHAS · README's screenshots retaken
+- [x] Docs: spec · ui.md · CHANGELOG · GOTCHAS · README's screenshots retaken (2026-12-27)
 - **Notes:** What was taken from HyperStack (`.claude/rules/ui.md` and `hs-ui`'s `form.rs` and `table.rs` there) and what was not, my choices and the owner may change them: taken — the field height (32), the gaps (row 10, button 8, option 18), the two-column form with a 170 label column, buttons with an icon and a label, the card's margins, the table's header band, striping and row heights, the slider's filled rail, no growth on hover. Not taken — sortable and resizable table columns, the toolbar and the dialogs' footer (Zenith has no such surface yet); `egui_extras` is not a dependency here, so the table is drawn by `form::table`. The widget pane keeps its own 84-wide label column: it is 330 wide. The gallery's Add became the plus alone, with a tooltip, so a type's name shows whole.
   - Gate, 2026-12-24: 416 tests passed, fmt, clippy, deny and the self-test clean.
   - App, release build on `tmp-data`, 2026-12-24: the owner clicked through the new layout and reported "Looks good" — on the owner's word, not seen by the agent, and without saying which of the buttons, the light theme or the minimum size were tried. 150 % was not made (it needs a Windows display change, left for the display scale checks), so the App box stays open.
@@ -1268,7 +1268,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Test: golden images retaken for what changed, looked at one by one
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — ui.md's screen checklist for every widget
-- [ ] Docs: DESIGN §13 · README screenshots · CHANGELOG · CHECKLIST
+- [x] Docs: DESIGN §13 · README screenshots (2026-12-27; the three over wallpapers are still those of 2026-12-24) · CHANGELOG · CHECKLIST
 - **Notes:** The look is the owner's to accept. The owner's four answers (2026-12-26): refine what is there, keeping each widget's layout; add all three of DESIGN §13.3's missing motifs (corner brackets, the scanline on update, the boot animation); a dark halo on the Transparent background; the dock's and the scrollers' look with FEAT-0052, FEAT-0011 and FEAT-0053, each with its own golden images. Built: the `brackets` element, around every widget; a widget playing in for 450 ms when its window first draws (numbers count up, meters fill, brackets draw in), asked for by the host for every skin and off with animations; a halo under everything when the background is Transparent; a scanline in Battery, Volume and Calendar only, because a widget whose value changes every second would keep the frame clock running most of the time (my decision, written into DESIGN §13.3 — the owner may want it elsewhere). No spacing, size or alignment was changed: on a sheet of all seven nothing looked off. The 78 widget golden images were retaken and differ from the old ones by the bracket pixels alone (144 at scale 1); eight of them were looked at, at 1.5, not all 99, so that box is open. `the_battery_warns_as_it_runs_low` read the ring as the root's first child; it now finds the ring inside the frame, with the same assertions. Gate with `--locked` (2026-12-26): fmt, clippy, 507 tests, deny and the self-test passed. Seen and not diagnosed: the debug build left running for FEAT-0050's check was ended by the supervisor as hung at 16:06, while builds had the machine saturated (the restarted host took 5.5 s to its first widget and the cpu provider was marked too slow); the report is `tmp-data/elements/crash/2026-12-26-160642.txt`. README's screenshots are not retaken. **Owner's look (2026-12-26):** after running the release build on a scratch folder the owner said "all OK"; which backgrounds, wallpapers and scales they tried is not known, so the readable-on-every-background and App boxes stay open. **Asked for then, and built:** a Corner Brackets switch and a Halo on Transparent switch on every widget, both on by default (elements.md §4.18, §4.20); an Animations card in Settings → Appearance with a switch each for Meter Movement, Widget Play-In and Scanline and Effects under Animation Effects (owner: "A switch for each"; elements.md §4.21). Three older tests that listed a widget's switches were changed to expect the two new ones after the widget's own. The spinning outline shapes the owner also asked for are FEAT-0056. The owner then tried the switches and the Animations card in the release build on a scratch folder and said "All work" (2026-12-26). All 78 widget golden images were looked at on 2026-12-26 (26 states at 1.0, 1.5 and 2.0): nothing clipped, brackets clear of the content; the 21 element images the retake had only re-encoded, with identical pixels, were put back. The README's `widgets.png` was remade from them; its four Settings screenshots were not retaken, so the Docs box stays open.
 
 ### FEAT-0052 · Log Scroller
@@ -1309,21 +1309,64 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
   - **Owner's look (2026-12-27):** "All work", on the release build on a scratch folder, after being given steps for adding the widget, the dialog, the mouse, the menu and the settings; which files and motions they tried was not said.
   - Open: paused and hidden CPU not measured in the app, so the App box stays open; the clock stopping when hidden has no test, as for FEAT-0056; no multi-gigabyte file was read; the README's pictures.
 
-### FEAT-0053 · Dock
-- **State:** Pending · **Spec:** docs/DESIGN.md §7.2, §5; docs/specs/dock.md (to be written first) · **Milestone:** M3
+### FEAT-0053 · Dock, part one: the bar, its items and launching
+- **State:** In-Progress · **Spec:** docs/specs/dock.md; docs/DESIGN.md §7.2 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Depends on:** FEAT-0045, FEAT-0050
-- [ ] Spec first: `docs/specs/dock.md` from the template, and the item split below revisited — this is large enough to become several items when it is reached
-- [ ] Items: app, folder, file and action; launch through the host function, a target from an imported pack confirmed once
-- [ ] Icons extracted on a worker thread and cached under the data folder; custom icons and icon packs, checked by magic bytes with a pixel limit
-- [ ] Magnification that moves neighbours smoothly; running indicators from window events, not a poll
-- [ ] Drag-in, reorder and drag-out; auto-hide; AppBar space reserved only when that option is on
-- [ ] A Dock page in Settings
-- [ ] Test: item storage and its export rule (absolute paths dropped unless included); the icon cache's keys and where it writes; the magnification curve; no window opened by a test
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — launch, reorder, drag in and out, magnify, auto-hide; beside the Windows taskbar and FlexTaskbar on the same edge, and after an Explorer restart (with the owner's OK); idle CPU ~0 %
+- [x] Spec first: `docs/specs/dock.md`, and this item split into four
+- [x] The `dock` element and widget type: a bar on an edge, placed inside the work area and again when that changes
+- [x] Items: app, folder, file, link, action, separator; the first ones from the taskbar's pins
+- [x] Icons extracted on a worker thread and cached under the data folder
+- [x] Launching on a worker thread; an item from an imported pack confirmed once
+- [x] Its pane and the Items dialog in Settings
+- [ ] Hidden while an app is full screen on its monitor
+- [x] Hover and click effects, icon styles and spacing; hold and drag to rearrange, live, kept in the Items dialog (owner, 2026-12-27; from FEAT-0059 and FEAT-0060)
+- [x] Test: item storage and its export rule (absolute paths dropped unless included); the icon cache's keys and where it writes; the bar's layout and hit test on all four edges; no window opened by a test
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — launch each kind; all four edges; beside the Windows taskbar and FlexTaskbar; after a restart; idle CPU ~0 %
 - [ ] Docs: spec · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · GOTCHAS
-- **Notes:** Exit criterion 7.
+- **Notes:** Exit criterion 7. The four choices in the spec's §11 are mine, for the owner to overrule. Built 2026-12-27 (ADR-042). Gate with `--locked`: fmt, clippy, 625 tests, deny and the self-test passed. The four edges were looked at as pictures only. **Not checked yet:** anything in the running app: no launch, drag, full-screen app, restart or idle CPU; hiding for a full-screen app is built and has no test, so its box is open. The ticks above are for code and tests, not for the app. Change Icon and Locate… moved to part four; the export rule uses the existing Include Paths Outside the Data Folder switch.
+  - The owner tried part one's release (2026-12-27) and said "All works", with the settings overlapping (BUG-0004); that is their check. Which steps they tried was not said, so the App box and full-screen box stay open until the effects and rearranging are tried too. The owner then asked for those: Magnify is the default, and a hold is half a second rather than "a few seconds", settable to three. Gate again with all of this, 2026-12-27: 643 tests. Release, one dock at rest for 10 s: 0 ms of CPU. The owner then tried the effects and rearranging too: "all Ok". Which of the App box's steps they tried (every kind of item, all edges, FlexTaskbar, a restart, a full-screen app) was not said, so those boxes stay open.
+
+### FEAT-0059 · Dock, part two: magnification and running apps
+- **State:** Pending · **Spec:** docs/specs/dock.md; docs/DESIGN.md §7.2 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Depends on:** FEAT-0053
+- [x] Magnification that moves neighbours smoothly; the launch bounce (built with FEAT-0053)
+- [ ] Running marks from window events, not a poll
+- [ ] Click brings to the front or minimises; a list for several windows; middle click or Ctrl+click for a new instance
+- [ ] Test: the magnification curve and that the point under the pointer stays; matching windows to items
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — magnify, launch, bring to front, minimise; idle CPU ~0 % with the pointer away
+- [ ] Docs: spec · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** None.
+
+### FEAT-0060 · Dock, part three: dragging and folders
+- **State:** Pending · **Spec:** docs/specs/dock.md; docs/DESIGN.md §7.2 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Depends on:** FEAT-0059
+- [x] Reorder by hold and drag (built with FEAT-0053)
+- [ ] Drag in from File Explorer, drag out with Undo
+- [ ] Folders as a grid or a fan
+- [ ] Test: the order after a drag; what a folder shows and its limit
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — drag in, reorder, out and undo; a folder both ways
+- [ ] Docs: spec · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** None.
+
+### FEAT-0061 · Dock, part four: auto-hide, reserved space and custom icons
+- **State:** Pending · **Spec:** docs/specs/dock.md; docs/DESIGN.md §7.2 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Depends on:** FEAT-0060
+- [ ] Auto-hide with a trigger strip, no mouse polling
+- [ ] AppBar space reserved only when that option is on
+- [ ] Custom icons and icon packs, checked by magic bytes with a pixel limit
+- [ ] Running apps that are not on the dock, as an option
+- [ ] Test: icon pack matching and limits
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — auto-hide; reserve beside the Windows taskbar and FlexTaskbar on the same edge, and after an Explorer restart (with the owner's OK)
+- [ ] Docs: spec · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** None.
 
 ### FEAT-0054 · Safe mode after a crash loop
 - **State:** Pending · **Spec:** docs/DESIGN.md §11.3; ADR-011 · **Milestone:** M3
@@ -1410,6 +1453,59 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] CI: Forgejo green with the fix (`b5c9b97`)
 - [x] Docs: GOTCHAS · CHANGELOG
 - **Notes:** `AssocIsDangerous` was called on a thread that had not entered COM, while the picture decoder's threads entered and left it. In the app a double click on a Code Scroller's file while a picture was being decoded could have done the same; nobody saw it happen. Of the app's own tests without the slow ones, 13 runs of 169 crashed; leaving out the file-kind test gave 0 of 170, leaving out the backdrop pictures 0 of 314. With the fix: the new test 0 of 25, the app's tests 0 of 371 and all of them 0 of 16. The pass of 583 tests before `ee689ed` was luck: the crash was already there.
+
+### FEAT-0062 · An icon and a title on the scrollers
+- **State:** Completed · **Spec:** docs/specs/widgets.md §5; docs/specs/skin-format.md §4.5 · **Milestone:** M3
+- **Source:** owner request, 2026-12-27
+- [x] A heading on Log Scroller and Code Scroller: icon and title, each shown or hidden, the title the user's own
+- [x] A `text` setting and pane sections (`group`) any skin can use
+- [x] Test: the words shown as typed, braces too; empty and too long are the default; golden pictures
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — hide each, change the title, restart (the owner's word, 2026-12-27)
+- [x] Docs: widgets.md · skin-format.md · elements.md · CHANGELOG · CHECKLIST
+- **Notes:** Icon and title are on by default.
+
+### FEAT-0063 · Hour, minute and second rings on the clock
+- **State:** Completed · **Spec:** docs/specs/widgets.md §5 · **Milestone:** M3
+- **Source:** owner request, 2026-12-27
+- [x] Three rings one inside the other on both ring faces, each with a switch and a colour
+- [x] Test: every combination of the three, their order inwards and own colours; golden pictures
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — each ring off and on, in another colour; both ring faces (the owner's word, 2026-12-27)
+- [x] Docs: widgets.md · providers.md · elements.md · CHANGELOG · CHECKLIST
+- **Notes:** Seconds outermost and hours innermost and thickest is my choice. The face grew from 200 × 216 to 220 × 236.
+
+### FEAT-0064 · Other calendars on the Calendar
+- **State:** Completed · **Spec:** docs/specs/providers.md §4.10; docs/specs/widgets.md §5; ADR-043 · **Milestone:** M3
+- **Source:** owner request, 2026-12-27
+- [x] Seventeen calendars for the month grid, and a second one's date in a line
+- [x] The second calendar's number under each day, in the secondary colour (owner, 2026-12-27)
+- [x] Test: known dates in each table or arithmetic calendar; four years without a gap or an overlap in any; today in the same weekday column in all
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — choose several, with and without Also Show; a restart keeps them (on the owner's word, 2026-12-27; the restart read from the saved layout)
+- [x] Docs: providers.md · widgets.md · skin-format.md · DESIGN · ROADMAP · DECISIONS · CHANGELOG · CHECKLIST
+- **Notes:** "Greek" is ambiguous: both the Julian with Greek month names and the ancient Attic one are offered. The Attic one is a reconstruction and was checked against one year's start only. Today's other date goes by midnight, not sunset. The owner tried the release (2026-12-27): "all Ok, except" that the second calendar should show under each day too; with that added, "Looks right".
+
+### FEAT-0065 · A built-in Uptime widget
+- **State:** Completed · **Spec:** docs/specs/widgets.md §5; docs/specs/providers.md §4.11 · **Milestone:** M3
+- **Source:** owner request, 2026-12-27
+- [x] An `uptime` provider and widget: rings, days over a turning core, clock, since when, next milestone
+- [x] Icon and title shown or hidden, the title the user's own; every part a switch
+- [x] Test: the split into days and a clock, milestones, a start that stands still; golden pictures
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — every switch; the title; CPU with the core on and off (the owner's word, 2026-12-27)
+- [x] Docs: widgets.md · providers.md · DESIGN · README · CHANGELOG · CHECKLIST
+- **Notes:** The Uptime the owner had was the script demo's test widget in `tmp-data`, which stays as it is. Release, one widget for 10 s: 0.76 % of four cores with the core turning, 0.03 % without; so it is not on a new desktop.
+
+### BUG-0004 · Settings lie over each other in a widget's pane
+- **State:** Completed · **Spec:** docs/specs/settings-app.md · **Milestone:** M3
+- **Source:** the owner, trying the Dock, 2026-12-27
+- [x] Reproduce: `no_widgets_settings_lie_over_each_other`, which failed for the Dock's Interaction and Layer
+- [x] Fix: `form::centred_row_wrapped` opens its row inside a column, so the grid counts all its lines; the Dock's own settings moved to sections of their own
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: the Dock's pane at the window's narrowest and widest (the owner's word, 2026-12-27)
+- [x] Docs: GOTCHAS · CHANGELOG
+- **Notes:** The same test covers every built-in widget's pane, narrow and wide, and one more the Appearance, Startup and Import/Export pages: nothing else overlapped. The Logs, Skins and Widgets pages have no such test yet.
 
 ## Backlog
 

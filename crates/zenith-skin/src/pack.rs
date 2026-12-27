@@ -1048,6 +1048,12 @@ fn write_pack(part: &Path, from: &ExportFrom<'_>, ids: &[String]) -> io::Result<
                     drop_user_paths(doc.as_item_mut());
                     keep_log_sources(doc, &["zenith"]);
                     drop_code_paths(doc);
+                    // An empty list: the dock must not fill itself anew.
+                    each_settings(doc, &mut |settings| {
+                        if settings.contains_key("items") {
+                            settings.insert("items", toml_edit::value(toml_edit::Array::new()));
+                        }
+                    });
                 }
                 texts.append(&mut texts_of(doc));
             });
@@ -1372,6 +1378,32 @@ settings = { sources = { kind = "command", command = "calc" } }
             fs::write(&landed, "mine").expect("written");
             import(&pack.file, &to, Choice::Replace, &go()).expect("imported");
             assert_eq!(fs::read_to_string(&landed).expect("read"), "mine");
+            fs::remove_file(&pack.file).expect("removed");
+            fs::remove_dir_all(&to).expect("removed");
+        }
+        fs::remove_dir_all(&from).expect("removed");
+    }
+
+    #[test]
+    fn a_pack_brings_a_docks_items_only_with_the_paths() {
+        let from = home("dock-from");
+        let file = from
+            .join(SKINS_FOLDER)
+            .join("mine")
+            .join(layout::LAYOUT_FILE);
+        let layout = "[[instance]]\nid = \"dock#1\"\n\
+             [instance.settings]\nedge = \"left\"\n\
+             items = [{ kind = \"app\", target = 'C:\\me\\a.exe' }]\n";
+        fs::write(&file, layout).expect("written");
+        for paths in [false, true] {
+            let pack = exported(&from, Kind::SkinLayout, false, paths);
+            let to = scratch("dock-to");
+            import(&pack.file, &to, Choice::Replace, &go()).expect("imported");
+            let arrived = to.join(SKINS_FOLDER).join("mine").join(layout::LAYOUT_FILE);
+            let arrived = fs::read_to_string(arrived).expect("read");
+            assert_eq!(arrived.contains("a.exe"), paths, "{arrived}");
+            // There, if empty: a dock with none fills itself.
+            assert!(arrived.contains("items") && arrived.contains("left"));
             fs::remove_file(&pack.file).expect("removed");
             fs::remove_dir_all(&to).expect("removed");
         }

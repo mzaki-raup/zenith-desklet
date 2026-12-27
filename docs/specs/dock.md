@@ -1,0 +1,201 @@
+# Spec — Dock
+
+**Status:** draft · **Last updated:** 2026-12-27 · **Source:** docs/DESIGN.md §7.2
+**Owner crates:** `zenith-render`, `zenith-platform-win`, `zenith-settings`, `apps/zenith` · **Milestone:** M3
+
+## 1. Purpose
+
+A bar of icons on a screen edge that opens apps, folders, files and a few
+built-in actions. It lives beside the Windows taskbar and FlexTaskbar; it
+never hides or replaces either (owner's decision, DESIGN §7.2).
+
+## 2. User stories
+
+- As a desktop customiser, I want my apps on a bar that looks like the rest of
+  my desktop, so that I launch them from there.
+- As someone moving from macOS, I want icons to grow under the pointer and a
+  mark under the running ones.
+- As a skin author, I want to set the dock's look without ever choosing what is
+  on somebody's dock.
+
+## 3. Surfaces
+
+- **The dock**: a widget type, `dock`, in Zenith Nova. One new element, `dock`,
+  draws the bar, its icons, marks and label. It is a widget like the others:
+  accent, background, outline, opacity, entrance, name, five at most.
+- **Its pane on the Desktop page**: the settings of §5 and an **Items…** button.
+- **The Items dialog**: a `form::table` of the items with Add App, Add File,
+  Add Folder, Add Link, Add Action and Add Separator, and per row Move Up,
+  Move Down, Edit (its name; a link's address; an app's arguments and the
+  folder it starts in) and Remove. Change Icon comes with part four.
+- **Its menu**: over an item, that item's commands first, then the widget's own.
+
+## 4. Behaviour
+
+### 4.1 Items
+
+| `kind` | `target` | Opens |
+|---|---|---|
+| `app` | an `.exe` or `.lnk` path, or `shell:AppsFolder\<AppUserModelID>` | The app, with `args` and `folder` if given |
+| `folder` | a folder | A grid of what is in it; fan and File Explorer are the other choices |
+| `file` | a file | Its default app |
+| `url` | an `https://` or `http://` address, nothing else | The default browser |
+| `action` | `show-desktop`, `lock`, `sleep`, `recycle-bin`, `settings` | That action |
+| `separator` | none | Nothing |
+
+An item also has a `label`, and an `icon` once one is chosen for it. At most 60
+items. An item that can't be read is left out with a warning and stays in the
+file. Launching goes through `ShellExecuteExW` with the verb `open`, or `runas`
+only from **Open as Administrator**, where Windows itself asks.
+
+"Run a script from the skin" (DESIGN §7.2) is left out: a script has no way to
+act on anything (scripts-and-permissions.md), so it would do nothing.
+
+### 4.2 The first items
+
+A new dock copies the apps pinned to the taskbar, once: the shortcuts in the
+user's `User Pinned\TaskBar` folder, which is only read. Each is resolved to
+its program, so unpinning it later changes nothing here. They come in name
+order, because Windows keeps the pinned order in an undocumented form, and a
+Store app that has no shortcut there is missed. Then a separator and the
+Recycle Bin.
+
+### 4.3 Place
+
+A dock has an **edge** (bottom, top, left, right), a monitor and an offset
+along the edge (percent, 50 is the middle), in place of a free position. It is
+inside the monitor's work area, so it is never under a taskbar, and is placed
+again when the work area, the monitors, the scale or its items change. Dragging
+it takes it to the nearest edge of the monitor it is dropped on.
+
+Its window is larger than the bar: room for icons to grow and for the label.
+What is clear there is not the dock's, and clicks in it reach what is behind.
+
+It is above other windows by default (`topmost`), and hides while an app is
+full screen on its monitor. Explorer says when one is, to whoever registered as
+an app bar: while a dock is `topmost` Zenith's control window is registered and
+never asks for a position, so no space is reserved.
+
+### 4.4 Pointer
+
+- Click: the item. From part two: a running app comes to the front, is
+  minimised if it is in front already, and with several windows shows a list.
+- Middle click or Ctrl+click: a new instance.
+- Hover: the item's label over it. Icons grow only with Magnification on, the
+  one place where a control grows (rules/ui.md).
+- Hold an icon for the hold time (half a second unless set), then drag it along
+  the bar (owner, 2026-12-27): the others make room at once, so the gap is
+  where it will go. Letting go writes the new order to the instance and the
+  Items dialog shows it. Esc, a right click, losing the mouse or letting go
+  further from the bar than an icon's size puts it back. A press that moves
+  before the hold is up drags the dock itself, unless it is locked; a hold works
+  on a locked dock too.
+- From part three: drag out to remove (with Undo), files in to add.
+
+**Under the pointer** (owner, 2026-12-27) an icon does one of: Magnify, Grow,
+Lift, Jump, Bounce, Wiggle, Pulse, Spin, Flip, Glow or nothing; the moving ones
+once, or for as long as the pointer stays. A plate behind it and dimming the
+others go with any of them. **A click** bounces, presses, flashes or does
+nothing. Icons are in full colour, grey, in colour under the pointer only, or
+tinted with the accent. With animations off (rules/ui.md) nothing moves; the
+plate, the dimming and the label stay.
+
+### 4.5 Magnification
+
+`size = icon × (1 + (max − 1) × cos²(π/2 × d / spread))` for a pointer `d` icon
+widths away, and `icon` from `spread` on. Neighbours are pushed so that the
+point under the pointer stays under it, and the bar grows with them. It eases in
+and out on arrival and leaving; the frame clock stops once nothing moves.
+
+## 5. Data
+
+In the instance's `[instance.settings]`:
+
+| Key | Default | |
+|---|---|---|
+| `items` | the first items (§4.2) | A list of tables: `kind`, `target`, `args`, `folder`, `label`, `icon` |
+| `edge` | `bottom` | `bottom`, `top`, `left`, `right` |
+| `offset` | 50 | 0–100 |
+| `icon_size`, `spacing` | 48, 8 | 24–128 and 0–32 DIP |
+| `icon_style` | `own` | `own`, `grey`, `hover`, `accent` |
+| `labels` | `true` | |
+| `hover` | `magnify` | `magnify`, `grow`, `lift`, `jump`, `bounce`, `wiggle`, `pulse`, `spin`, `flip`, `glow`, `none` |
+| `hover_size` | 150 | 110–200, percent: Magnify and Grow |
+| `spread` | 3 | 1–5 icons: Magnify |
+| `hover_repeat` | `false` | The moving effects |
+| `plate`, `dim_others` | `true`, `false` | |
+| `click` | `bounce` | `bounce`, `press`, `flash`, `none` |
+| `rearrange`, `hold_time` | `true`, 500 | 200–3000 ms |
+| `indicator` | `dot` | `dot`, `line`, `glow`, `none` (part two) |
+| `folder_view` | `grid` | `grid`, `fan`, `explorer` (part three) |
+| `auto_hide`, `reserve` | `false` | (part four) |
+
+Extracted icons go to `cache/icons/<hash>.png`: the hash is of the target, its
+modified time and the size asked for, so an updated app gets its new icon. The
+cache is safe to delete.
+
+## 6. Threads and idle cost
+
+Icons are extracted, decoded and cached on one worker thread for every dock
+(`dock`), over a bounded channel; the bar shows a plain outline until one
+arrives. The cache starts again at 500 files. The Recycle Bin's icon is never
+kept, because it says whether the bin is empty. Launching
+is on a worker too, because the shell may wait on a slow disk. Window events
+come from `SetWinEventHook`, never a poll. A still dock draws nothing.
+
+## 7. Permissions and privacy
+
+- Items are chosen by the user, never by a skin: a `dock` element has no way to
+  name one, and a skin's own `layout.toml` may not carry them unless the user
+  put them there.
+- An export carries the look always and the items only with **Include Paths
+  Outside the Data Folder**, the one switch for everything of that sort
+  (packs.md). Without it the list goes out empty, not missing, so the dock does
+  not fill itself with the taskbar's pins on the other PC. On import, an item
+  whose target is not there is greyed out; Locate… comes with part four.
+- An item that came in a pack asks once before its first launch, naming the
+  whole target and its arguments. The approval is in `approvals.toml`, never in
+  the pack, and holds the target with its arguments and folder: another
+  argument is another question. What the user adds in the dialog, and the first
+  items, are approved by that; reordering or renaming a pack's item is not.
+- Logs name an item by its kind and label, never its path or arguments.
+
+## 8. Failure and offline behaviour
+
+| What | Seen |
+|---|---|
+| The target is gone | A greyed icon; a click says so. Logged in `error` |
+| No icon could be made | An outline of a page with the label's first letter. Logged in `render` |
+| Launch refused by Windows or cancelled at the administrator question | A notice, except for a cancel |
+| Explorer restarts | Placed and registered again on `TaskbarCreated` |
+| The monitor is unplugged | The dock is on the primary one until it is back |
+
+## 9. Implementation notes
+
+- `zenith-render`: `element/dock.rs` — layout, the magnification curve, hit
+  test and painting, with no Windows in it.
+- `zenith-platform-win`: `icons.rs` (`IShellItemImageFactory`), `shell.rs`
+  (launching, actions, shortcuts), later `windows.rs` (the events) and
+  `appbar.rs`.
+- `apps/zenith`: `dock.rs` — items read and checked, icons asked for, clicks.
+- The AppBar and re-entrancy lessons in GOTCHAS → Dock are requirements.
+- No new dependency. SVG icons would need `resvg`; that is an ADR of part four.
+
+## 10. The parts
+
+| | Item | What it brings |
+|---|---|---|
+| 1 | FEAT-0053 | The bar on an edge, items, icons, labels, launching, the pane and the Items dialog, the export rule |
+| 2 | FEAT-0059 | Magnification and the other effects (built with part one), running marks, bring to front, minimise, window list, new instance |
+| 3 | FEAT-0060 | Reorder by hold and drag (built with part one), drag in, drag out with Undo; folders as a grid or a fan |
+| 4 | FEAT-0061 | Auto-hide, reserved space, custom icons and icon packs, running apps not on the dock |
+
+## 11. Open questions
+
+The owner had not answered these when this was written; each stands as
+recommended until they say otherwise.
+
+1. Four parts, tried one by one.
+2. The first items are the taskbar's pins, a separator and the Recycle Bin.
+3. Above other windows by default.
+4. A folder opens a grid; fan and File Explorer are settings.

@@ -192,10 +192,15 @@ pub enum Change {
     /// One of its type's colours (`ColorInfo::setting`); `None` follows the
     /// theme again.
     Color(String, Option<Rgb>),
+    /// One of its type's texts (`TextInfo::setting`); nothing is its
+    /// default.
+    Words(String, String),
     /// A Log Scroller's `sources`, `filters` and `highlights`, all of them
     /// (docs/specs/log-scroller.md). A source with `approve = true` in its
     /// table is one the user chose or approved just now.
     Logs(LogLists),
+    /// What is on a dock: its `items`.
+    Items(LogLists),
     /// The option numbered so of the [`ChoiceInfo`] of this setting, of
     /// [`InstanceInfo::choices`].
     Option(String, u8),
@@ -565,12 +570,19 @@ pub struct InstanceInfo {
     pub numbers: Vec<NumberInfo>,
     /// Its type's colours, as this instance has them.
     pub colors: Vec<ColorInfo>,
+    /// Its type's texts, as this instance has them.
+    pub texts: Vec<TextInfo>,
+    /// Which of its settings are in a section of their own, by their keys,
+    /// and what it is called.
+    pub groups: Vec<(String, String)>,
     /// What it follows, if it is a Log Scroller.
     pub logs: Option<LogsCount>,
     /// Its type's choices beside [`Self::choice`].
     pub choices: Vec<ChoiceInfo>,
     /// What it plays, if it is a Code Scroller.
     pub code: Option<CodeInfo>,
+    /// How many items are on it, if it is a dock.
+    pub dock: Option<u8>,
 }
 
 /// What a Code Scroller plays, for its pane.
@@ -594,7 +606,7 @@ pub struct LogsCount {
 
 /// A Log Scroller's `sources`, `filters` and `highlights`. Its `Debug` says
 /// nothing of what is in them: paths, hosts and commands never reach a log.
-/// A Code Scroller's `source` is held the same way.
+/// A Code Scroller's `source` and a dock's `items` are held the same way.
 #[derive(Clone, PartialEq)]
 pub struct LogLists(pub Settings);
 
@@ -613,7 +625,8 @@ pub enum SourceState {
     Problem(String),
 }
 
-/// What a Log Scroller follows and how each source is doing, in order.
+/// What a Log Scroller follows and how each source is doing, in order; or
+/// a dock's `items`, with no states.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LogsInfo {
     /// The instance's id.
@@ -642,6 +655,17 @@ pub struct NumberInfo {
     pub now: i64,
     pub min: i64,
     pub max: i64,
+}
+
+/// A line of text of a widget's type: its title.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextInfo {
+    /// Its key in `[instance.settings]`.
+    pub setting: String,
+    pub title: String,
+    pub now: String,
+    /// What is shown while `now` is nothing.
+    pub default: String,
 }
 
 /// A colour of a widget's type: its icons'.
@@ -882,7 +906,12 @@ fn encode(message: &Message) -> String {
                     doc["setting"] = value(setting.as_str());
                     ("color", own.map(|own| Value::from(hex(own))))
                 }
+                Change::Words(setting, words) => {
+                    doc["setting"] = value(setting.as_str());
+                    ("words", Some(Value::from(words.as_str())))
+                }
                 Change::Logs(settings) => ("logs", Some(settings_value(&settings.0))),
+                Change::Items(items) => ("items", Some(settings_value(&items.0))),
                 Change::Option(setting, n) => {
                     doc["setting"] = value(setting.as_str());
                     ("option", Some(Value::from(i64::from(*n))))
@@ -1157,9 +1186,30 @@ fn encode(message: &Message) -> String {
                     });
                     table["choices"] = value(Array::from_iter(choices));
                 }
+                if !instance.texts.is_empty() {
+                    let texts = instance.texts.iter().map(|text| {
+                        let mut one = toml_edit::InlineTable::new();
+                        one.insert("setting", text.setting.as_str().into());
+                        one.insert("title", text.title.as_str().into());
+                        one.insert("now", text.now.as_str().into());
+                        one.insert("default", text.default.as_str().into());
+                        one
+                    });
+                    table["texts"] = value(Array::from_iter(texts));
+                }
+                if !instance.groups.is_empty() {
+                    let mut groups = toml_edit::InlineTable::new();
+                    for (setting, group) in &instance.groups {
+                        groups.insert(setting, group.as_str().into());
+                    }
+                    table["groups"] = value(groups);
+                }
                 if let Some(code) = &instance.code {
                     table["code"] = value(settings_value(&code.source.0));
                     table["code_approved"] = value(code.approved);
+                }
+                if let Some(items) = instance.dock {
+                    table["dock"] = value(i64::from(items));
                 }
                 if let Some(logs) = instance.logs {
                     table["logs"] = value(Array::from_iter([
@@ -1559,6 +1609,26 @@ fn colors(table: &Table) -> Result<Vec<ColorInfo>, IpcError> {
         .collect()
 }
 
+/// An instance's texts, none if it has none.
+fn texts(table: &Table) -> Result<Vec<TextInfo>, IpcError> {
+    let list = table.get("texts").and_then(Item::as_array);
+    let Some(list) = list else {
+        return Ok(Vec::new());
+    };
+    let read = |one: &Value| {
+        let one = one.as_inline_table()?;
+        let text = |key: &str| one.get(key).and_then(Value::as_str).map(str::to_owned);
+        Some(TextInfo {
+            setting: text("setting")?,
+            title: text("title")?,
+            now: text("now")?,
+            default: text("default")?,
+        })
+    };
+    let read = |one| read(one).ok_or_else(|| missing("texts"));
+    list.iter().map(read).collect()
+}
+
 /// The entrance under `key`, if there is one there.
 fn entrance_of(table: &Table, key: &str) -> Result<Option<Entrance>, IpcError> {
     let read = |item: &Item| item.as_str().and_then(Entrance::parse);
@@ -1896,7 +1966,9 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     })
                     .transpose()?,
                 ),
+                "words" => Change::Words(string(root, "setting")?, string(root, "to")?),
                 "logs" => Change::Logs(LogLists(settings_at(root, "to")?)),
+                "items" => Change::Items(LogLists(settings_at(root, "to")?)),
                 "option" => Change::Option(
                     string(root, "setting")?,
                     to.and_then(Item::as_integer)
@@ -2128,6 +2200,17 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     },
                     numbers: numbers(table)?,
                     colors: colors(table)?,
+                    texts: texts(table)?,
+                    groups: table
+                        .get("groups")
+                        .and_then(Item::as_inline_table)
+                        .map(|groups| {
+                            let text = |(key, group): (&str, &Value)| {
+                                Some((key.to_owned(), group.as_str()?.to_owned()))
+                            };
+                            groups.iter().filter_map(text).collect()
+                        })
+                        .unwrap_or_default(),
                     logs: logs_count(table)?,
                     choices: choices(table)?,
                     code: match table.get("code") {
@@ -2136,6 +2219,15 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                             source: LogLists(settings_at(table, "code")?),
                             approved: boolean(table, "code_approved")?,
                         }),
+                    },
+                    dock: match table.get("dock") {
+                        None => None,
+                        Some(items) => Some(
+                            items
+                                .as_integer()
+                                .and_then(|n| u8::try_from(n).ok())
+                                .ok_or_else(|| missing("dock"))?,
+                        ),
                     },
                 });
             }
@@ -2573,7 +2665,15 @@ pub fn samples() -> Vec<Message> {
         },
         Message::Change {
             id: "log-scroller#1".into(),
+            change: Change::Words("title".into(), "My {logs}".into()),
+        },
+        Message::Change {
+            id: "log-scroller#1".into(),
             change: Change::Logs(sample_logs()),
+        },
+        Message::Change {
+            id: "dock#1".into(),
+            change: Change::Items(sample_logs()),
         },
         Message::Change {
             id: "code-scroller#1".into(),
@@ -2799,6 +2899,17 @@ pub fn samples() -> Vec<Message> {
                     }),
                     choices: Vec::new(),
                     code: None,
+                    dock: Some(12),
+                    texts: vec![TextInfo {
+                        setting: "title".into(),
+                        title: "Title Text".into(),
+                        now: String::new(),
+                        default: "Logs \"all\"".into(),
+                    }],
+                    groups: vec![
+                        ("edge".into(), "Place".into()),
+                        ("size".into(), "Icons".into()),
+                    ],
                 },
                 InstanceInfo {
                     id: "volume#1".into(),
@@ -2854,6 +2965,9 @@ pub fn samples() -> Vec<Message> {
                         ])),
                         approved: false,
                     }),
+                    dock: None,
+                    texts: Vec::new(),
+                    groups: Vec::new(),
                 },
             ],
         })),
