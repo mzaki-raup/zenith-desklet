@@ -6,10 +6,10 @@ use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 use std::time::Duration;
 
-use zenith_core::value::Table;
+use zenith_core::value::{Table, Value};
 
 use super::Px;
-use super::dock::{Click, Dock, Hover, Laid};
+use super::dock::{Click, Dock, Hover, ITEM_COLUMNS, Laid};
 
 /// How fast something goes where it is going: most of the way in this.
 const EASE: f32 = 0.055;
@@ -244,17 +244,26 @@ impl State {
     ) -> bool {
         self.now = now;
         let count = table.map_or(0, |t| t.rows.len());
+        // Another number of windows is the same items: one that is being
+        // carried stays in the hand.
+        fn item(row: &[Value]) -> &[Value] {
+            &row[..row.len().min(ITEM_COLUMNS)]
+        }
         let same = match (&self.table, table) {
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b,
+            (Some(a), Some(b)) => {
+                Arc::ptr_eq(a, b)
+                    || a.rows.len() == b.rows.len()
+                        && a.rows.iter().zip(&b.rows).all(|(a, b)| item(a) == item(b))
+            }
             (a, b) => a.is_none() && b.is_none(),
         };
         if !same {
             // The items came, in the order they were put or another.
-            self.table = table.cloned();
             self.order = None;
             self.before = None;
             self.held = None;
         }
+        self.table = table.cloned();
         if self.lit.len() != count {
             self.over = self.over.filter(|n| *n < count);
             self.lit = vec![0.0; count];
@@ -423,10 +432,8 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use zenith_core::value::Value;
-
     use super::*;
-    use crate::element::dock::dock_rows;
+    use crate::element::dock::{DockRow, dock_rows};
 
     const ALL: Px = Px {
         x: 0.0,
@@ -436,8 +443,16 @@ mod tests {
     };
 
     fn table(names: &[&str]) -> Arc<Table> {
-        let rows = names.iter().map(|n| (Arc::from(*n), false, None, false));
-        match dock_rows(rows) {
+        with_windows(names, 0)
+    }
+
+    fn with_windows(names: &[&str], windows: usize) -> Arc<Table> {
+        let row = |name: &&str| DockRow {
+            label: Arc::from(*name),
+            windows,
+            ..DockRow::default()
+        };
+        match dock_rows(names.iter().map(row)) {
             Value::Table(table) => table,
             _ => unreachable!("a dock's rows are a table"),
         }
@@ -456,6 +471,22 @@ mod tests {
             }
         }
         panic!("it never came to rest");
+    }
+
+    #[test]
+    fn a_window_that_opens_does_not_take_a_carried_icon_out_of_the_hand() {
+        let dock = Dock::default();
+        let names = ["a", "b", "c", "d", "e"];
+        let (none, laid) = (table(&names), at_rest(&dock));
+        let (mut state, mut now) = (State::default(), Duration::ZERO);
+        settle(&mut state, &dock, &none, &mut now);
+        state.take(&dock, &laid, 1, dock.middle(&laid.cells[1]));
+        now += Duration::from_millis(16);
+        state.advance(&dock, Some(&with_windows(&names, 2)), now, true);
+        assert_eq!(state.carrying(), Some(1));
+        now += Duration::from_millis(16);
+        state.advance(&dock, Some(&table(&["b", "a", "c", "d", "e"])), now, true);
+        assert_eq!(state.carrying(), None);
     }
 
     #[test]

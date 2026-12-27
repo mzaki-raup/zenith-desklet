@@ -34,6 +34,7 @@ use crate::code;
 use crate::dock;
 use crate::skins::{self, definition_of};
 
+use zenith_platform_win::app_windows;
 use zenith_platform_win::appearance::{self, MenuTheme};
 use zenith_platform_win::autostart::{self, RunKey};
 use zenith_platform_win::heartbeat;
@@ -630,6 +631,7 @@ impl App for HostApp {
                 // again undoes a Close, which was.
                 if !visible || shown.placed.visible {
                     let moved = !visible && shown.note_place();
+                    self.watch_windows();
                     self.update_tray();
                     if moved {
                         self.save_layout();
@@ -661,6 +663,9 @@ impl App for HostApp {
                 )]);
                 if let Some(logs) = &self.logs {
                     logs.remove(&shown.placed.id.to_string());
+                }
+                if dock::is_dock(&shown.definition) {
+                    self.docks.forget(&shown.placed.id.to_string());
                 }
                 self.scheduler.unsubscribe(WidgetId(key));
                 self.instances.remove(WidgetId(key));
@@ -702,6 +707,7 @@ impl App for HostApp {
             }
             _ => return,
         }
+        self.watch_windows();
         self.update_tray();
         self.save_layout();
     }
@@ -842,7 +848,7 @@ impl HostApp {
             placed.fonts.clone(),
         )));
         let code: Rc<code::Feed> = Rc::default();
-        let dock: Rc<dock::Shared> = Rc::default();
+        let dock = Rc::new(dock::Shared::new(Arc::clone(&self.docks.running)));
         #[allow(unused_mut, reason = "a debug build may show something else instead")]
         let mut content: Box<dyn WidgetContent> = Box::new(
             DefinitionWidget::new(
@@ -918,6 +924,7 @@ impl HostApp {
         );
         self.show_dock(key);
         self.watch_full_screen(false);
+        self.watch_windows();
         self.request_backdrop(key);
         self.follow(key);
         self.play(key, code::Begin::New, None);
@@ -2152,17 +2159,45 @@ impl HostApp {
         let Some(shown) = self.widgets.get_mut(&key) else {
             return;
         };
-        let (Some((at, item)), Some(command)) =
-            (shown.dock.picked(), shown.dock.commands().get(n).copied())
-        else {
+        let (Some((at, item)), Some(command)) = (shown.dock.picked(), shown.dock.command(n)) else {
             return;
         };
         let approved = item
             .identity()
             .is_none_or(|identity| self.approvals.allows_open(&identity));
+        let (window, minimise) = match command {
+            dock::Command::Click => (shown.dock.windows().first().copied(), true),
+            dock::Command::Show(window) => (Some(window), false),
+            _ => (None, false),
+        };
+        if let Some(window) = window {
+            match app_windows::show_or_minimise(window, minimise) {
+                Ok(how) => {
+                    tracing::info!(target: "activity", "dock: {item:?} {how:?}");
+                    return;
+                }
+                // Closed a moment ago: opened again, as the user asked.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    let code = e.raw_os_error();
+                    tracing::error!(target: "error", "dock: {item:?} did not come forward ({code:?})");
+                    self.notify(&format!(
+                        "Windows does not let Zenith move the window of {}. It may be running as administrator.",
+                        item.label
+                    ));
+                    return;
+                }
+            }
+        }
         match command {
-            dock::Command::Open if item.target == "settings" => self.open_settings(),
-            dock::Command::Open => dock::open(item, false, approved, &self.docks.answers),
+            // One picked from the list is another's window by now, or none.
+            dock::Command::Show(_) => {}
+            dock::Command::Open | dock::Command::Click if item.target == "settings" => {
+                self.open_settings();
+            }
+            dock::Command::Open | dock::Command::Click => {
+                dock::open(item, false, approved, &self.docks.answers)
+            }
             dock::Command::OpenAsAdministrator => {
                 dock::open(item, true, approved, &self.docks.answers);
             }
@@ -2235,6 +2270,13 @@ impl HostApp {
                 dock::Answer::Notice(text) => self.notify(&text),
             }
         }
+    }
+
+    /// Follows the windows of apps while a dock is there to be seen.
+    fn watch_windows(&mut self) {
+        let mut all = self.widgets.values();
+        let wanted = all.any(|shown| shown.visible && dock::is_dock(&shown.definition));
+        self.docks.watch(wanted);
     }
 
     /// Has Windows say when an app is full screen, while a dock is above

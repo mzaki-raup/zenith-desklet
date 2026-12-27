@@ -1591,3 +1591,30 @@ Attic calendars are computed here: the library has neither.
   changes its calendar shows it at once. `session/values.bin` keeps only the
   Gregorian one.
 - Tables run out centuries from now; the library then calculates.
+
+## ADR-044 · A thread of its own waits for windows that come and go
+
+**Status:** Accepted 2026-12-27 · **Milestone:** M3 · **Date:** 2026-12-27
+
+**Context.** The dock marks the apps that are running and brings their windows
+to the front. Windows tells of windows through `SetWinEventHook`, which calls
+back on the thread that asked, while that thread takes messages.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **A thread `app-windows` with a message loop** | Listing windows and asking after their processes is off the UI thread | One more thread, while a dock is shown |
+| The hook on the UI thread | No thread | Every window that opens anywhere would have the UI thread open its process |
+| A list every second | Simple | A poll |
+
+**Decision.** The first, only while a dock is shown. It hears of windows
+destroyed, shown, hidden, cloaked and uncloaked, not of titles or focus, which
+change all the time: those are asked for when the user clicks.
+
+**Consequences.**
+
+- `threads-and-scheduling.md` gains the thread.
+- A window's program is asked for with the least right there is
+  (`PROCESS_QUERY_LIMITED_INFORMATION`); no title or program is logged.
+- `windows` gets four more features; no new package.

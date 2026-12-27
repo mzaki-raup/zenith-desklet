@@ -863,6 +863,17 @@ fn a_dock_on_each_edge() {
     }
 }
 
+/// The other marks of a running app; the dots are on every dock above.
+#[test]
+fn a_docks_other_marks() {
+    for mark in ["line", "glow"] {
+        let own = Setting::Text(mark.into());
+        let settings = Settings::from([("indicator".to_owned(), own)]);
+        let definition = made("dock", &settings);
+        check_definition(&format!("widget-dock-{mark}"), &definition, "normal");
+    }
+}
+
 #[test]
 fn the_clocks_other_faces() {
     for (face, definition) in other_clock_faces() {

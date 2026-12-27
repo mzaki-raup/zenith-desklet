@@ -10,6 +10,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: the Dock marks running apps with dots (one a window, up to three), a line or a glow (FEAT-0059)
+- Added: a click on a running app in the Dock brings it to the front, minimises it if it is there, or lists its windows, with its icon, just off the bar if it has several; a middle click or Ctrl + click opens it again (FEAT-0059)
+- Fixed: a widget on the desktop could vanish behind the backdrop picture for a while when it was clicked (BUG-0005)
+- Docs: ADR-044, the thread that waits for windows
 - Added: the Dock, part one: a bar of icons on a screen edge that opens apps, files, folders, links and actions. A new one starts with the apps pinned to your taskbar; Items… in its pane adds, orders, edits and removes them, its right-click menu has Open, Open as Administrator, Show in Folder and Remove from Dock, dragging it takes it to the nearest edge, and it hides while an app is full screen (FEAT-0053)
 - Added: the Dock's icons magnify, grow, lift, jump, bounce, wiggle, pulse, spin, flip or glow under the pointer, and bounce, press or flash on a click; spacing, greyscale and accent-tinted icons, a highlight plate and dimming the others (FEAT-0053)
 - Added: hold an icon on the Dock, then drag it along the bar to rearrange; the others make room as you go (FEAT-0053)

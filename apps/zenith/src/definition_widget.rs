@@ -21,8 +21,10 @@ use zenith_core::value::{Key, Value};
 use zenith_core::widget::{Outline, Setting, Settings};
 use zenith_platform_win::appearance;
 use zenith_platform_win::system;
-use zenith_platform_win::widget::{Choice, Clicked, Frame, PxRect, Tick, WidgetContent};
-use zenith_render::{ClockEvent, Definition, Fonts, FrameClock, Playing, Scene, Theme, Token};
+use zenith_platform_win::widget::{Choice, Clicked, Frame, PxRect, Side, Tick, WidgetContent};
+use zenith_render::{
+    ClockEvent, Definition, Edge, Fonts, FrameClock, Playing, Scene, Theme, Token,
+};
 
 use crate::code;
 
@@ -1048,8 +1050,25 @@ impl WidgetContent for DefinitionWidget {
         self.moved(at);
         if self.on_item.is_some() {
             self.dock.pick(self.on_item);
-            // The first of an item's commands opens it.
-            return Some(Clicked::Command(0));
+            let Some(names) = self.dock.list() else {
+                return Some(Clicked::Command(crate::dock::CLICK));
+            };
+            let beside = self.scene.beside_item().map(|((x, y), edge)| {
+                let side = match edge {
+                    Edge::Bottom => Side::Above,
+                    Edge::Top => Side::Below,
+                    Edge::Left => Side::Right,
+                    Edge::Right => Side::Left,
+                };
+                ((x.round() as i32, y.round() as i32), side)
+            });
+            let items = self.bus.get(&self.dock_items);
+            return Some(Clicked::Menu {
+                names,
+                first: crate::dock::LISTED,
+                icon: items.and_then(|items| crate::dock::icon_of(&items, self.on_item?)),
+                beside,
+            });
         }
         self.scene
             .click((at.0 as f32, at.1 as f32), &self.locale)
@@ -1067,6 +1086,12 @@ impl WidgetContent for DefinitionWidget {
                 self.clicked = Some(asked);
                 Some(Clicked::Command(asked))
             })
+    }
+
+    fn other_click(&mut self, at: (i32, i32)) -> Option<usize> {
+        self.moved(at);
+        self.dock.pick(Some(self.on_item?));
+        Some(crate::dock::NEW)
     }
 
     fn double_click(&mut self, _at: (i32, i32)) -> Option<usize> {
@@ -1110,8 +1135,8 @@ impl WidgetContent for DefinitionWidget {
 
     fn command(&mut self, n: usize) {
         if let Some(item) = self.on_item {
-            // Opening it is the first; the rest is the host's part.
-            if n == 0 {
+            // The menu's first opens it too; the rest is the host's part.
+            if matches!(n, 0 | crate::dock::CLICK | crate::dock::NEW) {
                 self.scene.pressed(item);
             }
             return;

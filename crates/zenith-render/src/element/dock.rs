@@ -28,6 +28,13 @@ const SHORTEST: f32 = 190.0;
 const LABEL_SIZE: f32 = 12.0;
 /// How much of an icon shows whose target is not there.
 const GONE: f32 = 0.35;
+/// Between the bar and a menu of an item.
+const MENU_AWAY: f32 = 8.0;
+/// The most windows a dot each is drawn for.
+const MOST_DOTS: usize = 3;
+/// The columns that say what an item is; the ones after them say what goes on
+/// with it.
+pub(super) const ITEM_COLUMNS: usize = 4;
 
 /// The screen edge a dock is on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -144,6 +151,29 @@ impl Click {
     }
 }
 
+/// The mark of an item whose app is running.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mark {
+    None,
+    /// One for each window, up to three.
+    #[default]
+    Dot,
+    Line,
+    Glow,
+}
+
+impl Mark {
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "none" => Self::None,
+            "dot" => Self::Dot,
+            "line" => Self::Line,
+            "glow" => Self::Glow,
+            _ => return None,
+        })
+    }
+}
+
 /// How the icons are coloured.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tint {
@@ -168,7 +198,8 @@ impl Tint {
 }
 
 /// Icons from a `Table` value with the columns `label`, `kind`
-/// (`separator`, or anything else), `icon` and `state` (`gone`, or nothing).
+/// (`separator`, or anything else), `icon`, `state` (`gone`, or nothing) and
+/// `windows` (how many its app has open).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dock {
     pub bind: Option<Key>,
@@ -188,6 +219,7 @@ pub struct Dock {
     pub repeat: bool,
     pub click: Click,
     pub tint: Tint,
+    pub mark: Mark,
     /// A plate behind the icon under the pointer.
     pub plate: bool,
     /// The others step back while the pointer is on one.
@@ -211,6 +243,7 @@ impl Default for Dock {
             repeat: false,
             click: Click::default(),
             tint: Tint::default(),
+            mark: Mark::default(),
             plate: true,
             dim: false,
             hold: Some(std::time::Duration::from_millis(500)),
@@ -273,6 +306,7 @@ impl Dock {
         self.hover = Hover::parse(&word("hover")).unwrap_or(self.hover);
         self.click = Click::parse(&word("click")).unwrap_or(self.click);
         self.tint = Tint::parse(&word("icon_style")).unwrap_or(self.tint);
+        self.mark = Mark::parse(&word("indicator")).unwrap_or(self.mark);
         if let Some(n) = number("spacing", 0, 32) {
             self.gap = n as f32;
         }
@@ -379,6 +413,18 @@ impl Dock {
             (panel.x, panel.x + panel.w)
         } else {
             (panel.y, panel.y + panel.h)
+        }
+    }
+
+    /// The point in line with `cell` and [`MENU_AWAY`] from `panel`, on the
+    /// side away from the screen's edge.
+    pub(super) fn past(&self, panel: &Px, cell: &Px, scale: f32) -> (f32, f32) {
+        let (middle, away) = (self.middle(cell), MENU_AWAY * scale);
+        match self.edge {
+            Edge::Bottom => (middle, panel.y - away),
+            Edge::Top => (middle, panel.y + panel.h + away),
+            Edge::Left => (panel.x + panel.w + away, middle),
+            Edge::Right => (panel.x - away, middle),
         }
     }
 
@@ -527,6 +573,7 @@ impl Dock {
         let (panel, poses) = state.poses(self, &laid);
         let column = |name: &str| table.column(name);
         let (label, icon, gone) = (column("label"), column("icon"), column("state"));
+        let windows = column("windows");
         let row_at = |place: usize| {
             let row = state.order().map_or(place, |order| order[place]);
             (row, table.rows.get(row))
@@ -551,6 +598,11 @@ impl Dock {
                 1.0
             };
             self.paint_behind(pose, frame, pixmap);
+            if let Some(Value::Number(open)) = cell(row, windows)
+                && *open >= 1.0
+            {
+                self.paint_mark(*open as usize, pose.at, panel, &laid, frame, pixmap);
+            }
             match cell(row, icon) {
                 Some(Value::Image(picture)) => {
                     let tinted = match self.tint {
@@ -634,6 +686,93 @@ impl Dock {
                 ..Paint::default()
             };
             pixmap.fill_rect(all, &paint, Transform::identity(), None);
+        }
+    }
+
+    /// The mark of an app with `open` windows whose icon is at `at`: in the
+    /// room between the icons and the screen's edge, where it stays while
+    /// the icon moves.
+    fn paint_mark(
+        &self,
+        open: usize,
+        at: Px,
+        panel: Px,
+        laid: &Laid,
+        frame: &Frame<'_>,
+        pixmap: &mut Pixmap,
+    ) {
+        // Of a bar made smaller to fit, its mark too.
+        let unit = laid.icon / self.icon;
+        let middle = self.middle(&at);
+        let from_edge = PAD / 2.0 * unit;
+        let (x, y) = match self.edge {
+            Edge::Bottom => (middle, panel.y + panel.h - from_edge),
+            Edge::Top => (middle, panel.y + from_edge),
+            Edge::Left => (panel.x + from_edge, middle),
+            Edge::Right => (panel.x + panel.w - from_edge, middle),
+        };
+        let accent = frame.theme.color(Token::Accent);
+        let none = Transform::identity();
+        let mut pill = |along: f32, long: f32, thick: f32| {
+            let (w, h, x, y) = if self.edge.lies() {
+                (long, thick, x + along, y)
+            } else {
+                (thick, long, x, y + along)
+            };
+            let round = thick / 2.0;
+            if let Some(pill) = rounded_rect(x - w / 2.0, y - h / 2.0, w, h, round) {
+                pixmap.fill_path(&pill, &solid(accent), FillRule::Winding, none, None);
+            }
+        };
+        match self.mark {
+            Mark::None => {}
+            Mark::Dot => {
+                let dots = open.min(MOST_DOTS);
+                for n in 0..dots {
+                    let along = (n as f32 - (dots - 1) as f32 / 2.0) * 7.0 * unit;
+                    pill(along, 4.0 * unit, 4.0 * unit);
+                }
+            }
+            Mark::Line => pill(0.0, 0.42 * laid.icon, 3.0 * unit),
+            Mark::Glow => {
+                let reach = 0.5 * laid.icon;
+                let faded = |much: f32| {
+                    let mut color = accent;
+                    color.apply_opacity(much);
+                    color
+                };
+                let stops = vec![
+                    tiny_skia::GradientStop::new(0.0, faded(1.0)),
+                    tiny_skia::GradientStop::new(0.35, faded(0.45)),
+                    tiny_skia::GradientStop::new(1.0, faded(0.0)),
+                ];
+                // As flat as the room it has.
+                let flat = from_edge / reach;
+                let (sx, sy) = if self.edge.lies() {
+                    (1.0, flat)
+                } else {
+                    (flat, 1.0)
+                };
+                let zero = tiny_skia::Point::zero();
+                let shader = tiny_skia::RadialGradient::new(
+                    zero,
+                    0.0,
+                    zero,
+                    reach,
+                    stops,
+                    SpreadMode::Pad,
+                    Transform::from_scale(sx, sy).post_translate(x, y),
+                );
+                let (w, h) = (reach * sx, reach * sy);
+                let all = tiny_skia::Rect::from_xywh(x - w, y - h, 2.0 * w, 2.0 * h);
+                if let (Some(shader), Some(all)) = (shader, all) {
+                    let paint = Paint {
+                        shader,
+                        ..Paint::default()
+                    };
+                    pixmap.fill_rect(all, &paint, none, None);
+                }
+            }
         }
     }
 
@@ -888,20 +1027,35 @@ fn text(value: Option<&Value>) -> &str {
     }
 }
 
-/// The rows a `dock` shows, from `(label, separator, icon, gone)`.
-pub fn dock_rows(items: impl IntoIterator<Item = (Arc<str>, bool, Option<Value>, bool)>) -> Value {
+/// One item for [`dock_rows`].
+#[derive(Clone, Debug, Default)]
+pub struct DockRow {
+    pub label: Arc<str>,
+    pub separator: bool,
+    pub icon: Option<Value>,
+    /// What it opens is not there.
+    pub gone: bool,
+    /// How many windows its app has open.
+    pub windows: usize,
+}
+
+/// The rows a `dock` shows.
+pub fn dock_rows(items: impl IntoIterator<Item = DockRow>) -> Value {
     let word = |word: &str| Value::Text(word.into());
     Value::Table(Arc::new(Table {
-        columns: ["label", "kind", "icon", "state"].map(Key::from).to_vec(),
+        columns: ["label", "kind", "icon", "state", "windows"]
+            .map(Key::from)
+            .to_vec(),
         rows: items
             .into_iter()
             .take(Table::MAX_ROWS)
-            .map(|(label, separator, icon, gone)| {
+            .map(|row| {
                 vec![
-                    Value::Text(label),
-                    word(if separator { "separator" } else { "item" }),
-                    icon.unwrap_or_else(|| Value::Unavailable("".into())),
-                    word(if gone { "gone" } else { "" }),
+                    Value::Text(row.label),
+                    word(if row.separator { "separator" } else { "item" }),
+                    row.icon.unwrap_or_else(|| Value::Unavailable("".into())),
+                    word(if row.gone { "gone" } else { "" }),
+                    Value::Number(row.windows as f64),
                 ]
             })
             .collect(),
@@ -915,7 +1069,12 @@ mod tests {
     const EDGES: [Edge; 4] = [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right];
 
     fn table(separators: &[bool]) -> Arc<Table> {
-        match dock_rows(separators.iter().map(|&s| ("App".into(), s, None, false))) {
+        let row = |&separator| DockRow {
+            label: "App".into(),
+            separator,
+            ..DockRow::default()
+        };
+        match dock_rows(separators.iter().map(row)) {
             Value::Table(table) => table,
             _ => unreachable!(),
         }
@@ -976,6 +1135,23 @@ mod tests {
         assert!(laid.panel.x >= 0.0 && laid.panel.w <= 800.0);
         let last = laid.cells[39];
         assert!(last.x + last.w <= 800.0 && last.w > 8.0);
+    }
+
+    #[test]
+    fn a_menu_is_in_line_with_its_item_and_off_the_bar() {
+        let kinds = [false; 3];
+        for edge in EDGES {
+            let dock = Dock {
+                edge,
+                ..Dock::default()
+            };
+            let all = whole(dock.size(kinds.into_iter()), 1.5);
+            let laid = dock.lay_out(&kinds, all, 1.5);
+            let at = dock.past(&laid.panel, &laid.cells[2], 1.5);
+            assert_eq!(dock.along(at), dock.middle(&laid.cells[2]), "{edge:?}");
+            assert!(!laid.panel.holds(at.0, at.1), "{edge:?}");
+            assert!(all.holds(at.0, at.1), "{edge:?}");
+        }
     }
 
     #[test]

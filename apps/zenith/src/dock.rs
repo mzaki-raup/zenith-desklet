@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -14,9 +14,10 @@ use std::time::SystemTime;
 use zenith_core::bus::Bus;
 use zenith_core::value::{ImageRef, Key, Value};
 use zenith_core::widget::{Setting, Settings};
+use zenith_platform_win::app_windows::{self, AppWindow};
 use zenith_platform_win::shell::{self, Launch, Launched};
 use zenith_platform_win::{icons, image, widget};
-use zenith_render::Definition;
+use zenith_render::{Definition, DockRow};
 
 /// What the key of a dock's items starts with: `dock.items` in a
 /// definition, which is its instance's own.
@@ -359,19 +360,102 @@ fn first_items() -> Vec<Item> {
     items
 }
 
-/// What an item's menu has.
+/// What tells the windows of an item's app from others.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Program {
+    /// Its whole path, in small letters.
+    path: String,
+    /// Its AppUserModelID, in small letters.
+    app_id: String,
+    /// The program an updater starts, and the folder both are under.
+    started: Option<(String, String)>,
+}
+
+impl Program {
+    /// Follows a shortcut, so it may read the disk.
+    fn of(item: &Item) -> Option<Self> {
+        let by_path = |path: &str| Self {
+            path: path.to_lowercase(),
+            ..Self::default()
+        };
+        if item.kind == Kind::Action && item.target == "settings" {
+            let exe = std::env::current_exe().ok()?;
+            return Some(by_path(&exe.display().to_string()));
+        }
+        if item.kind != Kind::App {
+            return None;
+        }
+        if let Some(id) = item.target.strip_prefix(r"shell:AppsFolder\") {
+            return Some(Self {
+                app_id: id.to_lowercase(),
+                ..Self::default()
+            });
+        }
+        let path = Path::new(&item.target);
+        let link = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("lnk"));
+        let (target, args) = if link {
+            let opens = shell::shortcut(path)?;
+            (opens.target, opens.args)
+        } else {
+            (item.target.clone(), item.args.clone())
+        };
+        let mut program = by_path(&target);
+        let mut words = args.split_whitespace();
+        let started = words
+            .find(|word| word.eq_ignore_ascii_case("--processStart"))
+            .and_then(|_| words.next());
+        if let (Some(name), Some(folder)) = (started, Path::new(&program.path).parent()) {
+            let name = name.trim_matches('"').to_lowercase();
+            let folder = format!("{}{MAIN_SEPARATOR}", folder.display());
+            program.started = Some((name, folder));
+        }
+        Some(program)
+    }
+
+    fn has(&self, window: &AppWindow) -> bool {
+        let path = window.program.to_lowercase();
+        let started = |(name, folder): &(String, String)| {
+            path.starts_with(folder.as_str())
+                && path.rsplit(MAIN_SEPARATOR).next() == Some(name.as_str())
+        };
+        (!self.path.is_empty() && path == self.path)
+            || (!self.app_id.is_empty() && window.app_id.to_lowercase() == self.app_id)
+            || self.started.as_ref().is_some_and(started)
+    }
+}
+
+/// The windows of each app on a dock that has one open, by what
+/// `approvals.toml` knows the item by.
+type Running = Arc<Mutex<HashMap<String, Vec<isize>>>>;
+
+/// What the content asks the host for beside an item's menu: a click, a
+/// middle click, and the windows a click on an app with several lists.
+pub const CLICK: usize = 100;
+pub const NEW: usize = 101;
+pub const LISTED: usize = 200;
+/// The longest a window's name is in that list.
+const LONGEST_NAME: usize = 80;
+
+/// What can be done with an item: first what its menu has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     Open,
     OpenAsAdministrator,
     ShowInFolder,
     Remove,
+    /// Its window to the front or away, or else open it.
+    Click,
+    /// This window to the front.
+    Show(isize),
 }
 
 impl Command {
-    fn title(self) -> &'static str {
+    fn title(self, running: bool) -> &'static str {
         match self {
-            Self::Open => "Open",
+            Self::Open if running => "Open New Instance",
+            Self::Open | Self::Click | Self::Show(_) => "Open",
             Self::OpenAsAdministrator => "Open as Administrator",
             Self::ShowInFolder => "Show in Folder",
             Self::Remove => "Remove from Dock",
@@ -385,9 +469,58 @@ pub struct Shared {
     pub items: RefCell<Vec<Item>>,
     /// The item last clicked, or under the menu.
     picked: Cell<Option<usize>>,
+    running: Running,
+    /// The windows the list has that is or was last open.
+    listed: RefCell<Vec<isize>>,
 }
 
 impl Shared {
+    pub fn new(running: Running) -> Self {
+        Self {
+            running,
+            ..Self::default()
+        }
+    }
+
+    /// The windows the picked item's app has open.
+    pub fn windows(&self) -> Vec<isize> {
+        let app = self.picked().filter(|(_, item)| item.kind == Kind::App);
+        let identity = app.and_then(|(_, item)| item.identity());
+        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        identity
+            .and_then(|identity| running.get(&identity).cloned())
+            .unwrap_or_default()
+    }
+
+    /// The names of the picked item's windows, for the user to choose one,
+    /// if there are several.
+    pub fn list(&self) -> Option<Vec<String>> {
+        let windows = self.windows();
+        if windows.len() < 2 {
+            return None;
+        }
+        let label = self.picked()?.1.label;
+        let names = windows
+            .iter()
+            .map(|window| short_name(&app_windows::title(*window), &label))
+            .collect();
+        self.listed.replace(windows);
+        Some(names)
+    }
+
+    /// What the content's command `n` asks for.
+    pub fn command(&self, n: usize) -> Option<Command> {
+        match n {
+            CLICK => Some(Command::Click),
+            NEW => Some(Command::Open),
+            LISTED.. => {
+                let listed = self.listed.borrow();
+                listed.get(n - LISTED).copied().map(Command::Show)
+            }
+            _ => self.commands().get(n).copied(),
+        }
+    }
+
     pub fn pick(&self, item: Option<usize>) {
         self.picked.set(item);
     }
@@ -415,9 +548,24 @@ impl Shared {
     }
 
     pub fn titles(&self) -> Vec<String> {
-        let all = self.commands();
-        all.into_iter().map(|c| c.title().to_owned()).collect()
+        let running = !self.windows().is_empty();
+        let all = self.commands().into_iter();
+        all.map(|c| c.title(running).to_owned()).collect()
     }
+}
+
+/// A window's `title` on one line of a menu; one without is called `label`.
+fn short_name(title: &str, label: &str) -> String {
+    let title = title.replace(|c: char| c.is_control(), " ");
+    let title = title.trim();
+    if title.is_empty() {
+        return label.to_owned();
+    }
+    if title.chars().count() <= LONGEST_NAME {
+        return title.to_owned();
+    }
+    let start: String = title.chars().take(LONGEST_NAME - 1).collect();
+    format!("{}…", start.trim_end())
 }
 
 /// What a thread has to tell the host.
@@ -445,12 +593,23 @@ enum Job {
         items: Vec<Item>,
         side: u32,
     },
+    /// The dock with this id was removed.
+    Gone(String),
+    /// Some window came or went.
+    Windows,
 }
 
-/// The thread that fetches icons.
+/// Every window there is, as last told.
+type Open = Arc<Mutex<Vec<AppWindow>>>;
+
+/// The thread that fetches icons, and knows which items' apps are running.
 pub struct Docks {
     jobs: Option<SyncSender<Job>>,
     pub answers: Answers,
+    pub running: Running,
+    open: Open,
+    /// While a dock is shown.
+    watcher: Option<app_windows::Watcher>,
 }
 
 impl Docks {
@@ -459,17 +618,53 @@ impl Docks {
     pub fn start(bus: Arc<Bus>, data: &Path) -> Self {
         let answers = Answers::default();
         let (tx, rx) = sync_channel(QUEUE);
+        let (running, open) = (Running::default(), Open::default());
         let told = Arc::clone(&answers);
+        let (runs, all) = (Arc::clone(&running), Arc::clone(&open));
         let cache = data.join(CACHE);
         let jobs = std::thread::Builder::new()
             .name("dock".into())
-            .spawn(move || serve(&rx, &bus, &cache, &told))
+            .spawn(move || serve(&rx, &bus, &cache, &told, &all, &runs))
             .map_err(|e| {
                 tracing::error!(target: "render", "the dock's thread could not start: {e}; it has no icons");
             })
             .ok()
             .map(|_| tx);
-        Self { jobs, answers }
+        Self {
+            jobs,
+            answers,
+            running,
+            open,
+            watcher: None,
+        }
+    }
+
+    /// Follows the windows of apps, or no longer.
+    pub fn watch(&mut self, on: bool) {
+        if !on {
+            self.watcher = None;
+            return;
+        }
+        let Some(jobs) = self.jobs.clone().filter(|_| self.watcher.is_none()) else {
+            return;
+        };
+        let open = Arc::clone(&self.open);
+        let started = app_windows::Watcher::start(move |all| {
+            *open.lock().unwrap_or_else(PoisonError::into_inner) = all;
+            // With the queue full a job is still to come, and each one looks.
+            let _ = jobs.try_send(Job::Windows);
+        });
+        match started {
+            Ok(watcher) => self.watcher = Some(watcher),
+            Err(e) => {
+                tracing::error!(target: "error", "the dock can't tell which apps are running: {e}");
+            }
+        }
+    }
+
+    /// The dock `id` was removed.
+    pub fn forget(&self, id: &str) {
+        self.ask(Job::Gone(id.to_owned()));
     }
 
     fn ask(&self, job: Job) {
@@ -497,35 +692,92 @@ impl Docks {
 
 type Icons = HashMap<u64, Value>;
 
-fn serve(jobs: &Receiver<Job>, bus: &Bus, cache: &Path, answers: &Answers) {
+/// A dock as it is shown: each item with what is drawn of it and how its
+/// windows are known.
+type Shows = Vec<(Item, DockRow, Option<Program>)>;
+
+fn serve(
+    jobs: &Receiver<Job>,
+    bus: &Bus,
+    cache: &Path,
+    answers: &Answers,
+    open: &Open,
+    running: &Running,
+) {
     start_again_if_full(cache);
     let mut icons = Icons::new();
+    let mut shown: HashMap<String, Shows> = HashMap::new();
     while let Ok(job) = jobs.recv() {
         match job {
             Job::First(id) => answer(answers, Answer::First(id, first_items())),
             Job::Show { id, items, side } => {
                 // Its letters at once, so a slow disk leaves no gap.
                 if !matches!(bus.get(&key(&id)), Some(Value::Table(_))) {
-                    bus.publish(vec![(key(&id), rows(&items, |_| None))]);
+                    let letters = items.iter().map(|item| row(item, |_| None));
+                    bus.publish(vec![(key(&id), zenith_render::dock_rows(letters))]);
                 }
-                let shown = rows(&items, |item| icon(item, side, cache, &mut icons));
-                bus.publish(vec![(key(&id), shown)]);
+                let shows = items.into_iter().map(|item| {
+                    let row = row(&item, |item| icon(item, side, cache, &mut icons));
+                    let program = Program::of(&item);
+                    (item, row, program)
+                });
+                shown.insert(id, shows.collect());
             }
+            Job::Gone(id) => drop(shown.remove(&id)),
+            Job::Windows => {}
         }
+        let open = open.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let now = count_windows(&mut shown, &open);
+        *running.lock().unwrap_or_else(PoisonError::into_inner) = now;
+        // The bus passes on only what is not as it was.
+        let docks = shown.iter().map(|(id, shows)| {
+            let rows = shows.iter().map(|(_, row, _)| row.clone());
+            (key(id), zenith_render::dock_rows(rows))
+        });
+        bus.publish(docks.collect());
     }
 }
 
-fn rows(items: &[Item], mut icon: impl FnMut(&Item) -> Option<Value>) -> Value {
-    zenith_render::dock_rows(items.iter().map(|item| {
-        let gone = item.path().is_some_and(|path| !path.exists());
-        let picture = if gone { None } else { icon(item) };
-        (
-            item.label.as_str().into(),
-            item.kind == Kind::Separator,
-            picture,
-            gone,
-        )
-    }))
+fn row(item: &Item, icon: impl FnOnce(&Item) -> Option<Value>) -> DockRow {
+    let gone = item.path().is_some_and(|path| !path.exists());
+    DockRow {
+        label: item.label.as_str().into(),
+        separator: item.kind == Kind::Separator,
+        icon: if gone { None } else { icon(item) },
+        gone,
+        windows: 0,
+    }
+}
+
+/// The icon of the item at the place `at` of the published `items`.
+pub fn icon_of(items: &Value, at: usize) -> Option<Arc<ImageRef>> {
+    let Value::Table(table) = items else {
+        return None;
+    };
+    match table.rows.get(at)?.get(table.column("icon")?)? {
+        Value::Image(icon) => Some(Arc::clone(icon)),
+        _ => None,
+    }
+}
+
+/// Gives every item the number of its windows in `open`: which those are.
+fn count_windows(
+    shown: &mut HashMap<String, Shows>,
+    open: &[AppWindow],
+) -> HashMap<String, Vec<isize>> {
+    let mut running = HashMap::new();
+    for (item, row, program) in shown.values_mut().flatten() {
+        let Some(program) = program else {
+            continue;
+        };
+        let its = open.iter().filter(|window| program.has(window));
+        let its: Vec<isize> = its.map(|window| window.handle).collect();
+        row.windows = its.len();
+        if let Some(identity) = item.identity().filter(|_| !its.is_empty()) {
+            running.insert(identity, its);
+        }
+    }
+    running
 }
 
 /// What a kept icon is known by: another version of an app, or another
@@ -815,6 +1067,85 @@ mod tests {
         assert!(shared.commands().is_empty());
     }
 
+    fn window(handle: isize, program: &str, app_id: &str) -> AppWindow {
+        AppWindow {
+            handle,
+            program: program.into(),
+            app_id: app_id.into(),
+        }
+    }
+
+    #[test]
+    fn a_window_is_an_items_by_its_program_its_store_name_or_its_updater() {
+        let app = |target: &str, args: &str| {
+            let mut item = Item::new(Kind::App, target, "App");
+            item.args = args.into();
+            Program::of(&item).unwrap()
+        };
+        let plain = app(r"C:\Apps\Édit.exe", "--new");
+        assert!(plain.has(&window(1, r"c:\apps\édit.EXE", "")));
+        assert!(!plain.has(&window(1, r"C:\Other\Édit.exe", "")));
+        // What Windows would not say is nobody's.
+        assert!(!plain.has(&window(1, "", "")));
+        let store = app(r"shell:AppsFolder\Some.App_x!App", "");
+        assert!(store.has(&window(1, r"C:\Windows\Frame.exe", "some.app_X!app")));
+        assert!(!store.has(&window(1, r"C:\Windows\Frame.exe", "")));
+        let chat = app(r"C:\Chat\Update.exe", "--processStart \"Chat.exe\"");
+        assert!(chat.has(&window(1, r"C:\Chat\app-1.2\Chat.exe", "")));
+        assert!(!chat.has(&window(1, r"C:\Chat\app-1.2\Other.exe", "")));
+        assert!(!chat.has(&window(1, r"C:\Chatter\Chat.exe", "")));
+        // A shortcut that is not there, and what is no app.
+        let gone = Item::new(Kind::App, r"C:\no such\a.lnk", "Gone");
+        assert_eq!(Program::of(&gone), None);
+        let folder = Item::new(Kind::Folder, r"C:\Apps", "Apps");
+        assert_eq!(Program::of(&folder), None);
+    }
+
+    #[test]
+    fn a_click_on_a_running_app_knows_its_windows() {
+        let docks = Docks::start(Arc::new(Bus::new(Box::new(|| true))), Path::new(""));
+        let shared = Shared::new(Arc::clone(&docks.running));
+        let app = Item::new(Kind::App, r"C:\a.exe", "A");
+        let file = Item::new(Kind::File, r"C:\a.exe", "The file");
+        *shared.items.borrow_mut() = vec![app.clone(), file.clone()];
+        let shows = [app, file].map(|item| {
+            let program = Program::of(&item);
+            (item, DockRow::default(), program)
+        });
+        let mut shown = HashMap::from([("dock".to_owned(), Vec::from(shows))]);
+        let open = [window(7, r"C:\a.exe", ""), window(8, r"C:\b.exe", "")];
+        *docks.running.lock().unwrap() = count_windows(&mut shown, &open);
+        assert_eq!(shown["dock"][0].1.windows, 1);
+        assert_eq!(shown["dock"][1].1.windows, 0);
+        shared.pick(Some(0));
+        assert_eq!(shared.windows(), [7]);
+        assert_eq!(shared.titles()[0], "Open New Instance");
+        assert_eq!(shared.list(), None);
+        assert_eq!(shared.command(CLICK), Some(Command::Click));
+        assert_eq!(shared.command(NEW), Some(Command::Open));
+        assert_eq!(shared.command(LISTED), None);
+        // The file itself is not running.
+        shared.pick(Some(1));
+        assert!(shared.windows().is_empty());
+        assert_eq!(shared.titles()[0], "Open");
+        // Two windows are for the user to choose from.
+        let both = [window(7, r"C:\a.exe", ""), window(8, r"C:\A.exe", "")];
+        *docks.running.lock().unwrap() = count_windows(&mut shown, &both);
+        shared.pick(Some(0));
+        assert_eq!(shared.list().map(|names| names.len()), Some(2));
+        assert_eq!(shared.command(LISTED + 1), Some(Command::Show(8)));
+        assert_eq!(shared.command(LISTED + 2), None);
+    }
+
+    #[test]
+    fn a_window_in_the_list_has_a_name_of_one_short_line() {
+        assert_eq!(short_name(" a\tb\n", "App"), "a b");
+        assert_eq!(short_name("", "App"), "App");
+        let long = short_name(&"é".repeat(200), "App");
+        assert_eq!(long.chars().count(), LONGEST_NAME);
+        assert!(long.ends_with('…'));
+    }
+
     #[test]
     fn an_icon_is_kept_in_the_cache_and_read_from_it() {
         let folder = std::env::temp_dir().join(format!("zenith-dock-{}", std::process::id()));
@@ -829,6 +1160,15 @@ mod tests {
         assert_eq!(kept.len(), 1);
         assert!(kept[0].starts_with(&folder));
         let again = icon(&item, 32, &cache, &mut Icons::new()).unwrap();
+        let rows = zenith_render::dock_rows([
+            DockRow::default(),
+            DockRow {
+                icon: Some(first.clone()),
+                ..DockRow::default()
+            },
+        ]);
+        assert!(icon_of(&rows, 0).is_none() && icon_of(&rows, 2).is_none());
+        assert_eq!(icon_of(&rows, 1).map(Value::Image), Some(first.clone()));
         assert!(matches!((first, again), (Value::Image(a), Value::Image(b))
             if (a.width(), a.height()) == (b.width(), b.height())));
         assert_ne!(stamp("a", None, 32), stamp("a", None, 48));

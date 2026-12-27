@@ -625,7 +625,7 @@ A dock is a special widget: a bar of app icons on a screen edge, with hover magn
 | Icon size | 24–128 DIP |
 | Magnification | Off, or up to 2.5×, with adjustable spread (how many neighbours grow) |
 | Background | Same modes as every widget: solid, transparent, acrylic, Mica, image. Corner radius and outline in the accent colour. |
-| Indicators | Dot, line or glow under running apps; number of windows |
+| Indicators | Dots (one a window, up to three), a line or a glow under running apps |
 | Labels | Tooltip-style label above the hovered icon |
 | Auto-hide | Slides away; reappears when the mouse touches that screen edge (a thin invisible trigger window along the edge, so no mouse polling) |
 | Reserve space | Optional: register as an AppBar (`SHAppBarMessage`) so maximised windows stop above the dock, like the taskbar. It shares the edge with the other bars; see *Alongside the taskbars* below |
@@ -643,7 +643,7 @@ A dock is a special widget: a bar of app icons on a screen edge, with hover magn
 **How it works (Windows)**
 
 - Launch through `ShellExecuteExW`, so shortcuts, Store apps and file associations all behave as in Explorer.
-- Running indicators: a `SetWinEventHook` for window create/destroy/show, matched to dock items by process image path (`QueryFullProcessImageNameW`) or AppUserModelID. Event-driven, no polling.
+- Running indicators: a `SetWinEventHook` for window create/destroy/show, matched to dock items by process image path (`QueryFullProcessImageNameW`) or AppUserModelID. Event-driven, no polling, on a thread of its own (ADR-044).
 - Activate a window with `SetForegroundWindow` (allowed because the click on the dock gives us the foreground right).
 - Magnification is the only continuous animation: it runs on the frame clock only while the mouse is over the dock, and stops when it leaves.
 

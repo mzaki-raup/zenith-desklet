@@ -1329,17 +1329,17 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
   - The owner tried part one's release (2026-12-27) and said "All works", with the settings overlapping (BUG-0004); that is their check. Which steps they tried was not said, so the App box and full-screen box stay open until the effects and rearranging are tried too. The owner then asked for those: Magnify is the default, and a hold is half a second rather than "a few seconds", settable to three. Gate again with all of this, 2026-12-27: 643 tests. Release, one dock at rest for 10 s: 0 ms of CPU. The owner then tried the effects and rearranging too: "all Ok". Which of the App box's steps they tried (every kind of item, all edges, FlexTaskbar, a restart, a full-screen app) was not said, so those boxes stay open.
 
 ### FEAT-0059 · Dock, part two: magnification and running apps
-- **State:** Pending · **Spec:** docs/specs/dock.md; docs/DESIGN.md §7.2 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/dock.md; docs/DESIGN.md §7.2 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Depends on:** FEAT-0053
 - [x] Magnification that moves neighbours smoothly; the launch bounce (built with FEAT-0053)
-- [ ] Running marks from window events, not a poll
-- [ ] Click brings to the front or minimises; a list for several windows; middle click or Ctrl+click for a new instance
-- [ ] Test: the magnification curve and that the point under the pointer stays; matching windows to items
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — magnify, launch, bring to front, minimise; idle CPU ~0 % with the pointer away
-- [ ] Docs: spec · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · GOTCHAS
-- **Notes:** None.
+- [x] Running marks from window events, not a poll
+- [x] Click brings to the front or minimises; a list for several windows; middle click or Ctrl+click for a new instance
+- [x] Test: the magnification curve and that the point under the pointer stays; matching windows to items
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App (on the owner's word, 2026-12-27; idle CPU measured): `--data-dir ./tmp-data` — magnify, launch, bring to front, minimise; idle CPU ~0 % with the pointer away
+- [x] Docs: spec · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** The owner tried part two (2026-12-27): "All works", and asked for icons in the window list and the list off the bar; both built and tried ("All work"). Gate green 2026-12-27, 655 tests. A dock at rest with the windows followed: 1 ms of CPU in 15 s (release). The CPU while icons magnify is not measured. GOTCHAS: no new mistake to record.
 
 ### FEAT-0060 · Dock, part three: dragging and folders
 - **State:** Pending · **Spec:** docs/specs/dock.md; docs/DESIGN.md §7.2 · **Milestone:** M3
@@ -1506,6 +1506,18 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] App: the Dock's pane at the window's narrowest and widest (the owner's word, 2026-12-27)
 - [x] Docs: GOTCHAS · CHANGELOG
 - **Notes:** The same test covers every built-in widget's pane, narrow and wide, and one more the Appearance, Startup and Import/Export pages: nothing else overlapped. The Logs, Skins and Widgets pages have no such test yet.
+
+### BUG-0005 · A clicked widget vanishes behind the backdrop
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §5 · **Milestone:** M3
+- **Source:** the owner, 2026-12-27: "when i click a widget on the windows desktop, it dissapear a few second"
+- [x] Reproduce: a script raises the clock with `SetWindowPos`, as a click does; it went under `ZenithBackdrop` and stayed there
+- [x] Fix: `just_above_owner` in place of `HWND_BOTTOM`
+- [x] Verify: the same script on the fixed release: 13 widgets raised three times each and the backdrop once, none under it
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: click and drag widgets with a backdrop in front of the icons (on the owner's word, 2026-12-27)
+- [ ] App: the same with the backdrop behind the icons, and without one
+- [x] Docs: CHANGELOG · GOTCHAS
+- **Notes:** No test in the suite: it needs real windows, which a test never opens.
 
 ## Backlog
 

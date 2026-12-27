@@ -148,12 +148,21 @@ impl Definition {
 /// highlighted.
 /// The items of a dock no user has filled: only their letters.
 fn dock_items() -> Value {
-    let names = ["Files", "Browser", "Mail", "", "Notes", "Recycle Bin"];
-    crate::element::dock_rows(
-        names
-            .into_iter()
-            .map(|name| (Arc::from(name), name.is_empty(), None, name == "Notes")),
-    )
+    let names = [
+        ("Files", 1),
+        ("Browser", 3),
+        ("Mail", 0),
+        ("", 0),
+        ("Notes", 0),
+        ("Recycle Bin", 0),
+    ];
+    crate::element::dock_rows(names.map(|(name, windows)| crate::element::DockRow {
+        label: name.into(),
+        separator: name.is_empty(),
+        icon: None,
+        gone: name == "Notes",
+        windows,
+    }))
 }
 
 fn log_lines() -> Value {

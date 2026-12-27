@@ -48,7 +48,8 @@ What runs today (`ZenithDesklet.exe`):
 - **A dock** on any edge of the screen, beside the Windows taskbar: apps,
   files, folders, links and actions, starting with the apps you pinned to the
   taskbar. Icons magnify, lift, bounce, spin or glow under the pointer; hold
-  one and drag it to rearrange them.
+  one and drag it to rearrange them. A mark shows which apps are running; a
+  click brings a running one to the front, minimises it or lists its windows.
 - **A supervisor** that starts them, and starts them again after a crash or a
   hang.
 - **A tray icon** with Settings, Start with Windows and Exit.

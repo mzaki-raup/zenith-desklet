@@ -27,7 +27,10 @@ mod shapes;
 mod wireframe;
 
 pub use code::{Code, Motion, Playing};
-pub use dock::{Click as DockClick, Dock, Edge, Hover as DockHover, Tint as DockTint, dock_rows};
+pub use dock::{
+    Click as DockClick, Dock, DockRow, Edge, Hover as DockHover, Mark as DockMark,
+    Tint as DockTint, dock_rows,
+};
 pub use icon::{Glyph, Icon};
 pub use lists::{Clicked, Column, Console, DataTable};
 pub use shapes::{Anim, Brackets, Chart, ChartStyle, Effect, Slice};
@@ -918,6 +921,19 @@ impl Scene {
             over = node.dock.over
         });
         over
+    }
+
+    /// Where a menu of the item under the pointer goes: a point just past
+    /// the bar at rest, in line with the item, and the edge the dock is on.
+    pub fn beside_item(&mut self) -> Option<((f32, f32), Edge)> {
+        let mut found = None;
+        self.each_shown_dock(&mut |dock, state, items, rect, scale| {
+            let laid = dock.lay_out(&state.kinds(dock, Some(items)), rect, scale);
+            if let Some(cell) = state.over.and_then(|n| laid.cells.get(n)) {
+                found = Some((dock.past(&laid.panel, cell, scale), dock.edge));
+            }
+        });
+        found
     }
 
     /// The item at the place `n` of a dock was clicked: its click effect.

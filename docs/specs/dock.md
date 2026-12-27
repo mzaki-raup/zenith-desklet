@@ -78,9 +78,8 @@ never asks for a position, so no space is reserved.
 
 ### 4.4 Pointer
 
-- Click: the item. From part two: a running app comes to the front, is
-  minimised if it is in front already, and with several windows shows a list.
-- Middle click or Ctrl+click: a new instance.
+- Click: the item, or the app's window if it is running (§4.6).
+- Middle click or Ctrl+click: opens it again, running or not.
 - Hover: the item's label over it. Icons grow only with Magnification on, the
   one place where a control grows (rules/ui.md).
 - Hold an icon for the hold time (half a second unless set), then drag it along
@@ -107,6 +106,38 @@ widths away, and `icon` from `spread` on. Neighbours are pushed so that the
 point under the pointer stays under it, and the bar grows with them. It eases in
 and out on arrival and leaving; the frame clock stops once nothing moves.
 
+### 4.6 Running apps
+
+An `app` item is running while it has a window the taskbar would show: visible,
+on this virtual desktop, neither a tool window nor owned by another. Minimised
+ones count; an app that only sits in the tray does not.
+
+A window is an item's when
+
+- its program is the item's, a shortcut followed to its target; or
+- the item is a Store app and the window, or its process, has that
+  AppUserModelID; or
+- the item starts an updater with `--processStart <name>.exe`, as Discord's
+  shortcut does, and the window's program has that name somewhere under the
+  updater's folder.
+
+Arguments are not compared: two items for one program, a browser's profiles or
+a web app installed from it among them, are marked together.
+
+The **mark** is at the screen's side of the icon and stays there while the icon
+moves: a dot for each window up to three, a line, or a glow. **Zenith Settings**
+has one too.
+
+A click on a running app with one window brings it to the front, restored if it
+was minimised, or minimises it if it is in front already, itself or a dialog of
+its own. With several, a menu lists their titles, each with the item's icon,
+and the chosen one comes to the front. The menu is just off the bar, in line
+with the icon. The item's menu then says **Open New Instance** for Open.
+
+Bringing a window to the front starts nothing, so an item from a pack does not
+ask for that. Windows does not let Zenith minimise or restore the window of an
+app run as administrator; a notice says so.
+
 ## 5. Data
 
 In the instance's `[instance.settings]`:
@@ -126,7 +157,7 @@ In the instance's `[instance.settings]`:
 | `plate`, `dim_others` | `true`, `false` | |
 | `click` | `bounce` | `bounce`, `press`, `flash`, `none` |
 | `rearrange`, `hold_time` | `true`, 500 | 200–3000 ms |
-| `indicator` | `dot` | `dot`, `line`, `glow`, `none` (part two) |
+| `indicator` | `dot` | `dot`, `line`, `glow`, `none` |
 | `folder_view` | `grid` | `grid`, `fan`, `explorer` (part three) |
 | `auto_hide`, `reserve` | `false` | (part four) |
 
@@ -140,8 +171,14 @@ Icons are extracted, decoded and cached on one worker thread for every dock
 (`dock`), over a bounded channel; the bar shows a plain outline until one
 arrives. The cache starts again at 500 files. The Recycle Bin's icon is never
 kept, because it says whether the bin is empty. Launching
-is on a worker too, because the shell may wait on a slow disk. Window events
-come from `SetWinEventHook`, never a poll. A still dock draws nothing.
+is on a worker too, because the shell may wait on a slow disk. A still dock draws
+nothing.
+
+While a dock is shown, one thread (`app-windows`) waits for windows that come
+and go, told by `SetWinEventHook`, never by a poll. It lists them once a burst
+is over (60 ms) and passes the list on only when it changed; the `dock` thread
+matches it to the items. No titles are kept: they are read when the list is
+asked for (ADR-044).
 
 ## 7. Permissions and privacy
 
@@ -158,7 +195,8 @@ come from `SetWinEventHook`, never a poll. A still dock draws nothing.
   the pack, and holds the target with its arguments and folder: another
   argument is another question. What the user adds in the dialog, and the first
   items, are approved by that; reordering or renaming a pack's item is not.
-- Logs name an item by its kind and label, never its path or arguments.
+- Logs name an item by its kind and label, never its path or arguments, and
+  never have a window's title or program.
 
 ## 8. Failure and offline behaviour
 
@@ -175,8 +213,8 @@ come from `SetWinEventHook`, never a poll. A still dock draws nothing.
 - `zenith-render`: `element/dock.rs` — layout, the magnification curve, hit
   test and painting, with no Windows in it.
 - `zenith-platform-win`: `icons.rs` (`IShellItemImageFactory`), `shell.rs`
-  (launching, actions, shortcuts), later `windows.rs` (the events) and
-  `appbar.rs`.
+  (launching, actions, shortcuts), `app_windows.rs` (the windows, their events,
+  bringing one to the front), later `appbar.rs`.
 - `apps/zenith`: `dock.rs` — items read and checked, icons asked for, clicks.
 - The AppBar and re-entrancy lessons in GOTCHAS → Dock are requirements.
 - No new dependency. SVG icons would need `resvg`; that is an ADR of part four.

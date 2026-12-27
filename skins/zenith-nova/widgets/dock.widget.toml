@@ -72,6 +72,19 @@ group   = "Icons"
 default = true
 
 [[setting]]
+key     = "indicator"
+type    = "choice"
+title   = "Mark"
+group   = "Running Apps"
+default = "dot"
+options = [
+    { value = "dot", name = "Dots" },
+    { value = "line", name = "Line" },
+    { value = "glow", name = "Glow" },
+    { value = "none", name = "None" },
+]
+
+[[setting]]
 key     = "hover"
 type    = "choice"
 title   = "Effect"

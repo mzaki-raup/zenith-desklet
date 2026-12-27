@@ -18,6 +18,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -36,8 +37,8 @@ use windows::Win32::System::Power::RegisterPowerSettingNotification;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetDoubleClickTime, ReleaseCapture, SetCapture, TME_LEAVE, TME_NONCLIENT,
-    TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_ESCAPE, VK_MENU,
+    GetAsyncKeyState, GetDoubleClickTime, GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE,
+    TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_ESCAPE, VK_MENU,
 };
 use windows::Win32::UI::Shell::{
     ABM_NEW, ABM_REMOVE, ABN_FULLSCREENAPP, APPBARDATA, SHAppBarMessage,
@@ -45,26 +46,30 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE,
     DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowExW, FindWindowW,
-    GWL_EXSTYLE, GWLP_HWNDPARENT, GetCursorPos, GetForegroundWindow, GetMessageTime, GetMessageW,
-    GetWindowLongPtrW, GetWindowRect, HC_ACTION, HHOOK, HTCAPTION, HTCLIENT, HWND_BOTTOM,
-    HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDYES, IsWindow, KillTimer, LoadCursorW,
-    MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MF_CHECKED, MF_GRAYED,
-    MF_POPUP, MF_SEPARATOR, MF_STRING, MONITORINFOF_PRIMARY, MSG, MSLLHOOKSTRUCT, MessageBoxW,
-    PBT_APMPOWERSTATUSCHANGE, PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE, PostMessageW,
-    PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SC_MINIMIZE, SMTO_NORMAL,
-    SPI_SETDESKWALLPAPER, SPI_SETWORKAREA, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow, SetTimer,
-    SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow,
-    WH_MOUSE_LL, WINDOWPOS, WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_MOVING, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
-    WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE,
-    WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CHILD,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GWLP_HWNDPARENT, GetCursorPos, GetForegroundWindow,
+    GetMessageTime, GetMessageW, GetWindow, GetWindowLongPtrW, GetWindowRect, HC_ACTION, HHOOK,
+    HTCAPTION, HTCLIENT, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IDC_ARROW, IDYES,
+    IsWindow, KillTimer, LoadCursorW, MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST,
+    MB_YESNO, MENUITEMINFOW, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MIIM_BITMAP,
+    MONITORINFOF_PRIMARY, MSG, MSLLHOOKSTRUCT, MessageBoxW, PBT_APMPOWERSTATUSCHANGE,
+    PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE, PostMessageW, PostQuitMessage, RegisterClassW,
+    RegisterWindowMessageW, SC_MINIMIZE, SMTO_NORMAL, SPI_SETDESKWALLPAPER, SPI_SETWORKAREA,
+    SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SendMessageTimeoutW, SetForegroundWindow, SetMenuItemInfoW, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, SetWindowsHookExW, ShowWindow, TPM_BOTTOMALIGN, TPM_CENTERALIGN, TPM_LEFTALIGN,
+    TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TPM_TOPALIGN, TPM_VCENTERALIGN, TrackPopupMenu,
+    TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS,
+    WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_ENDSESSION, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_MOVING, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCMBUTTONUP, WM_NCMOUSELEAVE,
+    WM_NCMOUSEMOVE, WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_RBUTTONUP,
+    WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW,
+    WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
     WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, Result, w};
+
+use zenith_core::value::ImageRef;
 
 use crate::appearance::{self, MenuTheme};
 use crate::composition::Composed;
@@ -116,6 +121,11 @@ pub trait WidgetContent {
     }
     /// A click at `at`, if it is on something of the content's.
     fn click(&mut self, _at: (i32, i32)) -> Option<Clicked> {
+        None
+    }
+    /// A middle click or a Ctrl+click at `at`: the command of its own it is
+    /// for, if it is for one.
+    fn other_click(&mut self, _at: (i32, i32)) -> Option<usize> {
         None
     }
     /// It has things on it that can be held and carried to another place, so
@@ -226,6 +236,25 @@ pub enum Clicked {
     Copy(String),
     /// One of its [`WidgetContent::commands`].
     Command(usize),
+    /// A menu of these names, whose first is the command `first`.
+    Menu {
+        names: Vec<String>,
+        first: usize,
+        /// To the left of every name.
+        icon: Option<Arc<ImageRef>>,
+        /// The point it is beside, in pixels from the widget's corner, and
+        /// on which side of that; `None` is at the pointer.
+        beside: Option<((i32, i32), Side)>,
+    },
+}
+
+/// The side of a point that a menu is on, its middle in line with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Above,
+    Below,
+    Left,
+    Right,
 }
 
 /// One look out of a few that a widget's content can take: a submenu of
@@ -527,6 +556,8 @@ const CMD_DUPLICATE: usize = 6;
 const CMD_REMOVE: usize = 7;
 const CMD_CLOSE: usize = 8;
 const CMD_EDIT_IN_SETTINGS: usize = 9;
+/// The side of an icon in a menu, in DIPs.
+const MENU_ICON: u32 = 20;
 /// The first of the content's own commands; there is room for 50.
 const CMD_OWN: usize = 50;
 /// The first option of the content's [`Choice`]; the others follow it.
@@ -1686,6 +1717,20 @@ fn apply_z_order(widget: &Widget) {
     }
 }
 
+/// What an on-desktop widget goes under to be right above what it is owned
+/// by, the desktop or the backdrop over it. The very bottom is under those,
+/// where it can't be seen (BUG-0005). `None` if it is there already.
+fn just_above_owner(hwnd: HWND) -> Option<HWND> {
+    // SAFETY: lookups on our own window and its owner, which may be gone.
+    unsafe {
+        let Ok(owner) = GetWindow(hwnd, GW_OWNER) else {
+            return Some(HWND_BOTTOM);
+        };
+        let above = GetWindow(owner, GW_HWNDPREV).unwrap_or(HWND_TOP);
+        (above != hwnd).then_some(above)
+    }
+}
+
 impl Widget {
     /// Locked and click-through: clicks pass to what is behind it.
     fn lets_clicks_through(&self) -> bool {
@@ -1850,6 +1895,121 @@ fn show_menu(widget: &Widget) {
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(menu);
         run_command(widget, cmd.0 as usize);
+    }
+}
+
+/// `picture` as a bitmap for a menu, `side` pixels square, which is the
+/// caller's to delete.
+fn menu_bitmap(picture: &ImageRef, side: u32) -> Option<HBITMAP> {
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: side as i32,
+            biHeight: -(side as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let small = shrunk(picture, side as usize);
+    let mut bits = std::ptr::null_mut();
+    // SAFETY: a 32-bit top-down DIB section of side × side pixels, which is
+    // exactly as large as `small`.
+    unsafe {
+        let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+        std::ptr::copy_nonoverlapping(small.as_ptr(), bits.cast::<u8>(), small.len());
+        Some(bitmap)
+    }
+}
+
+/// `picture` as premultiplied BGRA, `side` pixels square: each is the mean
+/// of those it stands for.
+fn shrunk(picture: &ImageRef, side: usize) -> Vec<u8> {
+    let (w, h) = (picture.width() as usize, picture.height() as usize);
+    let pixels = picture.rgba().as_chunks::<4>().0;
+    let span = |n: usize, of: usize| {
+        let from = n * of / side;
+        from..((n + 1) * of)
+            .div_ceil(side)
+            .clamp(from + 1, of.max(from + 1))
+    };
+    let mut out = Vec::with_capacity(side * side * 4);
+    for y in 0..side {
+        for x in 0..side {
+            let (mut sum, mut count) = ([0u32; 4], 0);
+            for row in span(y, h) {
+                for pixel in &pixels[row * w..][span(x, w)] {
+                    for (sum, c) in sum.iter_mut().zip(pixel) {
+                        *sum += u32::from(*c);
+                    }
+                    count += 1;
+                }
+            }
+            let [r, g, b, a] = sum.map(|c| (c / count) as u8);
+            out.extend([b, g, r, a]);
+        }
+    }
+    out
+}
+
+/// Lets the user pick one of `names` in a menu: its place. See
+/// [`Clicked::Menu`] for the rest.
+fn pick(
+    widget: &Widget,
+    names: &[String],
+    icon: Option<&ImageRef>,
+    beside: Option<((i32, i32), Side)>,
+) -> Option<usize> {
+    let hwnd = widget.hwnd;
+    // SAFETY: as in `show_menu`; the bitmap outlives the menu that shows it
+    // and is deleted once.
+    unsafe {
+        let side = MENU_ICON * GetDpiForWindow(hwnd).max(96) / 96;
+        let menu = CreatePopupMenu().ok()?;
+        for (n, name) in names.iter().enumerate() {
+            // Another program's words: an & is no shortcut key in them.
+            let name = HSTRING::from(name.replace('&', "&&"));
+            let _ = AppendMenuW(menu, MF_STRING, n + 1, &name);
+        }
+        let bitmap = icon.and_then(|icon| menu_bitmap(icon, side));
+        if let Some(bitmap) = bitmap {
+            let info = MENUITEMINFOW {
+                cbSize: size_of::<MENUITEMINFOW>() as u32,
+                fMask: MIIM_BITMAP,
+                hbmpItem: bitmap,
+                ..Default::default()
+            };
+            for n in 1..=names.len() as u32 {
+                let _ = SetMenuItemInfoW(menu, n, false, &info);
+            }
+        }
+        let mut pt = POINT::default();
+        let mut how = TPM_RETURNCMD | TPM_RIGHTBUTTON;
+        if let Some(((x, y), side)) = beside {
+            let corner = window_rect(hwnd);
+            pt = POINT {
+                x: corner.left + x,
+                y: corner.top + y,
+            };
+            how |= match side {
+                Side::Above => TPM_CENTERALIGN | TPM_BOTTOMALIGN,
+                Side::Below => TPM_CENTERALIGN | TPM_TOPALIGN,
+                Side::Left => TPM_RIGHTALIGN | TPM_VCENTERALIGN,
+                Side::Right => TPM_LEFTALIGN | TPM_VCENTERALIGN,
+            };
+        } else {
+            let _ = GetCursorPos(&mut pt);
+        }
+        let _ = SetForegroundWindow(hwnd);
+        let picked = TrackPopupMenu(menu, how, pt.x, pt.y, None, hwnd, None);
+        let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+        let _ = DestroyMenu(menu);
+        if let Some(bitmap) = bitmap {
+            let _ = DeleteObject(bitmap.into());
+        }
+        (picked.0 as usize).checked_sub(1)
     }
 }
 
@@ -2179,10 +2339,29 @@ fn from_corner(widget: &Widget, lparam: LPARAM) -> (i32, i32) {
 /// A press let go on the widget without a drag: its content's, or else the
 /// app's.
 fn clicked(widget: &Widget, at: (i32, i32)) {
+    // SAFETY: a key-state query.
+    if unsafe { GetKeyState(i32::from(VK_CONTROL.0)) } < 0 && clicked_otherwise(widget, at) {
+        return;
+    }
     let taken = widget.inner.borrow_mut().content.click(at);
     match taken {
         None => emit(widget, WidgetEvent::Clicked),
         Some(Clicked::Command(n)) => command(widget, n),
+        Some(Clicked::Menu {
+            names,
+            first,
+            icon,
+            beside,
+        }) => {
+            // The menu has the pointer now: what was under it lets go, and
+            // hears of it again with the next move.
+            widget.pointed.set(false);
+            widget.inner.borrow_mut().content.pointer(false);
+            redraw(widget, false);
+            if let Some(n) = pick(widget, &names, icon.as_deref(), beside) {
+                command(widget, first + n);
+            }
+        }
         Some(what) => {
             if let Clicked::Copy(text) = what
                 && let Err(e) = crate::clipboard::set_text(widget.hwnd, &text)
@@ -2192,6 +2371,16 @@ fn clicked(widget: &Widget, at: (i32, i32)) {
             redraw(widget, false);
         }
     }
+}
+
+/// A middle click, or a click with Ctrl: whether the content has a command
+/// for it, which is then done.
+fn clicked_otherwise(widget: &Widget, at: (i32, i32)) -> bool {
+    let asked = widget.inner.borrow_mut().content.other_click(at);
+    if let Some(n) = asked {
+        command(widget, n);
+    }
+    asked.is_some()
 }
 
 /// Drags the widget by a press at `at` on the screen, until the button is
@@ -2555,7 +2744,10 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
                 // SAFETY: lParam is a WINDOWPOS for this message.
                 let pos = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
                 if !pos.flags.contains(SWP_NOZORDER) {
-                    pos.hwndInsertAfter = HWND_BOTTOM;
+                    match just_above_owner(hwnd) {
+                        Some(after) => pos.hwndInsertAfter = after,
+                        None => pos.flags |= SWP_NOZORDER,
+                    }
                 }
             }
             // SAFETY: the default handler, with the WINDOWPOS as adjusted.
@@ -2576,6 +2768,15 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         } else {
             HTCAPTION
         } as isize),
+        WM_MBUTTONUP | WM_NCMBUTTONUP => {
+            let at = if msg == WM_MBUTTONUP {
+                point(lparam)
+            } else {
+                from_corner(widget, lparam)
+            };
+            clicked_otherwise(widget, at);
+            LRESULT(0)
+        }
         WM_NCRBUTTONUP | WM_RBUTTONUP => {
             end_press(widget, false);
             show_menu(widget);
@@ -2591,5 +2792,23 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         }
         // SAFETY: the default handler for everything else.
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_menus_icon_is_the_whole_picture_made_small() {
+        // Red over blue, 6 by 4, to 2 by 2.
+        let mut rgba = [200, 0, 0, 200].repeat(12);
+        rgba.extend([0, 0, 100, 255].repeat(12));
+        let picture = ImageRef::new(6, 4, rgba.into()).unwrap();
+        let small = shrunk(&picture, 2);
+        assert_eq!(small[..8], [0, 0, 200, 200, 0, 0, 200, 200]);
+        assert_eq!(small[8..], [100, 0, 0, 255, 100, 0, 0, 255]);
+        // One smaller than the menu's fills it too.
+        assert_eq!(shrunk(&picture, 24).len(), 24 * 24 * 4);
     }
 }

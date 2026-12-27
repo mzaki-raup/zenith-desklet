@@ -19,6 +19,7 @@ HTTP call look tidier. `deny.toml` bans `tokio` outright.
 | **`log-feed`**, and one thread a source | A Log Scroller's lines (ADR-040). The sources wait when its bounded channel is full; they stop while the widget is hidden. |
 | **`code-<id>`**, one a Code Scroller | Reads its text ahead of the page (ADR-041). Asleep until the page has moved on. |
 | **`dock`**, and one `launch` a click | Every dock's icons, fetched and cached; a launch ends its thread (ADR-042). |
+| **`app-windows`** | While a dock is shown: waits for windows that come and go, and lists them (ADR-044). |
 
 ## The scheduler owns provider timing
 
