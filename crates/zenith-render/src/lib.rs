@@ -9,6 +9,7 @@ mod frame_clock;
 pub mod text;
 pub mod theme;
 pub mod widgets;
+pub mod window_effect;
 
 pub use element::{
     Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Chart, ChartStyle, Clicked, Code, Column,

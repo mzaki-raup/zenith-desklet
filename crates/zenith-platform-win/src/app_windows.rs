@@ -1,42 +1,51 @@
 //! The windows of the user's apps, as the taskbar would show them
 //! (docs/specs/dock.md §4.6): which there are, told by Windows' own events
-//! and never polled for, and bringing one to the front.
+//! and never polled for, bringing one to the front, and closing an app.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io;
 use std::sync::mpsc::sync_channel;
 use std::thread::JoinHandle;
+use std::time::Duration;
 
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToString};
+use windows::Win32::System::ProcessStatus::EnumProcesses;
+use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{
     GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW,
+    PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
 };
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
-    EVENT_OBJECT_UNCLOAKED, EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GetAncestor,
-    GetClassNameW, GetForegroundWindow, GetLastActivePopup, GetMessageW, GetWindow,
+    EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_MINIMIZEEND, EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE,
+    GetAncestor, GetClassNameW, GetForegroundWindow, GetLastActivePopup, GetMessageW, GetWindow,
     GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
-    SW_MINIMIZE, SW_RESTORE, SetForegroundWindow, SetTimer, ShowWindowAsync, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WM_QUIT, WM_TIMER, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW,
+    IsWindowVisible, KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostMessageW,
+    PostThreadMessageW, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow, SetTimer, ShowWindowAsync,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WM_QUIT, WM_TIMER, WS_EX_APPWINDOW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PWSTR};
 
 use crate::shell::in_com;
+use crate::window_effect;
 
 /// How long a burst of events is waited out before the windows are listed.
 const SETTLE_MS: u32 = 60;
 /// The longest path or name asked for.
 const LONGEST: usize = 1024;
+/// How often it is looked whether an app that was ended is gone, and how
+/// long between.
+const LOOKS: usize = 20;
+const LOOK_AGAIN: Duration = Duration::from_millis(100);
 
 /// One window the taskbar would show. Its `Debug` has neither a program
 /// nor a name: those never reach a log.
@@ -130,6 +139,7 @@ fn watch(changed: &dyn Fn(Vec<AppWindow>)) {
     let hooks = [
         hook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
         hook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
+        hook(EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZEEND),
     ];
     if hooks.iter().any(HWINEVENTHOOK::is_invalid) {
         tracing::error!(target: "error", "Windows does not say which windows come and go: the dock's marks may be wrong");
@@ -153,6 +163,7 @@ fn watch(changed: &dyn Fn(Vec<AppWindow>)) {
             let now = list(&mut about);
             if now != last {
                 remember(&now);
+                window_effect::forget_closed();
                 last = now;
                 changed(last.clone());
             }
@@ -161,6 +172,7 @@ fn watch(changed: &dyn Fn(Vec<AppWindow>)) {
         // SAFETY: a message just taken.
         unsafe { DispatchMessageW(&msg) };
     }
+    window_effect::forget_pictures();
     for hook in hooks {
         // SAFETY: hooked above on this thread.
         let _ = unsafe { UnhookWinEvent(hook) };
@@ -178,6 +190,10 @@ extern "system" fn happened(
     _: u32,
     _: u32,
 ) {
+    if event == EVENT_SYSTEM_MINIMIZEEND {
+        window_effect::forget_picture(hwnd.0 as isize);
+        return;
+    }
     if object != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || WAITING.get() != 0 {
         return;
     }
@@ -290,12 +306,22 @@ fn belongs_on_taskbar(hwnd: HWND) -> bool {
 /// The program of the process `pid` and the AppUserModelID it was installed
 /// with; empty for what Windows does not say.
 fn process(pid: u32) -> (String, String) {
-    // SAFETY: the handle is closed below; every buffer is given with its
-    // length, which the call sets to what it wrote.
+    // SAFETY: the handle is closed below.
     unsafe {
         let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
             return Default::default();
         };
+        let named = named(process);
+        let _ = CloseHandle(process);
+        named
+    }
+}
+
+/// The same of an open one, which has to allow the question.
+fn named(process: HANDLE) -> (String, String) {
+    // SAFETY: the caller's open handle; every buffer is given with its
+    // length, which the call sets to what it wrote.
+    unsafe {
         let mut path = [0u16; LONGEST];
         let mut n = path.len() as u32;
         let asked = QueryFullProcessImageNameW(
@@ -315,7 +341,6 @@ fn process(pid: u32) -> (String, String) {
         } else {
             String::new()
         };
-        let _ = CloseHandle(process);
         (path, id)
     }
 }
@@ -352,6 +377,16 @@ pub fn title(handle: isize) -> String {
     String::from_utf16_lossy(&title[..n.max(0) as usize])
 }
 
+/// Whether [`show_or_minimise`] would restore or minimise the window
+/// `handle`, not only bring it to the front.
+pub fn will_move(handle: isize, minimise: bool) -> bool {
+    let hwnd = HWND(handle as *mut _);
+    // SAFETY: lookups on a window that may be gone, which is not minimised.
+    unsafe {
+        IsIconic(hwnd).as_bool() || minimise && is_or_is_owned_by(GetForegroundWindow(), hwnd)
+    }
+}
+
 /// Brings the window `handle` to the front, or minimises it if it is there
 /// and `minimise`. One that is gone is an error of the kind `NotFound`.
 pub fn show_or_minimise(handle: isize, minimise: bool) -> io::Result<Shown> {
@@ -384,6 +419,96 @@ pub fn show_or_minimise(handle: isize, minimise: bool) -> io::Result<Shown> {
     Ok(Shown::InFront)
 }
 
+/// Asks the window `handle` to close, as its own X does: its app may ask
+/// something first, or go on without a window. One with a question open
+/// comes to the front with it instead. One that is gone is an error of the
+/// kind `NotFound`.
+pub fn close(handle: isize) -> io::Result<()> {
+    let hwnd = HWND(handle as *mut _);
+    // SAFETY: a lookup and a message for a window that may be gone, which
+    // then only fail. Nothing waits for the other app.
+    unsafe {
+        // A message for no window at all goes to this thread, and is no error.
+        if !IsWindow(Some(hwnd)).as_bool() {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        if !IsWindowEnabled(hwnd).as_bool() {
+            return show_or_minimise(handle, false).map(|_| ());
+        }
+        PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(crate::watch::os_error)
+    }
+}
+
+/// The processes of this session, no other user's.
+fn processes() -> Vec<u32> {
+    let mut all = vec![0u32; 1024];
+    let n = loop {
+        let mut bytes = 0;
+        // SAFETY: a buffer with its size in bytes, which is all it writes.
+        let asked =
+            unsafe { EnumProcesses(all.as_mut_ptr(), size_of_val(&all[..]) as u32, &mut bytes) };
+        if asked.is_err() {
+            return Vec::new();
+        }
+        let n = bytes as usize / size_of::<u32>();
+        // A full buffer may have left some out.
+        if n < all.len() {
+            break n;
+        }
+        all.resize(all.len() * 2, 0);
+    };
+    all.truncate(n);
+    let session = |pid| {
+        let mut id = 0;
+        // SAFETY: a lookup; `id` lives through the call.
+        unsafe { ProcessIdToSessionId(pid, &mut id) }
+            .ok()
+            .map(|()| id)
+    };
+    let own = session(std::process::id());
+    all.retain(|pid| own.is_some() && session(*pid) == own);
+    all
+}
+
+/// The programs of the running processes that are `one`'s, given a program
+/// and an AppUserModelID: one entry a process, with a window or without.
+pub fn running(one: impl Fn(&str, &str) -> bool) -> Vec<String> {
+    let all = processes().into_iter().map(process);
+    all.filter(|(program, id)| one(program, id))
+        .map(|(program, _)| program)
+        .collect()
+}
+
+/// Ends every process that is `one`'s at once, without asking it, and waits
+/// a moment for them to be gone: how many are still there.
+pub fn end(one: impl Fn(&str, &str) -> bool) -> usize {
+    for pid in processes() {
+        // SAFETY: the handle is closed below. The process is asked what it
+        // is through that same handle, so it can't be another by now.
+        unsafe {
+            let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE;
+            let Ok(process) = OpenProcess(access, false, pid) else {
+                continue;
+            };
+            let (program, id) = named(process);
+            if one(&program, &id) {
+                // One that goes by itself just now is an error too.
+                let _ = TerminateProcess(process, 1);
+            }
+            let _ = CloseHandle(process);
+        }
+    }
+    let mut left = running(&one).len();
+    for _ in 0..LOOKS {
+        if left == 0 {
+            break;
+        }
+        std::thread::sleep(LOOK_AGAIN);
+        left = running(&one).len();
+    }
+    left
+}
+
 fn asked(done: BOOL) -> io::Result<()> {
     if done.as_bool() {
         Ok(())
@@ -410,8 +535,8 @@ fn is_or_is_owned_by(mut hwnd: HWND, of: HWND) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::process::{Command, Stdio};
     use std::sync::mpsc::TryRecvError;
-    use std::time::Duration;
 
     use super::*;
 
@@ -445,8 +570,40 @@ mod tests {
     }
 
     #[test]
+    fn an_app_without_a_window_is_found_and_ended_and_no_other() {
+        let folder = std::env::temp_dir().join(format!("zenith-end-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        // Copies, so nothing else on this machine is that program.
+        let cmd = crate::process::system_program("cmd.exe").unwrap();
+        let start = |name: &str| {
+            let copy = folder.join(name);
+            std::fs::copy(&cmd, &copy).unwrap();
+            // It waits for a line that never comes.
+            let mut command = Command::new(&copy);
+            command
+                .arg("/k")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null());
+            (copy.display().to_string(), command.spawn().unwrap())
+        };
+        let (path, mut one) = start("one.exe");
+        let (_, mut other) = start("other.exe");
+        let is_one = |program: &str, _: &str| program.eq_ignore_ascii_case(&path);
+        assert_eq!(running(is_one).len(), 1);
+        assert_eq!(end(is_one), 0);
+        assert_eq!(one.wait().unwrap().code(), Some(1));
+        assert!(other.try_wait().unwrap().is_none());
+        other.kill().unwrap();
+        other.wait().unwrap();
+        // The loader may hold a program that just ended for a moment.
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
     fn a_window_that_is_gone_is_an_error() {
         assert!(show_or_minimise(0, true).is_err());
+        assert!(!will_move(0, true));
+        assert!(close(0).is_err());
         assert_eq!(title(0), "");
         assert!(!is_or_is_owned_by(HWND::default(), HWND::default()));
     }

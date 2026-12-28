@@ -140,8 +140,26 @@ and the chosen one comes to the front. The menu is just off the bar, in line
 with the icon. The item's menu then says **Open New Instance** for Open.
 
 Bringing a window to the front starts nothing, so an item from a pack does not
-ask for that. Windows does not let Zenith minimise or restore the window of an
-app run as administrator; a notice says so.
+ask for that. Windows does not let Zenith minimise, restore or close the window
+of an app run as administrator; a notice says so.
+
+**Closing** (owner, 2026-12-28), from the item's menu:
+
+- **Close Window**, or **Close All Windows** with several, while it has one. It
+  is what the window's own X does, so the app may ask to save, or go on in the
+  system tray. A window with a question open comes to the front instead.
+- **Force Close...**, while the app has a process, with a window or only in the
+  system tray, which a program outside the app can't close politely. It always
+  asks first, naming the program and how many processes there are, because what
+  is not saved is lost; No is the default. Then every process of this Windows
+  session that is the item's by the rules above is ended. One still there two
+  seconds later is told in a notice: it runs as administrator, or something
+  starts it again.
+
+Force Close is never there for File Explorer, which is the desktop and the
+taskbar too, for Zenith, or for a web app, which lives in its browser's
+processes. What an app started is left alone unless it is the same program. The
+processes are listed when the menu opens, never while it is closed.
 
 ### 4.7 Installed apps and commands
 
@@ -171,6 +189,48 @@ through `cmd.exe`.
 
 An app of the Apps folder is started by the shell item itself, as Start does.
 
+### 4.8 Window effects
+
+(Owner, 2026-12-28.) A click on the dock that brings back a minimised window
+draws it out of its icon, and one that minimises a window draws it in, the same
+way backwards. A window that is only behind others comes to the front without
+one, and the window's own minimise button keeps Windows' animation.
+
+| `window_effect` | The window |
+|---|---|
+| `genie` | pours into the icon along two curves, the near side first |
+| `suck` | is drawn into a point, the near side first |
+| `scale` | shrinks in a straight line |
+| `wave` | ripples like a flag on the way |
+| `tornado` | narrows to a funnel that sways from side to side |
+| `tiles` | flies in as tiles, one after another |
+| `shatter` | scatters in tiles, which are then pulled in |
+| `blinds` | closes in slats that slide away |
+| `fold` | folds up in pleats |
+| `beam` | closes to a line in the accent colour, which runs into the icon |
+| `none` | does what Windows does |
+
+`window_speed` is in percent; at 100 the way out of the icon
+takes 0.45 s. The way in takes 0.65 s: it has no still picture
+after it, and at the same 0.45 s it looked far quicker. With animations off
+(rules/ui.md) there is none.
+
+What is drawn is a still picture of the window, or Windows' own live one where
+there is none (ADR-045), cut in
+upright pieces: a piece moves, stretches and fades, and can't turn or slant. If
+any step fails, the window is minimised or restored as without an effect. A
+window that comes back draws itself under a still copy of its picture, which
+then fades (0.36 s together): browsers lay themselves out again first, and that
+flickered. Zenith holds the copy in memory for that long and never saves it.
+
+What a window showed when it was minimised from the dock is kept in memory, for
+the last 8 of them, and is what comes out of the icon: a browser drops its page
+once minimised and would be black. It is let go when the window is opened or
+closed, by whatever way, when no dock is shown and when Zenith exits, and is
+never written to a file or a log (ADR-045).
+
+A second click while an effect plays ends it at once.
+
 ## 5. Data
 
 In the instance's `[instance.settings]`:
@@ -189,6 +249,7 @@ In the instance's `[instance.settings]`:
 | `hover_repeat` | `false` | The moving effects |
 | `plate`, `dim_others` | `true`, `false` | |
 | `click` | `bounce` | `bounce`, `press`, `flash`, `none` |
+| `window_effect`, `window_speed` | `genie`, 100 | §4.8; 50–200 percent |
 | `rearrange`, `hold_time` | `true`, 500 | 200–3000 ms |
 | `indicator` | `dot` | `dot`, `line`, `glow`, `none` |
 | `folder_view` | `grid` | `grid`, `fan`, `explorer` (part three) |
@@ -230,6 +291,7 @@ asked for (ADR-044).
   items, are approved by that; reordering or renaming a pack's item is not.
 - Logs name an item by its kind and label, never its path or arguments, and
   never have a window's title or program.
+- An app is closed, politely or by force, only from its item's menu.
 
 ## 8. Failure and offline behaviour
 
@@ -248,7 +310,7 @@ asked for (ADR-044).
 - `zenith-platform-win`: `icons.rs` (`IShellItemImageFactory`), `shell.rs`
   (launching, actions, shortcuts), `apps.rs` (installed apps, finding a program),
   `app_windows.rs` (the windows, their events,
-  bringing one to the front), later `appbar.rs`.
+  bringing one to the front, closing an app), later `appbar.rs`.
 - `apps/zenith`: `dock.rs` — items read and checked, icons asked for, clicks.
 - The AppBar and re-entrancy lessons in GOTCHAS → Dock are requirements.
 - No new dependency. SVG icons would need `resvg`; that is an ADR of part four.

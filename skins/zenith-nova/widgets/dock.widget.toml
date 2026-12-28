@@ -162,6 +162,37 @@ options = [
 ]
 
 [[setting]]
+key     = "window_effect"
+type    = "choice"
+title   = "Open Effect"
+group   = "Windows of Apps"
+default = "genie"
+options = [
+    { value = "genie", name = "Genie" },
+    { value = "suck", name = "Suck" },
+    { value = "scale", name = "Scale" },
+    { value = "wave", name = "Wave" },
+    { value = "tornado", name = "Tornado" },
+    { value = "tiles", name = "Tiles" },
+    { value = "shatter", name = "Shatter" },
+    { value = "blinds", name = "Blinds" },
+    { value = "fold", name = "Fold" },
+    { value = "beam", name = "Beam" },
+    { value = "none", name = "None" },
+]
+
+[[setting]]
+key     = "window_speed"
+type    = "number"
+title   = "Speed"
+group   = "Windows of Apps"
+when    = { window_effect = ["genie", "suck", "scale", "wave", "tornado", "tiles", "shatter", "blinds", "fold", "beam"] }
+min     = 50
+max     = 200
+default = 100
+unit    = "%"
+
+[[setting]]
 key     = "rearrange"
 type    = "switch"
 title   = "Hold and Drag to Rearrange"

@@ -7,8 +7,9 @@ use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::SystemTime;
 
 use zenith_core::bus::Bus;
@@ -17,8 +18,10 @@ use zenith_core::widget::{Setting, Settings};
 use zenith_platform_win::app_windows::{self, AppWindow};
 use zenith_platform_win::apps::{AppKind, InstalledApp};
 use zenith_platform_win::shell::{self, Launch, Launched};
-use zenith_platform_win::{apps, icons, image, widget};
-use zenith_render::{Definition, DockRow};
+use zenith_platform_win::window_effect::{Place, Seen};
+use zenith_platform_win::{apps, icons, image, widget, window_effect};
+use zenith_render::window_effect::{Area, Moment};
+use zenith_render::{Definition, Dock, DockRow, Edge};
 
 /// What the key of a dock's items starts with: `dock.items` in a
 /// definition, which is its instance's own.
@@ -451,8 +454,8 @@ fn first_items() -> Vec<Item> {
 const WEB_APP: &str = "._crx_";
 
 /// What tells the windows of an item's app from others.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Program {
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Program {
     /// Its whole path, in small letters.
     path: String,
     /// Its AppUserModelID, in small letters.
@@ -519,12 +522,26 @@ impl Program {
     }
 
     fn has(&self, window: &AppWindow) -> bool {
-        let path = window.program.to_lowercase();
+        self.is(&window.program, &window.app_id)
+    }
+
+    /// Whether a process of `program` is one Force Close ends. Never
+    /// Explorer, which is the desktop and the taskbar too, and never Zenith.
+    fn ends(&self, program: &str, app_id: &str) -> bool {
+        let file = Path::new(program).file_name().unwrap_or_default();
+        let own = || {
+            std::env::current_exe().is_ok_and(|exe| exe.as_os_str().eq_ignore_ascii_case(program))
+        };
+        self.is(program, app_id) && !file.eq_ignore_ascii_case("explorer.exe") && !own()
+    }
+
+    fn is(&self, program: &str, app_id: &str) -> bool {
+        let path = program.to_lowercase();
         let started = |(name, folder): &(String, String)| {
             path.starts_with(folder.as_str())
                 && path.rsplit(MAIN_SEPARATOR).next() == Some(name.as_str())
         };
-        let app_id = window.app_id.to_lowercase();
+        let app_id = app_id.to_lowercase();
         // A web app's window is not its browser's.
         let own = !app_id.contains(WEB_APP);
         (own && !self.path.is_empty() && path == self.path)
@@ -533,9 +550,15 @@ impl Program {
     }
 }
 
-/// The windows of each app on a dock that has one open, by what
-/// `approvals.toml` knows the item by.
-type Running = Arc<Mutex<HashMap<String, Vec<isize>>>>;
+/// An app on a dock, and the windows it has open.
+#[derive(Clone, Default)]
+pub struct Open {
+    program: Program,
+    windows: Vec<isize>,
+}
+
+/// Each app on a dock, by what `approvals.toml` knows the item by.
+type Running = Arc<Mutex<HashMap<String, Open>>>;
 
 /// What the content asks the host for beside an item's menu: a click, a
 /// middle click, and the windows a click on an app with several lists.
@@ -551,6 +574,10 @@ pub enum Command {
     Open,
     OpenAsAdministrator,
     ShowInFolder,
+    /// Its windows asked to close.
+    Close,
+    /// Its processes ended, with a window or without.
+    ForceClose,
     Remove,
     /// Its window to the front or away, or else open it.
     Click,
@@ -559,15 +586,27 @@ pub enum Command {
 }
 
 impl Command {
-    fn title(self, running: bool) -> &'static str {
+    fn title(self, windows: usize) -> &'static str {
         match self {
-            Self::Open if running => "Open New Instance",
+            Self::Open if windows > 0 => "Open New Instance",
             Self::Open | Self::Click | Self::Show(_) => "Open",
             Self::OpenAsAdministrator => "Open as Administrator",
             Self::ShowInFolder => "Show in Folder",
+            Self::Close if windows > 1 => "Close All Windows",
+            Self::Close => "Close Window",
+            Self::ForceClose => "Force Close...",
             Self::Remove => "Remove from Dock",
         }
     }
+}
+
+/// What an app's window goes into (docs/specs/dock.md §4.8).
+#[derive(Clone, Copy, Debug)]
+pub struct Spot {
+    /// The icon, in pixels of the dock's window.
+    pub icon: Area,
+    pub edge: Edge,
+    pub accent: [u8; 3],
 }
 
 /// What the dock's content and the host both know of it.
@@ -579,6 +618,10 @@ pub struct Shared {
     running: Running,
     /// The windows the list has that is or was last open.
     listed: RefCell<Vec<isize>>,
+    /// What the menu has that is or was last open.
+    menu: RefCell<Vec<Command>>,
+    /// Where the item last clicked is.
+    pub spot: Cell<Option<Spot>>,
 }
 
 impl Shared {
@@ -589,14 +632,21 @@ impl Shared {
         }
     }
 
+    fn app(&self) -> Option<Open> {
+        let app = self.picked().filter(|(_, item)| item.kind == Kind::App);
+        let identity = app?.1.identity()?;
+        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        running.get(&identity).cloned()
+    }
+
     /// The windows the picked item's app has open.
     pub fn windows(&self) -> Vec<isize> {
-        let app = self.picked().filter(|(_, item)| item.kind == Kind::App);
-        let identity = app.and_then(|(_, item)| item.identity());
-        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
-        identity
-            .and_then(|identity| running.get(&identity).cloned())
-            .unwrap_or_default()
+        self.app().unwrap_or_default().windows
+    }
+
+    /// What the picked item's app is known by.
+    pub fn program(&self) -> Option<Program> {
+        Some(self.app()?.program)
     }
 
     /// The names of the picked item's windows, for the user to choose one,
@@ -624,7 +674,7 @@ impl Shared {
                 let listed = self.listed.borrow();
                 listed.get(n - LISTED).copied().map(Command::Show)
             }
-            _ => self.commands().get(n).copied(),
+            _ => self.menu.borrow().get(n).copied(),
         }
     }
 
@@ -639,7 +689,7 @@ impl Shared {
     }
 
     /// What can be done with the picked item, in its menu's order.
-    pub fn commands(&self) -> Vec<Command> {
+    fn commands(&self) -> Vec<Command> {
         let Some((_, item)) = self.picked() else {
             return Vec::new();
         };
@@ -650,14 +700,26 @@ impl Shared {
         if item.path().is_some() {
             all.push(Command::ShowInFolder);
         }
+        if let Some(app) = self.app() {
+            if !app.windows.is_empty() {
+                all.push(Command::Close);
+            }
+            // One in the system tray has no window, only processes.
+            if !app_windows::running(|program, id| app.program.ends(program, id)).is_empty() {
+                all.push(Command::ForceClose);
+            }
+        }
         all.push(Command::Remove);
         all
     }
 
+    /// The picked item's menu, which [`Shared::command`] goes by from now on.
     pub fn titles(&self) -> Vec<String> {
-        let running = !self.windows().is_empty();
-        let all = self.commands().into_iter();
-        all.map(|c| c.title(running).to_owned()).collect()
+        let windows = self.windows().len();
+        let all = self.commands();
+        let titles = all.iter().map(|c| c.title(windows).to_owned()).collect();
+        self.menu.replace(all);
+        titles
     }
 }
 
@@ -707,16 +769,18 @@ enum Job {
 }
 
 /// Every window there is, as last told.
-type Open = Arc<Mutex<Vec<AppWindow>>>;
+type Windows = Arc<Mutex<Vec<AppWindow>>>;
 
 /// The thread that fetches icons, and knows which items' apps are running.
 pub struct Docks {
     jobs: Option<SyncSender<Job>>,
     pub answers: Answers,
     pub running: Running,
-    open: Open,
+    open: Windows,
     /// While a dock is shown.
     watcher: Option<app_windows::Watcher>,
+    /// The window last on its way, and what ends that at once.
+    moving: Option<(isize, Weak<AtomicBool>)>,
 }
 
 impl Docks {
@@ -725,7 +789,7 @@ impl Docks {
     pub fn start(bus: Arc<Bus>, data: &Path) -> Self {
         let answers = Answers::default();
         let (tx, rx) = sync_channel(QUEUE);
-        let (running, open) = (Running::default(), Open::default());
+        let (running, open) = (Running::default(), Windows::default());
         let told = Arc::clone(&answers);
         let (runs, all) = (Arc::clone(&running), Arc::clone(&open));
         let cache = data.join(CACHE);
@@ -743,6 +807,7 @@ impl Docks {
             running,
             open,
             watcher: None,
+            moving: None,
         }
     }
 
@@ -766,6 +831,53 @@ impl Docks {
             Err(e) => {
                 tracing::error!(target: "error", "the dock can't tell which apps are running: {e}");
             }
+        }
+    }
+
+    /// Ends the effect that still plays, if one does: whether it was the
+    /// window `window`'s.
+    pub fn end_effect(&mut self, window: isize) -> bool {
+        let Some((moving, cut)) = self.moving.take() else {
+            return false;
+        };
+        let Some(cut) = cut.upgrade() else {
+            return false;
+        };
+        cut.store(true, Ordering::Relaxed);
+        moving == window
+    }
+
+    /// Minimises the window `window` of `item`'s app into the icon at
+    /// `spot`, on the screen, or lets it out of there, on a thread of its own.
+    pub fn move_window(
+        &mut self,
+        item: Item,
+        window: isize,
+        minimise: bool,
+        spot: Spot,
+        dock: &Dock,
+    ) {
+        let cut = Arc::new(AtomicBool::new(false));
+        self.moving = Some((window, Arc::downgrade(&cut)));
+        let told = Arc::clone(&self.answers);
+        let (effect, length) = (dock.window_effect, dock.window_time);
+        let started = std::thread::Builder::new()
+            .name("window-effect".into())
+            .spawn(move || {
+                let seen = |t, [x, y, w, h]: Place| seen(effect.at(t, Area { x, y, w, h }, spot.icon, spot.edge));
+                match window_effect::show_or_minimise(window, minimise, length, spot.accent, &cut, seen) {
+                    Ok(how) => tracing::info!(target: "activity", "dock: {item:?} {how:?}"),
+                    // Closed meanwhile.
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => {
+                        let code = e.raw_os_error();
+                        tracing::error!(target: "error", "dock: {item:?} did not come forward ({code:?})");
+                        answer(&told, Answer::Notice(not_let("move", &item)));
+                    }
+                }
+            });
+        if let Err(e) = started {
+            tracing::error!(target: "error", "the window stays where it is, no thread could start: {e}");
         }
     }
 
@@ -808,7 +920,7 @@ fn serve(
     bus: &Bus,
     cache: &Path,
     answers: &Answers,
-    open: &Open,
+    open: &Windows,
     running: &Running,
 ) {
     start_again_if_full(cache);
@@ -867,21 +979,20 @@ pub fn icon_of(items: &Value, at: usize) -> Option<Arc<ImageRef>> {
     }
 }
 
-/// Gives every item the number of its windows in `open`: which those are.
-fn count_windows(
-    shown: &mut HashMap<String, Shows>,
-    open: &[AppWindow],
-) -> HashMap<String, Vec<isize>> {
+/// Gives every item the number of its windows in `open`: every app, and
+/// which those are.
+fn count_windows(shown: &mut HashMap<String, Shows>, open: &[AppWindow]) -> HashMap<String, Open> {
     let mut running = HashMap::new();
     for (item, row, program) in shown.values_mut().flatten() {
         let Some(program) = program else {
             continue;
         };
         let its = open.iter().filter(|window| program.has(window));
-        let its: Vec<isize> = its.map(|window| window.handle).collect();
-        row.windows = its.len();
-        if let Some(identity) = item.identity().filter(|_| !its.is_empty()) {
-            running.insert(identity, its);
+        let windows: Vec<isize> = its.map(|window| window.handle).collect();
+        row.windows = windows.len();
+        if let Some(identity) = item.identity() {
+            let program = program.clone();
+            running.insert(identity, Open { program, windows });
         }
     }
     running
@@ -1008,6 +1119,74 @@ pub fn open(item: Item, admin: bool, approved: bool, answers: &Answers) {
     if let Err(e) = started {
         tracing::error!(target: "error", "the dock can't open anything, no thread could start: {e}");
     }
+}
+
+/// Asks the user, then ends every process of `item`'s app, on a thread of
+/// its own.
+pub fn force_close(item: Item, app: Program, answers: &Answers) {
+    let told = Arc::clone(answers);
+    let started = std::thread::Builder::new()
+        .name("force-close".into())
+        .spawn(move || {
+            let its = |program: &str, id: &str| app.ends(program, id);
+            let running = app_windows::running(its);
+            if running.is_empty() || !widget::ask(&force_question(&item.label, &running)) {
+                return;
+            }
+            let left = app_windows::end(its);
+            if left == 0 {
+                tracing::info!(target: "activity", "dock: {item:?} forced to close");
+                return;
+            }
+            tracing::error!(target: "error", "dock: {item:?} did not close: {left} of its processes are there");
+            answer(&told, Answer::Notice(format!(
+                "{} is still running. It may be running as administrator, or start itself again.",
+                item.label
+            )));
+        });
+    if let Err(e) = started {
+        tracing::error!(target: "error", "the dock can't close anything, no thread could start: {e}");
+    }
+}
+
+/// What is asked before the processes of the programs `running` are ended.
+fn force_question(label: &str, running: &[String]) -> String {
+    let mut files: Vec<&str> = running
+        .iter()
+        .filter_map(|program| program.rsplit(MAIN_SEPARATOR).next())
+        .collect();
+    files.sort_unstable();
+    files.dedup();
+    let files = files.join(", ");
+    let what = match running.len() {
+        1 => files,
+        n => format!("{files} ({n} processes)"),
+    };
+    format!(
+        "Force {label} to close?\n\nThis ends {what} at once, in the system tray too. Anything not saved in it is lost."
+    )
+}
+
+/// An effect's moment as what draws it takes it.
+fn seen(moment: Moment) -> Seen {
+    let place = |a: Area| [a.x, a.y, a.w, a.h];
+    let pieces = moment.pieces.into_iter().map(|piece| window_effect::Piece {
+        part: place(piece.part),
+        at: place(piece.at),
+        alpha: piece.alpha,
+    });
+    Seen {
+        pieces: pieces.collect(),
+        line: moment.line.map(place),
+    }
+}
+
+/// Why a window of `item`'s app did not do what was asked.
+pub fn not_let(what: &str, item: &Item) -> String {
+    format!(
+        "Windows does not let Zenith {what} the window of {}. It may be running as administrator.",
+        item.label
+    )
 }
 
 /// Shows the file `item` opens in its folder.
@@ -1286,7 +1465,14 @@ mod tests {
         assert_eq!(shown["dock"][1].1.windows, 0);
         shared.pick(Some(0));
         assert_eq!(shared.windows(), [7]);
-        assert_eq!(shared.titles()[0], "Open New Instance");
+        let titles = shared.titles();
+        assert_eq!(titles[0], "Open New Instance");
+        let at = titles.iter().position(|t| t == "Close Window").unwrap();
+        assert_eq!(shared.command(at), Some(Command::Close));
+        // The menu stays as it was opened, whatever closes meanwhile.
+        docks.running.lock().unwrap().clear();
+        assert_eq!(shared.command(at), Some(Command::Close));
+        *docks.running.lock().unwrap() = count_windows(&mut shown, &open);
         assert_eq!(shared.list(), None);
         assert_eq!(shared.command(CLICK), Some(Command::Click));
         assert_eq!(shared.command(NEW), Some(Command::Open));
@@ -1295,13 +1481,45 @@ mod tests {
         shared.pick(Some(1));
         assert!(shared.windows().is_empty());
         assert_eq!(shared.titles()[0], "Open");
+        assert!(!shared.commands().contains(&Command::Close));
         // Two windows are for the user to choose from.
         let both = [window(7, r"C:\a.exe", ""), window(8, r"C:\A.exe", "")];
         *docks.running.lock().unwrap() = count_windows(&mut shown, &both);
         shared.pick(Some(0));
         assert_eq!(shared.list().map(|names| names.len()), Some(2));
+        assert!(shared.titles().contains(&"Close All Windows".to_owned()));
         assert_eq!(shared.command(LISTED + 1), Some(Command::Show(8)));
         assert_eq!(shared.command(LISTED + 2), None);
+    }
+
+    #[test]
+    fn only_an_apps_own_processes_are_forced_to_close() {
+        let app = |target: &str, args: &str| {
+            let mut item = Item::new(Kind::App, target, "App");
+            item.args = args.into();
+            Program::of(&item).unwrap()
+        };
+        let chat = app(r"C:\Chat\chat.exe", "");
+        assert!(chat.ends(r"C:\chat\Chat.exe", ""));
+        assert!(!chat.ends(r"C:\Other\chat.exe", ""));
+        assert!(!chat.ends("", ""));
+        // The desktop is Explorer's, and Zenith is ended from its tray icon.
+        let explorer = r"C:\Windows\explorer.exe";
+        assert!(app(explorer, "").is(explorer, "") && !app(explorer, "").ends(explorer, ""));
+        let own = std::env::current_exe().unwrap().display().to_string();
+        assert!(app(&own, "").is(&own, "") && !app(&own, "").ends(&own, ""));
+        // A web app lives in its browser's processes, which are not its own.
+        let mail = app(r"C:\Google\chrome_proxy.exe", "--app-id=abcd");
+        assert!(!mail.ends(r"C:\Google\chrome.exe", ""));
+    }
+
+    #[test]
+    fn a_forced_close_says_what_it_ends() {
+        let programs = [r"C:\a\Chat.exe", r"C:\a\Chat.exe"].map(String::from);
+        let one = force_question("Chat", &programs[..1]);
+        assert!(one.contains("This ends Chat.exe at once"), "{one}");
+        let two = force_question("Chat", &programs);
+        assert!(two.contains("Chat.exe (2 processes)"), "{two}");
     }
 
     #[test]

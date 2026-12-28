@@ -25,3 +25,4 @@ pub mod tray;
 pub mod wallpaper;
 pub mod watch;
 pub mod widget;
+pub mod window_effect;

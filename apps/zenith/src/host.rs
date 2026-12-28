@@ -28,6 +28,7 @@ use zenith_core::snap::{Rect, SnapSettings};
 use zenith_core::value::{Key, Value};
 use zenith_core::widget::{Instances, Setting, Settings, TypeId, resolve};
 use zenith_providers::audio;
+use zenith_render::window_effect::WindowEffect;
 use zenith_render::{Action, Definition, Dock, Edge, Fonts, Number, Switch, Theme, Token};
 
 use crate::code;
@@ -2149,6 +2150,21 @@ impl HostApp {
             _ => (None, false),
         };
         if let Some(window) = window {
+            // A second click while it is on its way ends that at once.
+            if self.docks.end_effect(window) {
+                return;
+            }
+            let look = Dock::of(&shown.placed.settings);
+            let plays = look.window_effect != WindowEffect::None;
+            if let (Some(mut spot), Some(at)) = (shown.dock.spot.get(), widget::rect(key))
+                && plays
+                && app_windows::will_move(window, minimise)
+            {
+                spot.icon.x += at.left as f32;
+                spot.icon.y += at.top as f32;
+                self.docks.move_window(item, window, minimise, spot, &look);
+                return;
+            }
             match app_windows::show_or_minimise(window, minimise) {
                 Ok(how) => {
                     tracing::info!(target: "activity", "dock: {item:?} {how:?}");
@@ -2159,10 +2175,7 @@ impl HostApp {
                 Err(e) => {
                     let code = e.raw_os_error();
                     tracing::error!(target: "error", "dock: {item:?} did not come forward ({code:?})");
-                    self.notify(&format!(
-                        "Windows does not let Zenith move the window of {}. It may be running as administrator.",
-                        item.label
-                    ));
+                    self.notify(&dock::not_let("move", &item));
                     return;
                 }
             }
@@ -2180,6 +2193,24 @@ impl HostApp {
                 dock::open(item, true, approved, &self.docks.answers);
             }
             dock::Command::ShowInFolder => dock::show_in_folder(&item),
+            dock::Command::Close => {
+                tracing::info!(target: "activity", "dock: {item:?} asked to close");
+                for window in shown.dock.windows() {
+                    if let Err(e) = app_windows::close(window)
+                        && e.kind() != std::io::ErrorKind::NotFound
+                    {
+                        let code = e.raw_os_error();
+                        tracing::error!(target: "error", "dock: {item:?} can't be closed ({code:?})");
+                        self.notify(&dock::not_let("close", &item));
+                        break;
+                    }
+                }
+            }
+            dock::Command::ForceClose => {
+                if let Some(app) = shown.dock.program() {
+                    dock::force_close(item, app, &self.docks.answers);
+                }
+            }
             dock::Command::Remove => {
                 tracing::info!(target: "activity", "dock: {item:?} removed");
                 if let Some(items) = dock::without(&shown.placed.settings, at) {

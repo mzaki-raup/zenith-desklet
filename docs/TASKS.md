@@ -1360,7 +1360,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Depends on:** FEAT-0060
 - [ ] Auto-hide with a trigger strip, no mouse polling
 - [ ] AppBar space reserved only when that option is on
-- [ ] Custom icons and icon packs, checked by magic bytes with a pixel limit
+- [ ] Icon packs, checked by magic bytes with a pixel limit (custom icons moved to FEAT-0070)
 - [ ] Running apps that are not on the dock, as an option
 - [ ] Test: icon pack matching and limits
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
@@ -1518,6 +1518,57 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] App: `--data-dir ./tmp-data` — add and open a Store, Chrome and Edge app, `shell:Downloads`, `ms-settings:display` and `notepad`; their icons and marks (on the owner's word, 2026-12-28: "All work")
 - [x] Docs: dock.md · CHANGELOG · README
 - **Notes:** Gate green 2026-12-27, 664 tests. On this PC, read through the new code: 281 apps (59 Store, 8 Chrome, none under Edge's own prefix) in 2.2 s, on a thread; every icon sampled was there.
+
+### FEAT-0068 · Close and Force Close from the Dock
+- **State:** In-Progress · **Spec:** docs/specs/dock.md §4.6 · **Milestone:** M3
+- **Source:** owner request, 2026-12-28: close and force close an app from the dock, one in the system tray too
+- [x] Close Window or Close All Windows, as the window's own X
+- [x] Force Close, asked first, for an app with a window or only in the tray; never Explorer, Zenith or a web app's browser
+- [x] Test: which processes are an item's; one without a window ended and no other; the menu's lines; the question
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — close an app with one and with several windows, one with unsaved work; force close one in the tray; No leaves it
+- [x] Docs: dock.md · DESIGN · README · CHANGELOG
+- **Notes:** Gate green 2026-12-28, 667 tests. The first run failed: closing a window that was gone counted as done (GOTCHAS → Dock). In the release since then; not yet tried by the owner.
+
+### FEAT-0069 · Windows pour out of the Dock and back
+- **State:** In-Progress · **Spec:** docs/specs/dock.md §4.8; ADR-045 · **Milestone:** M3
+- **Depends on:** FEAT-0059
+- **Source:** owner request, 2026-12-28: like macOS' Genie, with other effects. The owner chose all ten, playing on opening and minimising from the dock, one a dock with a speed
+- [x] Spike: thumbnails of another process' window in strips, minimised too (ADR-045)
+- [x] The ten effects, both ways, with Open Effect and Speed in the dock's pane
+- [ ] Nothing left behind or switched off when one fails or is cut short; animations off
+- [x] Test: every effect starts as the whole window and ends in the icon; no more than 180 pieces
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each effect both ways, on all four edges, a maximised window, a second click meanwhile; CPU at rest
+- [x] Docs: dock.md · DESIGN §7.2 · ADR-045 · README · CHANGELOG · threads-and-scheduling.md
+- **Notes:** Gate green 2026-12-28, 683 tests. No test opens a window, so what is drawn, and that nothing is left behind when one is cut short, is for the App box. The owner's first try (2026-12-28): Chrome, Edge, Discord and the like flickered on coming back; a still copy now covers that. Second try: "Flicker is gone", but some apps resized and moved a bit at the end; the place of a snapped window is remembered. Third try: "Still moves", a small jump at the end, normal and maximised. Filmed with a test window of our own, on the owner's OK: the picture was 7 px too far right, the invisible border. Fixed, and measured again: the edges are the same at normal size, and a mark on the page is in its place across when maximised; up and down was not measured there. Fourth try: "its ok now", but minimising looked too fast; at 0.81 s it was a little slow, so 0.65 s. "Some pixelate": steps at the curved sides; 180 strips instead of 120, most of them where the sides run in. Fifth try: "the speed ok now, but why is there is flicker", moving and at the end of opening. Filmed: gaps from pieces moved one by one, and a browser's page going black. Pieces now change over together, and a picture taken at minimising is used and kept in memory, on the owner's word; six runs filmed after that had no gap and no black. The owner: "Gone, commit it" (2026-12-28), and the speed is right. Which effects they tried is not known, so the App box stays open for the rest: each effect, the other three edges, animations off, CPU.
+
+### FEAT-0070 · Looks for the Dock's icons, and custom icons
+- **State:** Pending · **Spec:** docs/specs/dock.md §4.4, §5 · **Milestone:** M3
+- **Depends on:** FEAT-0069
+- **Source:** owner request, 2026-12-28: icons made by themselves as wireframe and shades, kept in the data folder; then one general choice of look, more looks, and the user's own icon still possible
+- [ ] One look for the whole dock, made from each app's own icon at 256 px: Wireframe, Shaded, Hatched, Neon, Blueprint, Hologram, Duotone, Halftone, Glass, Metal, Pixel, and Monochrome in one flat colour: white, black, accent or the user's own
+- [ ] Change Icon…: the user's own picture for one item, over the look; checked by magic bytes with a pixel limit; Reset Icon (from FEAT-0061)
+- [ ] Made by itself for each app added, off the UI thread; again when the look, the colours or the app's own icon change; kept in the data folder
+- [ ] An app without an icon has its first letter in the same look
+- [ ] Test: a known shape gives its outline; an empty icon and a photo do no harm; where the files land
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each style over a light and a dark wallpaper, two accents, a restart
+- [ ] Docs: dock.md · DESIGN §7.2 · README · CHANGELOG
+- **Notes:** Sketched in Python from the owner's own icons (2026-12-28): all eleven looks. Logos come out well; an icon that is a photo or a busy picture gets crowded.
+
+### FEAT-0071 · Looks for the widgets' icons
+- **State:** Pending · **Spec:** docs/specs/widgets.md; docs/DESIGN.md §13 · **Milestone:** M3
+- **Depends on:** FEAT-0070
+- **Source:** owner request, 2026-12-28: icons in a widget's title and content as now, detailed, or in some of the dock's looks; one general setting
+- [ ] Spec: which looks, and how each stays readable at a title's size
+- [ ] Simple (as now, the default), Detailed, and looks shared with the dock's icons
+- [ ] One choice for every widget on the Appearance page; the switch and colour a widget has stay as they are
+- [ ] Test: golden pictures of every icon in every look, small and large; nothing drawn again without a change
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each look on every widget with an icon, two accents, a light and a dark wallpaper
+- [ ] Docs: widgets.md · settings-app.md · DESIGN · README · CHANGELOG
+- **Notes:** None.
 
 ### BUG-0004 · Settings lie over each other in a widget's pane
 - **State:** Completed · **Spec:** docs/specs/settings-app.md · **Milestone:** M3

@@ -1050,6 +1050,16 @@ impl WidgetContent for DefinitionWidget {
         self.moved(at);
         if self.on_item.is_some() {
             self.dock.pick(self.on_item);
+            let moves = self.appearance.animations && system::animations_enabled();
+            let spot = self.scene.item_place().filter(|_| moves);
+            let accent = self.theme.accent.to_color_u8();
+            self.dock
+                .spot
+                .set(spot.map(|(icon, edge)| crate::dock::Spot {
+                    icon,
+                    edge,
+                    accent: [accent.red(), accent.green(), accent.blue()],
+                }));
             let Some(names) = self.dock.list() else {
                 return Some(Clicked::Command(crate::dock::CLICK));
             };

@@ -10,6 +10,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: a window you open or minimise from the Dock pours out of its icon and back, as Genie or one of nine other effects: Suck, Scale, Wave, Tornado, Tiles, Shatter, Blinds, Fold and Beam, with a speed. What a window showed when you minimised it from the Dock is kept in memory, never in a file, until it opens or closes (FEAT-0069)
+- Docs: ADR-045, window effects drawn from Windows' own live picture
+- Added: Close Window and Force Close on the Dock's menu; Force Close asks first, and also ends an app that is only in the system tray (FEAT-0068)
 - Added: Add Installed App… on the Dock: every app Start lists, with Store, Chrome and Edge apps marked, and a search (FEAT-0067)
 - Added: Add Command… on the Dock: `shell:` folders, `ms-settings:` pages, app IDs, and programs with arguments (FEAT-0067)
 - Changed: a web app's windows mark that web app on the Dock, not its browser (FEAT-0067)

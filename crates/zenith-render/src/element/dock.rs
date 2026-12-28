@@ -3,6 +3,7 @@
 //! room beside the bar for a label.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use tiny_skia::{
     FillRule, FilterQuality, Paint, Pattern, Pixmap, PixmapRef, SpreadMode, Stroke, Transform,
@@ -14,6 +15,7 @@ use super::dock_live::{Pose, State};
 use super::{Frame, Px, rounded_rect, solid};
 use crate::text::{Face, Fonts};
 use crate::theme::Token;
+use crate::window_effect::WindowEffect;
 
 /// Around the icons.
 const PAD: f32 = 8.0;
@@ -32,6 +34,8 @@ const GONE: f32 = 0.35;
 const MENU_AWAY: f32 = 8.0;
 /// The most windows a dot each is drawn for.
 const MOST_DOTS: usize = 3;
+/// How long a window's way takes at a speed of 100 percent.
+const WINDOW_TIME: Duration = Duration::from_millis(450);
 /// The columns that say what an item is; the ones after them say what goes on
 /// with it.
 pub(super) const ITEM_COLUMNS: usize = 4;
@@ -211,6 +215,10 @@ pub struct Dock {
     /// Between two icons, in DIPs.
     pub gap: f32,
     pub hover: Hover,
+    /// How an app's window goes into its icon and comes out.
+    pub window_effect: WindowEffect,
+    /// How long that takes.
+    pub window_time: Duration,
     /// How large an effect that grows makes an icon, over its own size.
     pub hover_size: f32,
     /// How many icons to each side Magnify reaches.
@@ -239,6 +247,8 @@ impl Default for Dock {
             gap: 8.0,
             hover: Hover::default(),
             hover_size: 1.5,
+            window_effect: WindowEffect::default(),
+            window_time: WINDOW_TIME,
             spread: 3.0,
             repeat: false,
             click: Click::default(),
@@ -304,6 +314,11 @@ impl Dock {
         };
         let word = |name| text(name).unwrap_or_default();
         self.hover = Hover::parse(&word("hover")).unwrap_or(self.hover);
+        self.window_effect =
+            WindowEffect::parse(&word("window_effect")).unwrap_or(self.window_effect);
+        if let Some(n) = number("window_speed", 50, 200) {
+            self.window_time = WINDOW_TIME.mul_f32(100.0 / n as f32);
+        }
         self.click = Click::parse(&word("click")).unwrap_or(self.click);
         self.tint = Tint::parse(&word("icon_style")).unwrap_or(self.tint);
         self.mark = Mark::parse(&word("indicator")).unwrap_or(self.mark);

@@ -634,10 +634,10 @@ A dock is a special widget: a bar of app icons on a screen edge, with hover magn
 
 **Interaction**
 
-- **Click** an app: launch it, or bring its window to the front if it is already running. Click again: minimise it. Several windows: show a small window list.
+- **Click** an app: launch it, or bring its window to the front if it is already running. Click again: minimise it. A minimised window pours out of its icon and back in, by one of ten effects (dock.md §4.8, ADR-045). Several windows: show a small window list.
 - **Middle-click or Ctrl+click:** start a new instance.
 - **Drag in** an exe, shortcut, folder or file from Explorer to add it. **Drag** icons to reorder. **Drag out** of the dock to remove (with a "poof" animation and Undo).
-- **Right-click:** Open, Open as administrator, Show in folder, Change icon…, Rename, Remove from dock, Dock settings…
+- **Right-click:** Open, Open as administrator, Show in folder, Close window, Force close (dock.md §4.6), Change icon…, Rename, Remove from dock, Dock settings…
 - **Scroll** over an icon (optional): switch between that app's windows.
 - **Running apps not pinned** can optionally appear at the end of the dock, like macOS.
 

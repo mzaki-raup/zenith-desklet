@@ -1618,3 +1618,69 @@ change all the time: those are asked for when the user clicks.
 - A window's program is asked for with the least right there is
   (`PROCESS_QUERY_LIMITED_INFORMATION`); no title or program is logged.
 - `windows` gets four more features; no new package.
+
+## ADR-045 · Window effects are drawn from DWM thumbnails in pieces
+
+**Status:** Accepted 2026-12-28 · **Milestone:** M3 · **Date:** 2026-12-28
+
+**Context.** The owner wants an app's window to pour out of its dock icon and
+back, as macOS' Genie does (FEAT-0069). Windows lets no program bend another's
+window.
+
+**Options.**
+
+| Option | For | Against |
+|---|---|---|
+| **DWM thumbnails, one a piece** | Documented; drawn by the GPU; works for a minimised window; Zenith need not read the picture | Pieces are upright rectangles only |
+| `PrintWindow`, then our own drawing | Any shape | A minimised window has no picture; slow for a large one; Zenith holds what the window shows |
+| Windows.Graphics.Capture | Any shape | A yellow border; nothing from a minimised window; a consent matter |
+
+**Decision.** The first. A clear, click-through window over the monitor has up
+to 180 thumbnails of the app's window, each showing one piece of it, moved once
+a frame. It lives on a thread `window-effect` that ends with the effect. The
+app's own minimise animation is switched off with
+`DWMWA_TRANSITIONS_FORCEDISABLED` meanwhile, and on again afterwards.
+
+**What the spike found** (Windows 11 26300, a window of another process, both
+off-screen, while this PC was building): the attribute was accepted for the
+other process' window; registering and moving 60 and 120 thumbnails never
+failed, shown or minimised, at 3 to 6.5 ms a frame; with 240 some updates
+failed. Measured again with the PC at rest: 120 in 5.9 ms, 200 in 10.1 and 240
+in 12.0, none failed, and more than that misses frames. So 180 pieces is the
+most, cut close together where a curve needs them. Seen on screen the same day (one picture, on
+the owner's word): the curve is right, and a layered, click-through window with
+`WS_EX_NOREDIRECTIONBITMAP` is clear between the pieces. A minimised window
+keeps its picture, however long ago it was minimised; one that was never drawn,
+because its app started minimised, has only a small stand-in with an icon
+(200 × 103), told by its size, and goes without an effect.
+
+**Consequences.**
+
+- `threads-and-scheduling.md` gains the thread.
+- The live picture shows an app laying itself out when it comes back, which
+  flickered with Chrome, Edge and apps built like them. So that part of the
+  screen is copied right before, shown still over the window for 0.22 s and
+  faded out in 0.14 s, on the owner's word (2026-12-28). That copy is in memory
+  only, and is gone with the effect.
+- A picture is as large as what is seen of a window, but its parts are counted
+  from the corner of the border nobody sees (7 px at the left at normal size, 8
+  at the left and top maximised, at 100 percent). Without that the picture sat
+  that far off and the window jumped when it took over.
+- **What a window showed when it was minimised from the dock is kept, on the
+  owner's word (2026-12-28).** Chrome and Edge drop their page once they are
+  minimised, at times within the effect, and the live picture went black: seen
+  in 2 of 3 runs filmed with a test window. So the way in shows a picture taken
+  with `PrintWindow`, and the way out the same one, kept meanwhile. In memory
+  only, never in a file or a log, packed (XPRESS), of the last 8 windows; gone
+  when the window comes back or closes, when no dock is shown, and with Zenith.
+  A window minimised otherwise, one that shows only black to `PrintWindow`
+  (protected video) and one whose app doesn't answer within 0.1 s are drawn
+  from the live picture.
+- Pieces are moved one after the other, so a frame could show some of them
+  where they were: rows of up to 164 px were empty. They are put in place in a
+  second, cloaked window, which then takes over.
+- `GetWindowPlacement` has a snapped window's place from before it was snapped.
+  One minimised from the dock is remembered where it was.
+- An app that had switched its own animation off has it on after an effect:
+  Windows does not say what the attribute was.
+- The shapes are plain arithmetic in `zenith-render`, tested without a window.

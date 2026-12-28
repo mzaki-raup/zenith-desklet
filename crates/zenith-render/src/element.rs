@@ -936,6 +936,19 @@ impl Scene {
         found
     }
 
+    /// Where the icon under the pointer is on the widget, and its dock's edge.
+    pub fn item_place(&mut self) -> Option<(crate::window_effect::Area, Edge)> {
+        let mut found = None;
+        self.each_shown_dock(&mut |dock, state, items, rect, scale| {
+            let laid = dock.lay_out(&state.kinds(dock, Some(items)), rect, scale);
+            if let Some(cell) = state.over.and_then(|n| laid.cells.get(n)) {
+                let (x, y, w, h) = (cell.x, cell.y, cell.w, cell.h);
+                found = Some((crate::window_effect::Area { x, y, w, h }, dock.edge));
+            }
+        });
+        found
+    }
+
     /// The item at the place `n` of a dock was clicked: its click effect.
     pub fn pressed(&mut self, n: usize) {
         self.each_shown_dock(&mut |_, state, _, _, _| state.press(n));
