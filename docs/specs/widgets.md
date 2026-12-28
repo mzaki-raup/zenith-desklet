@@ -98,8 +98,10 @@ anything else, so a skin never reaches a Windows call of its own.
   a speaker beside Volume, a battery in the corner, a processor, memory and
   graphics card over System Monitor's figures, a drive beside each volume,
   and an arrow beside Network's two rates. **Icon Colour** (`icon_color`)
-  is the widget's accent, or one the user picks for that widget. Neither
-  changes the widget's size; a Digital clock with its icon cannot be made
+  is the widget's accent, or one the user picks for that widget. How all of
+  them are drawn is **Widget Icons** on the Appearance page (FEAT-0071,
+  [elements.md](elements.md) §4.25). None of these
+  change the widget's size; a Digital clock with its icon cannot be made
   narrower than 200 DIPs (170 without), where the two would meet. Volume and
   Network keep room for theirs always: at least 188 and 266 wide. Wireframe
   and the Dock have none.

@@ -3,9 +3,9 @@
 //! it is sharp at every size and takes any colour.
 
 use tiny_skia::{LineCap, LineJoin, PathBuilder, Pixmap, Stroke, Transform};
-use zenith_core::config::Rgb;
+use zenith_core::config::{Rgb, WidgetIcons};
 
-use super::{Frame, Px, push_arc, solid};
+use super::{Frame, Px, icon_art, push_arc, solid};
 use crate::theme::{Token, own_colour};
 
 /// What an [`Icon`] is a drawing of.
@@ -60,7 +60,7 @@ pub struct Icon {
 
 /// Every glyph is drawn on a grid of this many units a side, its lines'
 /// middles at least one and a half from the edge.
-const GRID: f32 = 24.0;
+pub(super) const GRID: f32 = 24.0;
 
 /// Lines on the grid, put where the icon is.
 struct Pen {
@@ -202,17 +202,40 @@ impl Icon {
 
     pub(super) fn paint(&self, rect: Px, frame: &Frame<'_>, pixmap: &mut Pixmap) {
         let side = rect.w.min(rect.h);
-        let mut pen = Pen {
-            path: PathBuilder::new(),
-            x: rect.x + (rect.w - side) / 2.0,
-            y: rect.y + (rect.h - side) / 2.0,
-            unit: side / GRID,
-        };
-        pen.draw(self.glyph);
         let color = match self.own {
             Some(own) => own_colour(own),
             None => frame.theme.color(self.color),
         };
+        let (x, y) = (
+            rect.x + (rect.w - side) / 2.0,
+            rect.y + (rect.h - side) / 2.0,
+        );
+        if frame.theme.icons != WidgetIcons::Simple {
+            let area = Px {
+                x,
+                y,
+                w: side,
+                h: side,
+            };
+            let colors = (color, frame.theme.accent_alt);
+            let thickness = self.thickness * frame.scale;
+            icon_art::paint(
+                self.glyph,
+                frame.theme.icons,
+                area,
+                thickness,
+                colors,
+                pixmap,
+            );
+            return;
+        }
+        let mut pen = Pen {
+            path: PathBuilder::new(),
+            x,
+            y,
+            unit: side / GRID,
+        };
+        pen.draw(self.glyph);
         let stroke = Stroke {
             // No thicker than what keeps a line inside the area.
             width: (self.thickness * frame.scale).min(3.0 * pen.unit),

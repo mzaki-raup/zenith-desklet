@@ -869,6 +869,7 @@ text_mode   = "theme"          # theme | custom: widgets' main text (the text to
 text        = "#E6F1FF"        # the main text colour in custom mode
 label_mode  = "auto"           # auto | theme | custom: labels, units and captions (text_dim); auto is the main text dimmed
 label       = "#7A8BA8"        # the label text colour in custom mode
+widget_icons = "simple"        # simple | detailed | shaded | neon | hologram | duotone | glass | metal | mono (specs/elements.md §4.25)
 theme       = "dark"           # dark | light | system: Zenith's menus and the settings window; widgets keep their skin's palette
 animations  = true             # false: nothing moves. Windows' "Animation effects" off does the same
 animate_meters  = true         # false: meters jump to their values

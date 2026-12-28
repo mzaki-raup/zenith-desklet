@@ -41,7 +41,7 @@ This changes where M2's settings are kept, not what they do.
 
 | The skin's (in `skins/<id>/`) | The app's (in `config.toml`) |
 |---|---|
-| Accent mode and colour; secondary mode, harmony and colour; text and label modes and colours | Start with Windows, start delay, restore session, cached values (`[startup]`) |
+| Accent mode and colour; secondary mode, harmony and colour; text and label modes and colours; the look of widgets' icons | Start with Windows, start delay, restore session, cached values (`[startup]`) |
 | Default background and opacity | `[recovery]`, `[logging]`, the privacy switches |
 | Backdrop: kind, picture, behind icons, area | Snapping (`[snap]`) |
 | Fonts for widget text, display, mono and dock labels; the emoji style | The Settings window's and the menus' theme (`[appearance] theme`), the Settings font role |

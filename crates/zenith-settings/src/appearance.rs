@@ -8,7 +8,7 @@
 use eframe::egui::{self, Color32, RichText, Vec2};
 use zenith_core::config::{
     self, AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, OPACITY,
-    Rgb, SecondaryMode, TextMode,
+    Rgb, SecondaryMode, TextMode, WidgetIcons,
 };
 use zenith_core::fonts::{EmojiStyle, Role};
 use zenith_core::ipc::{AppearanceChange, FontsChange, State};
@@ -220,6 +220,25 @@ pub fn ui(
                         asks.push(AppearanceChange::Opacity(opacity));
                     }
                     ui.end_row();
+                    form::label(ui, "Widget Icons");
+                    let mut look = state.widget_icons;
+                    egui::ComboBox::from_id_salt("widget icons")
+                        .width(CONTROL_WIDTH)
+                        .selected_text(icons_title(look))
+                        .show_ui(ui, |ui| {
+                            for option in WidgetIcons::ALL {
+                                ui.selectable_value(&mut look, option, icons_title(option))
+                                    .on_hover_text(icons_hint(option));
+                            }
+                        });
+                    if look != state.widget_icons {
+                        asks.push(AppearanceChange::WidgetIcons(look));
+                    }
+                    ui.end_row();
+                    form::row_hint(
+                        ui,
+                        "How the icons on every widget are drawn. Whether a widget shows its icon, and in which colour, is on the Desktop page.",
+                    );
                 });
             });
             card(ui, "Backdrop", |ui| {
@@ -527,6 +546,34 @@ fn emoji_title(style: EmojiStyle) -> &'static str {
         EmojiStyle::NotoColor => "Noto Color Emoji",
         EmojiStyle::Twemoji => "Twemoji",
         EmojiStyle::Plain => "Plain (Single Colour)",
+    }
+}
+
+fn icons_title(look: WidgetIcons) -> &'static str {
+    match look {
+        WidgetIcons::Simple => "Simple",
+        WidgetIcons::Detailed => "Detailed",
+        WidgetIcons::Shaded => "Shaded",
+        WidgetIcons::Neon => "Neon",
+        WidgetIcons::Hologram => "Hologram",
+        WidgetIcons::Duotone => "Duotone",
+        WidgetIcons::Glass => "Glass",
+        WidgetIcons::Metal => "Metal",
+        WidgetIcons::Mono => "Monochrome",
+    }
+}
+
+fn icons_hint(look: WidgetIcons) -> &'static str {
+    match look {
+        WidgetIcons::Simple => "Thin lines",
+        WidgetIcons::Detailed => "More of each thing, over a soft fill",
+        WidgetIcons::Shaded => "Solid, lit from the top left",
+        WidgetIcons::Neon => "Glowing tubes in the accent",
+        WidgetIcons::Hologram => "The accent fading into the secondary colour, with scan lines",
+        WidgetIcons::Duotone => "The body in the secondary colour, its parts in the accent",
+        WidgetIcons::Glass => "A tinted pane with a bright rim",
+        WidgetIcons::Metal => "Brushed steel, whatever the accent",
+        WidgetIcons::Mono => "One solid colour, with the parts cut out",
     }
 }
 

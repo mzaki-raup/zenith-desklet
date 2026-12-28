@@ -1,7 +1,7 @@
 //! Theme tokens (DESIGN §4.4): every colour a widget draws comes from here.
 
 use tiny_skia::Color;
-use zenith_core::config::Rgb;
+use zenith_core::config::{Rgb, WidgetIcons};
 
 /// The name of a colour in the theme. An element says which token it draws
 /// with, never a colour.
@@ -64,6 +64,9 @@ pub struct Theme {
     /// as the alpha, and how thick it is in DIPs. `None` is the theme's
     /// hairline in `panel_line`. Not a token: no element draws with it.
     pub outline: Option<(Color, f32)>,
+    /// How every `icon` element is drawn. The user's, so no skin's theme
+    /// overrides it.
+    pub icons: WidgetIcons,
 }
 
 /// The tokens one level sets: an element's style, a widget's overrides or a
@@ -105,6 +108,7 @@ impl Theme {
                 comment: rgb(0x6F7F9C, 1.0),
             },
             outline: None,
+            icons: WidgetIcons::Simple,
         }
     }
 
@@ -131,6 +135,7 @@ impl Theme {
                 comment: rgb(0x68758B, 1.0),
             },
             outline: None,
+            icons: WidgetIcons::Simple,
         }
     }
 
@@ -212,6 +217,7 @@ impl Theme {
             info: o.info.unwrap_or(self.info),
             code: o.code.unwrap_or(self.code),
             outline: self.outline,
+            icons: self.icons,
         }
     }
 }

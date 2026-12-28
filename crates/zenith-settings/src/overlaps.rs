@@ -8,7 +8,7 @@ use eframe::egui;
 use egui::{Pos2, Rect, Vec2};
 use zenith_core::config::{
     AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, LogLevel, Motion,
-    Recovery, Rgb, SecondaryMode, Startup, TextMode,
+    Recovery, Rgb, SecondaryMode, Startup, TextMode, WidgetIcons,
 };
 use zenith_core::fonts::{FontId, UserFonts};
 use zenith_core::ipc::{
@@ -125,6 +125,7 @@ fn state() -> State {
         found: None,
         secondary_mode: SecondaryMode::Auto,
         harmony: Harmony::Nova,
+        widget_icons: WidgetIcons::Mono,
         secondary: accent,
         text_mode: TextMode::Custom,
         text: accent,

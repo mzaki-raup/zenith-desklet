@@ -1618,6 +1618,8 @@ impl HostApp {
             (old.secondary_mode != now.secondary_mode)
                 .then_some(AppearanceChange::SecondaryMode(now.secondary_mode)),
             (old.harmony != now.harmony).then_some(AppearanceChange::Harmony(now.harmony)),
+            (old.widget_icons != now.widget_icons)
+                .then_some(AppearanceChange::WidgetIcons(now.widget_icons)),
             (old.secondary != now.secondary).then_some(AppearanceChange::Secondary(now.secondary)),
             (old.text_mode != now.text_mode).then_some(AppearanceChange::TextMode(now.text_mode)),
             (old.text != now.text).then_some(AppearanceChange::Text(now.text)),
@@ -2898,6 +2900,7 @@ impl HostApp {
             AppearanceChange::Accent(accent) => self.appearance.accent = accent,
             AppearanceChange::SecondaryMode(mode) => self.appearance.secondary_mode = mode,
             AppearanceChange::Harmony(harmony) => self.appearance.harmony = harmony,
+            AppearanceChange::WidgetIcons(look) => self.appearance.widget_icons = look,
             AppearanceChange::Secondary(secondary) => self.appearance.secondary = secondary,
             AppearanceChange::TextMode(mode) => self.appearance.text_mode = mode,
             AppearanceChange::Text(text) => self.appearance.text = text,
@@ -3157,6 +3160,7 @@ impl HostApp {
             found: self.appearance.found,
             secondary_mode: self.appearance.secondary_mode,
             harmony: self.appearance.harmony,
+            widget_icons: self.appearance.widget_icons,
             secondary: self.appearance.secondary,
             text_mode: self.appearance.text_mode,
             text: self.appearance.text,
@@ -4084,6 +4088,7 @@ fn draws_again(change: &AppearanceChange) -> bool {
         | AppearanceChange::Accent(_)
         | AppearanceChange::SecondaryMode(_)
         | AppearanceChange::Harmony(_)
+        | AppearanceChange::WidgetIcons(_)
         | AppearanceChange::Secondary(_)
         | AppearanceChange::TextMode(_)
         | AppearanceChange::Text(_)
@@ -5203,6 +5208,7 @@ mod tests {
             AppearanceChange::Accent(rgb),
             AppearanceChange::SecondaryMode(SecondaryMode::Custom),
             AppearanceChange::Harmony(Harmony::Triadic),
+            AppearanceChange::WidgetIcons(config::WidgetIcons::Neon),
             AppearanceChange::Secondary(rgb),
             AppearanceChange::TextMode(TextMode::Custom),
             AppearanceChange::Text(rgb),

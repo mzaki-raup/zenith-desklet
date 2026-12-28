@@ -59,7 +59,8 @@ What runs today (`ZenithDesklet.exe`):
 - **A supervisor** that starts them, and starts them again after a crash or a
   hang.
 - **A tray icon** with Settings, Start with Windows and Exit.
-- **Outline icons** on the widgets, shown or hidden and coloured per widget,
+- **Icons** on the widgets, in one of nine looks from plain lines to Neon, Glass
+  and Metal, shown or hidden and coloured per widget,
   and titles of your own on the scrollers and Uptime.
 - **Skins** — folders of TOML files, with sandboxed Rhai scripts if a skin
   wants values of its own. A saved edit shows on the desktop at once. A skin

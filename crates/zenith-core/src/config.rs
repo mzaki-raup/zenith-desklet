@@ -197,6 +197,59 @@ pub fn secondary(mode: SecondaryMode, harmony: Harmony, custom: Rgb, accent: Rgb
 pub const NOVA_TEXT: Rgb = Rgb(0xE6, 0xF1, 0xFF);
 pub const NOVA_LABEL: Rgb = Rgb(0x7A, 0x8B, 0xA8);
 
+/// How the icons on every widget are drawn (docs/specs/elements.md §4.25).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WidgetIcons {
+    /// Thin lines.
+    #[default]
+    Simple,
+    /// More of each thing, over a soft fill.
+    Detailed,
+    Shaded,
+    Neon,
+    Hologram,
+    Duotone,
+    Glass,
+    Metal,
+    /// One solid colour.
+    Mono,
+}
+
+impl WidgetIcons {
+    pub const ALL: [Self; 9] = [
+        Self::Simple,
+        Self::Detailed,
+        Self::Shaded,
+        Self::Neon,
+        Self::Hologram,
+        Self::Duotone,
+        Self::Glass,
+        Self::Metal,
+        Self::Mono,
+    ];
+
+    /// The value written to `config.toml`: the Dock's name for a look it
+    /// has too.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Simple => "simple",
+            Self::Detailed => "detailed",
+            Self::Shaded => "shaded",
+            Self::Neon => "neon",
+            Self::Hologram => "hologram",
+            Self::Duotone => "duotone",
+            Self::Glass => "glass",
+            Self::Metal => "metal",
+            Self::Mono => "mono",
+        }
+    }
+
+    /// The look [`Self::as_str`] names.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|look| look.as_str() == text)
+    }
+}
+
 /// Where the `text` token, a widget's main text, comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextMode {
@@ -563,6 +616,8 @@ pub struct Appearance {
     /// The same for labels, units and captions.
     pub label_mode: LabelMode,
     pub label: Rgb,
+    /// How the icons on widgets are drawn.
+    pub widget_icons: WidgetIcons,
     pub theme: AppTheme,
     /// Off, and nothing moves: meters jump to their values, a widget is
     /// complete when it appears, no effect plays and no shape turns.
@@ -611,6 +666,7 @@ impl Default for Appearance {
             text: NOVA_TEXT,
             label_mode: LabelMode::Auto,
             label: NOVA_LABEL,
+            widget_icons: WidgetIcons::Simple,
             theme: AppTheme::Dark,
             animations: true,
             motion: Motion::default(),
@@ -1178,6 +1234,16 @@ fn read_appearance(
             ),
         }
     }
+    if let Some(item) = table.get("widget_icons") {
+        match item.as_str().and_then(WidgetIcons::parse) {
+            Some(look) => appearance.widget_icons = look,
+            None => warn(
+                item,
+                "widget_icons is not simple, detailed, shaded, neon, hologram, duotone, glass, metal or mono; using simple"
+                    .into(),
+            ),
+        }
+    }
     if let Some(item) = table.get("harmony") {
         match item.as_str().and_then(Harmony::parse) {
             Some(harmony) => appearance.harmony = harmony,
@@ -1358,6 +1424,7 @@ fn read_appearance(
             "text",
             "label_mode",
             "label",
+            "widget_icons",
             "theme",
             "animations",
             "animate_meters",
@@ -1502,6 +1569,10 @@ fn appearance_values(appearance: &Appearance) -> Vec<(&'static str, Value)> {
         ("text", Value::from(appearance.text.hex())),
         ("label_mode", Value::from(appearance.label_mode.as_str())),
         ("label", Value::from(appearance.label.hex())),
+        (
+            "widget_icons",
+            Value::from(appearance.widget_icons.as_str()),
+        ),
         ("background", Value::from(appearance.background.as_str())),
         ("opacity", Value::from(i64::from(appearance.opacity))),
         ("theme", Value::from(appearance.theme.as_str())),
@@ -1955,6 +2026,7 @@ mod tests {
                 backdrop: Backdrop::Windows,
                 backdrop_behind_icons: false,
                 backdrop_area: BackdropArea::Work,
+                widget_icons: WidgetIcons::Simple,
                 found: None,
             }
         );
@@ -2133,7 +2205,7 @@ pause_fullscreen = true
     fn appearance_is_read() {
         let loaded = load_text(
             "read",
-            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\nsecondary_mode = \"custom\"\nharmony = \"split\"\nsecondary = \"#2ef2a0\"\ntext_mode = \"custom\"\ntext = \"#ffe9c2\"\nlabel_mode = \"custom\"\nlabel = \"#9c8a6b\"\ntheme = \"system\"\nanimations = false\nbackground = \"mica\"\nopacity = 80\nbackdrop = \"picture\"\nbackdrop_behind_icons = true\nbackdrop_area = \"screen\"\nbackdrop_picture = \"wallpapers/dunes.jpg\"\n",
+            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\nsecondary_mode = \"custom\"\nharmony = \"split\"\nsecondary = \"#2ef2a0\"\ntext_mode = \"custom\"\ntext = \"#ffe9c2\"\nlabel_mode = \"custom\"\nlabel = \"#9c8a6b\"\nwidget_icons = \"glass\"\ntheme = \"system\"\nanimations = false\nbackground = \"mica\"\nopacity = 80\nbackdrop = \"picture\"\nbackdrop_behind_icons = true\nbackdrop_area = \"screen\"\nbackdrop_picture = \"wallpapers/dunes.jpg\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -2148,6 +2220,7 @@ pause_fullscreen = true
                 text: Rgb(0xFF, 0xE9, 0xC2),
                 label_mode: LabelMode::Custom,
                 label: Rgb(0x9C, 0x8A, 0x6B),
+                widget_icons: WidgetIcons::Glass,
                 theme: AppTheme::System,
                 animations: false,
                 motion: Motion::default(),
@@ -2356,7 +2429,7 @@ pause_fullscreen = true
         let before = "# mine\n[appearance]\naccent = \"#00E5FF\" # cyan\nanimations = false\n\n[future]\nkey = 1\n";
         fs::write(&file, before).unwrap();
         let start = load(&file).unwrap().appearance;
-        let changes: [fn(&mut Appearance); 15] = [
+        let changes: [fn(&mut Appearance); 16] = [
             |a| a.accent_mode = AccentMode::Windows,
             |a| a.accent = Rgb(0xB4, 0x4C, 0xFF),
             |a| a.secondary_mode = SecondaryMode::Custom,
@@ -2366,6 +2439,7 @@ pause_fullscreen = true
             |a| a.text = Rgb(0xFF, 0xE9, 0xC2),
             |a| a.label_mode = LabelMode::Theme,
             |a| a.label = Rgb(0x9C, 0x8A, 0x6B),
+            |a| a.widget_icons = WidgetIcons::Neon,
             |a| a.background = Background::Mica,
             |a| a.opacity = 35,
             |a| a.theme = AppTheme::System,
@@ -2559,17 +2633,22 @@ pause_fullscreen = true
     }
 
     #[test]
-    fn a_bad_secondary_warns_and_keeps_the_default() {
+    fn a_bad_secondary_or_icon_look_warns_and_keeps_the_default() {
         let (dir, file) = scratch("bad-secondary");
         fs::write(
             &file,
-            "[appearance]\nsecondary_mode = \"palette\"\nharmony = \"tetradic\"\nsecondary = \"violet\"\n",
+            "[appearance]\nsecondary_mode = \"palette\"\nharmony = \"tetradic\"\nsecondary = \"violet\"\nwidget_icons = \"pixel\"\n",
         )
         .unwrap();
         let loaded = load(&file).unwrap();
         assert_eq!(loaded.appearance, Appearance::default());
-        assert_eq!(loaded.warnings.len(), 3, "{:?}", loaded.warnings);
-        assert!(loaded.warnings[2].starts_with("config.toml, line 4: [appearance] secondary"));
+        let said = |line: &str| loaded.warnings.iter().any(|w| w.starts_with(line));
+        assert_eq!(loaded.warnings.len(), 4, "{:?}", loaded.warnings);
+        assert!(said("config.toml, line 4: [appearance] secondary"));
+        assert!(said("config.toml, line 5: [appearance] widget_icons"));
+        for look in WidgetIcons::ALL {
+            assert_eq!(WidgetIcons::parse(look.as_str()), Some(look));
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -15,7 +15,7 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
 use crate::config::{
     AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, LogLevel, Motion,
-    OPACITY, Recovery, Rgb, SecondaryMode, Startup, TextMode,
+    OPACITY, Recovery, Rgb, SecondaryMode, Startup, TextMode, WidgetIcons,
 };
 use crate::entrance::{Easing, Entrance};
 use crate::fonts::{EmojiStyle, FontId, InstanceFonts, Role, UserFonts};
@@ -256,6 +256,7 @@ pub enum AppearanceChange {
     Accent(Rgb),
     SecondaryMode(SecondaryMode),
     Harmony(Harmony),
+    WidgetIcons(WidgetIcons),
     /// The custom secondary colour.
     Secondary(Rgb),
     TextMode(TextMode),
@@ -301,6 +302,8 @@ pub struct State {
     /// The background and opacity of widgets that don't set their own.
     pub background: Background,
     pub opacity: u8,
+    /// How the icons on widgets are drawn.
+    pub widget_icons: WidgetIcons,
     /// What acrylic and Mica blur, the picture in `wallpapers/` (relative to
     /// the data folder) and why it can't be used, if it can't.
     pub backdrop: Backdrop,
@@ -938,6 +941,7 @@ fn encode(message: &Message) -> String {
                 AppearanceChange::Accent(c) => ("accent", Value::from(hex(*c))),
                 AppearanceChange::SecondaryMode(m) => ("secondary-mode", Value::from(m.as_str())),
                 AppearanceChange::Harmony(h) => ("harmony", Value::from(h.as_str())),
+                AppearanceChange::WidgetIcons(l) => ("widget-icons", Value::from(l.as_str())),
                 AppearanceChange::Secondary(c) => ("secondary", Value::from(hex(*c))),
                 AppearanceChange::TextMode(m) => ("text-mode", Value::from(m.as_str())),
                 AppearanceChange::Text(c) => ("text", Value::from(hex(*c))),
@@ -1007,6 +1011,7 @@ fn encode(message: &Message) -> String {
             doc["accent"] = value(hex(state.accent));
             doc["secondary_mode"] = value(state.secondary_mode.as_str());
             doc["harmony"] = value(state.harmony.as_str());
+            doc["widget_icons"] = value(state.widget_icons.as_str());
             doc["secondary"] = value(hex(state.secondary));
             doc["text_mode"] = value(state.text_mode.as_str());
             doc["text"] = value(hex(state.text));
@@ -2003,6 +2008,9 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 "secondary-mode" => AppearanceChange::SecondaryMode(
                     SecondaryMode::parse(text()?).ok_or_else(|| missing("to"))?,
                 ),
+                "widget-icons" => AppearanceChange::WidgetIcons(
+                    WidgetIcons::parse(text()?).ok_or_else(|| missing("to"))?,
+                ),
                 "harmony" => {
                     AppearanceChange::Harmony(Harmony::parse(text()?).ok_or_else(|| missing("to"))?)
                 }
@@ -2262,6 +2270,8 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     .ok_or_else(|| missing("secondary_mode"))?,
                 harmony: Harmony::parse(&string(root, "harmony")?)
                     .ok_or_else(|| missing("harmony"))?,
+                widget_icons: WidgetIcons::parse(&string(root, "widget_icons")?)
+                    .ok_or_else(|| missing("widget_icons"))?,
                 secondary: colour("secondary")?.ok_or_else(|| missing("secondary"))?,
                 text_mode: TextMode::parse(&string(root, "text_mode")?)
                     .ok_or_else(|| missing("text_mode"))?,
@@ -2592,6 +2602,7 @@ pub fn samples() -> Vec<Message> {
         Message::SetAppearance(AppearanceChange::Accent(Rgb(0xB4, 0x4C, 0xFF))),
         Message::SetAppearance(AppearanceChange::SecondaryMode(SecondaryMode::Custom)),
         Message::SetAppearance(AppearanceChange::Harmony(Harmony::Analogous)),
+        Message::SetAppearance(AppearanceChange::WidgetIcons(WidgetIcons::Glass)),
         Message::SetAppearance(AppearanceChange::Secondary(Rgb(0x2E, 0xF2, 0xA0))),
         Message::SetAppearance(AppearanceChange::TextMode(TextMode::Custom)),
         Message::SetAppearance(AppearanceChange::Text(Rgb(0xFF, 0xE9, 0xC2))),
@@ -2723,6 +2734,7 @@ pub fn samples() -> Vec<Message> {
             }),
             secondary_mode: SecondaryMode::Custom,
             harmony: Harmony::Triadic,
+            widget_icons: WidgetIcons::Metal,
             secondary: Rgb(0x2E, 0xF2, 0xA0),
             text_mode: TextMode::Custom,
             text: Rgb(0xFF, 0xE9, 0xC2),
@@ -2993,6 +3005,7 @@ pub fn samples() -> Vec<Message> {
             found: None,
             secondary_mode: SecondaryMode::Auto,
             harmony: Harmony::Nova,
+            widget_icons: WidgetIcons::Simple,
             secondary: Rgb(0xB4, 0x4C, 0xFF),
             text_mode: TextMode::Theme,
             text: Rgb(0xE6, 0xF1, 0xFF),

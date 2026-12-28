@@ -22,6 +22,7 @@ mod code;
 mod dock;
 mod dock_live;
 mod icon;
+mod icon_art;
 mod lists;
 mod shapes;
 mod wireframe;

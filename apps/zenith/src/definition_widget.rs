@@ -660,6 +660,7 @@ fn instance_theme(
     let mut theme = Theme::nova()
         .with_accent(r, g, b)
         .with_accent_alt(sr, sg, sb);
+    theme.icons = appearance.widget_icons;
     let (text, label) = config::text_colours(appearance, text, label);
     if let Some(Rgb(r, g, b)) = text {
         theme = theme.with_text(r, g, b);

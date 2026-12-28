@@ -293,6 +293,11 @@ default on the Appearance page and per instance:
   brightness square, a hex field (a bad one says "Use six hex digits, like
   #00E5FF") and the preset swatches. The Appearance page shows it inline;
   a widget's own accent and secondary colour open it from a swatch.
+- **Widget Icons** (owner, 2026-12-28, FEAT-0071), in the Widgets card: how
+  the icons of every widget are drawn — Simple (the default), Detailed,
+  Shaded, Neon, Hologram, Duotone, Glass, Metal or Monochrome
+  ([elements.md](elements.md) §4.25; `SetAppearance` `widget-icons`). A
+  widget's own Icon switch and Icon Colour stay on the Desktop page.
 - **Secondary colour** (`accent_alt`, DESIGN §4.4; owner, 2026-12-21):
   **Auto**, worked out from the accent by a harmony — Nova's Offset (the
   default), Complementary, Split-Complementary, Triadic, Analogous — with a

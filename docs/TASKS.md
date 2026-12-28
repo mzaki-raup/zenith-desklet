@@ -1628,17 +1628,17 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** Before, 2026-12-28, the owner's 13 widgets, 50 s: 3.67 % of one core, 27.3 MB private working set. After, same day and widgets, 50 s from about half a minute after the start: 3.09 % of one core, 39.2 MB private bytes (45.9 MB before) and 35.2 MB private working set. The one before had run for half an hour, so the memory figures don't compare; the CPU ones are one run each. Left as they are: the whole picture is handed to Windows at every change (its rectangle is known, the gain is not measured); the samplers' seconds are not lined up; Settings, while open, still asks the drives at each change. Pausing behind a full-screen app and with the display off is M5's.
 
 ### FEAT-0071 · Looks for the widgets' icons
-- **State:** Pending · **Spec:** docs/specs/widgets.md; docs/DESIGN.md §13 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/elements.md §4.25, docs/specs/settings-app.md §4.4 · **Milestone:** M3
 - **Depends on:** FEAT-0070
 - **Source:** owner request, 2026-12-28: icons in a widget's title and content as now, detailed, or in some of the dock's looks; one general setting
-- [ ] Spec: which looks, and how each stays readable at a title's size
-- [ ] Simple (as now, the default), Detailed, and looks shared with the dock's icons
-- [ ] One choice for every widget on the Appearance page; the switch and colour a widget has stay as they are
-- [ ] Test: golden pictures of every icon in every look, small and large; nothing drawn again without a change
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — each look on every widget with an icon, two accents, a light and a dark wallpaper
-- [ ] Docs: widgets.md · settings-app.md · DESIGN · README · CHANGELOG
-- **Notes:** None.
+- [x] Spec: which looks, and how each stays readable at a title's size
+- [x] Simple (as now, the default), Detailed, and looks shared with the dock's icons
+- [x] One choice for every widget on the Appearance page; the switch and colour a widget has stay as they are
+- [x] Test: golden pictures of every icon in every look, small and large; nothing drawn again without a change
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — each look on every widget with an icon, two accents, a light and a dark wallpaper (the owner tried it in the release, 2026-12-28: "Works")
+- [x] Docs: widgets.md · settings-app.md · DESIGN · README · CHANGELOG
+- **Notes:** the owner chose all nine from a sample sheet, 2026-12-28 ("Build all nine"). Not taken from the dock: Pixel, Halftone, Hatched, Blueprint, Wireframe, which say nothing at a title's size.
 
 ### BUG-0004 · Settings lie over each other in a widget's pane
 - **State:** Completed · **Spec:** docs/specs/settings-app.md · **Milestone:** M3

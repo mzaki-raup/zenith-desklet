@@ -572,6 +572,29 @@ layer: it costs nothing once drawn.
 
 It is as large as fits in the middle of its area, and square.
 
+**Looks** (owner, 2026-12-28, FEAT-0071). The above is Simple. The user picks
+one look for the icons of every widget on the Appearance page
+(`[appearance] widget_icons`, part of a skin's look); it reaches the element
+with the theme (`Theme::icons`), so a change draws the static layer once and
+a skin's widget file can't set it.
+
+| Look | |
+|---|---|
+| `simple` | The lines above |
+| `detailed` | The outline over a soft fill, the parts stronger |
+| `shaded` | Solid, lit from the top left |
+| `neon` | Tubes with a glow |
+| `hologram` | See-through, the colour fading into `accent_alt`, doubled, with scan lines |
+| `duotone` | The body in `accent_alt`, its parts in the colour |
+| `glass` | A tinted pane with a bright rim |
+| `metal` | Steel; the only one that does not use the colour |
+| `mono` | One solid colour, the parts cut out |
+
+All but Simple draw a fuller glyph: a body, its parts, lines, and small
+details that are left out under 24 pixels a side, where they would only blur
+it (the processor and the memory have fewer pins there too). The icon's own colour takes the place of the accent. No look paints
+outside the icon's square, a glow included.
+
 ## 5. Data
 
 None yet. Definitions are built in code until M3's loader; no `config.toml`

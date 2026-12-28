@@ -806,6 +806,78 @@ fn icons() {
     check_definition("icons", &sheet, "normal");
 }
 
+/// Every icon in every look, as small as a widget has it and larger.
+#[test]
+fn icon_looks() {
+    use zenith_core::config::WidgetIcons;
+    let across = Glyph::ALL.len() as f32;
+    let (row, looks) = (52.0, WidgetIcons::ALL.len() as f32);
+    let children = Glyph::ALL
+        .into_iter()
+        .enumerate()
+        .flat_map(|(n, glyph)| {
+            [(2.0, 14.0), (20.0, 28.0)].map(|(y, side)| {
+                Element::new(Kind::Icon(Icon::new(glyph))).at(Area {
+                    x: Length::Percent(100.0 * n as f32 / across),
+                    y: Length::Dip(y),
+                    w: Some(Length::Percent(100.0 / across)),
+                    h: Some(Length::Dip(side)),
+                })
+            })
+        })
+        .collect();
+    let root = Element::new(Kind::Group(Group {
+        layout: Layout::Absolute,
+        children,
+        ..Group::default()
+    }));
+    let width = 32.0 * across;
+    check_with("icon-looks", &|scale| {
+        let px = |dips: f32| (dips * scale).round() as u32;
+        let mut sheet = Pixmap::new(px(width), px(row) * looks as u32).expect("a size");
+        let mut fonts = Fonts::bundled();
+        // One scene for all of them: a new look alone draws it again.
+        let mut scene = Scene::new(root.clone(), &mut fonts, &UserFonts::default());
+        for (n, look) in WidgetIcons::ALL.into_iter().enumerate() {
+            let mut theme = Theme::nova();
+            theme.icons = look;
+            let locale = Locale::fallback();
+            let frame = Frame {
+                theme: &theme,
+                locale: &locale,
+                values: &value,
+                scale,
+                background: theme.color(Token::Bg),
+                radius: 0.0,
+                now: Duration::ZERO,
+                animations: false,
+                picture: None,
+                halo: false,
+                effects: false,
+                turning: false,
+                scrolling: false,
+            };
+            let mut draw = || {
+                let drawn = scene.render(&mut fonts, &frame, px(width), px(row));
+                let drawn = drawn.expect("a size");
+                (drawn.changed.is_some(), drawn.pixmap.clone())
+            };
+            let (changed, picture) = draw();
+            assert!(changed, "{look:?} drew nothing");
+            assert!(!draw().0, "{look:?} was drawn again without a change");
+            sheet.draw_pixmap(
+                0,
+                (px(row) * n as u32) as i32,
+                picture.as_ref(),
+                &tiny_skia::PixmapPaint::default(),
+                tiny_skia::Transform::identity(),
+                None,
+            );
+        }
+        sheet
+    });
+}
+
 /// A dock on each edge, the pointer on an item: the bar alone is a panel,
 /// and the label is beside it.
 #[test]
