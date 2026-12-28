@@ -5265,6 +5265,53 @@ mod tests {
         }
     }
 
+    /// Where the first pixel from the left is, with a line of eight spaces
+    /// and three letters typed for `ms`.
+    fn first_pixel(skip_blank: bool, wrap: bool, text: &str, ms: u64) -> usize {
+        let mut fonts = Fonts::bundled();
+        let mut scene = code_scene(
+            &mut fonts,
+            Code {
+                motion: Motion::Typewriter,
+                typing: 10.0,
+                numbers: false,
+                skip_blank,
+                wrap,
+                ..Code::default()
+            },
+        );
+        let Value::Table(table) = code_rows(0, 1, false) else {
+            unreachable!("rows are a table");
+        };
+        let mut table = (*table).clone();
+        table.rows[0][2] = Value::Text(text.into());
+        table.rows[0][3] = Value::Text("".into());
+        let rows = Value::Table(Arc::new(table));
+        for ms in (0..=ms).step_by(100) {
+            play(&mut scene, &mut fonts, &rows, ms, true);
+        }
+        let all = &scene.layers.as_ref().expect("drawn").frame;
+        let (wide, pixels) = (all.width() as usize, all.pixels());
+        let shown = (0..pixels.len()).filter(|n| pixels[*n].alpha() > 0);
+        shown.map(|n| n % wide).min().expect("something shows")
+    }
+
+    #[test]
+    fn typing_starts_at_the_first_character_or_the_first_column() {
+        let line = "    abc";
+        for wrap in [false, true] {
+            let column = first_pixel(false, wrap, line, 0);
+            let character = first_pixel(true, wrap, line, 0);
+            assert!(column <= 2, "{column}");
+            // Four characters in, where the cursor waits for the first.
+            assert!(character > 15, "{character}");
+            // From the first column it gets there after the spaces.
+            assert!(first_pixel(false, wrap, line, 200) < character);
+        }
+        // Nothing but space has no first character.
+        assert!(first_pixel(true, false, "    ", 0) <= 2);
+    }
+
     #[test]
     fn code_stops_at_the_end_of_one_round_and_starts_with_new_rows() {
         for motion in [Motion::Smooth, Motion::Both, Motion::Typewriter] {

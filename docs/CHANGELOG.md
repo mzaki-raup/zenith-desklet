@@ -10,6 +10,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: Add Installed App… on the Dock: every app Start lists, with Store, Chrome and Edge apps marked, and a search (FEAT-0067)
+- Added: Add Command… on the Dock: `shell:` folders, `ms-settings:` pages, app IDs, and programs with arguments (FEAT-0067)
+- Changed: a web app's windows mark that web app on the Dock, not its browser (FEAT-0067)
+- Fixed: the Dock went back to its old edge when it was dropped on another one (BUG-0006)
+- Changed: the Code Scroller types from each line's first visible character; Type From → First Column types the indentation too (FEAT-0066)
 - Added: the Dock marks running apps with dots (one a window, up to three), a line or a glow (FEAT-0059)
 - Added: a click on a running app in the Dock brings it to the front, minimises it if it is there, or lists its windows, with its icon, just off the bar if it has several; a middle click or Ctrl + click opens it again (FEAT-0059)
 - Fixed: a widget on the desktop could vanish behind the backdrop picture for a while when it was clicked (BUG-0005)

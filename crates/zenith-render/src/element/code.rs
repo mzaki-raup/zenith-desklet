@@ -54,6 +54,9 @@ pub struct Code {
     pub speed: f32,
     /// Characters a second.
     pub typing: f32,
+    /// Typing starts at a line's first character that shows: the space
+    /// before it is there already. Otherwise it is typed too.
+    pub skip_blank: bool,
     /// Frames a second while it moves.
     pub fps: u32,
     pub role: Role,
@@ -80,6 +83,7 @@ impl Default for Code {
             motion: Motion::Both,
             speed: 180.0,
             typing: 60.0,
+            skip_blank: true,
             fps: 30,
             role: Role::WidgetMono,
             size: 11.0,
@@ -119,6 +123,9 @@ impl Code {
                 _ => Motion::Both,
             };
         }
+        if let Some(Setting::Text(from)) = value("type_from") {
+            self.skip_blank = from != "column";
+        }
         for (name, field) in [
             ("numbers", &mut self.numbers),
             ("band", &mut self.band),
@@ -141,6 +148,9 @@ struct Piece {
     pixmap: Pixmap,
     /// Where each of its characters ends, from the text's left edge.
     stops: Vec<f32>,
+    /// How many of them are the space before the row's text; none in a row
+    /// of nothing else.
+    blank: usize,
 }
 
 /// What the pictures were made for: with another, they are made again.
@@ -525,6 +535,8 @@ impl Cx<'_, '_> {
         });
         let parts = parts(text(table, cells, "spans"), theme);
         let room = (look.width - look.gutter).max(1.0);
+        let words = line.trim_start().len();
+        let indent = if words == 0 { 0 } else { line.len() - words };
         let mut made = Vec::new();
         let mut from = 0;
         loop {
@@ -592,9 +604,11 @@ impl Cx<'_, '_> {
                 self.fonts
                     .draw(&mut number, &mut pixmap, x, up(height), dim);
             }
+            let stops = shaped.stops();
             made.push(Piece {
                 pixmap,
-                stops: shaped.stops().iter().map(|(_, end)| *end).collect(),
+                blank: stops.iter().filter(|(at, _)| from + at < indent).count(),
+                stops: stops.iter().map(|(_, end)| *end).collect(),
             });
             from += len;
             if !look.wrap || from >= line.len() {
@@ -606,6 +620,16 @@ impl Cx<'_, '_> {
 }
 
 impl Code {
+    /// How many characters of a row shown as `pieces` are there before any
+    /// is typed.
+    fn untyped(&self, pieces: &[Piece]) -> usize {
+        if self.skip_blank {
+            pieces.iter().map(|p| p.blank).sum()
+        } else {
+            0
+        }
+    }
+
     /// Takes the time since the last draw, and says when the next is due.
     pub(super) fn advance(
         &self,
@@ -812,8 +836,9 @@ impl Code {
                 state.typed = 0.0;
                 return;
             }
-            let long: usize = state.pieces(row, cx).iter().map(|p| p.stops.len()).sum();
-            let long = long as f32 + LINE_END;
+            let pieces = state.pieces(row, cx);
+            let long: usize = pieces.iter().map(|p| p.stops.len()).sum();
+            let long = (long - self.untyped(pieces)) as f32 + LINE_END;
             if state.typed < long {
                 return;
             }
@@ -906,13 +931,14 @@ impl Code {
             }
             let typing = typed && row == state.typing;
             // Not begun: only the cursor waits there.
+            let far = state.typed as usize;
+            let cursor = typing && state.cursor;
+            let lines = state.pieces(row, cx);
             let mut left = if typing {
-                state.typed as usize
+                far + self.untyped(lines)
             } else {
                 usize::MAX
             };
-            let cursor = typing && state.cursor;
-            let lines = state.pieces(row, cx);
             if read == Some(row) {
                 let top = (y as f32).max(rect.y);
                 let bottom = (y as f32 + look.step * lines.len() as f32).min(rect.y + rect.h);

@@ -1497,6 +1497,28 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Docs: widgets.md · providers.md · DESIGN · README · CHANGELOG · CHECKLIST
 - **Notes:** The Uptime the owner had was the script demo's test widget in `tmp-data`, which stays as it is. Release, one widget for 10 s: 0.76 % of four cores with the core turning, 0.03 % without; so it is not on a new desktop.
 
+### FEAT-0066 · Where the Code Scroller's typing starts
+- **State:** Completed · **Spec:** docs/specs/code-scroller.md §4 · **Milestone:** M3
+- **Source:** owner request, 2026-12-27
+- [x] Typing and the cursor start at a line's first visible character; a choice, Type From, for the first column
+- [x] Test: where the cursor waits, for both, wrapped and not; a line of nothing but space
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — an indented file typed both ways, with Wrap on and off (on the owner's word, 2026-12-28: "All work")
+- [x] Docs: code-scroller.md · CHANGELOG
+- **Notes:** None.
+
+### FEAT-0067 · Installed apps and commands on the Dock
+- **State:** Completed · **Spec:** docs/specs/dock.md §4.7 · **Milestone:** M3
+- **Source:** owner request, 2026-12-27: shell folders, Chrome, Edge and Store apps, as FlexTaskbar allows
+- [x] A searchable list of the apps Start has, with where each came from
+- [x] A command as the Run box takes it: `shell:` names, `ms-settings:`, app IDs, a program with arguments
+- [x] A web app's windows are its own, not its browser's
+- [x] Test: kinds, reading a command, finding a program, what is refused, windows of web apps
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — add and open a Store, Chrome and Edge app, `shell:Downloads`, `ms-settings:display` and `notepad`; their icons and marks (on the owner's word, 2026-12-28: "All work")
+- [x] Docs: dock.md · CHANGELOG · README
+- **Notes:** Gate green 2026-12-27, 664 tests. On this PC, read through the new code: 281 apps (59 Store, 8 Chrome, none under Edge's own prefix) in 2.2 s, on a thread; every icon sampled was there.
+
 ### BUG-0004 · Settings lie over each other in a widget's pane
 - **State:** Completed · **Spec:** docs/specs/settings-app.md · **Milestone:** M3
 - **Source:** the owner, trying the Dock, 2026-12-27
@@ -1518,6 +1540,17 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [ ] App: the same with the backdrop behind the icons, and without one
 - [x] Docs: CHANGELOG · GOTCHAS
 - **Notes:** No test in the suite: it needs real windows, which a test never opens.
+
+### BUG-0006 · A dock dropped on another edge goes back
+- **State:** Completed · **Spec:** docs/specs/dock.md §4.3 · **Milestone:** M3
+- **Source:** a warning in the owner's log, 2026-12-27: the dock "has no setting edge"
+- [x] Reproduce: the first choice of a widget is its look, which the check of a dropped dock's settings left out
+- [x] Fix: `can_hold` looks at the look too
+- [x] Test: a dock can be put on every edge
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: drag the dock to each edge; it stays, and after a restart (on the owner's word, 2026-12-28: "All work")
+- [x] Docs: CHANGELOG · GOTCHAS
+- **Notes:** None.
 
 ## Backlog
 

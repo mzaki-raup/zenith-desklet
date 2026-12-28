@@ -8,12 +8,13 @@ use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::{ERROR_CANCELLED, MAX_PATH};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-    CoUninitialize, IPersistFile, STGM_READ,
+    CoTaskMemFree, CoUninitialize, IPersistFile, STGM_READ,
 };
 use windows::Win32::System::Power::SetSuspendState;
 use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::UI::Shell::{
-    AssocIsDangerous, IShellLinkW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
+    AssocIsDangerous, IShellItem, IShellLinkW, SEE_MASK_FLAG_NO_UI, SEE_MASK_IDLIST,
+    SEE_MASK_NOASYNC, SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetIDListFromObject,
     ShellExecuteExW, ShellExecuteW, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -124,9 +125,32 @@ pub fn launch(what: &Launch) -> io::Result<Launched> {
         nShow: SW_SHOWNORMAL.0,
         ..Default::default()
     };
-    // SAFETY: the struct has its size set, and every string in it is
-    // NUL-terminated or null and lives through the call.
-    match in_com(|| unsafe { ShellExecuteExW(&mut info) }) {
+    let started = in_com(|| {
+        // An app of the Apps folder is started as Start does it, by the
+        // item itself: its name may have what a command line would split.
+        let app = what.target.starts_with(crate::apps::FOLDER);
+        // SAFETY: COM is entered on this thread and the name is
+        // NUL-terminated; the list is freed below.
+        let list = app
+            .then(|| unsafe {
+                let item: IShellItem = SHCreateItemFromParsingName(&target, None).ok()?;
+                SHGetIDListFromObject(&item).ok()
+            })
+            .flatten();
+        if let Some(list) = list {
+            info.fMask |= SEE_MASK_IDLIST;
+            info.lpIDList = list.cast();
+        }
+        // SAFETY: the struct has its size set, and every string in it is
+        // NUL-terminated or null and lives through the call, as the list
+        // does, which is freed once after it.
+        unsafe {
+            let started = ShellExecuteExW(&mut info);
+            CoTaskMemFree(list.map(|list| list.cast_const().cast()));
+            started
+        }
+    });
+    match started {
         Ok(()) => Ok(Launched::Started),
         Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => Ok(Launched::Cancelled),
         Err(e) => Err(io::Error::other(e)),

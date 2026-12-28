@@ -125,6 +125,16 @@ pub fn run(data: &Path) -> ExitCode {
             };
             dialog::pick_item(WINDOW_TITLE.to_string(), what, answer);
         }),
+        dock_apps: zenith_settings::DockApps {
+            list: Arc::new(|| {
+                let apps = zenith_platform_win::apps::installed().map_err(|e| e.message())?;
+                Ok(apps.into_iter().filter_map(crate::dock::offered).collect())
+            }),
+            find: Arc::new(|typed| {
+                let path = zenith_platform_win::apps::find(typed)?;
+                Some((crate::dock::kind_of_path(&path), path))
+            }),
+        },
         pick_text: Box::new(|folder, answer| {
             zenith_platform_win::dialog::pick_text(WINDOW_TITLE.to_string(), folder, answer);
         }),

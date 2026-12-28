@@ -51,6 +51,17 @@ default = 60
 unit    = " chars/s"
 
 [[setting]]
+key     = "type_from"
+type    = "choice"
+title   = "Type From"
+when    = { motion = ["both", "typewriter"] }
+default = "character"
+options = [
+    { value = "character", name = "First Character" },
+    { value = "column", name = "First Column" },
+]
+
+[[setting]]
 key     = "start"
 type    = "choice"
 title   = "Start At"

@@ -15,8 +15,9 @@ use zenith_core::bus::Bus;
 use zenith_core::value::{ImageRef, Key, Value};
 use zenith_core::widget::{Setting, Settings};
 use zenith_platform_win::app_windows::{self, AppWindow};
+use zenith_platform_win::apps::{AppKind, InstalledApp};
 use zenith_platform_win::shell::{self, Launch, Launched};
-use zenith_platform_win::{icons, image, widget};
+use zenith_platform_win::{apps, icons, image, widget};
 use zenith_render::{Definition, DockRow};
 
 /// What the key of a dock's items starts with: `dock.items` in a
@@ -30,6 +31,8 @@ const MAX_CACHED: usize = 500;
 pub const MAX_ITEMS: usize = 60;
 const QUEUE: usize = 32;
 const RECYCLE_BIN: &str = "shell:RecycleBinFolder";
+/// The app that `ms-settings:` addresses open.
+const WINDOWS_SETTINGS: &str = r"shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
 const SHOW_DESKTOP: &str = "shell:::{3080F90D-D7AD-11D9-BD98-0000947B0257}";
 
 /// The key a dock's items are under.
@@ -46,6 +49,9 @@ pub fn is_dock(definition: &Definition) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     App,
+    /// A `shell:` name or another program's own address, as the Run box
+    /// opens them.
+    Command,
     Folder,
     File,
     Url,
@@ -53,8 +59,9 @@ pub enum Kind {
     Separator,
 }
 
-const KINDS: [(&str, Kind); 6] = [
+const KINDS: [(&str, Kind); 7] = [
     ("app", Kind::App),
+    ("command", Kind::Command),
     ("folder", Kind::Folder),
     ("file", Kind::File),
     ("url", Kind::Url),
@@ -134,6 +141,7 @@ impl Item {
             Kind::Url => web(&item.target),
             Kind::Action => ACTIONS.iter().any(|(known, _)| *known == item.target),
             Kind::App => is_path(&item.target) || is_store_app(&item.target),
+            Kind::Command => is_command(&item.target),
             Kind::Folder | Kind::File => is_path(&item.target),
         };
         if !good {
@@ -161,6 +169,7 @@ impl Item {
                 .iter()
                 .find(|(known, _)| *known == self.target)
                 .map_or(String::new(), |(_, label)| (*label).to_owned()),
+            Kind::Command => self.target.trim_start_matches("shell:").to_owned(),
             _ => {
                 let path = Path::new(&self.target);
                 let name = if self.kind == Kind::App {
@@ -230,7 +239,12 @@ impl Item {
                     .map(|exe| exe.display().to_string()),
                 _ => None,
             },
-            Kind::Url | Kind::Separator => None,
+            // Asking Windows about any other address might open something.
+            Kind::Command if self.target.starts_with("shell:") => Some(self.target.clone()),
+            Kind::Command if self.target.starts_with("ms-settings:") => {
+                Some(WINDOWS_SETTINGS.into())
+            }
+            Kind::Command | Kind::Url | Kind::Separator => None,
         }
     }
 }
@@ -243,12 +257,84 @@ fn is_path(target: &str) -> bool {
 }
 
 fn is_store_app(target: &str) -> bool {
-    let name = target.strip_prefix(r"shell:AppsFolder\");
+    let name = target.strip_prefix(apps::FOLDER);
     name.is_some_and(|name| {
         !name.is_empty()
             && name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-!{}\\".contains(&b))
+                .chars()
+                .all(|c| c.is_alphanumeric() || r"._-!{}\ +(),~#'@/:".contains(c))
+    })
+}
+
+/// A place Windows has a name for, such as `shell:Downloads`, or an address
+/// another program opens, such as `ms-settings:display`. Not one that is
+/// another kind of item, or that holds a script.
+fn is_command(target: &str) -> bool {
+    let Some((scheme, rest)) = target.split_once(':') else {
+        return false;
+    };
+    let named = scheme.len() > 1
+        && scheme.starts_with(|c: char| c.is_ascii_lowercase())
+        && scheme
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"+-.".contains(&b));
+    const OTHERS: [&str; 6] = ["http", "https", "file", "javascript", "vbscript", "data"];
+    named
+        && !OTHERS.contains(&scheme)
+        && !target.contains('"')
+        && (scheme != "shell" || (!rest.is_empty() && !target.starts_with(apps::FOLDER)))
+}
+
+/// The AppUserModelID, in small letters, of the web app a browser is told
+/// to open: `chrome_proxy.exe --app-id=…`.
+fn web_app(program: &str, args: &str) -> Option<String> {
+    let browser = match Path::new(program).file_name()?.to_str()? {
+        "chrome.exe" | "chrome_proxy.exe" => "chrome",
+        "msedge.exe" | "msedge_proxy.exe" => "msedge",
+        _ => return None,
+    };
+    let id = args
+        .split_whitespace()
+        .find_map(|word| word.trim_matches('"').strip_prefix("--app-id="))?;
+    (!id.is_empty()).then(|| format!("{browser}{WEB_APP}{}", id.to_lowercase()))
+}
+
+/// The kind of item a program, a folder or a file is.
+pub fn kind_of_path(path: &str) -> &'static str {
+    let path = Path::new(path);
+    let runs = |e: &std::ffi::OsStr| {
+        ["exe", "lnk", "com", "bat", "cmd"]
+            .iter()
+            .any(|known| e.eq_ignore_ascii_case(known))
+    };
+    if path.is_dir() {
+        "folder"
+    } else if path.extension().is_some_and(runs) {
+        "app"
+    } else {
+        "file"
+    }
+}
+
+/// An app Windows lists as the dock's dialog offers it. One with a name no
+/// item can have is offered by its program, if it has one.
+pub fn offered(app: InstalledApp) -> Option<zenith_settings::InstalledApp> {
+    let whole = format!("{}{}", apps::FOLDER, app.id);
+    let target = if is_store_app(&whole) {
+        whole
+    } else {
+        app.program.filter(|path| is_path(path))?
+    };
+    Some(zenith_settings::InstalledApp {
+        name: app.name,
+        target,
+        kind: match app.kind {
+            AppKind::Desktop => "Desktop App",
+            AppKind::Store => "Store App",
+            AppKind::ChromeWebApp => "Chrome App",
+            AppKind::EdgeWebApp => "Edge App",
+            AppKind::WebApp => "Web App",
+        },
     })
 }
 
@@ -360,6 +446,10 @@ fn first_items() -> Vec<Item> {
     items
 }
 
+/// What a browser puts between its name and a web app's in the
+/// AppUserModelID it gives that app's windows.
+const WEB_APP: &str = "._crx_";
+
 /// What tells the windows of an item's app from others.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Program {
@@ -385,10 +475,18 @@ impl Program {
         if item.kind != Kind::App {
             return None;
         }
-        if let Some(id) = item.target.strip_prefix(r"shell:AppsFolder\") {
+        if let Some(id) = item.target.strip_prefix(apps::FOLDER) {
+            let app_id = id.to_lowercase();
+            // A web app's program is its browser's.
+            let program = if app_id.contains(WEB_APP) {
+                None
+            } else {
+                apps::program_of(id)
+            };
             return Some(Self {
-                app_id: id.to_lowercase(),
-                ..Self::default()
+                path: program.map_or(String::new(), |path| path.to_lowercase()),
+                app_id,
+                started: None,
             });
         }
         let path = Path::new(&item.target);
@@ -402,6 +500,12 @@ impl Program {
             (item.target.clone(), item.args.clone())
         };
         let mut program = by_path(&target);
+        if let Some(app_id) = web_app(&program.path, &args) {
+            return Some(Self {
+                app_id,
+                ..Self::default()
+            });
+        }
         let mut words = args.split_whitespace();
         let started = words
             .find(|word| word.eq_ignore_ascii_case("--processStart"))
@@ -420,8 +524,11 @@ impl Program {
             path.starts_with(folder.as_str())
                 && path.rsplit(MAIN_SEPARATOR).next() == Some(name.as_str())
         };
-        (!self.path.is_empty() && path == self.path)
-            || (!self.app_id.is_empty() && window.app_id.to_lowercase() == self.app_id)
+        let app_id = window.app_id.to_lowercase();
+        // A web app's window is not its browser's.
+        let own = !app_id.contains(WEB_APP);
+        (own && !self.path.is_empty() && path == self.path)
+            || (!self.app_id.is_empty() && app_id == self.app_id)
             || self.started.as_ref().is_some_and(started)
     }
 }
@@ -1099,6 +1206,66 @@ mod tests {
         assert_eq!(Program::of(&gone), None);
         let folder = Item::new(Kind::Folder, r"C:\Apps", "Apps");
         assert_eq!(Program::of(&folder), None);
+    }
+
+    #[test]
+    fn a_web_apps_windows_are_not_its_browsers() {
+        const CHROME: &str = r"C:\Google\chrome.exe";
+        let app = |target: &str, args: &str| {
+            let mut item = Item::new(Kind::App, target, "App");
+            item.args = args.into();
+            Program::of(&item).unwrap()
+        };
+        let mail = window(1, CHROME, "Chrome._crx_abcd");
+        let browser = window(2, CHROME, "Chrome");
+        let by_id = app(r"shell:AppsFolder\Chrome._crx_abcd", "");
+        let by_args = app(
+            r"C:\Google\chrome_proxy.exe",
+            "--profile-directory=Default --app-id=abcd",
+        );
+        for item in [by_id, by_args] {
+            assert!(item.has(&mail) && !item.has(&browser));
+        }
+        let chrome = app(CHROME, "");
+        assert!(chrome.has(&browser) && !chrome.has(&mail));
+        // The same site as an app of Edge is another app.
+        let edge = app(r"C:\Edge\msedge_proxy.exe", "--app-id=abcd");
+        assert!(!edge.has(&mail));
+        assert!(edge.has(&window(3, r"C:\Edge\msedge.exe", "MSEdge._crx_abcd")));
+    }
+
+    #[test]
+    fn a_command_is_a_shell_name_or_a_programs_own_address() {
+        let command = |target: &str| item(&[("kind", "command"), ("target", target)]);
+        for target in [
+            "shell:Downloads",
+            "shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
+            "ms-settings:display",
+            "ms-settings:",
+            "steam://rungameid/10",
+        ] {
+            assert!(command(target).is_ok(), "{target}");
+        }
+        for target in [
+            "",
+            "shell:",
+            "notepad",
+            r"C:\a.exe",
+            "https://example.com",
+            "file:///C:/a.exe",
+            "javascript:alert(1)",
+            r"shell:AppsFolder\Some.App_x!App",
+            "ms-settings:\"x\"",
+        ] {
+            assert!(command(target).is_err(), "{target}");
+        }
+        let settings = command("ms-settings:display").unwrap();
+        assert_eq!(settings.pictured().as_deref(), Some(WINDOWS_SETTINGS));
+        // A pack's asks once, like anything else that opens.
+        assert!(settings.identity().is_some());
+        assert_eq!(command("shell:Downloads").unwrap().label, "Downloads");
+        let tool = r"shell:AppsFolder\{6D809377-6AF0-444B-8957-A3773F02200E}\Notepad++\a b.exe";
+        assert!(item(&[("kind", "app"), ("target", tool)]).is_ok());
     }
 
     #[test]

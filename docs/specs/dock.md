@@ -24,8 +24,9 @@ never hides or replaces either (owner's decision, DESIGN §7.2).
   draws the bar, its icons, marks and label. It is a widget like the others:
   accent, background, outline, opacity, entrance, name, five at most.
 - **Its pane on the Desktop page**: the settings of §5 and an **Items…** button.
-- **The Items dialog**: a `form::table` of the items with Add App, Add File,
-  Add Folder, Add Link, Add Action and Add Separator, and per row Move Up,
+- **The Items dialog**: a `form::table` of the items with Add Installed App, Add
+  Command (both §4.7), Add App File, Add File, Add Folder, Add Link, Add Action
+  and Add Separator, and per row Move Up,
   Move Down, Edit (its name; a link's address; an app's arguments and the
   folder it starts in) and Remove. Change Icon comes with part four.
 - **Its menu**: over an item, that item's commands first, then the widget's own.
@@ -37,6 +38,7 @@ never hides or replaces either (owner's decision, DESIGN §7.2).
 | `kind` | `target` | Opens |
 |---|---|---|
 | `app` | an `.exe` or `.lnk` path, or `shell:AppsFolder\<AppUserModelID>` | The app, with `args` and `folder` if given |
+| `command` | a `shell:` name, or an address with another program's scheme (`ms-settings:display`) | What Windows opens for it |
 | `folder` | a folder | A grid of what is in it; fan and File Explorer are the other choices |
 | `file` | a file | Its default app |
 | `url` | an `https://` or `http://` address, nothing else | The default browser |
@@ -121,8 +123,11 @@ A window is an item's when
   shortcut does, and the window's program has that name somewhere under the
   updater's folder.
 
-Arguments are not compared: two items for one program, a browser's profiles or
-a web app installed from it among them, are marked together.
+A web app installed from Chrome or Edge is its own app: its windows carry
+`Chrome._crx_<id>` or `MSEdge._crx_<id>`, and an item is one by that name or by
+`--app-id=<id>` in its arguments. Its windows do not mark the browser. Other
+arguments are not compared: two items for one program, a browser's profiles
+among them, are marked together.
 
 The **mark** is at the screen's side of the icon and stays there while the icon
 moves: a dot for each window up to three, a line, or a glow. **Zenith Settings**
@@ -137,6 +142,34 @@ with the icon. The item's menu then says **Open New Instance** for Open.
 Bringing a window to the front starts nothing, so an item from a pack does not
 ask for that. Windows does not let Zenith minimise or restore the window of an
 app run as administrator; a notice says so.
+
+### 4.7 Installed apps and commands
+
+As FlexTaskbar does it (owner, 2026-12-27).
+
+**Add Installed App…** lists Windows' Apps folder, the list Start has: desktop
+programs, Store apps, and web apps installed from Chrome, Edge or another
+browser, each with its kind. The search looks at both. Only the first 100
+matches are shown. A shortcut whose program is gone is left out. The item is an
+`app` with the target `shell:AppsFolder\<name>`; an app with a character in its
+name that no item may have is added by its program's path.
+
+**Add Command…** takes what the Run box takes and makes the item it means:
+
+| Typed | Item |
+|---|---|
+| `shell:AppsFolder\<AppUserModelID>` | `app` |
+| `shell:Downloads`, `shell:::{…}`, `ms-settings:display`, `steam://…` | `command` |
+| `https://…` | `url` |
+| A path or a name (`notepad`, `%ProgramFiles%\…`, `chrome_proxy.exe --app-id=…`) | `app`, `folder` or `file`, with the whole path found for it |
+
+A name is looked for in the registry's App Paths, next to the browser for
+`chrome_proxy.exe` and `msedge_proxy.exe`, and on the `PATH`, once, when it is
+saved: an item always holds the whole path, so what it opens can't change later.
+A `command` can't be `file:`, `javascript:`, `vbscript:` or `data:`. Nothing goes
+through `cmd.exe`.
+
+An app of the Apps folder is started by the shell item itself, as Start does.
 
 ## 5. Data
 
@@ -213,7 +246,8 @@ asked for (ADR-044).
 - `zenith-render`: `element/dock.rs` — layout, the magnification curve, hit
   test and painting, with no Windows in it.
 - `zenith-platform-win`: `icons.rs` (`IShellItemImageFactory`), `shell.rs`
-  (launching, actions, shortcuts), `app_windows.rs` (the windows, their events,
+  (launching, actions, shortcuts), `apps.rs` (installed apps, finding a program),
+  `app_windows.rs` (the windows, their events,
   bringing one to the front), later `appbar.rs`.
 - `apps/zenith`: `dock.rs` — items read and checked, icons asked for, clicks.
 - The AppBar and re-entrancy lessons in GOTCHAS → Dock are requirements.

@@ -1966,29 +1966,7 @@ impl HostApp {
         let Some(shown) = self.widgets.get_mut(&key) else {
             return false;
         };
-        let definition = &shown.definition;
-        let known = match &value {
-            Setting::Bool(_) => definition.switches.iter().any(|s| s.setting == setting),
-            Setting::Integer(n) => definition
-                .numbers
-                .iter()
-                .any(|s| s.setting == setting && (s.min..=s.max).contains(n)),
-            Setting::Text(text) => {
-                let option = |s: &zenith_render::Looks| {
-                    s.setting == setting && s.options.iter().any(|(v, _)| v == text)
-                };
-                let color = |s: &zenith_render::ColorChoice| {
-                    s.setting == setting && (*text == s.default || Rgb::parse(text).is_some())
-                };
-                let words = |s: &zenith_render::TextChoice| {
-                    s.setting == setting && zenith_core::widget::is_line(text)
-                };
-                definition.choices.iter().any(option)
-                    || definition.colors.iter().any(color)
-                    || definition.texts.iter().any(words)
-            }
-            _ => false,
-        };
+        let known = can_hold(&shown.definition, setting, &value);
         if !known {
             tracing::warn!(
                 target: "activity",
@@ -3290,6 +3268,34 @@ fn new_desktop() -> Vec<TypeId> {
             ) && (battery || id.name() != "battery")
         })
         .collect()
+}
+
+/// Whether a widget has the setting and `value` is one it can have.
+fn can_hold(definition: &Definition, setting: &str, value: &Setting) -> bool {
+    match value {
+        Setting::Bool(_) => definition.switches.iter().any(|s| s.setting == setting),
+        Setting::Integer(n) => definition
+            .numbers
+            .iter()
+            .any(|s| s.setting == setting && (s.min..=s.max).contains(n)),
+        Setting::Text(text) => {
+            let option = |s: &zenith_render::Looks| {
+                s.setting == setting && s.options.iter().any(|(v, _)| v == text)
+            };
+            let color = |s: &zenith_render::ColorChoice| {
+                s.setting == setting && (*text == s.default || Rgb::parse(text).is_some())
+            };
+            let words = |s: &zenith_render::TextChoice| {
+                s.setting == setting && zenith_core::widget::is_line(text)
+            };
+            // Its first choice is its look, which its menu has too.
+            definition.looks.iter().any(option)
+                || definition.choices.iter().any(option)
+                || definition.colors.iter().any(color)
+                || definition.texts.iter().any(words)
+        }
+        _ => false,
+    }
 }
 
 /// The settings a dock's window and the size of its icons go by.
@@ -4966,6 +4972,20 @@ mod tests {
         assert_eq!(face(&settings), "digital");
         settings.insert("face".into(), Setting::Integer(2));
         assert_eq!(face(&settings), "digital");
+    }
+
+    /// Dropped on another edge the dock went back to its own (BUG-0006).
+    #[test]
+    fn a_dock_can_be_put_on_every_edge() {
+        let dock = TypeId::new("zenith-nova/dock");
+        let dock = definition_of(&dock, &Settings::new()).expect("a dock");
+        let can = |setting, value| super::can_hold(&dock, setting, &value);
+        for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
+            assert!(can("edge", Setting::Text(edge.as_str().into())));
+        }
+        assert!(!can("edge", Setting::Text("middle".into())));
+        assert!(can("offset", Setting::Integer(20)));
+        assert!(!can("offset", Setting::Integer(101)));
     }
 
     #[test]

@@ -56,7 +56,9 @@ log-scroller.md §6): `seq`, `number`, `text`, `spans`, `kind`.
 
 `source` (a table), and: `motion` (`both`, `smooth`, `typewriter`), `mode`
 (`continuous`, `once`), `speed` (30 to 1,800 lines a minute, 180 to begin with),
-`typing` (10 to 400 characters a second), `start`, `language`, `hex`,
+`typing` (10 to 400 characters a second), `type_from` (`character`, the default,
+starts at a line's first character that shows, its indentation there already;
+`column` types the indentation too), `start`, `language`, `hex`,
 `font_size`, `tab`, `fps` (10 to 60), and the switches `numbers`, `band`,
 `wrap`, `fade`, `pauses`, `hover_pause`, `scanlines`, `glow`.
 

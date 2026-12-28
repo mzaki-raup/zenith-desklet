@@ -605,7 +605,8 @@ A dock is a special widget: a bar of app icons on a screen edge, with hover magn
 
 | Item type | What it does |
 |---|---|
-| **App** | A `.exe`, a `.lnk` shortcut, or a Store/UWP app (launched as `shell:AppsFolder\<AppUserModelID>`). Optional arguments and working folder. Option: *Run as administrator*. |
+| **App** | A `.exe`, a `.lnk` shortcut, or a Store/UWP app (launched as `shell:AppsFolder\<AppUserModelID>`). Optional arguments and working folder. Option: *Run as administrator*. Picked from the list of installed apps, which has web apps from Chrome and Edge too (dock.md §4.7), or as a file. |
+| **Command** | What Windows' Run box takes: a `shell:` name, `ms-settings:display` or another program's own address (dock.md §4.7). |
 | **Folder / Stack** | Click opens a fan or grid of the folder's contents, like macOS stacks (sorted by name, date or kind). Or opens it in Explorer. |
 | **File / URL** | Opens with its default app. URLs show the site's favicon if one is cached, otherwise a globe icon. |
 | **Action** | Built-in actions: Show desktop, Lock PC, Sleep, Recycle Bin (shows full/empty), Zenith Settings, Run a script from the skin (sandboxed). |

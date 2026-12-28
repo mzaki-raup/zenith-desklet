@@ -43,7 +43,7 @@ use pages::Page;
 
 use code_source::CodeSource;
 use dock_items::DockItems;
-pub use dock_items::ItemPick;
+pub use dock_items::{DockApps, InstalledApp, ItemPick};
 pub use fonts::{ListFonts, LocateFonts};
 use log_sources::LogSources;
 pub use log_sources::{ListLogs, LogList};
@@ -129,6 +129,8 @@ pub struct Options {
     pub pick_text: PickLog,
     /// The Add buttons in the dock's dialog.
     pub pick_item: PickItem,
+    /// Add Installed App… and Add Command… there.
+    pub dock_apps: DockApps,
     pub list_logs: ListLogs,
     /// `skins/` in the data folder, for the review of a pack.
     pub skins_dir: PathBuf,
@@ -181,6 +183,7 @@ pub fn run(options: Options) -> Result<(), String> {
         pick_log,
         pick_text,
         pick_item,
+        dock_apps,
         list_logs,
         skins_dir,
         preview_backdrop,
@@ -229,7 +232,7 @@ pub fn run(options: Options) -> Result<(), String> {
                 pick_item,
                 log_sources: LogSources::new(list_logs),
                 code_source: CodeSource::default(),
-                dock_items: DockItems::default(),
+                dock_items: DockItems::new(dock_apps),
                 packs: packs::PacksPage::new(skins_dir),
                 preview_backdrop,
                 backdrop_for: None,

@@ -4,6 +4,7 @@
 
 pub mod app_windows;
 pub mod appearance;
+pub mod apps;
 pub mod autostart;
 mod clipboard;
 mod composition;
