@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: From Backdrop, an accent and a secondary colour taken from your backdrop picture or Windows' wallpaper, which change with it (FEAT-0073)
 - Security: a skin replaced by an imported one no longer passes on what you allowed it; the new one asks again (BUG-0008)
 - Security: an imported pack can no longer make Windows contact another computer by a Dock item or a widget's picture (BUG-0008)
 - Security: a widget's side is at most 4096 DIPs and a pack brings at most five widgets of a type, so a layout cannot use up the memory (BUG-0008)

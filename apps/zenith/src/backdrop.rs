@@ -14,6 +14,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 
 use zenith_core::bus::Bus;
 use zenith_core::config::{BackdropArea, WALLPAPERS};
+use zenith_core::palette::{self, PictureColours};
 use zenith_core::value::{ImageRef, Key, Value};
 use zenith_platform_win::widget::PxRect;
 use zenith_platform_win::{image, wallpaper, widget};
@@ -44,6 +45,42 @@ pub struct Job {
     pub panel: tiny_skia::Color,
 }
 
+/// What the thread is asked for.
+enum Ask {
+    Panel(Job),
+    /// The colours of this picture, or of Windows' wallpaper.
+    Colours(Option<PathBuf>),
+}
+
+/// The bus key the backdrop's colours are published under. The session keeps
+/// it, so the next start begins in them.
+const COLOURS: &str = "zenith.backdrop-colours";
+
+/// The colours last found, by this run or the one before.
+pub fn colours(bus: &Bus) -> Option<PictureColours> {
+    match bus.get(COLOURS)? {
+        Value::Text(text) => PictureColours::parse(&text),
+        _ => None,
+    }
+}
+
+/// Finds the colours of `picture`, or of Windows' wallpaper. One of greys
+/// or one that can't be read leaves those there are.
+fn find_colours(picture: Option<&Path>, bus: &Bus) {
+    match wallpaper::sample(picture).map(|rgba| palette::colours_of(&rgba)) {
+        Ok(Some(found)) => {
+            bus.publish(vec![(COLOURS.into(), Value::Text(found.to_text().into()))]);
+            widget::notify_settings();
+        }
+        Ok(None) => {
+            tracing::info!(target: "render", "the backdrop has no strong colour; the accent stays");
+        }
+        Err(e) => {
+            tracing::warn!(target: "render", "the backdrop's colours could not be read: {e}");
+        }
+    }
+}
+
 /// The bus key a widget's panel picture is published under.
 pub fn key(id: &str) -> Key {
     Key::from(format!("zenith.backdrop.{id}"))
@@ -59,7 +96,7 @@ pub const BACKDROP_NOTE: &str =
 
 /// The thread's front: the UI thread hands it jobs and never waits.
 pub struct Backdrops {
-    jobs: Option<SyncSender<Job>>,
+    jobs: Option<SyncSender<Ask>>,
     /// Set when a note for Settings appeared or went; the host sends its
     /// state again.
     pub notes_changed: Arc<AtomicBool>,
@@ -86,26 +123,42 @@ impl Backdrops {
         }
     }
 
+    /// Asks for the colours of `picture`, or of Windows' wallpaper;
+    /// [`colours`] has them, and the host is told.
+    pub fn request_colours(&self, picture: Option<PathBuf>) {
+        if let Some(jobs) = &self.jobs
+            && jobs.try_send(Ask::Colours(picture)).is_err()
+        {
+            tracing::warn!(target: "render", "the backdrop's colours stay: the thread is behind");
+        }
+    }
+
     /// Asks for `job`'s panel; a later job for the same widget replaces it.
     pub fn request(&self, job: Job) {
         let Some(jobs) = &self.jobs else {
             return;
         };
-        if let Err(TrySendError::Full(job)) = jobs.try_send(job) {
+        if let Err(TrySendError::Full(Ask::Panel(job))) = jobs.try_send(Ask::Panel(job)) {
             tracing::warn!(target: "render", "backdrop for {} dropped: the thread is behind", job.id);
         }
     }
 }
 
-fn serve(jobs: &Receiver<Job>, bus: &Bus, notes_changed: &AtomicBool) {
+fn serve(jobs: &Receiver<Ask>, bus: &Bus, notes_changed: &AtomicBool) {
     // Whether each widget's last panel failed, to tell Settings when that
     // changes.
     let mut failed: BTreeMap<String, bool> = BTreeMap::new();
     while let Ok(first) = jobs.recv() {
         let mut newest = BTreeMap::new();
-        newest.insert(first.id.clone(), first);
-        while let Ok(more) = jobs.try_recv() {
-            newest.insert(more.id.clone(), more);
+        let mut colours = None;
+        for ask in std::iter::once(first).chain(std::iter::from_fn(|| jobs.try_recv().ok())) {
+            match ask {
+                Ask::Panel(job) => drop(newest.insert(job.id.clone(), job)),
+                Ask::Colours(picture) => colours = Some(picture),
+            }
+        }
+        if let Some(picture) = colours {
+            find_colours(picture.as_deref(), bus);
         }
         for (id, job) in newest {
             let started = std::time::Instant::now();
@@ -372,5 +425,30 @@ mod tests {
             .collect();
         assert_eq!(left, ["good.png"]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_pictures_colours_reach_the_bus_and_a_grey_one_leaves_them() {
+        let folder = scratch("colours");
+        let picture = |name: &str, [r, g, b]: [u8; 3]| {
+            let mut pixels = tiny_skia::Pixmap::new(300, 40).unwrap();
+            pixels.fill(tiny_skia::Color::from_rgba8(r, g, b, 255));
+            let file = folder.join(name);
+            pixels.save_png(&file).unwrap();
+            file
+        };
+        let bus = Bus::new(Box::new(|| true));
+        assert_eq!(colours(&bus), None);
+        find_colours(Some(&picture("green.png", [30, 170, 60])), &bus);
+        let green = colours(&bus).expect("found");
+        let [hue, ..] = green.accent.to_hsv();
+        assert!((hue * 360.0 - 132.9).abs() < 2.0, "{green:?}");
+        for kept in [picture("grey.png", [90; 3]), folder.join("none.png")] {
+            find_colours(Some(&kept), &bus);
+            assert_eq!(colours(&bus), Some(green));
+        }
+        find_colours(Some(&picture("red.png", [170, 30, 30])), &bus);
+        assert_ne!(colours(&bus), Some(green));
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

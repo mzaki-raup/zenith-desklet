@@ -16,6 +16,7 @@ use toml_edit::{Document, DocumentMut, Item, Table, TableLike, Value};
 
 use crate::entrance::{Easing, Entrance};
 use crate::fonts::{EmojiStyle, FontId, Role, UserFonts};
+use crate::palette::PictureColours;
 use crate::snap::SnapSettings;
 
 /// The file's name inside the data folder.
@@ -297,6 +298,9 @@ pub enum AccentMode {
     Fixed,
     /// Windows' accent colour, followed live.
     Windows,
+    /// The main colour of the user's backdrop picture, or of Windows'
+    /// wallpaper without one, followed live ([`Appearance::found`]).
+    Backdrop,
 }
 
 impl AccentMode {
@@ -305,12 +309,13 @@ impl AccentMode {
         match self {
             Self::Fixed => "fixed",
             Self::Windows => "windows",
+            Self::Backdrop => "backdrop",
         }
     }
 
     /// The mode [`Self::as_str`] names.
     pub fn parse(text: &str) -> Option<Self> {
-        [Self::Fixed, Self::Windows]
+        [Self::Fixed, Self::Windows, Self::Backdrop]
             .into_iter()
             .find(|mode| mode.as_str() == text)
     }
@@ -576,6 +581,20 @@ pub struct Appearance {
     pub backdrop_behind_icons: bool,
     /// The part of each monitor the backdrop picture fills.
     pub backdrop_area: BackdropArea,
+    /// The colours last found in the backdrop, for `accent_mode`
+    /// [`AccentMode::Backdrop`]. Worked out while running: never in a file.
+    pub found: Option<PictureColours>,
+}
+
+impl Appearance {
+    /// The secondary colour beside the backdrop's main one, when the
+    /// picture has a second and the user leaves it to Auto.
+    pub fn found_second(&self) -> Option<Rgb> {
+        let auto = self.secondary_mode == SecondaryMode::Auto;
+        self.found
+            .filter(|_| auto && self.accent_mode == AccentMode::Backdrop)?
+            .second
+    }
 }
 
 impl Default for Appearance {
@@ -600,6 +619,7 @@ impl Default for Appearance {
             backdrop: Backdrop::Windows,
             backdrop_behind_icons: false,
             backdrop_area: BackdropArea::Work,
+            found: None,
         }
     }
 }
@@ -1129,13 +1149,14 @@ fn read_appearance(
         match item.as_str() {
             Some("fixed") => appearance.accent_mode = AccentMode::Fixed,
             Some("windows") => appearance.accent_mode = AccentMode::Windows,
+            Some("backdrop") => appearance.accent_mode = AccentMode::Backdrop,
             Some(mode @ ("gradient" | "palette")) => warn(
                 item,
                 format!("accent_mode = \"{mode}\" arrives with the skin format; using fixed"),
             ),
             _ => warn(
                 item,
-                "accent_mode is not fixed or windows; using fixed".into(),
+                "accent_mode is not fixed, windows or backdrop; using fixed".into(),
             ),
         }
     }
@@ -1934,6 +1955,7 @@ mod tests {
                 backdrop: Backdrop::Windows,
                 backdrop_behind_icons: false,
                 backdrop_area: BackdropArea::Work,
+                found: None,
             }
         );
         assert_eq!(loaded.backdrop_picture, None);
@@ -2134,6 +2156,7 @@ pause_fullscreen = true
                 backdrop: Backdrop::Picture,
                 backdrop_behind_icons: true,
                 backdrop_area: BackdropArea::Screen,
+                found: None,
             }
         );
         assert_eq!(

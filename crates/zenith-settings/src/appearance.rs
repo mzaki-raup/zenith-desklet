@@ -48,6 +48,21 @@ pub fn ui(
                     form::options(ui, |ui| {
                         ui.radio_value(&mut mode, AccentMode::Fixed, "Fixed");
                         ui.radio_value(&mut mode, AccentMode::Windows, "Follow Windows");
+                        ui.radio_value(&mut mode, AccentMode::Backdrop, "From Backdrop")
+                            .on_hover_text(
+                                "The main colour of your backdrop picture, or of Windows' wallpaper without one",
+                            );
+                        if mode == AccentMode::Backdrop {
+                            match state.found {
+                                Some(found) => {
+                                    swatch(ui, found.accent).on_hover_text(found.accent.hex());
+                                }
+                                None => form::hint(
+                                    ui,
+                                    "No strong colour found in the picture; the fixed one is used",
+                                ),
+                            }
+                        }
                         if mode == AccentMode::Windows {
                             match state.windows_accent {
                                 Some(windows) => {
@@ -83,12 +98,13 @@ pub fn ui(
                     "The second colour of charts and figures, beside the accent.",
                 );
                 let mut mode = state.secondary_mode;
-                let auto = config::secondary(
-                    SecondaryMode::Auto,
-                    state.harmony,
-                    state.secondary,
-                    drawn_accent(state),
-                );
+                let auto = drawn_secondary(state, None, SecondaryMode::Auto);
+                if state.accent_mode == AccentMode::Backdrop {
+                    form::hint(
+                        ui,
+                        "Auto takes the picture's second colour; the harmony is for a picture with only one.",
+                    );
+                }
                 form::field_grid(ui, "secondary", form::LABEL_WIDTH, |ui| {
                     form::label(ui, "Colour From");
                     form::options(ui, |ui| {
@@ -462,10 +478,28 @@ pub fn ui(
 /// The accent widgets without their own are drawn in: Windows' in Follow
 /// Windows when it gives one, else the fixed one.
 pub(crate) fn drawn_accent(state: &State) -> Rgb {
-    match (state.accent_mode, state.windows_accent) {
-        (AccentMode::Windows, Some(windows)) => windows,
-        _ => state.accent,
-    }
+    let followed = match state.accent_mode {
+        AccentMode::Fixed => None,
+        AccentMode::Windows => state.windows_accent,
+        AccentMode::Backdrop => state.found.map(|found| found.accent),
+    };
+    followed.unwrap_or(state.accent)
+}
+
+/// The secondary colour an instance without its own is drawn in, beside
+/// its `own` accent or the Appearance page's.
+pub(crate) fn drawn_secondary(state: &State, own: Option<Rgb>, mode: SecondaryMode) -> Rgb {
+    let look = config::Appearance {
+        accent_mode: state.accent_mode,
+        secondary_mode: mode,
+        found: state.found,
+        ..config::Appearance::default()
+    };
+    let beside = look.found_second().filter(|_| own.is_none());
+    beside.unwrap_or_else(|| {
+        let accent = own.unwrap_or_else(|| drawn_accent(state));
+        config::secondary(mode, state.harmony, state.secondary, accent)
+    })
 }
 
 fn role_title(role: Role) -> &'static str {

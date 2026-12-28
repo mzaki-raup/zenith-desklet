@@ -210,6 +210,7 @@ Accent modes (`[appearance] accent_mode`, §8.3):
 
 - **Fixed colour** (the default: `accent`, Zenith Nova's cyan).
 - **Follow the Windows accent colour**: read through `UISettings` and read again when Windows broadcasts `WM_SETTINGCHANGE` for `ImmersiveColorSet`; widgets are redrawn only if the colour is different. If Windows doesn't answer, the fixed accent is used and the `render` log says so.
+- **From Backdrop** (FEAT-0073, owner 2026-12-28): the main colour of the user's backdrop picture, or of Windows' wallpaper on the main monitor when there is none. The picture is squeezed to 128 × 128 on the `backdrop` thread and its hues are counted by how colourful each pixel is (`zenith-core::palette`); the strongest is the accent, made at least 55 % saturated and 90 % bright, and paler where a deep blue would still be under 4.5 to 1 on Nova's panel. A second hue at least 40° away with 15 % of the first one's share is the secondary colour while that is on Auto; without one the harmony makes it. Worked out once when the picture, the wallpaper (a slideshow too) or the mode changes, and kept with the session's values, so the next start begins in them. A picture of greys, or one that can't be read, leaves the colours there were; with none yet, the fixed accent is used. A widget with an accent of its own keeps it, with the harmony beside it.
 - **Gradient** between two tokens (with the skin format, M3).
 - **Palette cycle**, which gives each series its own colour (with the skin format, M3).
 
@@ -859,7 +860,7 @@ emoji           = "emoji:noto-color"   # emoji:noto-color | emoji:twemoji | plai
 use_my_fonts_in_every_skin = false
 
 [appearance]
-accent_mode = "fixed"          # fixed | windows | gradient | palette (the last two with the skin format, M3)
+accent_mode = "fixed"          # fixed | windows | backdrop | gradient | palette (the last two with the skin format, M3)
 accent      = "#00E5FF"        # the accent in fixed mode
 secondary_mode = "auto"        # auto | custom: where the secondary colour (accent_alt) comes from (§4.4)
 harmony     = "nova"           # nova | complementary | split | triadic | analogous: how auto works it out from the accent

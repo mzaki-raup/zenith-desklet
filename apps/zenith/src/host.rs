@@ -15,8 +15,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use zenith_core::bus::{Bus, WidgetId};
 use zenith_core::config::{
-    self, AppTheme, Appearance, Backdrop, BackdropArea, Background, LogLevel, Logging, Motion,
-    OPACITY, Recovery, Rgb, Startup,
+    self, AccentMode, AppTheme, Appearance, Backdrop, BackdropArea, Background, LogLevel, Logging,
+    Motion, OPACITY, Recovery, Rgb, Startup,
 };
 use zenith_core::fonts::{FontId, InstanceFonts, Role, UserFonts};
 use zenith_core::ipc::{self, AppearanceChange, InstanceInfo, Message, Snapshot, State};
@@ -507,6 +507,7 @@ impl Drop for HostApp {
 
 impl App for HostApp {
     fn started(&mut self) {
+        self.request_colours();
         match std::mem::replace(&mut self.start, Start::Done) {
             Start::Saved(instances) => {
                 let monitors = work_areas();
@@ -750,6 +751,7 @@ impl App for HostApp {
                 self.skins_reloaded();
                 self.config_reloaded();
                 self.skin_news();
+                self.follow_backdrop_colours();
                 self.heard_from_settings();
                 let notes = self.backdrops.notes_changed.swap(false, Ordering::AcqRel);
                 if self.logs_changed.swap(false, Ordering::AcqRel) || notes {
@@ -799,7 +801,10 @@ impl App for HostApp {
             // Windows' wallpaper is not what the panels show while the
             // user's own picture is.
             AppEvent::WallpaperChanged if self.backdrop_source().is_some() => {}
-            AppEvent::WallpaperChanged => self.request_wallpaper_backdrops(),
+            AppEvent::WallpaperChanged => {
+                self.request_wallpaper_backdrops();
+                self.request_colours();
+            }
         }
     }
 }
@@ -1646,6 +1651,7 @@ impl HostApp {
             self.backdrop_picture = new.backdrop_picture;
             self.request_wallpaper_backdrops();
             self.show_desktop_backdrop();
+            self.request_colours();
             applied += 1;
         }
 
@@ -1723,6 +1729,32 @@ impl HostApp {
             .then(|| self.backdrop_picture.as_ref().map(|p| self.data.join(p)))
             .flatten()
             .map(|picture| (picture, self.appearance.backdrop_area))
+    }
+
+    /// Has the backdrop's colours found, while the accent comes from it.
+    fn request_colours(&self) {
+        if self.appearance.accent_mode == AccentMode::Backdrop {
+            let picture = self.backdrop_source().map(|(picture, _)| picture);
+            self.backdrops.request_colours(picture);
+        }
+    }
+
+    /// Draws in the colours found in the backdrop, if they are others than
+    /// before.
+    fn follow_backdrop_colours(&mut self) {
+        let found = backdrop::colours(&self.bus);
+        if found.is_none() || found == self.appearance.found {
+            return;
+        }
+        self.appearance.found = found;
+        self.global.set(self.appearance);
+        if self.appearance.accent_mode == AccentMode::Backdrop {
+            tracing::info!(target: "activity", "the accent and secondary colour follow the backdrop");
+            for &key in self.widgets.keys() {
+                widget::change(key, Change::Redraw);
+            }
+            self.send_settings_state();
+        }
     }
 
     /// Asks every acrylic and Mica widget for a new panel: what they blur
@@ -1826,6 +1858,7 @@ impl HostApp {
                 self.saver.save_appearance(self.appearance);
                 self.request_wallpaper_backdrops();
                 self.show_desktop_backdrop();
+                self.request_colours();
             }
             Err(why) => {
                 tracing::warn!(target: "error", "{why}");
@@ -2858,7 +2891,10 @@ impl HostApp {
         tracing::info!(target: "activity", "settings: {change:?}");
         let keys: Vec<WidgetKey> = self.widgets.keys().copied().collect();
         match change {
-            AppearanceChange::AccentMode(mode) => self.appearance.accent_mode = mode,
+            AppearanceChange::AccentMode(mode) => {
+                self.appearance.accent_mode = mode;
+                self.request_colours();
+            }
             AppearanceChange::Accent(accent) => self.appearance.accent = accent,
             AppearanceChange::SecondaryMode(mode) => self.appearance.secondary_mode = mode,
             AppearanceChange::Harmony(harmony) => self.appearance.harmony = harmony,
@@ -2891,6 +2927,7 @@ impl HostApp {
             }
             AppearanceChange::Backdrop(backdrop) => {
                 self.appearance.backdrop = backdrop;
+                self.request_colours();
                 self.request_wallpaper_backdrops();
                 self.show_desktop_backdrop();
             }
@@ -3117,6 +3154,7 @@ impl HostApp {
             accent_mode: self.appearance.accent_mode,
             accent: self.appearance.accent,
             windows_accent: appearance::accent_color().map(|(r, g, b)| Rgb(r, g, b)),
+            found: self.appearance.found,
             secondary_mode: self.appearance.secondary_mode,
             harmony: self.appearance.harmony,
             secondary: self.appearance.secondary,
@@ -3681,7 +3719,9 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
     if let Some(layout_file) = layout_file.filter(|_| !frozen) {
         keep.push(layout_file);
     }
-    let appearance = loaded.appearance;
+    let mut appearance = loaded.appearance;
+    // From Backdrop starts in the colours it ended in.
+    appearance.found = backdrop::colours(&bus);
     let menu_theme = menu_theme(appearance.theme);
     if !appearance::set_menu_theme(menu_theme) {
         tracing::warn!(
@@ -5153,12 +5193,13 @@ mod tests {
 
     #[test]
     fn a_change_of_any_colour_a_widget_draws_in_redraws_every_widget() {
-        use zenith_core::config::{AccentMode, Harmony, LabelMode, SecondaryMode, TextMode};
+        use zenith_core::config::{Harmony, LabelMode, SecondaryMode, TextMode};
         let rgb = Rgb(1, 2, 3);
         // A widget whose values are still (a calendar, the volume) draws
         // only when told to: each of these must tell it.
         for change in [
             AppearanceChange::AccentMode(AccentMode::Windows),
+            AppearanceChange::AccentMode(AccentMode::Backdrop),
             AppearanceChange::Accent(rgb),
             AppearanceChange::SecondaryMode(SecondaryMode::Custom),
             AppearanceChange::Harmony(Harmony::Triadic),

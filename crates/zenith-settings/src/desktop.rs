@@ -17,7 +17,7 @@ use zenith_core::layout::ZOrder;
 use zenith_core::snap::Rect;
 use zenith_core::widget::{LINE_CHARS, OUTLINE_WIDTH_MAX, Outline};
 
-use crate::appearance::drawn_accent;
+use crate::appearance::{drawn_accent, drawn_secondary};
 use crate::fonts::FontPicker;
 use crate::form::{self, icon};
 use crate::place::{self, Edges};
@@ -840,13 +840,7 @@ impl DesktopPage {
                         .changed()
                     {
                         // Starts from the colour it is drawn in now.
-                        let accent = instance.accent.unwrap_or_else(|| drawn_accent(state));
-                        let now = config::secondary(
-                            state.secondary_mode,
-                            state.harmony,
-                            state.secondary,
-                            accent,
-                        );
+                        let now = drawn_secondary(state, instance.accent, state.secondary_mode);
                         change(asks, Change::Secondary(own.then_some(now)));
                     }
                     if let Some(secondary) = instance.secondary

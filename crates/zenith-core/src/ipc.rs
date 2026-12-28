@@ -20,6 +20,7 @@ use crate::config::{
 use crate::entrance::{Easing, Entrance};
 use crate::fonts::{EmojiStyle, FontId, InstanceFonts, Role, UserFonts};
 use crate::layout::ZOrder;
+use crate::palette::PictureColours;
 use crate::snap::{Rect, SnapSettings};
 use crate::widget::{OUTLINE_WIDTH_MAX, Outline, Setting, Settings};
 
@@ -286,6 +287,8 @@ pub struct State {
     pub accent: Rgb,
     /// Windows' accent now, if it says: what Follow Windows gives.
     pub windows_accent: Option<Rgb>,
+    /// The colours found in the backdrop: what From Backdrop gives.
+    pub found: Option<PictureColours>,
     pub secondary_mode: SecondaryMode,
     pub harmony: Harmony,
     /// The custom secondary colour.
@@ -1011,6 +1014,9 @@ fn encode(message: &Message) -> String {
             doc["label"] = value(hex(state.label));
             if let Some(windows) = state.windows_accent {
                 doc["windows_accent"] = value(hex(windows));
+            }
+            if let Some(found) = state.found {
+                doc["backdrop_colours"] = value(found.to_text());
             }
             doc["background"] = value(state.background.as_str());
             doc["opacity"] = value(i64::from(state.opacity));
@@ -2248,6 +2254,10 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     .ok_or_else(|| missing("accent_mode"))?,
                 accent: colour("accent")?.ok_or_else(|| missing("accent"))?,
                 windows_accent: colour("windows_accent")?,
+                found: root
+                    .get("backdrop_colours")
+                    .and_then(|found| found.as_str())
+                    .and_then(PictureColours::parse),
                 secondary_mode: SecondaryMode::parse(&string(root, "secondary_mode")?)
                     .ok_or_else(|| missing("secondary_mode"))?,
                 harmony: Harmony::parse(&string(root, "harmony")?)
@@ -2707,6 +2717,10 @@ pub fn samples() -> Vec<Message> {
             accent_mode: AccentMode::Windows,
             accent: Rgb(0xFF, 0xB0, 0x20),
             windows_accent: Some(Rgb(0x00, 0x78, 0xD4)),
+            found: Some(PictureColours {
+                accent: Rgb(0x20, 0xC0, 0x40),
+                second: Some(Rgb(0xE0, 0x60, 0x10)),
+            }),
             secondary_mode: SecondaryMode::Custom,
             harmony: Harmony::Triadic,
             secondary: Rgb(0x2E, 0xF2, 0xA0),
@@ -2976,6 +2990,7 @@ pub fn samples() -> Vec<Message> {
             accent_mode: AccentMode::Fixed,
             accent: Rgb(0x00, 0xE5, 0xFF),
             windows_accent: None,
+            found: None,
             secondary_mode: SecondaryMode::Auto,
             harmony: Harmony::Nova,
             secondary: Rgb(0xB4, 0x4C, 0xFF),

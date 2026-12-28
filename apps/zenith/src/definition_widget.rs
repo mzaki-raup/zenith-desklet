@@ -572,10 +572,14 @@ pub(crate) fn global_theme(appearance: &Appearance) -> Theme {
 }
 
 /// The accent every widget without its own is drawn in: the fixed one, or
-/// Windows' in Follow Windows.
+/// Windows' in Follow Windows, or the backdrop's in From Backdrop.
 fn global_accent(appearance: &Appearance) -> Rgb {
     match appearance.accent_mode {
         AccentMode::Fixed => appearance.accent,
+        // Until a colour was found, and with none to find, the fixed one.
+        AccentMode::Backdrop => appearance
+            .found
+            .map_or(appearance.accent, |found| found.accent),
         AccentMode::Windows => appearance::accent_color()
             .map(|(r, g, b)| Rgb(r, g, b))
             .unwrap_or_else(|| {
@@ -640,8 +644,11 @@ fn instance_theme(
     text: Option<Rgb>,
     label: Option<Rgb>,
 ) -> Theme {
+    // The picture's second colour goes beside its first, not beside a
+    // widget's own.
+    let beside = appearance.found_second().filter(|_| accent.is_none());
     let accent = accent.unwrap_or_else(|| global_accent(appearance));
-    let secondary = secondary.unwrap_or_else(|| {
+    let secondary = secondary.or(beside).unwrap_or_else(|| {
         config::secondary(
             appearance.secondary_mode,
             appearance.harmony,
@@ -1487,5 +1494,42 @@ mod tests {
             );
             assert_eq!(line.missing_glyphs(), 0, "{role:?}");
         }
+    }
+
+    #[test]
+    fn a_widget_follows_the_backdrops_colours_unless_it_has_its_own() {
+        use super::instance_theme;
+        use zenith_core::config::{AccentMode, Appearance, Rgb, SecondaryMode};
+        use zenith_core::palette::PictureColours;
+        let (green, red, own) = (Rgb(40, 220, 80), Rgb(230, 60, 50), Rgb(1, 2, 3));
+        let mut look = Appearance {
+            accent_mode: AccentMode::Backdrop,
+            ..Appearance::default()
+        };
+        let drawn = |look: &Appearance, accent| {
+            let theme = instance_theme(look, accent, None, None, None);
+            [theme.accent, theme.accent_alt].map(|c| {
+                let c = c.to_color_u8();
+                Rgb(c.red(), c.green(), c.blue())
+            })
+        };
+        // Nothing found yet: the fixed one.
+        assert_eq!(drawn(&look, None)[0], look.accent);
+        look.found = Some(PictureColours {
+            accent: green,
+            second: Some(red),
+        });
+        assert_eq!(drawn(&look, None), [green, red]);
+        assert_eq!(drawn(&look, Some(own)), [own, look.harmony.apply(own)]);
+        look.secondary_mode = SecondaryMode::Custom;
+        assert_eq!(drawn(&look, None), [green, look.secondary]);
+        look.secondary_mode = SecondaryMode::Auto;
+        look.found = Some(PictureColours {
+            accent: green,
+            second: None,
+        });
+        assert_eq!(drawn(&look, None), [green, look.harmony.apply(green)]);
+        look.accent_mode = AccentMode::Fixed;
+        assert_eq!(drawn(&look, None)[0], look.accent);
     }
 }

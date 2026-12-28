@@ -163,6 +163,65 @@ pub fn behind(
     }
 }
 
+/// The side of what [`sample`] gives, in pixels.
+const SAMPLE_SIDE: u32 = 128;
+
+/// All of `picture`, or of Windows' wallpaper on the main monitor, squeezed
+/// into a small square: enough to see its colours by. A wallpaper with no
+/// picture is Windows' background colour. Premultiplied RGBA; blocks, so
+/// call it from a worker thread.
+pub fn sample(picture: Option<&Path>) -> Result<Vec<u8>, WallpaperError> {
+    let _com = Com::enter().map_err(|e| match e {
+        crate::image::ImageError::Decode(e) => WallpaperError::Windows(e),
+        _ => WallpaperError::NoMonitor,
+    })?;
+    let side = SAMPLE_SIDE;
+    let all = Rect {
+        left: 0,
+        top: 0,
+        right: side as i32,
+        bottom: side as i32,
+    };
+    let filled = |[r, g, b]: [u8; 3]| [r, g, b, 255].repeat((side * side) as usize);
+    // SAFETY: COM is initialised on this thread while `_com` lives; every
+    // string Windows returns is freed once, after its last use, and both
+    // paths end with a NUL.
+    unsafe {
+        if let Some(picture) = picture {
+            let bytes = std::fs::metadata(picture)?.len();
+            if bytes > MAX_FILE_BYTES {
+                return Err(WallpaperError::FileTooLarge { bytes });
+            }
+            let path: Vec<u16> = picture.as_os_str().encode_wide().chain(Some(0)).collect();
+            let mut rgba = filled([0; 3]);
+            draw(&path, Style::Stretch, all, all, side, &mut rgba, MAX_PIXELS)?;
+            return Ok(rgba);
+        }
+        let desktop: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)?;
+        // The main monitor has the desktop's corner.
+        let corner = Rect {
+            left: 0,
+            top: 0,
+            right: 1,
+            bottom: 1,
+        };
+        let (id, ..) = monitor_under(&desktop, corner)?;
+        let colour = desktop.GetBackgroundColor()?.0;
+        let mut rgba =
+            filled([colour & 0xFF, (colour >> 8) & 0xFF, (colour >> 16) & 0xFF].map(|c| c as u8));
+        let path = desktop
+            .GetWallpaper(PCWSTR(id.as_ptr()))
+            .map(|p| take_string(p));
+        // A slideshow or a solid colour can have no picture to name.
+        let path = path.unwrap_or_default();
+        if !path.is_empty() {
+            let path: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+            draw(&path, Style::Stretch, all, all, side, &mut rgba, u64::MAX)?;
+        }
+        Ok(rgba)
+    }
+}
+
 /// Draws the picture at `path` (NUL-terminated), placed on `area` by
 /// `style`, into `rgba`: the crop `crop`, `width` pixels a row. A picture of
 /// more than `most` pixels is refused before any is decoded.

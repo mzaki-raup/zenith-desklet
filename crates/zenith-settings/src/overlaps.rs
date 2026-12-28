@@ -118,9 +118,11 @@ fn state() -> State {
     let accent = Rgb(0x00, 0xE5, 0xFF);
     State {
         theme: AppTheme::Dark,
-        accent_mode: AccentMode::Fixed,
+        // With no colour found, which has the most to say.
+        accent_mode: AccentMode::Backdrop,
         accent,
         windows_accent: Some(accent),
+        found: None,
         secondary_mode: SecondaryMode::Auto,
         harmony: Harmony::Nova,
         secondary: accent,

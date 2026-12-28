@@ -283,7 +283,9 @@ default on the Appearance page and per instance:
 
 ### 4.4 Appearance page
 
-- **Accent:** Fixed (the colour picker), Follow Windows, and the presets
+- **Accent:** Fixed (the colour picker), Follow Windows, From Backdrop
+  (DESIGN §4.4; a swatch shows the colour found, or a line says there is
+  none), and the presets
   (six, from the Zenith Nova palette, DESIGN §13: Cyan, Plasma Violet, Solar
   Amber, Matrix Green, Crimson, Ice White; owner, 2026-12-21). Gradient and
   palette modes are M3.

@@ -1575,15 +1575,16 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** The widgets' windows and data stay as they are; it does not restart Zenith itself.
 
 ### FEAT-0073 · Accent and secondary colour from the backdrop or the wallpaper
-- **State:** Pending · **Spec:** docs/DESIGN.md §4.4, docs/specs/settings-app.md · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/DESIGN.md §4.4, docs/specs/settings-app.md · **Milestone:** M3
 - **Source:** owner request, 2026-12-28: accent and secondary colour detected from the user's own backdrop, or from Windows' wallpaper, and changing with it
-- [ ] Accent mode "From Backdrop": the main colour of the user's backdrop picture, or of Windows' wallpaper when there is none; the secondary colour from the same picture's second colour, or from the harmony when it has only one
-- [ ] Changes by itself when the backdrop or the wallpaper does; worked out off the UI thread, once a picture
-- [ ] The colours are kept bright and strong enough to read on the widgets; a grey picture falls back to the accent the user had
-- [ ] Tests: made-up pictures with known colours; a grey one; a wallpaper change
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: two backdrops, two wallpapers, a widget with its own accent stays as it is
-- [ ] Docs: DESIGN §4.4, §8 · settings-app.md · CHANGELOG
+- [x] Accent mode "From Backdrop": the main colour of the user's backdrop picture, or of Windows' wallpaper when there is none; the secondary colour from the same picture's second colour, or from the harmony when it has only one
+- [x] Changes by itself when the backdrop or the wallpaper does; worked out off the UI thread, once a picture
+- [x] The colours are kept bright and strong enough to read on the widgets; a grey picture leaves the accent there was
+- [x] Tests: made-up pictures with known colours; a grey one; a wallpaper change
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: two backdrops, two wallpapers, a widget with its own accent stays as it is (the owner tried it in the release, 2026-12-28: "Works")
+- [x] Docs: DESIGN §4.4, §8 · settings-app.md · CHANGELOG
+- **Notes:** the changed picture is tested with files; Windows' own wallpaper message is not, because a test would have to change the wallpaper: it is in the App box. With a wallpaper per monitor, the main monitor's is used.
 
 ### BUG-0007 · A Store app on the Dock is lost when it updates
 - **State:** Completed · **Spec:** docs/specs/dock.md §4.7 · **Milestone:** M3
