@@ -10,7 +10,7 @@ use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use zenith_core::bus::Bus;
 use zenith_core::value::{ImageRef, Key, Value};
@@ -19,15 +19,18 @@ use zenith_platform_win::app_windows::{self, AppWindow};
 use zenith_platform_win::apps::{AppKind, InstalledApp};
 use zenith_platform_win::shell::{self, Launch, Launched};
 use zenith_platform_win::window_effect::{Place, Seen};
-use zenith_platform_win::{apps, icons, image, widget, window_effect};
+use zenith_platform_win::{apps, dialog, icons, image, widget, window_effect};
+use zenith_render::icon_look::{self, Inks, Look};
 use zenith_render::window_effect::{Area, Moment};
-use zenith_render::{Definition, Dock, DockRow, Edge};
+use zenith_render::{Definition, Dock, DockRow, Edge, Fonts, Theme};
 
 /// What the key of a dock's items starts with: `dock.items` in a
 /// definition, which is its instance's own.
 pub const PREFIX: &str = "dock.";
 /// Where fetched icons are kept, in the data folder.
 const CACHE: &str = "cache/icons";
+/// Where the user's own icons are kept, in the data folder.
+const ICONS: &str = "icons";
 /// More icons than this and the cache starts again.
 const MAX_CACHED: usize = 500;
 /// The most items on one dock.
@@ -89,6 +92,8 @@ pub struct Item {
     pub args: String,
     pub folder: String,
     pub label: String,
+    /// The user's own icon: its file's name in `icons/`, or nothing.
+    pub icon: String,
 }
 
 impl std::fmt::Debug for Item {
@@ -105,6 +110,7 @@ impl Item {
             args: String::new(),
             folder: String::new(),
             label: label.into(),
+            icon: String::new(),
         }
     }
 
@@ -129,11 +135,19 @@ impl Item {
             args: text("args"),
             folder: text("folder"),
             label: text("label"),
+            icon: Some(text("icon"))
+                .filter(|name| is_kept_icon(name))
+                .unwrap_or_default(),
         };
         // One line each: what is asked about is what is opened.
         let all = [&item.target, &item.args, &item.folder, &item.label];
         if all.iter().any(|t| t.contains(|c: char| c.is_control())) {
             return Err(format!("an item of kind {name} has a line break in it"));
+        }
+        // Signs that show what follows them in another order.
+        let turned = |c: char| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+        if all[..3].iter().any(|t| t.contains(turned)) {
+            return Err(format!("an item of kind {name} hides what it opens"));
         }
         let web = |target: &str| {
             let start = target.to_ascii_lowercase();
@@ -200,6 +214,7 @@ impl Item {
             ("args", &self.args),
             ("folder", &self.folder),
             ("label", &self.label),
+            ("icon", &self.icon),
         ] {
             if !text.is_empty() {
                 table.insert(key.into(), Setting::Text(text.clone()));
@@ -256,7 +271,20 @@ impl Item {
 /// Windows would look for.
 fn is_path(target: &str) -> bool {
     let path = Path::new(target);
-    path.is_absolute() && !target.starts_with(r"\\.\") && !target.starts_with(r"\\?\")
+    path.is_absolute()
+        && !target.starts_with(r"\\.\")
+        && !target.starts_with(r"\\?\")
+        // No name has one, and it would end the quotes a path is put in.
+        && !target.contains('"')
+}
+
+/// The name of a file that [`keep_icon`] made, never a way to another one.
+fn is_kept_icon(name: &str) -> bool {
+    let hash = name.strip_suffix(".png");
+    hash.is_some_and(|hash| {
+        let small = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+        hash.len() == 16 && hash.bytes().all(small)
+    })
 }
 
 fn is_store_app(target: &str) -> bool {
@@ -378,6 +406,82 @@ pub fn without(settings: &Settings, at: usize) -> Option<Setting> {
     let mut list = list.clone();
     list.remove(gone);
     Some(Setting::List(list))
+}
+
+/// `items` of `settings` with `icon` on the first that is `item`, or its
+/// app's own again if that is empty.
+pub fn with_icon(settings: &Settings, item: &Item, icon: &str) -> Option<Setting> {
+    let Some(Setting::List(list)) = settings.get("items") else {
+        return None;
+    };
+    let mut list = list.clone();
+    let its = |entry: &&mut Setting| Item::read(entry).is_ok_and(|read| read == *item);
+    let entry = list.iter_mut().find(its)?;
+    let Setting::Table(table) = entry else {
+        return None;
+    };
+    if icon.is_empty() {
+        table.remove("icon");
+    } else {
+        table.insert("icon".into(), Setting::Text(icon.into()));
+    }
+    Some(Setting::List(list))
+}
+
+/// `items` of `settings` with the first that is `item` opening what `now`
+/// does, by its name.
+pub fn with_target(settings: &Settings, item: &Item, now: &Item) -> Option<Setting> {
+    let Some(Setting::List(list)) = settings.get("items") else {
+        return None;
+    };
+    let mut list = list.clone();
+    let its = |entry: &&mut Setting| Item::read(entry).is_ok_and(|read| read == *item);
+    let Setting::Table(table) = list.iter_mut().find(its)? else {
+        return None;
+    };
+    table.insert("target".into(), Setting::Text(now.target.clone()));
+    table.insert("label".into(), Setting::Text(now.label.clone()));
+    Some(Setting::List(list))
+}
+
+/// The family of the Store package `target` is a file of, as in
+/// `...\WindowsApps\<name>_<version>_<processor>_<resource>_<publisher>\...`:
+/// its name and publisher, which stay when an update moves it.
+fn package_family(target: &str) -> Option<String> {
+    let mut folders = target.split('\\');
+    folders.find(|folder| folder.eq_ignore_ascii_case("WindowsApps"))?;
+    let parts: Vec<&str> = folders.next()?.split('_').collect();
+    let [name, version, _, _, publisher] = parts[..] else {
+        return None;
+    };
+    let numbered = version.split('.').all(|n| n.parse::<u32>().is_ok());
+    (numbered && !name.is_empty() && !publisher.is_empty()).then(|| format!("{name}_{publisher}"))
+}
+
+/// `item`, if it is a file of a Store app, by the name Windows keeps for
+/// that app; `None` too when its package has several, or is not in `apps`.
+fn by_store_name(item: &Item, apps: &[InstalledApp]) -> Option<Item> {
+    if item.kind != Kind::App || !item.args.is_empty() {
+        return None;
+    }
+    let family = package_family(&item.target)?;
+    let mut its = apps.iter().filter(|app| {
+        let id = app.id.split_once('!');
+        app.kind == AppKind::Store && id.is_some_and(|(of, _)| of.eq_ignore_ascii_case(&family))
+    });
+    let (Some(app), None) = (its.next(), its.next()) else {
+        return None;
+    };
+    let target = format!("{}{}", apps::FOLDER, app.id);
+    if !is_store_app(&target) {
+        return None;
+    }
+    let named = item.label != item.own_label();
+    Some(Item {
+        target,
+        label: if named { &item.label } else { &app.name }.clone(),
+        ..item.clone()
+    })
 }
 
 /// `items` of `settings` with the one shown at `from` moved to `to`.
@@ -574,6 +678,10 @@ pub enum Command {
     Open,
     OpenAsAdministrator,
     ShowInFolder,
+    /// The user picks a picture for it.
+    ChangeIcon,
+    /// Its app's own icon again.
+    ResetIcon,
     /// Its windows asked to close.
     Close,
     /// Its processes ended, with a window or without.
@@ -592,6 +700,8 @@ impl Command {
             Self::Open | Self::Click | Self::Show(_) => "Open",
             Self::OpenAsAdministrator => "Open as Administrator",
             Self::ShowInFolder => "Show in Folder",
+            Self::ChangeIcon => "Change Icon...",
+            Self::ResetIcon => "Reset Icon",
             Self::Close if windows > 1 => "Close All Windows",
             Self::Close => "Close Window",
             Self::ForceClose => "Force Close...",
@@ -622,14 +732,53 @@ pub struct Shared {
     menu: RefCell<Vec<Command>>,
     /// Where the item last clicked is.
     pub spot: Cell<Option<Spot>>,
+    /// The thread that makes its icons.
+    maker: Option<Maker>,
+    id: String,
+    /// The dock as its settings have it and an icon's side in pixels, once
+    /// it is shown.
+    shown: RefCell<Option<(Dock, u32)>>,
+    /// What it is drawn in, once it was drawn.
+    theme: Cell<Option<Theme>>,
 }
 
 impl Shared {
-    pub fn new(running: Running) -> Self {
-        Self {
-            running,
-            ..Self::default()
+    /// Shows its items as `dock` has them, with icons `side` pixels square.
+    pub fn show(&self, dock: Dock, side: u32) {
+        self.shown.replace(Some((dock, side)));
+        self.make(Job::Show);
+    }
+
+    /// It is drawn in `theme`: a look in other colours is made again.
+    pub fn drawn_in(&self, theme: &Theme) {
+        if self.theme.replace(Some(*theme)) == Some(*theme) {
+            return;
         }
+        let shown = self.shown.borrow();
+        if shown.as_ref().is_some_and(|(dock, _)| dock.look.is_some()) {
+            drop(shown);
+            self.make(Job::Recolour);
+        }
+    }
+
+    fn make(&self, job: Job) {
+        let shown = self.shown.borrow();
+        let (Some(maker), Some((dock, side))) = (&self.maker, &*shown) else {
+            return;
+        };
+        let style = match (dock.look, self.theme.get()) {
+            (None, _) => None,
+            (Some(look), Some(theme)) => Some(Style {
+                look,
+                inks: dock.inks(&theme).of(look),
+                theme,
+            }),
+            // Asked for again once its colours are known.
+            (Some(_), None) => return,
+        };
+        let items = self.items.borrow().clone();
+        let side = *side;
+        maker.show(&self.id, Show { items, side, style }, job);
     }
 
     fn app(&self) -> Option<Open> {
@@ -700,6 +849,12 @@ impl Shared {
         if item.path().is_some() {
             all.push(Command::ShowInFolder);
         }
+        if item.kind != Kind::Separator {
+            all.push(Command::ChangeIcon);
+        }
+        if !item.icon.is_empty() {
+            all.push(Command::ResetIcon);
+        }
         if let Some(app) = self.app() {
             if !app.windows.is_empty() {
                 all.push(Command::Close);
@@ -743,6 +898,10 @@ pub enum Answer {
     First(String, Vec<Item>),
     /// The user let this item open.
     Approved(String),
+    /// This item of the dock with this id is better known as the second.
+    Known(String, Item, Item),
+    /// The user's own icon for this item of the dock with this id.
+    Icon(String, Item, String),
     Notice(String),
 }
 
@@ -757,11 +916,10 @@ fn answer(answers: &Answers, what: Answer) {
 
 enum Job {
     First(String),
-    Show {
-        id: String,
-        items: Vec<Item>,
-        side: u32,
-    },
+    /// Some dock is to be shown: [`Wanted`] has which.
+    Show,
+    /// The same, in other colours only.
+    Recolour,
     /// The dock with this id was removed.
     Gone(String),
     /// Some window came or went.
@@ -771,11 +929,58 @@ enum Job {
 /// Every window there is, as last told.
 type Windows = Arc<Mutex<Vec<AppWindow>>>;
 
+/// A dock as it is to be shown.
+struct Show {
+    items: Vec<Item>,
+    /// An icon's side in pixels.
+    side: u32,
+    /// `None` shows the apps' own icons.
+    style: Option<Style>,
+}
+
+/// Raised when a look is drawn in another way, so that none is taken from
+/// the cache as it was before.
+const DRAWN_AS: u32 = 2;
+
+/// How long its colours stay as they are before a dock's icons are made
+/// again in them.
+const COLOUR_QUIET: Duration = Duration::from_millis(200);
+
+/// The look a dock's icons are drawn in.
+#[derive(Clone, Copy)]
+struct Style {
+    look: Look,
+    inks: Inks,
+    /// For a letter in place of an icon.
+    theme: Theme,
+}
+
+/// The docks still to be shown, by id. Only the last word on each counts,
+/// so a colour that is dragged along is not made at every step.
+type Wanted = Arc<Mutex<HashMap<String, Show>>>;
+
+#[derive(Clone)]
+struct Maker {
+    jobs: SyncSender<Job>,
+    wanted: Wanted,
+}
+
+impl Maker {
+    fn show(&self, id: &str, show: Show, job: Job) {
+        let mut wanted = self.wanted.lock().unwrap_or_else(PoisonError::into_inner);
+        wanted.insert(id.to_owned(), show);
+        drop(wanted);
+        // With the queue full a job is still to come, and each one looks.
+        let _ = self.jobs.try_send(job);
+    }
+}
+
 /// The thread that fetches icons, and knows which items' apps are running.
 pub struct Docks {
-    jobs: Option<SyncSender<Job>>,
+    maker: Option<Maker>,
+    data: PathBuf,
     pub answers: Answers,
-    pub running: Running,
+    running: Running,
     open: Windows,
     /// While a dock is shown.
     watcher: Option<app_windows::Watcher>,
@@ -792,17 +997,20 @@ impl Docks {
         let (running, open) = (Running::default(), Windows::default());
         let told = Arc::clone(&answers);
         let (runs, all) = (Arc::clone(&running), Arc::clone(&open));
-        let cache = data.join(CACHE);
-        let jobs = std::thread::Builder::new()
+        let wanted = Wanted::default();
+        let (data, waiting) = (data.to_owned(), Arc::clone(&wanted));
+        let folder = data.clone();
+        let maker = std::thread::Builder::new()
             .name("dock".into())
-            .spawn(move || serve(&rx, &bus, &cache, &told, &all, &runs))
+            .spawn(move || serve(&rx, &waiting, &bus, &folder, &told, &all, &runs))
             .map_err(|e| {
                 tracing::error!(target: "render", "the dock's thread could not start: {e}; it has no icons");
             })
             .ok()
-            .map(|_| tx);
+            .map(|_| Maker { jobs: tx, wanted });
         Self {
-            jobs,
+            maker,
+            data,
             answers,
             running,
             open,
@@ -811,20 +1019,50 @@ impl Docks {
         }
     }
 
+    /// What the dock `id`'s content and the host both know of it.
+    pub fn shared(&self, id: &str) -> Shared {
+        Shared {
+            running: Arc::clone(&self.running),
+            maker: self.maker.clone(),
+            id: id.to_owned(),
+            ..Shared::default()
+        }
+    }
+
+    /// Lets the user pick a picture for `item` of the dock `id`;
+    /// [`Answer::Icon`] has it.
+    pub fn change_icon(&self, id: &str, item: Item) {
+        let (id, answers) = (id.to_owned(), Arc::clone(&self.answers));
+        let folder = self.data.join(ICONS);
+        dialog::pick_icon(move |chosen| {
+            let Some(chosen) = chosen else {
+                return;
+            };
+            match keep_icon(&chosen, &folder) {
+                Ok(name) => answer(&answers, Answer::Icon(id, item, name)),
+                Err(why) => {
+                    tracing::warn!(target: "render", "no own icon for {item:?}: {why}");
+                    let text = format!("That picture can't be an icon: {why}.");
+                    answer(&answers, Answer::Notice(text));
+                }
+            }
+        });
+    }
+
     /// Follows the windows of apps, or no longer.
     pub fn watch(&mut self, on: bool) {
         if !on {
             self.watcher = None;
             return;
         }
-        let Some(jobs) = self.jobs.clone().filter(|_| self.watcher.is_none()) else {
+        let Some(maker) = self.maker.clone().filter(|_| self.watcher.is_none()) else {
             return;
         };
         let open = Arc::clone(&self.open);
         let started = app_windows::Watcher::start(move |all| {
             *open.lock().unwrap_or_else(PoisonError::into_inner) = all;
             // With the queue full a job is still to come, and each one looks.
-            let _ = jobs.try_send(Job::Windows);
+            let _ = maker.jobs.try_send(Job::Windows);
         });
         match started {
             Ok(watcher) => self.watcher = Some(watcher),
@@ -883,12 +1121,16 @@ impl Docks {
 
     /// The dock `id` was removed.
     pub fn forget(&self, id: &str) {
+        if let Some(maker) = &self.maker {
+            let mut wanted = maker.wanted.lock().unwrap_or_else(PoisonError::into_inner);
+            wanted.remove(id);
+        }
         self.ask(Job::Gone(id.to_owned()));
     }
 
     fn ask(&self, job: Job) {
-        if let Some(jobs) = &self.jobs
-            && jobs.try_send(job).is_err()
+        if let Some(maker) = &self.maker
+            && maker.jobs.try_send(job).is_err()
         {
             tracing::warn!(target: "render", "a dock's icons are not made: earlier ones still are");
         }
@@ -897,15 +1139,6 @@ impl Docks {
     /// Finds the first items of the dock `id`; [`Answer::First`] has them.
     pub fn first(&self, id: &str) {
         self.ask(Job::First(id.to_owned()));
-    }
-
-    /// Shows `items` on the dock `id`, with icons `side` pixels square.
-    pub fn show(&self, id: &str, items: Vec<Item>, side: u32) {
-        self.ask(Job::Show {
-            id: id.to_owned(),
-            items,
-            side,
-        });
     }
 }
 
@@ -917,33 +1150,79 @@ type Shows = Vec<(Item, DockRow, Option<Program>)>;
 
 fn serve(
     jobs: &Receiver<Job>,
+    wanted: &Wanted,
     bus: &Bus,
-    cache: &Path,
+    data: &Path,
     answers: &Answers,
     open: &Windows,
     running: &Running,
 ) {
-    start_again_if_full(cache);
     let mut icons = Icons::new();
     let mut shown: HashMap<String, Shows> = HashMap::new();
-    while let Ok(job) = jobs.recv() {
+    // Files of Store apps no lasting name was found for.
+    let mut nameless: Vec<String> = Vec::new();
+    let mut next = None;
+    while let Some(job) = next.take().or_else(|| jobs.recv().ok()) {
+        let mut gone = false;
         match job {
             Job::First(id) => answer(answers, Answer::First(id, first_items())),
-            Job::Show { id, items, side } => {
-                // Its letters at once, so a slow disk leaves no gap.
-                if !matches!(bus.get(&key(&id)), Some(Value::Table(_))) {
-                    let letters = items.iter().map(|item| row(item, |_| None));
-                    bus.publish(vec![(key(&id), zenith_render::dock_rows(letters))]);
-                }
-                let shows = items.into_iter().map(|item| {
-                    let row = row(&item, |item| icon(item, side, cache, &mut icons));
-                    let program = Program::of(&item);
-                    (item, row, program)
-                });
-                shown.insert(id, shows.collect());
+            Job::Gone(id) => {
+                shown.remove(&id);
+                // The bus holds its icons too.
+                bus.publish(vec![(key(&id), Value::Unavailable("".into()))]);
+                gone = true;
             }
-            Job::Gone(id) => drop(shown.remove(&id)),
-            Job::Windows => {}
+            // A colour being dragged: every icon is made once, at the end.
+            Job::Recolour => {
+                next = loop {
+                    match jobs.recv_timeout(COLOUR_QUIET) {
+                        Ok(Job::Recolour) => {}
+                        other => break other.ok(),
+                    }
+                }
+            }
+            Job::Show | Job::Windows => {}
+        }
+        let shows = std::mem::take(&mut *wanted.lock().unwrap_or_else(PoisonError::into_inner));
+        let made = !shows.is_empty();
+        if made {
+            start_again_if_full(&data.join(CACHE));
+        }
+        for (id, show) in shows {
+            // Its letters at once, so a slow disk leaves no gap.
+            if !matches!(bus.get(&key(&id)), Some(Value::Table(_))) {
+                let letters = show.items.iter().map(|item| row(item, |_, _| None));
+                bus.publish(vec![(key(&id), zenith_render::dock_rows(letters))]);
+            }
+            let Show { items, side, style } = show;
+            let moves = |item: &&Item| {
+                package_family(&item.target).is_some() && !nameless.contains(&item.target)
+            };
+            let moving: Vec<Item> = items.iter().filter(moves).cloned().collect();
+            if !moving.is_empty() {
+                let apps = apps::installed().unwrap_or_default();
+                for item in moving {
+                    nameless.push(item.target.clone());
+                    if let Some(now) = by_store_name(&item, &apps) {
+                        answer(answers, Answer::Known(id.clone(), item, now));
+                    }
+                }
+            }
+            let shows = items.into_iter().map(|item| {
+                let row = row(&item, |item, gone| {
+                    icon(item, gone, side, style.as_ref(), data, &mut icons)
+                });
+                let program = Program::of(&item);
+                (item, row, program)
+            });
+            shown.insert(id, shows.collect());
+        }
+        if made || gone {
+            // One no dock shows any more is on the disk, should it come back.
+            icons.retain(|_, icon| {
+                let used = |row: &DockRow| row.icon.as_ref() == Some(&*icon);
+                shown.values().flatten().any(|(_, row, _)| used(row))
+            });
         }
         let open = open.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let now = count_windows(&mut shown, &open);
@@ -957,12 +1236,12 @@ fn serve(
     }
 }
 
-fn row(item: &Item, icon: impl FnOnce(&Item) -> Option<Value>) -> DockRow {
+fn row(item: &Item, icon: impl FnOnce(&Item, bool) -> Option<Value>) -> DockRow {
     let gone = item.path().is_some_and(|path| !path.exists());
     DockRow {
         label: item.label.as_str().into(),
         separator: item.kind == Kind::Separator,
-        icon: if gone { None } else { icon(item) },
+        icon: icon(item, gone),
         gone,
         windows: 0,
     }
@@ -1000,46 +1279,145 @@ fn count_windows(shown: &mut HashMap<String, Shows>, open: &[AppWindow]) -> Hash
 
 /// What a kept icon is known by: another version of an app, or another
 /// size, is another icon.
-fn stamp(target: &str, changed: Option<SystemTime>, side: u32) -> u64 {
+fn stamp(of: impl Hash) -> u64 {
     let mut hasher = DefaultHasher::new();
-    (target, changed, side).hash(&mut hasher);
+    of.hash(&mut hasher);
     hasher.finish()
 }
 
-fn icon(item: &Item, side: u32, cache: &Path, icons: &mut Icons) -> Option<Value> {
-    let target = item.pictured()?;
+/// When the file `target` was last written, if it is one.
+fn changed(target: &str) -> Option<SystemTime> {
+    std::fs::metadata(target).and_then(|m| m.modified()).ok()
+}
+
+/// What `item`, whose target may be `gone`, is shown by: the user's own
+/// icon, its app's in the dock's look, or else, in a look, its first letter.
+fn icon(
+    item: &Item,
+    gone: bool,
+    side: u32,
+    style: Option<&Style>,
+    data: &Path,
+    icons: &mut Icons,
+) -> Option<Value> {
+    if item.kind == Kind::Separator {
+        return None;
+    }
+    let cache = data.join(CACHE);
+    if !item.icon.is_empty() {
+        let own = kept(stamp(("own", &item.icon, side)), &cache, icons, || {
+            let file = data.join(ICONS).join(&item.icon);
+            let picture = image::decode(&file).map_err(|e| {
+                tracing::warn!(target: "render", "the own icon of {item:?} is not there: {e}");
+            });
+            fitted(&picture.ok()?, side)
+        });
+        if own.is_some() {
+            return own;
+        }
+    }
+    let target = item.pictured().filter(|_| !gone);
+    let extract = |target: &str, side| {
+        icons::extract(target, side)
+            .map_err(|e| {
+                tracing::warn!(target: "render", "no icon for {item:?}: {}", e.code());
+            })
+            .ok()
+    };
     // The bin's icon says whether it is empty: asked for every time.
-    let keep = target != RECYCLE_BIN;
-    let changed = std::fs::metadata(&target).and_then(|m| m.modified()).ok();
-    let stamp = stamp(&target, changed, side);
-    if let Some(known) = icons.get(&stamp).filter(|_| keep) {
+    let bin = target.as_deref() == Some(RECYCLE_BIN);
+    let Some(style) = style else {
+        let target = target?;
+        if bin {
+            return value(extract(&target, side)?);
+        }
+        let known = stamp((target.as_str(), changed(&target), side));
+        return kept(known, &cache, icons, || extract(&target, side));
+    };
+    let look = (DRAWN_AS, style.look, style.inks, side);
+    // As large as there is, whatever size it is shown at.
+    let draw = |icon: &image::Decoded| {
+        let size = (icon.width, icon.height);
+        let rgba = icon_look::draw(&icon.rgba, size, style.look, &style.inks, side)?;
+        Some(square(rgba, side))
+    };
+    let of_app = target.and_then(|target| {
+        if bin {
+            let icon = extract(&target, icons::MAX_SIDE)?;
+            return kept(stamp((&icon.rgba, look)), &cache, icons, || draw(&icon));
+        }
+        let known = stamp((target.as_str(), changed(&target), look));
+        kept(known, &cache, icons, || {
+            draw(&extract(&target, icons::MAX_SIDE)?)
+        })
+    });
+    of_app.or_else(|| {
+        let first = item.label.chars().next()?;
+        let accent = style.theme.accent.to_color_u8();
+        let accent = [accent.red(), accent.green(), accent.blue()];
+        kept(stamp((first, accent, look)), &cache, icons, || {
+            // Not kept: a letter is drawn once, and the fonts are large.
+            let mut fonts = Fonts::bundled();
+            let side = icons::MAX_SIDE;
+            let letter = icon_look::letter(&mut fonts, first, &style.theme, side)?;
+            draw(&square(letter, side))
+        })
+    })
+}
+
+fn square(rgba: Vec<u8>, side: u32) -> image::Decoded {
+    image::Decoded {
+        width: side,
+        height: side,
+        rgba,
+    }
+}
+
+/// `picture` whole, in the middle of a square.
+fn fitted(picture: &image::Decoded, side: u32) -> Option<image::Decoded> {
+    let size = (picture.width, picture.height);
+    Some(square(icon_look::fitted(&picture.rgba, size, side)?, side))
+}
+
+fn value(icon: image::Decoded) -> Option<Value> {
+    let picture = ImageRef::new(icon.width, icon.height, icon.rgba.into())?;
+    Some(Value::Image(Arc::new(picture)))
+}
+
+/// Copies the picture at `chosen` into `folder`, small enough for an icon,
+/// and gives the name it has there: the same picture has the same name.
+fn keep_icon(chosen: &Path, folder: &Path) -> Result<String, String> {
+    let picture = image::decode(chosen).map_err(|e| e.to_string())?;
+    let icon = fitted(&picture, icons::MAX_SIDE).ok_or("it is empty")?;
+    let name = format!("{:016x}.png", stamp(&icon.rgba));
+    store(&folder.join(&name), &icon).map_err(|e| e.to_string())?;
+    Ok(name)
+}
+
+/// The icon known by `stamp`: from memory, from `cache`, or made and kept.
+fn kept(
+    stamp: u64,
+    cache: &Path,
+    icons: &mut Icons,
+    make: impl FnOnce() -> Option<image::Decoded>,
+) -> Option<Value> {
+    if let Some(known) = icons.get(&stamp) {
         return Some(known.clone());
     }
     let file = cache.join(format!("{stamp:016x}.png"));
-    let kept = keep.then(|| image::decode(&file).ok()).flatten();
-    let fresh = kept.is_none();
-    let made = match kept {
-        Some(made) => made,
-        None => match icons::extract(&target, side) {
-            Ok(made) => made,
-            Err(e) => {
-                tracing::warn!(target: "render", "no icon for {item:?}: {}", e.code());
-                return None;
+    let icon = match image::decode(&file) {
+        Ok(icon) => icon,
+        Err(_) => {
+            let made = make()?;
+            if let Err(e) = store(&file, &made) {
+                tracing::warn!(target: "render", "an icon was not kept: {e}");
             }
-        },
+            made
+        }
     };
-    if keep
-        && fresh
-        && let Err(e) = store(&file, &made)
-    {
-        tracing::warn!(target: "render", "an icon was not kept: {e}");
-    }
-    let picture = ImageRef::new(made.width, made.height, made.rgba.into())?;
-    let value = Value::Image(Arc::new(picture));
-    if keep {
-        icons.insert(stamp, value.clone());
-    }
-    Some(value)
+    let icon = value(icon)?;
+    icons.insert(stamp, icon.clone());
+    Some(icon)
 }
 
 fn store(file: &Path, icon: &image::Decoded) -> std::io::Result<()> {
@@ -1051,7 +1429,10 @@ fn store(file: &Path, icon: &image::Decoded) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    std::fs::write(file, png)
+    // Whole or not at all: another start may read it.
+    let written = file.with_extension("png.tmp");
+    std::fs::write(&written, png)?;
+    std::fs::rename(written, file)
 }
 
 /// Icons of apps long gone are let go by starting over.
@@ -1077,11 +1458,7 @@ pub fn open(item: Item, admin: bool, approved: bool, answers: &Answers) {
         .name("launch".into())
         .spawn(move || {
             if !approved && let Some(identity) = item.identity() {
-                let mut question = format!("Open this from the dock?\n\n{}", item.target);
-                if !item.args.is_empty() {
-                    question = format!("{question}\n\nWith: {}", item.args);
-                }
-                if !widget::ask(&question) {
+                if !widget::ask(&open_question(&item)) {
                     return;
                 }
                 answer(&told, Answer::Approved(identity));
@@ -1147,6 +1524,19 @@ pub fn force_close(item: Item, app: Program, answers: &Answers) {
     if let Err(e) = started {
         tracing::error!(target: "error", "the dock can't close anything, no thread could start: {e}");
     }
+}
+
+/// What is asked before `item`, which the user did not add, is opened: all
+/// that decides what then runs.
+fn open_question(item: &Item) -> String {
+    let mut question = format!("Open this from the dock?\n\n{}", item.target);
+    if !item.args.is_empty() {
+        question = format!("{question}\n\nWith: {}", item.args);
+    }
+    if !item.folder.is_empty() {
+        question = format!("{question}\n\nIn: {}", item.folder);
+    }
+    question
 }
 
 /// What is asked before the processes of the programs `running` are ended.
@@ -1345,9 +1735,12 @@ mod tests {
             Item::new(Kind::Url, "https://example.com", "Web"),
         ];
         shared.pick(Some(0));
-        assert_eq!(shared.commands().len(), 4);
+        assert_eq!(shared.commands().len(), 5);
         shared.pick(Some(1));
-        assert_eq!(shared.commands(), [Command::Open, Command::Remove]);
+        let all = [Command::Open, Command::ChangeIcon, Command::Remove];
+        assert_eq!(shared.commands(), all);
+        shared.items.borrow_mut()[1].icon = "0123456789abcdef.png".into();
+        assert_eq!(shared.commands()[2], Command::ResetIcon);
         // One that was taken off meanwhile.
         shared.pick(Some(5));
         assert!(shared.commands().is_empty());
@@ -1450,7 +1843,7 @@ mod tests {
     #[test]
     fn a_click_on_a_running_app_knows_its_windows() {
         let docks = Docks::start(Arc::new(Bus::new(Box::new(|| true))), Path::new(""));
-        let shared = Shared::new(Arc::clone(&docks.running));
+        let shared = docks.shared("dock");
         let app = Item::new(Kind::App, r"C:\a.exe", "A");
         let file = Item::new(Kind::File, r"C:\a.exe", "The file");
         *shared.items.borrow_mut() = vec![app.clone(), file.clone()];
@@ -1537,14 +1930,14 @@ mod tests {
         let cache = folder.join(CACHE);
         let exe = std::env::current_exe().unwrap();
         let item = Item::new(Kind::App, &exe.display().to_string(), "Test");
-        let first = icon(&item, 32, &cache, &mut Icons::new()).unwrap();
+        let first = icon(&item, false, 32, None, &folder, &mut Icons::new()).unwrap();
         let kept: Vec<PathBuf> = std::fs::read_dir(&cache)
             .unwrap()
             .map(|e| e.unwrap().path())
             .collect();
         assert_eq!(kept.len(), 1);
         assert!(kept[0].starts_with(&folder));
-        let again = icon(&item, 32, &cache, &mut Icons::new()).unwrap();
+        let again = icon(&item, false, 32, None, &folder, &mut Icons::new()).unwrap();
         let rows = zenith_render::dock_rows([
             DockRow::default(),
             DockRow {
@@ -1556,7 +1949,251 @@ mod tests {
         assert_eq!(icon_of(&rows, 1).map(Value::Image), Some(first.clone()));
         assert!(matches!((first, again), (Value::Image(a), Value::Image(b))
             if (a.width(), a.height()) == (b.width(), b.height())));
-        assert_ne!(stamp("a", None, 32), stamp("a", None, 48));
+        assert_ne!(stamp(("a", 32)), stamp(("a", 48)));
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    fn style(look: Look, accent: (u8, u8, u8)) -> Style {
+        let theme = Theme::nova().with_accent(accent.0, accent.1, accent.2);
+        let dock = Dock {
+            look: Some(look),
+            ..Dock::default()
+        };
+        Style {
+            look,
+            inks: dock.inks(&theme),
+            theme,
+        }
+    }
+
+    #[test]
+    fn a_look_is_kept_and_made_again_only_in_other_colours() {
+        let folder = std::env::temp_dir().join(format!("zenith-looks-{}", std::process::id()));
+        let cache = folder.join(CACHE);
+        let files = || std::fs::read_dir(&cache).unwrap().count();
+        let web = Item::new(Kind::Url, "https://example.com", "Web");
+        let made = |style: Option<&Style>| icon(&web, false, 32, style, &folder, &mut Icons::new());
+        // A link has no icon of its own; in a look it has its letter.
+        assert!(made(None).is_none());
+        let cyan = made(Some(&style(Look::Wireframe, (0, 200, 255)))).unwrap();
+        assert_eq!(files(), 1);
+        let again = made(Some(&style(Look::Wireframe, (0, 200, 255)))).unwrap();
+        let pixels = |icon: &Value| match icon {
+            Value::Image(icon) => icon.rgba().to_vec(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!((files(), pixels(&again)), (1, pixels(&cyan)));
+        let red = made(Some(&style(Look::Wireframe, (255, 40, 40)))).unwrap();
+        assert_eq!(files(), 2);
+        assert_ne!(pixels(&red), pixels(&cyan));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn an_own_icon_is_copied_and_goes_before_any_look() {
+        let folder = std::env::temp_dir().join(format!("zenith-own-{}", std::process::id()));
+        let red = |side: u32| {
+            let pixels = [200u8, 0, 0, 255].repeat((side * side) as usize);
+            square(pixels, side)
+        };
+        let chosen = folder.join("mine.png");
+        store(&chosen, &red(300)).unwrap();
+        let name = keep_icon(&chosen, &folder.join(ICONS)).unwrap();
+        assert!(is_kept_icon(&name));
+        assert!(folder.join(ICONS).join(&name).is_file());
+        std::fs::write(&chosen, "no picture").unwrap();
+        assert!(keep_icon(&chosen, &folder.join(ICONS)).is_err());
+
+        let had = Item::new(Kind::Url, "https://example.com", "Web");
+        let settings = |list: Setting| Settings::from([("items".to_owned(), list)]);
+        let list = with_icon(&settings(setting(std::slice::from_ref(&had))), &had, &name).unwrap();
+        let (items, _) = items(&settings(list.clone())).unwrap();
+        assert_eq!(items[0].icon, name);
+        // It opens what it did, so it is not asked about again.
+        assert_eq!(items[0].identity(), had.identity());
+        let look = style(Look::Neon, (0, 200, 255));
+        let icon =
+            |item: &Item| match icon(item, false, 32, Some(&look), &folder, &mut Icons::new()) {
+                Some(Value::Image(icon)) => icon.rgba()[(16 * 32 + 16) * 4..][..4].to_vec(),
+                other => panic!("{other:?}"),
+            };
+        assert_eq!(icon(&items[0]), [200, 0, 0, 255]);
+        // Without its file it is as if there were none.
+        let lost = Item {
+            icon: "0123456789abcdef.png".into(),
+            ..had.clone()
+        };
+        assert_ne!(icon(&lost), [200, 0, 0, 255]);
+        let reset = with_icon(&settings(list), &items[0], "").unwrap();
+        assert_eq!(reset, setting(&[had]));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// BUG-0007: the folder of a Store app has its version in it, and an
+    /// update takes that folder away.
+    #[test]
+    fn a_store_apps_file_is_known_by_the_name_that_stays() {
+        const OLD: &str = r"C:\Program Files\WindowsApps\Tool_1.2.3.0_x64__abc123\app\tool.exe";
+        assert_eq!(package_family(OLD).as_deref(), Some("Tool_abc123"));
+        for other in [
+            r"C:\Apps\Tool_1.2.3.0_x64__abc123\tool.exe",
+            r"C:\Users\a\AppData\Local\Microsoft\WindowsApps\tool.exe",
+            r"shell:AppsFolder\Tool_abc123!Tool",
+        ] {
+            assert_eq!(package_family(other), None, "{other}");
+        }
+        let app = |id: &str| InstalledApp {
+            name: "The Tool".into(),
+            id: id.into(),
+            program: None,
+            kind: AppKind::Store,
+        };
+        let apps = [app("Other_abc123!App"), app("Tool_abc123!Tool")];
+        let entry = item(&[("kind", "app"), ("target", OLD)]).unwrap();
+        let now = by_store_name(&entry, &apps).unwrap();
+        assert_eq!(now.target, r"shell:AppsFolder\Tool_abc123!Tool");
+        assert_eq!(now.label, "The Tool");
+        // The user's own name for it stays.
+        let named = Item {
+            label: "Mine".into(),
+            ..entry.clone()
+        };
+        assert_eq!(by_store_name(&named, &apps).unwrap().label, "Mine");
+        // Which of two it was can't be told.
+        let two = [app("Tool_abc123!Tool"), app("Tool_abc123!Help")];
+        assert_eq!(by_store_name(&entry, &two), None);
+
+        let settings = |list: Setting| Settings::from([("items".to_owned(), list)]);
+        let list = with_target(
+            &settings(setting(std::slice::from_ref(&entry))),
+            &entry,
+            &now,
+        );
+        let (items, problems) = items(&settings(list.unwrap())).unwrap();
+        assert!(items == [now] && problems.is_empty());
+    }
+
+    /// From the settings to what the dock is told to draw: its own icon
+    /// goes with Reset Icon, whichever look there is, and a look comes and
+    /// goes.
+    #[test]
+    fn a_reset_icon_and_another_look_reach_the_dock() {
+        let folder = std::env::temp_dir().join(format!("zenith-reset-{}", std::process::id()));
+        let bus = Arc::new(Bus::new(Box::new(|| true)));
+        let shared = Docks::start(Arc::clone(&bus), &folder).shared("dock#1");
+        shared.drawn_in(&Theme::nova());
+        let name = "0123456789abcdef.png";
+        let red = square([200u8, 0, 0, 255].repeat(300 * 300), 300);
+        store(&folder.join(ICONS).join(name), &red).unwrap();
+        let web = Item::new(Kind::Url, "https://example.com", "Web");
+        let own = Item {
+            icon: name.into(),
+            ..web.clone()
+        };
+        // The middle of what is shown once it is as `wanted`.
+        let shows = |item: &Item, look: Option<Look>, wanted: &dyn Fn(Option<&[u8]>) -> bool| {
+            shared.items.replace(vec![item.clone()]);
+            let dock = Dock {
+                look,
+                ..Dock::default()
+            };
+            shared.show(dock, 32);
+            (0..500).any(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                let items = bus.get(&key("dock#1"));
+                let icon = items.as_ref().and_then(|items| icon_of(items, 0));
+                items.is_some()
+                    && wanted(icon.as_ref().map(|i| &i.rgba()[(16 * 32 + 16) * 4..][..4]))
+            })
+        };
+        let is_own = |at: Option<&[u8]>| at == Some(&[200, 0, 0, 255][..]);
+        let is_drawn = |at: Option<&[u8]>| at.is_some_and(|at| at != [200, 0, 0, 255]);
+        let is_letter = |at: Option<&[u8]>| at.is_none();
+        assert!(shows(&web, None, &is_letter));
+        assert!(shows(&own, None, &is_own));
+        assert!(shows(&web, None, &is_letter));
+        assert!(shows(&own, Some(Look::Neon), &is_own));
+        assert!(shows(&web, Some(Look::Neon), &is_drawn));
+        assert!(shows(&web, None, &is_letter));
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn an_own_icon_is_a_name_and_never_a_path() {
+        assert!(is_kept_icon("0123456789abcdef.png"));
+        for name in [
+            r"..\..\a.png",
+            r"\\evil\a.png",
+            "0123456789ABCDEF.png",
+            "",
+            ".png",
+        ] {
+            assert!(!is_kept_icon(name), "{name}");
+        }
+        let fields = [
+            ("kind", "url"),
+            ("target", "https://a.b"),
+            ("icon", r"C:\a.png"),
+        ];
+        assert_eq!(item(&fields).unwrap().icon, "");
+    }
+
+    #[test]
+    fn what_is_asked_names_all_that_decides_what_runs() {
+        let mut item = Item::new(Kind::App, r"C:\a.exe", "A");
+        assert!(!open_question(&item).contains("In:"));
+        item.args = "-x".into();
+        item.folder = r"C:\there".into();
+        let question = open_question(&item);
+        for part in [r"C:\a.exe", "With: -x", r"In: C:\there"] {
+            assert!(question.contains(part), "{question}");
+        }
+        for target in ["C:\\a\u{202e}gpj.exe", "C:\\a\" /root,\"b.exe"] {
+            let fields = [("kind", "app"), ("target", target)];
+            assert!(super::tests::item(&fields).is_err(), "{target}");
+        }
+    }
+
+    #[test]
+    fn a_colour_dragged_along_makes_the_icons_once_and_a_dock_gone_lets_them_go() {
+        let folder = std::env::temp_dir().join(format!("zenith-recolour-{}", std::process::id()));
+        let bus = Arc::new(Bus::new(Box::new(|| true)));
+        let docks = Docks::start(Arc::clone(&bus), &folder);
+        let shared = docks.shared("dock#1");
+        shared
+            .items
+            .replace(vec![Item::new(Kind::Url, "https://a.b", "Web")]);
+        let nova = Theme::nova();
+        shared.drawn_in(&nova);
+        let dock = Dock {
+            look: Some(Look::Neon),
+            ..Dock::default()
+        };
+        shared.show(dock, 32);
+        let icon = || bus.get(&key("dock#1")).and_then(|items| icon_of(&items, 0));
+        let until = |done: &dyn Fn() -> bool| {
+            (0..500).any(|_| {
+                std::thread::sleep(Duration::from_millis(10));
+                done()
+            })
+        };
+        assert!(until(&|| icon().is_some()));
+        let first = icon();
+        for step in 1..=10u8 {
+            let mut theme = nova;
+            theme.accent = tiny_skia::Color::from_rgba8(step * 20, 10, 10, 255);
+            shared.drawn_in(&theme);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(until(&|| icon().is_some() && icon() != first));
+        // The first colours' and the last ones': none in between.
+        let kept = std::fs::read_dir(folder.join(CACHE)).unwrap().count();
+        assert_eq!(kept, 2);
+        docks.forget("dock#1");
+        assert!(until(&|| matches!(
+            bus.get(&key("dock#1")),
+            Some(Value::Unavailable(_))
+        )));
+        let _ = std::fs::remove_dir_all(folder);
     }
 }

@@ -42,6 +42,10 @@ pub type Adapter = (String, String, u64);
 
 pub struct GpuProvider {
     adapter: fn() -> Option<Adapter>,
+    /// The adapter as last looked up: asking Windows for it goes through
+    /// every adapter there is, so it is done again only when no counter
+    /// is this one's.
+    known: Option<Adapter>,
     counters: Counters,
     history: History,
     /// Whether the engine counters have had their first reading, after
@@ -53,6 +57,7 @@ impl GpuProvider {
     pub fn new(adapter: fn() -> Option<Adapter>, counters: Counters) -> Self {
         Self {
             adapter,
+            known: None,
             counters,
             history: History::default(),
             read_once: false,
@@ -69,12 +74,19 @@ fn engine(instance: &str) -> Option<&str> {
     instance.get(from..to)
 }
 
+/// Whether `instance` is one of the adapter `luid`, in any case: there are
+/// hundreds of instances every second, so nothing is allocated.
+fn is_of(instance: &str, luid: &str) -> bool {
+    let mut parts = instance.as_bytes().windows(luid.len().max(1));
+    parts.any(|part| part.eq_ignore_ascii_case(luid.as_bytes()))
+}
+
 /// The busiest engine's load: an engine's load is the sum over the
 /// processes using it, and the adapter is as busy as its busiest engine.
 fn busiest(instances: &[(String, f64)], luid: &str) -> Option<f64> {
     let mut engines: BTreeMap<&str, f64> = BTreeMap::new();
     for (name, load) in instances {
-        if name.to_ascii_lowercase().contains(luid)
+        if is_of(name, luid)
             && let Some(engine) = engine(name)
         {
             *engines.entry(engine).or_default() += load;
@@ -103,10 +115,12 @@ impl Provider for GpuProvider {
     }
 
     fn sample(&mut self, _ctx: &mut SampleCtx) -> Result<Vec<(Key, Value)>, ProviderError> {
-        let Some((name, luid, dedicated)) = (self.adapter)() else {
+        if self.known.is_none() {
+            self.known = (self.adapter)();
+        }
+        let Some((name, luid, dedicated)) = self.known.clone() else {
             return Ok(all_unavailable(&KEYS, "no graphics adapter"));
         };
-        let luid = luid.to_ascii_lowercase();
         let counters = (self.counters)().map_err(ProviderError)?;
         let instances = |n: usize| counters.get(n).map(Vec::as_slice).unwrap_or_default();
         let mut values = vec![
@@ -131,8 +145,11 @@ impl Provider for GpuProvider {
         }
         let used = instances(1)
             .iter()
-            .find(|(instance, _)| instance.to_ascii_lowercase().contains(&luid))
+            .find(|(instance, _)| is_of(instance, &luid))
             .map(|(_, bytes)| bytes.max(0.0));
+        if used.is_none() {
+            self.known = None;
+        }
         match used {
             Some(used) => {
                 values.push((key(MEMORY_USED), Value::Number(used)));
@@ -256,5 +273,33 @@ mod tests {
             get(&second, NAME),
             Some(Value::Text("Radeon RX 7800".into()))
         );
+    }
+
+    #[test]
+    fn the_adapter_is_looked_up_again_only_when_no_counter_is_its() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static ASKED: AtomicU32 = AtomicU32::new(0);
+        static THERE: AtomicU32 = AtomicU32::new(1);
+        fn asked() -> Option<Adapter> {
+            ASKED.fetch_add(1, Ordering::SeqCst);
+            adapter()
+        }
+        let counters = || {
+            let memory = (format!("{LUID}_phys_0"), 1.0);
+            let there = THERE.load(Ordering::SeqCst) == 1;
+            Ok(vec![
+                Vec::new(),
+                there.then_some(memory).into_iter().collect(),
+            ])
+        };
+        let mut gpu = GpuProvider::new(asked, Box::new(counters));
+        for _ in 0..3 {
+            gpu.sample(&mut ctx()).unwrap();
+        }
+        assert_eq!(ASKED.load(Ordering::SeqCst), 1);
+        THERE.store(0, Ordering::SeqCst);
+        gpu.sample(&mut ctx()).unwrap();
+        gpu.sample(&mut ctx()).unwrap();
+        assert_eq!(ASKED.load(Ordering::SeqCst), 2);
     }
 }

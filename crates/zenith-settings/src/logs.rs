@@ -258,9 +258,12 @@ impl LogsPage {
         crate::form::card(ui, "Filters", |ui| self.filters(ui));
         self.refilter();
         self.actions(ui);
-        egui::CollapsingHeader::new("Log Levels")
-            .default_open(false)
-            .show(ui, |ui| levels(ui, state, asks));
+        form::frame(ui).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            egui::CollapsingHeader::new("Log Levels")
+                .default_open(false)
+                .show(ui, |ui| levels(ui, state, asks));
+        });
         ui.add_space(form::PANE_GAP);
         self.view(ui);
     }

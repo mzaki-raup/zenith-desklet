@@ -235,9 +235,11 @@ fn engine(host: Arc<dyn ScriptHost>, shared: &Arc<Shared>) -> Engine {
     engine.register_fn(
         "http_get",
         move |url: &str| -> Result<String, Box<EvalAltResult>> {
-            // The fetch has the network's time, from here.
-            fetching.fetched.store(true, Ordering::SeqCst);
-            *lock(&fetching.deadline) = Instant::now() + MAX_TIME_FETCHING;
+            // The first fetch gives the sample the network's time. The rest
+            // share it: a script that asks again and again still ends.
+            if !fetching.fetched.swap(true, Ordering::SeqCst) {
+                *lock(&fetching.deadline) = Instant::now() + MAX_TIME_FETCHING;
+            }
             let mut body = h.http_get(url)?;
             if body.len() > MAX_STRING {
                 let mut end = MAX_STRING;
@@ -805,5 +807,21 @@ mod tests {
                 .contains("larger")
         );
         let _ = std::fs::remove_dir_all(skin);
+    }
+
+    #[test]
+    fn only_the_first_fetch_of_a_sample_gives_it_more_time() {
+        let mut s = script("#{ n: 1 }");
+        let get = "try { http_get(\"https://api.example.com/\"); } catch {}";
+        s.sample().expect("samples");
+        let ast = s.engine.compile(get).expect("compiles");
+        let run = |s: &mut Script| {
+            let _ = s.engine.eval_ast_with_scope::<Dynamic>(&mut s.scope, &ast);
+            *lock(&s.shared.deadline)
+        };
+        let first = run(&mut s);
+        assert!(first > Instant::now() + MAX_TIME);
+        std::thread::sleep(Duration::from_millis(5));
+        assert_eq!(run(&mut s), first);
     }
 }

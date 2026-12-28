@@ -18,6 +18,10 @@ use crate::fonts::{FontId, InstanceFonts};
 use crate::snap::Rect;
 use crate::widget::{InstanceId, OUTLINE_WIDTH_MAX, Outline, Setting, Settings, TypeId};
 
+/// The longest side of a widget, in DIPs: its picture is kept in memory
+/// whole, and a layout can come from someone else.
+pub const MAX_SIDE: f32 = 4096.0;
+
 /// The file's name inside the data folder.
 pub const LAYOUT_FILE: &str = "layout.toml";
 
@@ -274,7 +278,7 @@ fn read_instance(
         let number = |v: &Value| {
             v.as_float()
                 .or_else(|| v.as_integer().map(|n| n as f64))
-                .filter(|n| (1.0..=10_000.0).contains(n))
+                .filter(|n| (1.0..=f64::from(MAX_SIDE)).contains(n))
                 .map(|n| n as f32)
         };
         match pair(item, number) {
@@ -1262,5 +1266,18 @@ entrance_easing = "spring"
         assert_eq!(parse_percent("12.5%"), Some(12.5));
         assert_eq!(parse_percent("12.5"), None);
         assert_eq!(parse_percent("900%"), None);
+    }
+
+    #[test]
+    fn a_widget_too_large_to_draw_has_its_own_size() {
+        let sized = |side: u32| {
+            let text = format!(
+                "[[instance]]\nid = \"clock#1\"\ntype = \"zenith-nova/clock\"\nsize = [{side}, 100]\n"
+            );
+            let loaded = load_text(&format!("side-{side}"), &text).unwrap().unwrap();
+            loaded.instances[0].size
+        };
+        assert_eq!(sized(4096), Some((4096.0, 100.0)));
+        assert_eq!(sized(4097), None);
     }
 }

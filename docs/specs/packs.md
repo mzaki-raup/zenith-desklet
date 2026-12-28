@@ -148,8 +148,8 @@ through a counter that stops at its limit, and the total likewise.
 Shown from what §4.3 read; nothing has been written yet.
 
 - **What it is:** the kind in words, the version that made it and when.
-- **Skins:** each one's name and id, and "You have a skin with this id"
-  where so.
+- **Skins:** each one's name and id, and "You have a skin with this id.
+  Replacing it takes back what you allowed it." where so.
 - **What it asks for:** per skin, the asks of
   [scripts-and-permissions.md](scripts-and-permissions.md) (its scripts,
   each host, each sensitive provider), read-only, with "Everything stays
@@ -183,6 +183,12 @@ cancel flag between entries and between blocks. When all are written:
 2. A skin from a skin pack gets `imported = true` in its `skin.toml`, so it
    is read-only (CR-0003, `skins-hold-the-look.md` §4.2). A settings pack's
    skins keep what they had.
+   Its layout loses what Windows would look for on another computer before
+   the user was asked anything: a Dock item or a widget's
+   `background_image` whose path starts with two slashes of either kind
+   (looking there signs in with the user's name). Of each widget type the
+   first five stay, as many as the user can add. Each has a notice
+   (BUG-0008).
 3. Pictures go to `wallpapers/` if the look that names them is imported:
    under their own name when it is free or the bytes are the same,
    otherwise numbered, with that look's `backdrop_picture` rewritten. Each
@@ -237,9 +243,11 @@ when nothing is asked, and neither UI thread waits for the disk.
 
 ## 7. Permissions and privacy
 
-- A pack never carries approvals and import never writes
-  `approvals.toml`. A replaced skin keeps its id, so what it was allowed
-  stays allowed only for asks it still makes.
+- A pack never carries approvals. A skin that is replaced loses what it was
+  allowed (owner, 2026-12-28): it is taken out of `approvals.toml`, and out
+  of the running Zenith, before the first file of the new one is in place.
+  So a pack with the id of a skin the user trusts runs nothing until it is
+  allowed itself.
 - The personal parts are §4.2's two checkboxes, off by default.
 - Messages and the `skin` log name entries and paths relative to the data
   folder.

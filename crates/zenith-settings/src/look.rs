@@ -95,7 +95,7 @@ fn visuals(theme: &zenith_render::Theme, dark: bool) -> egui::Visuals {
     };
     v.panel_fill = bg;
     v.window_fill = bg;
-    v.faint_bg_color = mix(bg, text, 0.04);
+    v.faint_bg_color = mix(bg, band(bg, text, accent), 0.5);
     v.extreme_bg_color = mix(bg, line, 0.5);
     v.override_text_color = Some(text);
     v.weak_text_color = Some(color(theme.text_dim));
@@ -115,6 +115,17 @@ fn visuals(theme: &zenith_render::Theme, dark: bool) -> egui::Visuals {
     v.widgets.active.bg_fill = mix(bg, accent, 0.5);
     v.widgets.active.weak_bg_fill = mix(bg, accent, 0.5);
     v
+}
+
+/// The band with a card's title. The card is halfway from the window to it.
+fn band(bg: Color32, text: Color32, accent: Color32) -> Color32 {
+    mix(mix(bg, text, 0.06), accent, 0.16)
+}
+
+/// [`band`] in the look a window has.
+pub(crate) fn title_band(visuals: &egui::Visuals) -> Color32 {
+    let text = visuals.override_text_color.unwrap_or(visuals.text_color());
+    band(visuals.panel_fill, text, visuals.hyperlink_color)
 }
 
 /// The colour of a log level's word: an error in the error colour, a
@@ -196,6 +207,21 @@ mod tests {
         assert_eq!(mix(a, b, 0.0), a);
         assert_eq!(mix(a, b, 1.0), b);
         assert_eq!(mix(a, b, 0.5), Color32::from_rgb(50, 50, 200));
+    }
+
+    #[test]
+    fn a_card_is_between_the_window_and_its_title_band() {
+        for (theme, dark) in [
+            (zenith_render::Theme::nova(), true),
+            (zenith_render::Theme::nova_light(), false),
+        ] {
+            let v = visuals(&theme, dark);
+            let light = |c: Color32| i32::from(c.r()) + i32::from(c.g()) + i32::from(c.b());
+            let all = [v.panel_fill, v.faint_bg_color, title_band(&v)].map(light);
+            let (to_card, to_band) = (all[1] - all[0], all[2] - all[1]);
+            assert!(to_card.abs() >= 25 && to_band.abs() >= 25, "{all:?}");
+            assert!(to_card.abs_diff(to_band) <= 3, "{all:?}");
+        }
     }
 
     #[test]

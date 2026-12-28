@@ -1544,18 +1544,87 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** Gate green 2026-12-28, 683 tests. No test opens a window, so what is drawn, and that nothing is left behind when one is cut short, is for the App box. The owner's first try (2026-12-28): Chrome, Edge, Discord and the like flickered on coming back; a still copy now covers that. Second try: "Flicker is gone", but some apps resized and moved a bit at the end; the place of a snapped window is remembered. Third try: "Still moves", a small jump at the end, normal and maximised. Filmed with a test window of our own, on the owner's OK: the picture was 7 px too far right, the invisible border. Fixed, and measured again: the edges are the same at normal size, and a mark on the page is in its place across when maximised; up and down was not measured there. Fourth try: "its ok now", but minimising looked too fast; at 0.81 s it was a little slow, so 0.65 s. "Some pixelate": steps at the curved sides; 180 strips instead of 120, most of them where the sides run in. Fifth try: "the speed ok now, but why is there is flicker", moving and at the end of opening. Filmed: gaps from pieces moved one by one, and a browser's page going black. Pieces now change over together, and a picture taken at minimising is used and kept in memory, on the owner's word; six runs filmed after that had no gap and no black. The owner: "Gone, commit it" (2026-12-28), and the speed is right. Which effects they tried is not known, so the App box stays open for the rest: each effect, the other three edges, animations off, CPU.
 
 ### FEAT-0070 · Looks for the Dock's icons, and custom icons
-- **State:** Pending · **Spec:** docs/specs/dock.md §4.4, §5 · **Milestone:** M3
+- **State:** In-Progress · **Spec:** docs/specs/dock.md §4.4, §5 · **Milestone:** M3
 - **Depends on:** FEAT-0069
 - **Source:** owner request, 2026-12-28: icons made by themselves as wireframe and shades, kept in the data folder; then one general choice of look, more looks, and the user's own icon still possible
-- [ ] One look for the whole dock, made from each app's own icon at 256 px: Wireframe, Shaded, Hatched, Neon, Blueprint, Hologram, Duotone, Halftone, Glass, Metal, Pixel, and Monochrome in one flat colour: white, black, accent or the user's own
-- [ ] Change Icon…: the user's own picture for one item, over the look; checked by magic bytes with a pixel limit; Reset Icon (from FEAT-0061)
-- [ ] Made by itself for each app added, off the UI thread; again when the look, the colours or the app's own icon change; kept in the data folder
-- [ ] An app without an icon has its first letter in the same look
-- [ ] Test: a known shape gives its outline; an empty icon and a photo do no harm; where the files land
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — each style over a light and a dark wallpaper, two accents, a restart
-- [ ] Docs: dock.md · DESIGN §7.2 · README · CHANGELOG
+- [x] One look for the whole dock, made from each app's own icon at 256 px: Wireframe, Shaded, Hatched, Neon, Blueprint, Hologram, Duotone, Halftone, Glass, Metal, Pixel, and Monochrome in one flat colour: white, black, accent or the user's own
+- [x] Change Icon…: the user's own picture for one item, over the look; checked by magic bytes with a pixel limit; Reset Icon (from FEAT-0061)
+- [x] Made by itself for each app added, off the UI thread; again when the look, the colours or the app's own icon change; kept in the data folder
+- [x] An app without an icon has its first letter in the same look
+- [x] Test: a known shape gives its outline; an empty icon and a photo do no harm; where the files land
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each style over a light and a dark wallpaper, two accents, a restart (the outlines in the accent: on the owner's word, 2026-12-28; the rest is open)
+- [x] Docs: dock.md · DESIGN §7.2 · README · CHANGELOG
 - **Notes:** Sketched in Python from the owner's own icons (2026-12-28): all eleven looks. Logos come out well; an icon that is a photo or a busy picture gets crowded.
+
+### CR-0005 · Settings sections are shaded cards
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §3.1, §4 · **Milestone:** M3
+- **Source:** owner request, 2026-12-28: a card for each section, with a shaded background, in all settings
+- [x] One piece, `form::section` (`form::card` on a page), replaces the headings in the widget's pane, the Widgets page and the dialogs
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: every page, the pane and the dialogs, in the dark and the light theme (the cards' shade: on the owner's word, 2026-12-28; the light theme and every dialog are open)
+- [x] Docs: settings-app.md · rules/ui.md · CHANGELOG
+
+### FEAT-0072 · Restart Widgets in the tray menu
+- **State:** Completed · **Spec:** docs/DESIGN.md §5.3 · **Milestone:** M3
+- **Source:** owner request, 2026-12-28: restart all widgets from the tray, to see the opening animation
+- [x] Every widget that is shown plays its entrance again, one after the other; hidden ones stay hidden, and the item is grey when none is shown
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: tray → Restart Widgets, with an entrance chosen in Appearance (on the owner's word, 2026-12-28: "All work")
+- [x] Docs: DESIGN §5.3 · CHANGELOG
+- **Notes:** The widgets' windows and data stay as they are; it does not restart Zenith itself.
+
+### FEAT-0073 · Accent and secondary colour from the backdrop or the wallpaper
+- **State:** Pending · **Spec:** docs/DESIGN.md §4.4, docs/specs/settings-app.md · **Milestone:** M3
+- **Source:** owner request, 2026-12-28: accent and secondary colour detected from the user's own backdrop, or from Windows' wallpaper, and changing with it
+- [ ] Accent mode "From Backdrop": the main colour of the user's backdrop picture, or of Windows' wallpaper when there is none; the secondary colour from the same picture's second colour, or from the harmony when it has only one
+- [ ] Changes by itself when the backdrop or the wallpaper does; worked out off the UI thread, once a picture
+- [ ] The colours are kept bright and strong enough to read on the widgets; a grey picture falls back to the accent the user had
+- [ ] Tests: made-up pictures with known colours; a grey one; a wallpaper change
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: two backdrops, two wallpapers, a widget with its own accent stays as it is
+- [ ] Docs: DESIGN §4.4, §8 · settings-app.md · CHANGELOG
+
+### BUG-0007 · A Store app on the Dock is lost when it updates
+- **State:** Completed · **Spec:** docs/specs/dock.md §4.7 · **Milestone:** M3
+- **Source:** owner report, 2026-12-28: Claude's icon on the Dock changed and could not be reset
+- **Cause:** the item held the program's path, whose folder is named after the app's version; the update of 2026-12-28 removed it, so the Dock showed the letter C and could not open it
+- [x] Test: an item with such a path becomes one with the app's lasting name, its own label kept
+- [x] An item already on a Dock is changed by itself, found or not; one whose package has several apps stays as it is
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: Claude has its icon again, opens, and shows as running (on the owner's word, 2026-12-28: "All work")
+- [x] Docs: dock.md §4.7 · GOTCHAS · CHANGELOG
+
+### BUG-0008 · What a pack or a skin could still do before it was allowed
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §6.5; docs/specs/packs.md §4; docs/specs/dock.md; docs/specs/skin-format.md; docs/specs/scripts-and-permissions.md §4.3 · **Milestone:** M3
+- **Source:** the security review the owner asked for, 2026-12-28
+- [x] A pack's Dock items and pictures on another computer are left out on import, with a notice
+- [x] A widget's side is at most 4096 DIPs; a pack brings five widgets of a type at most
+- [x] A script's first fetch of a sample gives it 10 s; later ones share them
+- [x] The question before a pack's item opens names its folder; a path with a quote or with signs that turn text around is refused
+- [x] The backdrop picture's pixels are counted before it is decoded
+- [x] Replacing a skin takes back what the old one was allowed, before the new one's files are there (owner, 2026-12-28: "Yes, clear it")
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: import a pack with a Dock; its items are there
+- [x] Docs: specs above · CHANGELOG · GOTCHAS
+- **Notes:** The wallpaper check has no test: it needs Windows' desktop. A skin folder copied into `skins/` by hand does not pass through import and keeps its network paths. Memory inside one sample stays bounded and not capped (owner, 2026-12-25).
+
+### CR-0006 · Less work while running
+- **State:** Completed · **Spec:** docs/DESIGN.md §14 · **Milestone:** M3
+- **Source:** the performance review the owner asked for, 2026-12-28
+- [x] Nothing is put together for a Settings window that isn't open; before, every drive was asked on the UI thread at each change
+- [x] The graphics adapter is looked up again only when no counter is its
+- [x] The frames kept for an entrance, a dimmed widget and Identify are freed after it
+- [x] A ring in segments moves only when a segment changes
+- [x] The halo's blur goes along the rows of memory; a line too long for its place is shaped fewer times; the Code Scroller's number column is measured once
+- [x] The Settings window shares Zenith's state instead of copying it at every frame
+- [x] A dragged colour makes the Dock's icons, and writes `look.toml`, once it rests; a removed Dock's icons are let go
+- [x] The golden pictures are unchanged
+- [x] Measured before and after with the owner's widgets
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: a colour dragged with Settings open, and the Dock's icons after it (on the owner's word, 2026-12-28: "All work")
+- [x] Docs: dock.md · CHANGELOG · GOTCHAS
+- **Notes:** Before, 2026-12-28, the owner's 13 widgets, 50 s: 3.67 % of one core, 27.3 MB private working set. After, same day and widgets, 50 s from about half a minute after the start: 3.09 % of one core, 39.2 MB private bytes (45.9 MB before) and 35.2 MB private working set. The one before had run for half an hour, so the memory figures don't compare; the CPU ones are one run each. Left as they are: the whole picture is handed to Windows at every change (its rectangle is known, the gain is not measured); the samplers' seconds are not lined up; Settings, while open, still asks the drives at each change. Pausing behind a full-screen app and with the display off is M5's.
 
 ### FEAT-0071 · Looks for the widgets' icons
 - **State:** Pending · **Spec:** docs/specs/widgets.md; docs/DESIGN.md §13 · **Milestone:** M3

@@ -24,6 +24,11 @@ pub fn pick_picture(owner: String, answer: impl FnOnce(Option<PathBuf>) + Send +
     pick(owner, What::Picture, answer);
 }
 
+/// The same for an item on a dock, over no window.
+pub fn pick_icon(answer: impl FnOnce(Option<PathBuf>) + Send + 'static) {
+    pick(String::new(), What::Icon, answer);
+}
+
 /// The same for a pack to import (docs/specs/packs.md §3).
 pub fn pick_pack(owner: String, answer: impl FnOnce(Option<PathBuf>) + Send + 'static) {
     pick(owner, What::Pack, answer);
@@ -70,6 +75,7 @@ pub fn pick_item(
 #[derive(Clone, Copy)]
 enum What {
     Picture,
+    Icon,
     Pack,
     Log,
     Folder,
@@ -104,6 +110,11 @@ fn show(owner: &str, what: What) -> Option<PathBuf> {
                     w!("Choose a Picture"),
                     w!("Pictures (PNG, JPEG, BMP, GIF)"),
                     w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif"),
+                ),
+                What::Icon => (
+                    w!("Choose an Icon"),
+                    w!("Pictures and Icons (PNG, JPEG, BMP, GIF, ICO)"),
+                    w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico"),
                 ),
                 What::Pack => (
                     w!("Choose a Pack"),
@@ -156,7 +167,10 @@ fn show(owner: &str, what: What) -> Option<PathBuf> {
                 }
             };
             dialog.SetOptions(dialog.GetOptions()? | kind | FOS_FORCEFILESYSTEM)?;
-            let parent = FindWindowW(None, &HSTRING::from(owner)).ok();
+            // No name would find a window that has none.
+            let parent = (!owner.is_empty())
+                .then(|| FindWindowW(None, &HSTRING::from(owner)).ok())
+                .flatten();
             // Cancel is an error here; it is no choice, not a failure.
             if dialog.Show(parent).is_err() {
                 return Ok(None);

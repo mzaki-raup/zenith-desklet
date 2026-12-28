@@ -115,7 +115,7 @@ be a regular file under `skins/<id>/assets/`.
 | Array size | 4 096 entries | Enforced by Rhai where an array is made or pushed to |
 | `state` between samples | 256 KiB | Counted by Zenith after every sample; past it `state` is emptied and the sample is an error |
 | Variables | 256 | The same |
-| Wall time of one sample | 250 ms; 10 s when it called `http_get` | The scheduler's 2 s local and 10 s network timeouts (DESIGN §3) with room |
+| Wall time of one sample | 250 ms; 10 s from its first `http_get`, whatever it fetches after | The scheduler's 2 s local and 10 s network timeouts (DESIGN §3) with room |
 | Script file | 64 KiB | |
 
 **Memory is bounded, not capped** (owner, 2026-12-25). Rhai checks the size

@@ -1454,7 +1454,7 @@ fn paint_outlined(
     statics.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
 }
 
-fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
+pub(crate) fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
     let r = r.min(w / 2.0).min(h / 2.0);
     let mut pb = PathBuilder::new();
     pb.move_to(x + r, y);
@@ -1799,12 +1799,14 @@ fn paint_static(
 }
 
 /// The part of its range a meter shows at this frame: its value's, or
-/// somewhere on the way there while it moves.
+/// somewhere on the way there while it moves. A change that `seen` makes
+/// nothing of, as within one segment of a ring, moves nothing.
 fn displayed(
     node: &mut Node,
     target: Option<f32>,
     animate: Option<Animate>,
     frame: &Frame<'_>,
+    seen: impl Fn(f32) -> f32,
 ) -> Option<f32> {
     let Some(target) = target else {
         node.tween = None;
@@ -1816,6 +1818,10 @@ fn displayed(
         // A first value appears where it is; only a change moves.
         (Some(_), Some(from)) => {
             let heading = node.tween.as_ref().map_or(from, |tween| tween.to);
+            if node.tween.is_none() && seen(from) == seen(target) {
+                node.part = Some(target);
+                return node.part;
+            }
             if heading != target {
                 node.tween = Some(Tween {
                     from,
@@ -1882,7 +1888,13 @@ fn update(
         }
         Kind::Bar(bar) => {
             let value = value(&bar.bind);
-            let part = displayed(node, fraction(&value, bar.min, bar.max), bar.animate, frame);
+            let part = displayed(
+                node,
+                fraction(&value, bar.min, bar.max),
+                bar.animate,
+                frame,
+                |p| p,
+            );
             let token = level(&value).map_or(bar.color, |v| bar.thresholds.token(v, bar.color));
             (
                 Shown::Meter { part, token },
@@ -1891,8 +1903,14 @@ fn update(
         }
         Kind::Arc(arc) => {
             let value = value(&arc.bind);
-            let part = displayed(node, fraction(&value, arc.min, arc.max), arc.animate, frame)
-                .map(|part| lit_part(arc, part));
+            let part = displayed(
+                node,
+                fraction(&value, arc.min, arc.max),
+                arc.animate,
+                frame,
+                |p| lit_part(arc, p),
+            )
+            .map(|part| lit_part(arc, part));
             let token = level(&value).map_or(arc.color, |v| arc.thresholds.token(v, arc.color));
             (
                 Shown::Meter { part, token },
@@ -2067,8 +2085,8 @@ fn halo(
     let mut other = vec![0u8; w * h];
     let radius = (reach as usize / 2).max(1);
     for _ in 0..2 {
-        box_blur(&coverage, &mut other, h, w, w, 1, radius);
-        box_blur(&other, &mut coverage, w, h, 1, w, radius);
+        blur_across(&coverage, &mut other, w, radius);
+        blur_down(&other, &mut coverage, w, radius);
     }
     let from = shown.data();
     let to = haloed.data_mut();
@@ -2275,12 +2293,12 @@ fn glow_mask(
             ..rect
         },
     );
-    let (w, h) = (w as usize, h as usize);
+    let w = w as usize;
     let mut alpha: Vec<u8> = picture.pixels().iter().map(|p| p.alpha()).collect();
     let mut other = vec![0; alpha.len()];
     for _ in 0..3 {
-        box_blur(&alpha, &mut other, h, w, w, 1, step);
-        box_blur(&other, &mut alpha, w, h, 1, w, step);
+        blur_across(&alpha, &mut other, w, step);
+        blur_down(&other, &mut alpha, w, step);
     }
     let gain = glow.strength.min(1.0) * GLOW_GAIN;
     for a in &mut alpha {
@@ -2294,31 +2312,45 @@ fn glow_mask(
     })
 }
 
-/// Averages each sample of every line with its `radius` neighbours on
-/// both sides. A line is `len` samples `step` apart; the lines start
-/// `line_step` apart.
-fn box_blur(
-    from: &[u8],
-    to: &mut [u8],
-    lines: usize,
-    len: usize,
-    line_step: usize,
-    step: usize,
-    radius: usize,
-) {
+/// Averages each sample of every row, `w` long, with its `radius`
+/// neighbours on both sides.
+fn blur_across(from: &[u8], to: &mut [u8], w: usize, radius: usize) {
     let window = (2 * radius + 1) as u32;
-    for line in 0..lines {
-        let at = |i: usize| line * line_step + i * step;
-        let mut sum: u32 = (0..=radius.min(len.saturating_sub(1)))
-            .map(|i| u32::from(from[at(i)]))
-            .sum();
-        for i in 0..len {
-            to[at(i)] = (sum / window) as u8;
-            if i + radius + 1 < len {
-                sum += u32::from(from[at(i + radius + 1)]);
+    for (from, to) in from.chunks_exact(w).zip(to.chunks_exact_mut(w)) {
+        let mut sum: u32 = from.iter().take(radius + 1).map(|&v| u32::from(v)).sum();
+        for (i, to) in to.iter_mut().enumerate() {
+            *to = (sum / window) as u8;
+            if let Some(&next) = from.get(i + radius + 1) {
+                sum += u32::from(next);
             }
             if i >= radius {
-                sum -= u32::from(from[at(i - radius)]);
+                sum -= u32::from(from[i - radius]);
+            }
+        }
+    }
+}
+
+/// The same down every column, a row at a time: a column at a time would
+/// fetch another line of memory for every sample.
+fn blur_down(from: &[u8], to: &mut [u8], w: usize, radius: usize) {
+    let window = (2 * radius + 1) as u32;
+    let row = |y: usize| from.get(y * w..(y + 1) * w);
+    let mut sums = vec![0u32; w];
+    for y in 0..=radius {
+        for (sum, &v) in sums.iter_mut().zip(row(y).unwrap_or_default()) {
+            *sum += u32::from(v);
+        }
+    }
+    for (y, to) in to.chunks_exact_mut(w).enumerate() {
+        for (to, &sum) in to.iter_mut().zip(&sums) {
+            *to = (sum / window) as u8;
+        }
+        for (sum, &v) in sums.iter_mut().zip(row(y + radius + 1).unwrap_or_default()) {
+            *sum += u32::from(v);
+        }
+        if y >= radius {
+            for (sum, &v) in sums.iter_mut().zip(row(y - radius).unwrap_or_default()) {
+                *sum -= u32::from(v);
             }
         }
     }
@@ -2372,7 +2404,7 @@ fn fraction(value: &Option<Value>, min: f64, max: f64) -> Option<f32> {
     Some(part.clamp(0.0, 1.0) as f32)
 }
 
-fn solid(color: tiny_skia::Color) -> Paint<'static> {
+pub(crate) fn solid(color: tiny_skia::Color) -> Paint<'static> {
     let mut paint = Paint {
         anti_alias: true,
         ..Paint::default()
@@ -2447,10 +2479,15 @@ fn cut_to_fit(fonts: &mut Fonts, line: &mut Line, full: &str, width: f32) -> f32
         fonts.set(line, &cut);
         fonts.measure(line).0
     };
-    // The most characters that fit, by halving.
+    // The most characters that fit: first about where the line as it is
+    // set passes the width, then by halving what is left.
+    let over = line.stops().into_iter().find(|(_, end)| *end > width);
+    let near = over.map_or(ends.len(), |(at, _)| ends.partition_point(|&end| end < at));
     let (mut fits, mut too_many) = (0, ends.len());
+    let mut tries = [near, near.saturating_sub(1), near.saturating_sub(2)].into_iter();
     while fits + 1 < too_many {
-        let middle = (fits + too_many) / 2;
+        let near = tries.find(|&n| fits < n && n < too_many);
+        let middle = near.unwrap_or((fits + too_many) / 2);
         if try_len(fonts, line, middle) <= width {
             fits = middle;
         } else {
@@ -4090,6 +4127,38 @@ mod tests {
     }
 
     #[test]
+    fn a_dock_that_lies_still_draws_an_items_new_icon() {
+        let mut fonts = Fonts::bundled();
+        let dock = Dock {
+            bind: key("dock.items"),
+            ..Dock::default()
+        };
+        let root = Element::new(Kind::Dock(dock));
+        let mut scene = Scene::new(root, &mut fonts, &UserFonts::default());
+        let items = |color: [u8; 4]| {
+            let icon = ImageRef::new(32, 32, Arc::from(color.repeat(32 * 32))).unwrap();
+            let row = DockRow {
+                label: "Web".into(),
+                icon: Some(Value::Image(Arc::new(icon))),
+                ..DockRow::default()
+            };
+            let table = dock_rows([row]);
+            [("dock.items", table)]
+        };
+        let (red, blue) = (items([200, 0, 0, 255]), items([0, 0, 200, 255]));
+        for ms in 0..5 {
+            show(&mut scene, &mut fonts, &red, ms * 500, true);
+        }
+        let (_, changed, _) = show(&mut scene, &mut fonts, &red, 2500, true);
+        assert_eq!(changed, None);
+        let (_, changed, _) = show(&mut scene, &mut fonts, &blue, 3000, true);
+        assert!(changed.is_some());
+        let drawn = scene.picture().unwrap().pixels();
+        let has = |r, b| drawn.iter().any(|p| (p.red(), p.blue()) == (r, b));
+        assert!(has(0, 200) && !has(200, 0));
+    }
+
+    #[test]
     fn only_what_changed_is_drawn_again() {
         let mut fonts = Fonts::bundled();
         let mut scene = Scene::new(two_bars(), &mut fonts, &UserFonts::default());
@@ -5092,10 +5161,10 @@ mod tests {
         let mut from = vec![0u8; 9 * 3];
         from[9 + 4] = 252;
         let mut to = vec![0u8; from.len()];
-        box_blur(&from, &mut to, 3, 9, 9, 1, 1);
+        blur_across(&from, &mut to, 9, 1);
         assert_eq!(&to[9..18], &[0, 0, 0, 84, 84, 84, 0, 0, 0]);
         let mut down = vec![0u8; from.len()];
-        box_blur(&to, &mut down, 9, 3, 1, 9, 1);
+        blur_down(&to, &mut down, 9, 1);
         assert_eq!(&down[..9], &[0, 0, 0, 28, 28, 28, 0, 0, 0]);
         assert_eq!(down.iter().map(|&v| u32::from(v)).sum::<u32>(), 252);
     }
@@ -5402,5 +5471,27 @@ mod tests {
         assert_eq!(wake, Some(Duration::from_millis(1200)));
         let (_, wake, _, drew) = play(&mut other, &mut fonts, &rows, 3400, true);
         assert_eq!((wake, drew), (None, true));
+    }
+
+    #[test]
+    fn a_ring_whose_segments_stay_as_they_are_does_not_move() {
+        let ring = Kind::Arc(ArcMeter {
+            bind: Some("a".into()),
+            segments: 10,
+            animate: Some(Animate {
+                ms: 400,
+                ease: Ease::OutCubic,
+            }),
+            ..ArcMeter::default()
+        });
+        let ring = Element::new(ring).at(dip(0.0, 0.0, 40.0, 40.0));
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(ring, &mut fonts, &UserFonts::default());
+        let at = |part: f32| vec![("a", Value::Percent(part))];
+        show(&mut scene, &mut fonts, &at(0.31), 0, true);
+        let (_, changed, moves) = show(&mut scene, &mut fonts, &at(0.33), 1000, true);
+        assert_eq!((changed, moves), (None, false));
+        let (_, _, moves) = show(&mut scene, &mut fonts, &at(0.52), 2000, true);
+        assert!(moves);
     }
 }

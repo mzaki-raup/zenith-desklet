@@ -97,8 +97,8 @@ never asks for a position, so no space is reserved.
 Lift, Jump, Bounce, Wiggle, Pulse, Spin, Flip, Glow or nothing; the moving ones
 once, or for as long as the pointer stays. A plate behind it and dimming the
 others go with any of them. **A click** bounces, presses, flashes or does
-nothing. Icons are in full colour, grey, in colour under the pointer only, or
-tinted with the accent. With animations off (rules/ui.md) nothing moves; the
+nothing. Icons are in full colour, grey, in colour under the pointer only,
+tinted with the accent, or drawn again in one of twelve looks (§4.9). With animations off (rules/ui.md) nothing moves; the
 plate, the dimming and the label stay.
 
 ### 4.5 Magnification
@@ -189,6 +189,12 @@ through `cmd.exe`.
 
 An app of the Apps folder is started by the shell item itself, as Start does.
 
+A program inside a Store app's folder (`WindowsApps\<name>_<version>_…`) is
+kept by the app's name in the Apps folder instead, `<name>_<publisher>!<app>`,
+because an update takes the folder away (BUG-0007). The Dock changes such an
+item by itself, with its label, icon and approval kept; one with arguments, or
+whose package has several apps, stays as it is.
+
 ### 4.8 Window effects
 
 (Owner, 2026-12-28.) A click on the dock that brings back a minimised window
@@ -231,6 +237,35 @@ never written to a file or a log (ADR-045).
 
 A second click while an effect plays ends it at once.
 
+### 4.9 Looks and own icons
+
+Owner, 2026-12-28. One choice for the whole dock, **Icons → Style**. Each look is
+made from the app's own icon, taken at 256 px, for every item added:
+
+| `icon_style` | |
+|---|---|
+| `wireframe`, `shaded`, `hatched` | bright outlines in the plain accent, as the widgets' brackets are, over a faint fill, four shades, or strokes |
+| `neon` | glowing outlines in the icon's own colours |
+| `blueprint` | white outlines on a blue sheet with a grid |
+| `hologram` | scan lines, from the accent at the top to the secondary colour |
+| `duotone` | light and dark as the accent and the secondary colour |
+| `halftone` | dots of the accent, larger where the icon is light |
+| `glass`, `metal`, `pixel` | a white symbol on frosted glass; brushed steel; blocks |
+| `mono` | one flat colour, `mono`: White, Black, Accent or Own Colour (`mono_color`). The symbol shows in full, what it stands on as a softer shade |
+
+An item without an icon (a link, a target that is gone) has its first letter on
+a plate in the same look; the letter is in the dock labels' default font. A look
+is made again when the look, a colour it uses or the app's own icon changes.
+Blueprint, Metal, Neon and Pixel don't use the accent. An icon that is a photo
+or a busy picture gets crowded.
+
+**Change Icon…** in an item's menu takes the user's own picture for that item
+(PNG, JPEG, BMP, GIF or ICO, told by its first bytes; 20 MB and 4096 × 4096 at
+most). It is made to fit 256 px and copied to `icons/`, so the picture itself may
+go. It is shown as it is, whatever the look; Greyscale, Colour on Hover and
+Accent Tint colour it like any other. **Reset Icon** takes the app's own again.
+Without its file, an item is shown as if it had none.
+
 ## 5. Data
 
 In the instance's `[instance.settings]`:
@@ -241,7 +276,8 @@ In the instance's `[instance.settings]`:
 | `edge` | `bottom` | `bottom`, `top`, `left`, `right` |
 | `offset` | 50 | 0–100 |
 | `icon_size`, `spacing` | 48, 8 | 24–128 and 0–32 DIP |
-| `icon_style` | `own` | `own`, `grey`, `hover`, `accent` |
+| `icon_style` | `own` | `own`, `grey`, `hover`, `accent`, or a look (§4.9) |
+| `mono`, `mono_color` | `white`, the accent | `white`, `black`, `accent`, `own`, and that own colour |
 | `labels` | `true` | |
 | `hover` | `magnify` | `magnify`, `grow`, `lift`, `jump`, `bounce`, `wiggle`, `pulse`, `spin`, `flip`, `glow`, `none` |
 | `hover_size` | 150 | 110–200, percent: Magnify and Grow |
@@ -256,14 +292,22 @@ In the instance's `[instance.settings]`:
 | `auto_hide`, `reserve` | `false` | (part four) |
 
 Extracted icons go to `cache/icons/<hash>.png`: the hash is of the target, its
-modified time and the size asked for, so an updated app gets its new icon. The
-cache is safe to delete.
+modified time, the size asked for, the look and the colours it uses, so an
+updated app gets its new icon. The cache is safe to delete.
+
+The user's own icons are in `icons/<hash>.png`, the hash being of the picture; an
+item's `icon` is that name and nothing else, never a path (ADR-046). They stay
+when an item goes, since another may have the same one. An export has the names
+and not the pictures.
 
 ## 6. Threads and idle cost
 
 Icons are extracted, decoded and cached on one worker thread for every dock
 (`dock`), over a bounded channel; the bar shows a plain outline until one
-arrives. The cache starts again at 500 files. The Recycle Bin's icon is never
+arrives. A look is drawn on it too. Only the last word on a dock counts, so a
+colour dragged along the wheel is not made at every step: the icons are
+made once it has rested for 200 ms. The cache starts again
+at 500 files. The Recycle Bin's icon is never
 kept, because it says whether the bin is empty. Launching
 is on a worker too, because the shell may wait on a slow disk. A still dock draws
 nothing.
@@ -284,6 +328,9 @@ asked for (ADR-044).
   (packs.md). Without it the list goes out empty, not missing, so the dock does
   not fill itself with the taskbar's pins on the other PC. On import, an item
   whose target is not there is greyed out; Locate… comes with part four.
+- A path with a quote in it, or with signs that show text in another order,
+  is not an item. The question before a pack's item opens names its target,
+  its arguments and the folder it starts in (BUG-0008).
 - An item that came in a pack asks once before its first launch, naming the
   whole target and its arguments. The approval is in `approvals.toml`, never in
   the pack, and holds the target with its arguments and folder: another
@@ -311,6 +358,7 @@ asked for (ADR-044).
   (launching, actions, shortcuts), `apps.rs` (installed apps, finding a program),
   `app_windows.rs` (the windows, their events,
   bringing one to the front, closing an app), later `appbar.rs`.
+- `zenith-render`: `icon_look.rs` — the looks, plain arithmetic on pixels.
 - `apps/zenith`: `dock.rs` — items read and checked, icons asked for, clicks.
 - The AppBar and re-entrancy lessons in GOTCHAS → Dock are requirements.
 - No new dependency. SVG icons would need `resvg`; that is an ADR of part four.
@@ -322,7 +370,8 @@ asked for (ADR-044).
 | 1 | FEAT-0053 | The bar on an edge, items, icons, labels, launching, the pane and the Items dialog, the export rule |
 | 2 | FEAT-0059 | Magnification and the other effects (built with part one), running marks, bring to front, minimise, window list, new instance |
 | 3 | FEAT-0060 | Reorder by hold and drag (built with part one), drag in, drag out with Undo; folders as a grid or a fan |
-| 4 | FEAT-0061 | Auto-hide, reserved space, custom icons and icon packs, running apps not on the dock |
+| 4 | FEAT-0061 | Auto-hide, reserved space, icon packs, running apps not on the dock |
+| + | FEAT-0070 | Twelve looks for the icons, and the user's own |
 
 ## 11. Open questions
 

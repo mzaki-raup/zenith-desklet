@@ -1684,3 +1684,22 @@ because its app started minimised, has only a small stand-in with an icon
 - An app that had switched its own animation off has it on after an effect:
   Windows does not say what the attribute was.
 - The shapes are plain arithmetic in `zenith-render`, tested without a window.
+
+## ADR-046 · A dock item's own icon is a copy in `icons/`
+
+**Status:** Accepted 2026-12-28 · **Milestone:** M3 · **Date:** 2026-12-28
+
+**Context.** The user can choose a picture for one item on the dock. An item is
+also what a pack may bring, and a pack is not trusted.
+
+**Decision.** The chosen picture is decoded, made to fit 256 px, and written to
+`ZenithDeskletData/icons/<hash>.png`. The item keeps that file name; anything but
+16 hexadecimal digits and `.png` is read as no icon.
+
+**Instead of** the path of the picture: it would stop working when the picture is
+moved, would not go along with a portable folder, and would let a pack have Zenith
+open a file, or a network share, of the pack's choosing.
+
+**Consequences.** An exported dock has the names without the pictures, so its items
+arrive with their apps' own icons. A copy stays when its item goes: at most
+256 × 256 pixels each, and another item may use it.

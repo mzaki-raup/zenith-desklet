@@ -203,6 +203,9 @@ pub(super) struct State {
     label: Option<(String, Option<Duration>)>,
     cursor: bool,
     look: Option<Look>,
+    /// How wide the line numbers are, for so many digits of this size and
+    /// face.
+    gutter: Option<(usize, f32, Face, f32)>,
     pieces: BTreeMap<u64, Vec<Piece>>,
     /// Raised whenever it looks different.
     pub changes: u32,
@@ -701,8 +704,16 @@ impl Code {
         let gutter = match last.filter(|_| self.numbers) {
             Some(n) => {
                 let digits = n.to_string().len().max(3);
-                let mut line = fonts.line(face, &"0".repeat(digits), size, true);
-                fonts.measure(&mut line).0 + size
+                // Shaped once, not at every frame.
+                match &state.gutter {
+                    Some((of, at, by, wide)) if (*of, *at) == (digits, size) && by == face => *wide,
+                    _ => {
+                        let mut line = fonts.line(face, &"0".repeat(digits), size, true);
+                        let wide = fonts.measure(&mut line).0 + size;
+                        state.gutter = Some((digits, size, face.clone(), wide));
+                        wide
+                    }
+                }
             }
             None => 0.0,
         };

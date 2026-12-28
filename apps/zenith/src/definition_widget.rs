@@ -378,6 +378,7 @@ impl DefinitionWidget {
         };
         if going.is_none() {
             self.passing = None;
+            self.passed = Vec::new();
         }
         let ended = self.started.elapsed();
         self.clock.set_rate(FRAMES_PER_SECOND);
@@ -736,6 +737,7 @@ impl WidgetContent for DefinitionWidget {
             self.turning = moves && global.motion.shapes;
             self.scrolling = moves && global.motion.code;
         }
+        self.dock.drawn_in(&self.theme);
         let began = self.started.elapsed();
         self.scale = dpi as f32 / 96.0;
         if self.leaving() {
@@ -761,6 +763,8 @@ impl WidgetContent for DefinitionWidget {
         let arrived = matches!(coming, Some(At::Done));
         if arrived {
             self.passing = None;
+            // A whole frame, not needed again until it goes.
+            self.passed = Vec::new();
             coming = None;
         }
         self.follow_fonts();
@@ -865,6 +869,8 @@ impl WidgetContent for DefinitionWidget {
         } else if framed {
             self.dim.clear();
             self.dim.extend_from_slice(drawn.pixmap.data());
+        } else if self.dim.capacity() > 0 {
+            self.dim = Vec::new();
         }
         if framed {
             zenith_render::outline(

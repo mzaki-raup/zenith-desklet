@@ -8,7 +8,7 @@
 //! [`check_name`]. All of it reads and writes files: call it off the UI
 //! thread.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ use zenith_core::{config, layout, session};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-use crate::approvals::{self, Grants};
+use crate::approvals::{self, Approvals, Grants};
 use crate::built_in::BUILT_IN_ID;
 use crate::load::{is_id, load_manifest};
 use crate::store::{self, SKINS_FOLDER};
@@ -427,13 +427,27 @@ pub fn import(
     choice: Choice,
     cancel: &AtomicBool,
 ) -> Result<Imported, Stopped> {
+    import_telling(pack, data, choice, cancel, &|_| {})
+}
+
+/// [`import`], which calls `replacing` with the ids of the skins it is
+/// about to replace, before any of their files changes. What they were
+/// allowed is gone from `approvals.toml` by then; whoever keeps it in
+/// memory forgets it too (§7).
+pub fn import_telling(
+    pack: &Path,
+    data: &Path,
+    choice: Choice,
+    cancel: &AtomicBool,
+    replacing: &dyn Fn(&[String]),
+) -> Result<Imported, Stopped> {
     let skins = data.join(SKINS_FOLDER);
     let (review, mut archive) = open(pack, &skins).map_err(Stopped::Refused)?;
     let session = data.join(session::SESSION_FOLDER);
     let staging = session.join(IMPORT_FOLDER);
     clear(&staging).map_err(|e| failed("session/import could not be emptied", e))?;
     let done = extract(&mut archive, &staging, cancel)
-        .and_then(|()| settle(&review, data, &staging, choice, cancel));
+        .and_then(|()| settle(&review, data, &staging, choice, cancel, replacing));
     let _ = clear(&staging);
     done
 }
@@ -567,6 +581,7 @@ fn settle(
     staging: &Path,
     choice: Choice,
     cancel: &AtomicBool,
+    replacing: &dyn Fn(&[String]),
 ) -> Result<Imported, Stopped> {
     let skins = data.join(SKINS_FOLDER);
     let staged = staging.join(SKINS_FOLDER);
@@ -606,9 +621,23 @@ fn settle(
         // for the user's approval.
         let layout = folder.join(layout::LAYOUT_FILE);
         if layout.exists() {
+            let (mut network, mut many) = (false, false);
             let clean = edited(&layout, |doc| {
                 keep_log_sources(doc, &["zenith", "eventlog", "file", "folder"]);
+                network = drop_network_paths(doc);
+                many = keep_first_of_each_type(doc);
             });
+            if network {
+                out.notices.push(format!(
+                    "{name} pointed at another computer: those Dock items and pictures were left out."
+                ));
+            }
+            if many {
+                out.notices.push(format!(
+                    "{name} had more than {} widgets of one type: the rest were left out.",
+                    zenith_core::ipc::MAX_PER_TYPE
+                ));
+            }
             match clean {
                 Some(clean) => fs::write(&layout, clean),
                 None => {
@@ -683,6 +712,22 @@ fn settle(
     let before = data.join(session::SESSION_FOLDER).join(BEFORE_FOLDER);
     clear(&before).map_err(|e| failed("session/before-import could not be emptied", e))?;
     fs::create_dir_all(&skins).map_err(|e| failed(SKINS_FOLDER, e))?;
+    let replaced = arriving.iter().filter(|(_, _, replaces)| *replaces);
+    let replaced: Vec<String> = replaced.map(|(id, ..)| id.clone()).collect();
+    if !replaced.is_empty() {
+        let file = data.join(approvals::FILE);
+        // A file that does not read allows nothing as it is.
+        if let Ok(mut allowed) = Approvals::load(&file) {
+            let had = allowed.clone();
+            replaced.iter().for_each(|id| allowed.remove(id));
+            if allowed != had {
+                allowed
+                    .save(&file)
+                    .map_err(|e| failed(approvals::FILE, e))?;
+            }
+        }
+        replacing(&replaced);
+    }
     let partly = |out: &Imported, what: &str, e: io::Error| {
         let arrived: Vec<&str> = out.skins.iter().map(|(_, name)| name.as_str()).collect();
         Stopped::Refused(format!(
@@ -898,6 +943,73 @@ fn drop_code_paths(doc: &mut toml_edit::DocumentMut) {
             settings.remove("source");
         }
     });
+}
+
+/// Whether `path` is on another computer, or a device: Windows signs in
+/// there with the user's name as soon as it looks.
+fn is_network(path: &str) -> bool {
+    let path = path.trim_start();
+    let path = path.strip_prefix("shell:").unwrap_or(path);
+    path.starts_with(['\\', '/']) && path[1..].starts_with(['\\', '/'])
+}
+
+/// Leaves out of a layout what would be looked for on another computer
+/// before the user was asked anything: a dock's items and a widget's
+/// picture. Whether there was any.
+fn drop_network_paths(doc: &mut toml_edit::DocumentMut) -> bool {
+    let mut any = false;
+    each_settings(doc, &mut |settings| {
+        let away = |item: &dyn TableLike| {
+            item.iter()
+                .any(|(_, value)| value.as_str().is_some_and(is_network))
+        };
+        match settings.get_mut("items") {
+            Some(toml_edit::Item::Value(toml_edit::Value::Array(list))) => {
+                let had = list.len();
+                list.retain(|item| item.as_inline_table().is_none_or(|item| !away(item)));
+                any |= list.len() < had;
+            }
+            Some(toml_edit::Item::ArrayOfTables(list)) => {
+                let had = list.len();
+                list.retain(|item| !away(item));
+                any |= list.len() < had;
+            }
+            _ => {}
+        }
+    });
+    let instances = doc
+        .get_mut("instance")
+        .and_then(toml_edit::Item::as_array_of_tables_mut);
+    for instance in instances.into_iter().flat_map(|list| list.iter_mut()) {
+        for key in USER_PATHS {
+            let path = instance.get(key).and_then(|path| path.as_str());
+            if path.is_some_and(is_network) {
+                instance.remove(key);
+                any = true;
+            }
+        }
+    }
+    any
+}
+
+/// Leaves in a layout as many widgets of each type as the user could have
+/// added. Whether there were more.
+fn keep_first_of_each_type(doc: &mut toml_edit::DocumentMut) -> bool {
+    let instances = doc
+        .get_mut("instance")
+        .and_then(toml_edit::Item::as_array_of_tables_mut);
+    let Some(instances) = instances else {
+        return false;
+    };
+    let had = instances.len();
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    instances.retain(|instance| {
+        let of = instance.get("type").and_then(|of| of.as_str());
+        let count = seen.entry(of.unwrap_or_default().to_owned()).or_default();
+        *count += 1;
+        *count <= zenith_core::ipc::MAX_PER_TYPE
+    });
+    instances.len() < had
 }
 
 /// The pasted texts a layout's Code Scrollers play.
@@ -1600,7 +1712,7 @@ settings = { sources = { kind = "command", command = "calc" } }
         extract(&mut archive, &staging, &go()).expect("extracted");
         assert!(staging.join("skins/mine/skin.toml").is_file());
         assert_eq!(
-            settle(&review, &to, &staging, Choice::Replace, &cancel),
+            settle(&review, &to, &staging, Choice::Replace, &cancel, &|_| {}),
             Err(Stopped::Cancelled)
         );
         assert!(!to.join(SKINS_FOLDER).exists());
@@ -1711,5 +1823,84 @@ settings = { sources = { kind = "command", command = "calc" } }
         assert!(!to.join("wallpapers/pic-2.png").exists());
         fs::remove_dir_all(&from).expect("removed");
         fs::remove_dir_all(&to).expect("removed");
+    }
+
+    #[test]
+    fn a_pack_brings_nothing_on_another_computer_and_five_of_a_type() {
+        let from = home("network-from");
+        let file = from
+            .join(SKINS_FOLDER)
+            .join("mine")
+            .join(layout::LAYOUT_FILE);
+        let mut layout = r#"[[instance]]
+id = "dock#1"
+type = "zenith-nova/dock"
+background_image = '\\evil\s\a.png'
+[instance.settings]
+items = [
+  { kind = "app", target = 'C:\me\good.exe' },
+  { kind = "app", target = '\\evil\s\a.exe' },
+  { kind = "file", target = '//evil/s/b.txt' },
+  { kind = "folder", target = '\/evil/s' },
+  { kind = "command", target = 'shell:\\evil\s' },
+  { kind = "app", target = 'C:\me\c.exe', folder = '\\evil\s' },
+]
+"#
+        .to_owned();
+        for n in 1..=7 {
+            layout += &format!("[[instance]]\nid = \"clock#{n}\"\ntype = \"zenith-nova/clock\"\n");
+        }
+        fs::write(&file, layout).expect("written");
+        let pack = exported(&from, Kind::SkinLayout, false, true);
+        let to = scratch("network-to");
+        let done = import(&pack.file, &to, Choice::Replace, &go()).expect("imported");
+        assert_eq!(done.notices.len(), 2, "{:?}", done.notices);
+        let arrived = to.join(SKINS_FOLDER).join("mine").join(layout::LAYOUT_FILE);
+        let arrived = fs::read_to_string(arrived).expect("read");
+        assert!(!arrived.contains("evil"), "{arrived}");
+        assert!(arrived.contains("good.exe"), "{arrived}");
+        assert_eq!(arrived.matches("zenith-nova/clock").count(), 5);
+        fs::remove_file(&pack.file).expect("removed");
+        fs::remove_dir_all(&to).expect("removed");
+        fs::remove_dir_all(&from).expect("removed");
+    }
+
+    #[test]
+    fn a_replaced_skin_loses_what_it_was_allowed_before_it_is_replaced() {
+        let from = home("allowed-from");
+        let pack = exported(&from, Kind::SkinLayout, false, false);
+        let to = home("allowed-to");
+        let file = to.join(approvals::FILE);
+        let scripts = approvals::Grants {
+            scripts: true,
+            ..approvals::Grants::default()
+        };
+        let mut allowed = Approvals::default();
+        allowed.set("mine", scripts.clone());
+        allowed.set("other", scripts.clone());
+        allowed.save(&file).expect("saved");
+        let has = |id: &str| {
+            let allowed = Approvals::load(&file).expect("reads");
+            allowed.granted(id, &scripts).scripts
+        };
+        // Beside it, both keep what they have, and the new one has nothing.
+        import(&pack.file, &to, Choice::KeepBoth, &go()).expect("imported");
+        assert_eq!(
+            [has("mine"), has("other"), has("mine-2")],
+            [true, true, false]
+        );
+        fs::write(to.join("skins/mine/mark.txt"), "mine").expect("written");
+        let told = std::cell::RefCell::new(Vec::new());
+        import_telling(&pack.file, &to, Choice::Replace, &go(), &|ids| {
+            assert!(to.join("skins/mine/mark.txt").exists(), "told too late");
+            assert!(!has("mine"));
+            told.borrow_mut().extend(ids.to_vec());
+        })
+        .expect("imported");
+        assert_eq!(told.into_inner(), ["mine"]);
+        assert_eq!([has("mine"), has("other")], [false, true]);
+        fs::remove_file(&pack.file).expect("removed");
+        fs::remove_dir_all(&to).expect("removed");
+        fs::remove_dir_all(&from).expect("removed");
     }
 }

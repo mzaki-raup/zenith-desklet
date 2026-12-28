@@ -126,7 +126,7 @@ impl SettingsPipe {
 
     /// Queues `message` for the window, if one is connected.
     pub fn send(&self, message: Message) {
-        if !self.connected.load(Ordering::Acquire) {
+        if !self.connected() {
             return;
         }
         if let Err(TrySendError::Full(Out::Message(m))) =

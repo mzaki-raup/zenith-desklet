@@ -1357,8 +1357,11 @@ fn setting(cx: &mut Cx, mut reader: Reader) -> Result<SettingSpec, SkinError> {
 }
 
 fn big_enough(cx: &Cx, size: (f32, f32), line: usize) -> Result<(), SkinError> {
-    if size.0 >= SMALLEST.0 && size.1 >= SMALLEST.1 && size.0.is_finite() && size.1.is_finite() {
+    let largest = zenith_core::layout::MAX_SIDE;
+    if size.0 >= SMALLEST.0 && size.1 >= SMALLEST.1 && size.0 <= largest && size.1 <= largest {
         Ok(())
+    } else if size.0 > largest || size.1 > largest {
+        Err(cx.err(line, "a size can be 4096 × 4096 DIPs at most"))
     } else {
         Err(cx.err(line, "a size must be at least 40 × 24 DIPs"))
     }

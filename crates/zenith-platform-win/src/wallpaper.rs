@@ -50,6 +50,8 @@ pub enum WallpaperError {
     NoMonitor,
     #[error("the wallpaper picture is too large to tile ({width} x {height})")]
     TooLarge { width: u32, height: u32 },
+    #[error("the picture has more than 4096 × 4096 pixels ({width} x {height})")]
+    TooManyPixels { width: u32, height: u32 },
     #[error("the picture could not be read: {0}")]
     Read(#[from] std::io::Error),
     #[error("the picture is {bytes} bytes; the limit is 20 MB")]
@@ -103,7 +105,7 @@ pub fn behind(
             for _ in 0..w * h {
                 rgba.extend_from_slice(&[0, 0, 0, 255]);
             }
-            draw(&path, Style::Fill, area, crop, w, &mut rgba)?;
+            draw(&path, Style::Fill, area, crop, w, &mut rgba, MAX_PIXELS)?;
             // Over black: a premultiplied pixel keeps its colour and turns
             // opaque, so a picture's transparent parts leave no hole.
             for pixel in rgba.as_chunks_mut::<4>().0 {
@@ -151,7 +153,8 @@ pub fn behind(
             monitor
         };
         let path: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
-        draw(&path, style, area, crop, w, &mut rgba)?;
+        // Windows shows its own wallpaper whatever its size.
+        draw(&path, style, area, crop, w, &mut rgba, u64::MAX)?;
         Ok(Crop {
             width: w,
             height: h,
@@ -161,7 +164,8 @@ pub fn behind(
 }
 
 /// Draws the picture at `path` (NUL-terminated), placed on `area` by
-/// `style`, into `rgba`: the crop `crop`, `width` pixels a row.
+/// `style`, into `rgba`: the crop `crop`, `width` pixels a row. A picture of
+/// more than `most` pixels is refused before any is decoded.
 ///
 /// # Safety
 /// COM must be initialised on this thread.
@@ -172,6 +176,7 @@ unsafe fn draw(
     crop: Rect,
     w: u32,
     rgba: &mut [u8],
+    most: u64,
 ) -> Result<(), WallpaperError> {
     // SAFETY: as the caller promises; `path` ends with a NUL.
     unsafe {
@@ -186,6 +191,12 @@ unsafe fn draw(
         let frame = decoder.GetFrame(0)?;
         let (mut iw, mut ih) = (0u32, 0u32);
         frame.GetSize(&mut iw, &mut ih)?;
+        if u64::from(iw) * u64::from(ih) > most {
+            return Err(WallpaperError::TooManyPixels {
+                width: iw,
+                height: ih,
+            });
+        }
         let pieces = wallpaper::pieces(style, (iw, ih), area, crop);
         if style == Style::Tile {
             tile(&factory, &frame.cast()?, (iw, ih), &pieces, w, rgba)?;

@@ -246,6 +246,22 @@ fn rgb(hex: u32, alpha: f32) -> Color {
     Color::from_rgba8(r, g, b, (alpha * 255.0).round() as u8)
 }
 
+/// The colours that make an icon look what it is, whatever the accent
+/// (docs/specs/dock.md §4.9), red, green and blue from 0 to 1.
+pub(crate) mod pigment {
+    /// The bright middle of a line, and a symbol on glass.
+    pub const LIGHT: [f32; 3] = [1.0, 1.0, 1.0];
+    /// What a dark tone of a colour goes towards.
+    pub const DARK: [f32; 3] = [0.04, 0.05, 0.09];
+    pub const BLUEPRINT: [f32; 3] = [0.086, 0.26, 0.55];
+    pub const CHALK: [f32; 3] = [0.88, 0.94, 1.0];
+    pub const IRON: [f32; 3] = [0.15, 0.17, 0.23];
+    pub const STEEL: [f32; 3] = [0.91, 0.94, 0.98];
+    /// Monochrome's White and Black.
+    pub const FLAT_WHITE: [u8; 3] = [240, 246, 252];
+    pub const FLAT_BLACK: [u8; 3] = [12, 14, 18];
+}
+
 /// A colour the user picked for one element, as it is drawn.
 pub(crate) fn own_colour(Rgb(r, g, b): Rgb) -> Color {
     Color::from_rgba8(r, g, b, 255)

@@ -413,11 +413,14 @@ fn review_dialog(ctx: &egui::Context, reviewing: &mut Reviewing) -> Option<bool>
         ui.add_space(4.0);
         ui.add(egui::Label::new(reviewing.says.as_str()).wrap());
         ui.add_space(form::ROW_GAP);
-        form::subsection(ui, "Skins");
+        form::section(ui, "Skins", |ui| {
         for skin in &reviewing.skins {
             ui.add(egui::Label::new(RichText::new(&skin.title).strong()).truncate());
             if skin.exists {
-                form::warning(ui, "You have a skin with this id.");
+                form::warning(
+                    ui,
+                    "You have a skin with this id. Replacing it takes back what you allowed it.",
+                );
             }
             match &skin.asks {
                 Some(asks) => {
@@ -432,8 +435,9 @@ fn review_dialog(ctx: &egui::Context, reviewing: &mut Reviewing) -> Option<bool>
                 "Everything stays off until you allow it under Skins, Permissions. Importing grants nothing.",
             );
         }
+        });
         ui.add_space(form::ROW_GAP);
-        form::subsection(ui, &format!("Files ({})", reviewing.files.len()));
+        form::section(ui, &format!("Files ({})", reviewing.files.len()), |ui| {
         let columns = [
             Column {
                 name: "File",
@@ -462,10 +466,11 @@ fn review_dialog(ctx: &egui::Context, reviewing: &mut Reviewing) -> Option<bool>
                     },
                 );
             });
+        });
         ui.add_space(form::ROW_GAP);
         let taken = reviewing.skins.iter().any(|skin| skin.exists);
         if reviewing.kind == PackKind::Settings {
-            form::subsection(ui, "Your Settings");
+            form::section(ui, "Your Settings", |ui| {
             form::options(ui, |ui| {
                 ui.radio_value(&mut reviewing.replace, false, "Merge");
                 ui.radio_value(&mut reviewing.replace, true, "Replace");
@@ -478,9 +483,10 @@ fn review_dialog(ctx: &egui::Context, reviewing: &mut Reviewing) -> Option<bool>
                     "Adds the pack's skins and pictures. Your settings and your current skin stay as they are."
                 },
             );
+            });
             ui.add_space(form::ROW_GAP);
         } else if taken {
-            form::subsection(ui, "The Skin You Have");
+            form::section(ui, "The Skin You Have", |ui| {
             form::options(ui, |ui| {
                 ui.radio_value(&mut reviewing.replace, false, "Keep Both");
                 ui.radio_value(&mut reviewing.replace, true, "Replace");
@@ -493,6 +499,7 @@ fn review_dialog(ctx: &egui::Context, reviewing: &mut Reviewing) -> Option<bool>
                     "The pack's skin arrives beside yours, under a numbered name."
                 },
             );
+            });
             ui.add_space(form::ROW_GAP);
         }
         let mut answer = None;

@@ -28,6 +28,7 @@ use crate::widget::{self, WidgetCommand};
 const MAX_ICON_ID: u32 = 16;
 const SETTINGS: &str = "settings";
 const SHOW: &str = "show";
+const RESTART: &str = "restart";
 const LOCK: &str = "lock";
 const AUTOSTART: &str = "autostart";
 const EXIT: &str = "exit";
@@ -62,6 +63,7 @@ pub enum TrayError {
 pub struct Tray {
     _icon: TrayIcon,
     show: MenuItem,
+    restart: MenuItem,
     lock: MenuItem,
     themes: [CheckMenuItem; 3],
     autostart: CheckMenuItem,
@@ -72,7 +74,8 @@ pub struct Tray {
 
 impl Tray {
     /// Shows the tray icon (the exe's icon resource `resource`) with
-    /// Settings (also a double-click on the icon), Hide All, Lock All (each turns into its opposite), a Theme submenu with
+    /// Settings (also a double-click on the icon), Hide All, Lock All (each turns into its opposite), Restart
+    /// Widgets, which plays them in again, a Theme submenu with
     /// `theme` ticked, Start with Windows, and Exit, and records it in
     /// `record` for the next start.
     pub fn new(resource: u16, record: &Path, theme: MenuTheme) -> Result<Self, TrayError> {
@@ -80,6 +83,7 @@ impl Tray {
         let size = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()) }.max(16) as u32;
         let icon = Icon::from_resource(resource, Some((size, size)))?;
         let show = MenuItem::with_id(SHOW, "Hide All", true, None);
+        let restart = MenuItem::with_id(RESTART, "Restart Widgets", true, None);
         let lock = MenuItem::with_id(LOCK, "Lock All", true, None);
         let themes =
             THEMES.map(|(id, text, t)| CheckMenuItem::with_id(id, text, true, t == theme, None));
@@ -91,6 +95,7 @@ impl Tray {
             &MenuItem::with_id(SETTINGS, "Settings", true, None),
             &PredefinedMenuItem::separator(),
             &show,
+            &restart,
             &lock,
             &theme_menu,
             &autostart,
@@ -113,6 +118,7 @@ impl Tray {
                 SETTINGS => WidgetCommand::OpenSettings,
                 SHOW if SHOWN.load(Ordering::Relaxed) => WidgetCommand::Hide,
                 SHOW => WidgetCommand::Show,
+                RESTART => WidgetCommand::Restart,
                 LOCK if LOCKED.load(Ordering::Relaxed) => WidgetCommand::UnlockAll,
                 LOCK => WidgetCommand::LockAll,
                 EXIT => WidgetCommand::Exit,
@@ -146,6 +152,7 @@ impl Tray {
         Ok(Self {
             _icon: icon,
             show,
+            restart,
             lock,
             themes,
             autostart,
@@ -203,11 +210,13 @@ impl Tray {
         });
     }
 
-    /// Keeps the Show/Hide item in step with the widgets.
+    /// Keeps the Show/Hide item in step with the widgets, and Restart
+    /// Widgets for when there is one to see.
     pub fn set_shown(&self, shown: bool) {
         SHOWN.store(shown, Ordering::Relaxed);
         self.show
             .set_text(if shown { "Hide All" } else { "Show All" });
+        self.restart.set_enabled(shown);
     }
 }
 

@@ -27,7 +27,7 @@ use crate::preview::{Choice, EntrancePreview, Still};
 const EDGE: f32 = 6.0;
 /// The width of the selected widget's pane, right of the drawing, and the
 /// gap between the two.
-pub(crate) const PANE: f32 = 330.0;
+pub(crate) const PANE: f32 = 350.0;
 pub(crate) const PANE_GAP: f32 = 12.0;
 /// The pane's label column and its dropdowns' width.
 const LABEL_WIDTH: f32 = 84.0;
@@ -358,8 +358,10 @@ impl DesktopPage {
         // One framed pane, the same size selected or not, so the page
         // doesn't jump.
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            let ground = ui.visuals().panel_fill;
             form::frame(ui)
-                .inner_margin(12.0)
+                .fill(ground)
+                .inner_margin(8.0)
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.set_min_height(ui.available_height());
@@ -532,57 +534,60 @@ impl DesktopPage {
                     change,
                 }));
             };
-            form::subsection(ui, section);
-            form::field_grid(
-                ui,
-                ("own settings", section, &instance.id),
-                LABEL_WIDTH,
-                |ui| {
-                    for (choice, look) in choices {
-                        form::label(ui, choice.title.as_str());
-                        let mut current = usize::from(choice.current);
-                        egui::ComboBox::from_id_salt((&choice.setting, &instance.id))
-                            .width(CONTROL_WIDTH)
-                            .selected_text(choice.options.get(current).map_or("", String::as_str))
-                            .show_ui(ui, |ui| {
-                                for (i, option) in choice.options.iter().enumerate() {
-                                    ui.selectable_value(&mut current, i, option.as_str());
-                                }
-                            });
-                        if current != usize::from(choice.current) {
-                            change(if *look {
-                                Change::Choose(current as u8)
-                            } else {
-                                Change::Option(choice.setting.clone(), current as u8)
-                            });
+            form::section(ui, section, |ui| {
+                form::field_grid(
+                    ui,
+                    ("own settings", section, &instance.id),
+                    LABEL_WIDTH,
+                    |ui| {
+                        for (choice, look) in choices {
+                            form::label(ui, choice.title.as_str());
+                            let mut current = usize::from(choice.current);
+                            egui::ComboBox::from_id_salt((&choice.setting, &instance.id))
+                                .width(CONTROL_WIDTH)
+                                .selected_text(
+                                    choice.options.get(current).map_or("", String::as_str),
+                                )
+                                .show_ui(ui, |ui| {
+                                    for (i, option) in choice.options.iter().enumerate() {
+                                        ui.selectable_value(&mut current, i, option.as_str());
+                                    }
+                                });
+                            if current != usize::from(choice.current) {
+                                change(if *look {
+                                    Change::Choose(current as u8)
+                                } else {
+                                    Change::Option(choice.setting.clone(), current as u8)
+                                });
+                            }
+                            ui.end_row();
                         }
-                        ui.end_row();
-                    }
-                    for text in texts {
-                        form::label(ui, text.title.as_str());
-                        if let Some(words) = words_edit(ui, text, &instance.id) {
-                            change(Change::Words(text.setting.clone(), words));
+                        for text in texts {
+                            form::label(ui, text.title.as_str());
+                            if let Some(words) = words_edit(ui, text, &instance.id) {
+                                change(Change::Words(text.setting.clone(), words));
+                            }
+                            ui.end_row();
                         }
-                        ui.end_row();
-                    }
-                    for number in numbers {
-                        form::label(ui, number.title.as_str());
-                        let mut now = number.now;
-                        let slider = egui::Slider::new(&mut now, number.min..=number.max)
-                            .suffix(number.unit.as_str());
-                        if form::slider(ui, slider).changed() && now != number.now {
-                            change(Change::Number(number.setting.clone(), now));
+                        for number in numbers {
+                            form::label(ui, number.title.as_str());
+                            let mut now = number.now;
+                            let slider = egui::Slider::new(&mut now, number.min..=number.max)
+                                .suffix(number.unit.as_str());
+                            if form::slider(ui, slider).changed() && now != number.now {
+                                change(Change::Number(number.setting.clone(), now));
+                            }
+                            ui.end_row();
                         }
-                        ui.end_row();
+                    },
+                );
+                for switch in switches {
+                    let mut on = switch.on;
+                    if ui.checkbox(&mut on, switch.title.as_str()).changed() {
+                        change(Change::Switch(switch.setting.clone(), on));
                     }
-                },
-            );
-            for switch in switches {
-                let mut on = switch.on;
-                if ui.checkbox(&mut on, switch.title.as_str()).changed() {
-                    change(Change::Switch(switch.setting.clone(), on));
                 }
-            }
+            });
         }
     }
 
@@ -654,8 +659,7 @@ impl DesktopPage {
                 |ui| add(ui),
             );
         };
-        form::subsection(ui, "Behaviour");
-        {
+        form::section(ui, "Behaviour", |ui| {
             grid(ui, "place", &mut |ui| {
                 form::label(ui, "Interaction");
                 form::options(ui, |ui| {
@@ -712,38 +716,40 @@ impl DesktopPage {
             if let Some(note) = &instance.background_note {
                 form::warning(ui, note);
             }
-        }
+        });
         self.own_settings(ui, instance, asks);
         if let Some(logs) = instance.logs {
-            form::subsection(ui, "Logs");
-            form::hint(ui, &crate::log_sources::summary(logs));
-            if form::button(ui, icon::EDIT, "Edit Sources…").clicked() {
-                asks.push(Ask::EditLogs(instance.id.clone(), self.name(instance)));
-            }
+            form::section(ui, "Logs", |ui| {
+                form::hint(ui, &crate::log_sources::summary(logs));
+                if form::button(ui, icon::EDIT, "Edit Sources…").clicked() {
+                    asks.push(Ask::EditLogs(instance.id.clone(), self.name(instance)));
+                }
+            });
         }
         if let Some(items) = instance.dock {
-            form::subsection(ui, "Items");
-            form::hint(ui, &crate::dock_items::summary(items));
-            if form::button(ui, icon::EDIT, "Items…").clicked() {
-                asks.push(Ask::EditDock(instance.id.clone(), self.name(instance)));
-            }
+            form::section(ui, "Items", |ui| {
+                form::hint(ui, &crate::dock_items::summary(items));
+                if form::button(ui, icon::EDIT, "Items…").clicked() {
+                    asks.push(Ask::EditDock(instance.id.clone(), self.name(instance)));
+                }
+            });
         }
         if let Some(code) = &instance.code {
-            form::subsection(ui, "Plays");
-            form::hint(ui, &crate::code_source::summary(code));
-            if !code.approved {
-                form::warning(
-                    ui,
-                    "This came with a pack and is not opened until you choose it.",
-                );
-            }
-            if form::button(ui, icon::EDIT, "Choose What to Play…").clicked() {
-                let name = self.name(instance);
-                asks.push(Ask::EditCode(instance.id.clone(), name, code.clone()));
-            }
+            form::section(ui, "Plays", |ui| {
+                form::hint(ui, &crate::code_source::summary(code));
+                if !code.approved {
+                    form::warning(
+                        ui,
+                        "This came with a pack and is not opened until you choose it.",
+                    );
+                }
+                if form::button(ui, icon::EDIT, "Choose What to Play…").clicked() {
+                    let name = self.name(instance);
+                    asks.push(Ask::EditCode(instance.id.clone(), name, code.clone()));
+                }
+            });
         }
-        form::subsection(ui, "Colours");
-        {
+        form::section(ui, "Colours", |ui| {
             grid(ui, "look", &mut |ui| {
                 form::label(ui, "Background");
                 {
@@ -915,9 +921,8 @@ impl DesktopPage {
                     ui.end_row();
                 }
             });
-        }
-        form::subsection(ui, "Entrance");
-        {
+        });
+        form::section(ui, "Entrance", |ui| {
             let plays = state.animations && state.motion.appear;
             let (mut entrance, mut easing) = (instance.entrance, instance.easing);
             grid(ui, "entrance", &mut |ui| {
@@ -972,10 +977,9 @@ impl DesktopPage {
                 let width = ui.available_width();
                 self.entrance_preview(ui, width, state, &instance.type_id, chosen);
             });
-        }
+        });
         // Its own frame line; off follows the theme's hairline.
-        form::subsection(ui, "Outline");
-        {
+        form::section(ui, "Outline", |ui| {
             grid(ui, "outline", &mut |ui| {
                 form::label(ui, "Colour");
                 form::centred_row(ui, |ui| {
@@ -1022,11 +1026,10 @@ impl DesktopPage {
                     ui.end_row();
                 }
             });
-        }
+        });
         // Its own font for each role a widget draws in; Default follows
         // the Appearance page's.
-        form::subsection(ui, "Fonts");
-        {
+        form::section(ui, "Fonts", |ui| {
             grid(ui, "fonts", &mut |ui| {
                 for (role, title) in [
                     (Role::WidgetText, "Text"),
@@ -1047,7 +1050,7 @@ impl DesktopPage {
                     ui.end_row();
                 }
             });
-        }
+        });
     }
 
     /// Asks before Remove; No is the default, as in the widget's menu.

@@ -457,6 +457,8 @@ pub trait App {
 pub enum WidgetCommand {
     Show,
     Hide,
+    /// Play the widgets that are shown in again, as at the start.
+    Restart,
     LockAll,
     UnlockAll,
     Exit,
@@ -481,6 +483,7 @@ impl WidgetCommand {
             Self::Theme(MenuTheme::System) => 8,
             Self::StartWithWindows => 9,
             Self::OpenSettings => 10,
+            Self::Restart => 11,
         }
     }
 }
@@ -1181,8 +1184,7 @@ pub fn change(key: WidgetKey, change: Change) {
         Change::Show => set_visible(&widget, true, 0),
         Change::Enter => {
             if widget.visible.get() {
-                widget.inner.borrow_mut().content.enter(0);
-                redraw(&widget, true);
+                play_in(&widget, 0);
             }
         }
         Change::Opacity(opacity) => {
@@ -2115,6 +2117,12 @@ pub fn ask(question: &str) -> bool {
     answer == IDYES
 }
 
+/// Plays the widget in again, the `nth` of those that do.
+fn play_in(widget: &Widget, nth: usize) {
+    widget.inner.borrow_mut().content.enter(nth);
+    redraw(widget, true);
+}
+
 /// Plays the widget out; nothing on it can be clicked meanwhile.
 fn start_leaving(widget: &Widget, then: Leaving) {
     widget.leaving.set(Some(then));
@@ -2186,6 +2194,10 @@ fn run_widget_command(control: HWND, code: usize) {
         }
         c if c == WidgetCommand::Hide.code() => {
             widgets().iter().for_each(|w| set_visible(w, false, 0))
+        }
+        c if c == WidgetCommand::Restart.code() => {
+            let shown = widgets().into_iter().filter(|w| w.visible.get());
+            shown.enumerate().for_each(|(n, w)| play_in(&w, n));
         }
         c if c == WidgetCommand::LockAll.code() => {
             widgets().iter().for_each(|w| set_locked(w, true))

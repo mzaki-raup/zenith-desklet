@@ -134,8 +134,9 @@ finding.
   `form::control_row` for a checkbox; `form::row_hint` for the hint under a
   row; `form::options` for a row of radios. A control taller than a field
   (the colour wheel) is a `form::tall_row`.
-- **A section is `form::card`;** a section inside a pane or a card is
-  `form::subsection`, never a card inside a card.
+- **A section is `form::card`** on a page and `form::section` in a pane, a
+  dialog or a page as wide as the window: a shaded card with its title on a
+  band (CR-0005). Never a card inside a card.
 - **A button is `form::button(icon, label)`** — every one the same size with
   a glyph from `form::icon` and a Title Case label; `form::danger_button`
   for the one that removes or destroys. A table row's actions are

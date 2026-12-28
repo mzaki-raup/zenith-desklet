@@ -20,6 +20,9 @@ pub const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
 /// The most pixels decoded (4096 × 4096), and the longest side.
 pub const MAX_PIXELS: u64 = 4096 * 4096;
 pub const MAX_SIDE: u32 = 16_384;
+/// How many sizes of an icon are looked at.
+const MAX_FRAMES: u32 = 64;
+const ICO: &[u8] = b"\x00\x00\x01\x00";
 
 /// A decoded picture: premultiplied RGBA, four bytes a pixel, rows from
 /// the top.
@@ -53,7 +56,8 @@ pub fn decode(path: &Path) -> Result<Decoded, ImageError> {
     decode_bytes(&std::fs::read(path)?)
 }
 
-/// Decodes an image file's bytes; its first frame, if it has several.
+/// Decodes an image file's bytes; if it has several frames, the first, or
+/// an icon's largest.
 pub fn decode_bytes(bytes: &[u8]) -> Result<Decoded, ImageError> {
     check_len(bytes.len() as u64)?;
     if !is_image(bytes) {
@@ -73,9 +77,19 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<Decoded, ImageError> {
             std::ptr::null(),
             WICDecodeMetadataCacheOnDemand,
         )?;
-        let frame = decoder.GetFrame(0)?;
+        let mut frame = decoder.GetFrame(0)?;
         let (mut width, mut height) = (0u32, 0u32);
         frame.GetSize(&mut width, &mut height)?;
+        if bytes.starts_with(ICO) {
+            for n in 1..decoder.GetFrameCount()?.min(MAX_FRAMES) {
+                let other = decoder.GetFrame(n)?;
+                let (mut w, mut h) = (0u32, 0u32);
+                other.GetSize(&mut w, &mut h)?;
+                if w > width {
+                    (frame, width, height) = (other, w, h);
+                }
+            }
+        }
         // Before any pixel is decoded.
         check_size(width, height)?;
         let converter = factory.CreateFormatConverter()?;
@@ -120,7 +134,7 @@ fn is_image(bytes: &[u8]) -> bool {
         b"BM",
         b"GIF87a",
         b"GIF89a",
-        b"\x00\x00\x01\x00",
+        ICO,
     ];
     MAGIC.iter().any(|magic| bytes.starts_with(magic))
 }

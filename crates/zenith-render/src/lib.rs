@@ -6,6 +6,7 @@ pub mod backdrop;
 mod element;
 pub mod entrance;
 mod frame_clock;
+pub mod icon_look;
 pub mod text;
 pub mod theme;
 pub mod widgets;

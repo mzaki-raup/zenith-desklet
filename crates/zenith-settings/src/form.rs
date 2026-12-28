@@ -42,6 +42,9 @@ const ICON_GROWTH: f32 = 3.0;
 const CARD_MAX_WIDTH: f32 = 920.0;
 /// The air under a card, before the next one.
 const CARD_GAP: f32 = 12.0;
+const CARD_RADIUS: u8 = 8;
+/// How tall the band with a card's title is.
+const BAND_HEIGHT: f32 = 34.0;
 
 /// A table's header row, its text, and how far a title and its cells sit
 /// in from the column's left edge.
@@ -100,26 +103,82 @@ pub(crate) fn page_title(ui: &mut egui::Ui, title: &str) {
     ui.add_space(ROW_GAP);
 }
 
-/// A section of a page: a frame with its title, a rule and its rows,
-/// [`ROW_GAP`] apart.
+/// A section of a page: a [`section`] no wider than reads as one line,
+/// with air under it.
 pub(crate) fn card<R>(
     ui: &mut egui::Ui,
     title: &str,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    let inner = frame(ui)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width().min(CARD_MAX_WIDTH));
-            ui.label(RichText::new(title).size(15.0).strong());
-            ui.add_space(2.0);
-            ui.separator();
-            ui.add_space(PANE_GAP);
-            ui.spacing_mut().item_spacing.y = ROW_GAP;
-            add_contents(ui)
+    let inner = ui
+        .scope(|ui| {
+            ui.set_max_width(ui.available_width().min(CARD_MAX_WIDTH));
+            titled(ui, title, Margin::symmetric(18, 14), add_contents)
         })
         .inner;
     ui.add_space(CARD_GAP);
     inner
+}
+
+/// A section of a pane, a dialog or a page as wide as the window: a shaded
+/// card with its title on a band, and its rows [`ROW_GAP`] apart.
+pub(crate) fn section<R>(
+    ui: &mut egui::Ui,
+    title: &str,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    titled(ui, title, Margin::same(12), add_contents)
+}
+
+fn titled<R>(
+    ui: &mut egui::Ui,
+    title: &str,
+    padding: Margin,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let visuals = ui.visuals().clone();
+    let accent = visuals.hyperlink_color;
+    let frame = frame(ui).inner_margin(0.0);
+    frame
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let size = vec2(ui.available_width(), BAND_HEIGHT);
+            let (band, response) = ui.allocate_exact_size(size, Sense::hover());
+            let top = egui::CornerRadius {
+                nw: CARD_RADIUS,
+                ne: CARD_RADIUS,
+                sw: 0,
+                se: 0,
+            };
+            let painter = ui.painter();
+            painter.rect_filled(band, top, crate::look::title_band(&visuals));
+            let line = visuals.widgets.noninteractive.bg_stroke;
+            painter.hline(band.x_range(), band.bottom(), line);
+            let left = band.left() + f32::from(padding.left);
+            let mark = egui::Rect::from_center_size(
+                pos2(left + 1.5, band.center().y),
+                vec2(3.0, BAND_HEIGHT * 0.45),
+            );
+            painter.rect_filled(mark, 1.5, accent);
+            painter.text(
+                pos2(left + 12.0, band.center().y),
+                egui::Align2::LEFT_CENTER,
+                title,
+                egui::FontId::proportional(HEADER_TEXT),
+                visuals.strong_text_color(),
+            );
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, title));
+            egui::Frame::new()
+                .inner_margin(padding)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = ROW_GAP;
+                    add_contents(ui)
+                })
+                .inner
+        })
+        .inner
 }
 
 /// A card's frame without a title, for a list or a view.
@@ -128,17 +187,8 @@ pub(crate) fn frame(ui: &egui::Ui) -> egui::Frame {
     egui::Frame::new()
         .fill(visuals.faint_bg_color)
         .stroke(visuals.widgets.noninteractive.bg_stroke)
-        .corner_radius(8.0)
+        .corner_radius(CARD_RADIUS)
         .inner_margin(Margin::symmetric(18, 14))
-}
-
-/// A group of rows under a card's title: a step larger than body text,
-/// with a rule's worth of air above it.
-pub(crate) fn subsection(ui: &mut egui::Ui, title: &str) {
-    let size = egui::TextStyle::Body.resolve(ui.style()).size + 1.5;
-    ui.add_space(ROW_GAP);
-    ui.label(RichText::new(title).size(size).strong());
-    ui.add_space(ROW_GAP / 2.0);
 }
 
 /// A form of two columns: each label left-aligned in the first, `labels`

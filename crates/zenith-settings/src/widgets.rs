@@ -100,8 +100,10 @@ impl DesktopPage {
     /// A card for each type: its picture, name, one line on it, and Add.
     /// As many cards a row as the page is wide enough for.
     fn gallery(&mut self, ui: &mut egui::Ui, state: &State, asks: &mut Vec<Ask>) {
-        ui.label(RichText::new("Add a Widget").size(15.0).strong());
-        ui.add_space(form::PANE_GAP);
+        form::section(ui, "Add a Widget", |ui| self.types(ui, state, asks));
+    }
+
+    fn types(&mut self, ui: &mut egui::Ui, state: &State, asks: &mut Vec<Ask>) {
         if state.types.is_empty() {
             form::hint(ui, "Zenith listed no widget types to add.");
             return;
@@ -134,7 +136,8 @@ impl DesktopPage {
         ui.painter().rect(
             rect,
             6.0,
-            visuals.faint_bg_color,
+            // Apart from the card they are all in.
+            visuals.panel_fill,
             visuals.widgets.noninteractive.bg_stroke,
             egui::StrokeKind::Inside,
         );
@@ -195,8 +198,10 @@ impl DesktopPage {
     /// Every instance, hidden ones too, in one table as wide as the page,
     /// in the gallery's order of types.
     fn instances(&mut self, ui: &mut egui::Ui, state: &State, asks: &mut Vec<Ask>) {
-        ui.label(RichText::new("Your Widgets").size(15.0).strong());
-        ui.add_space(form::PANE_GAP);
+        form::section(ui, "Your Widgets", |ui| self.list(ui, state, asks));
+    }
+
+    fn list(&mut self, ui: &mut egui::Ui, state: &State, asks: &mut Vec<Ask>) {
         let rows: Vec<(&str, &InstanceInfo)> = grouped(&state.types, &state.instances)
             .into_iter()
             .flat_map(|(type_id, list)| list.into_iter().map(move |i| (type_id, i)))
@@ -219,22 +224,20 @@ impl DesktopPage {
                 width: ACTIONS,
             },
         ];
-        form::frame(ui).inner_margin(0.0).show(ui, |ui| {
-            form::table(
-                ui,
-                &columns,
-                rows.len(),
-                form::INPUT_ROW_HEIGHT,
-                "No widgets yet. Add one from the gallery above.",
-                |ui, row, column| {
-                    let Some((type_id, instance)) = rows.get(row).copied() else {
-                        return;
-                    };
-                    let full = ipc::type_is_full(&state.instances, type_id);
-                    self.instance_cell(ui, instance, type_id, full, column, asks);
-                },
-            );
-        });
+        form::table(
+            ui,
+            &columns,
+            rows.len(),
+            form::INPUT_ROW_HEIGHT,
+            "No widgets yet. Add one from the gallery above.",
+            |ui, row, column| {
+                let Some((type_id, instance)) = rows.get(row).copied() else {
+                    return;
+                };
+                let full = ipc::type_is_full(&state.instances, type_id);
+                self.instance_cell(ui, instance, type_id, full, column, asks);
+            },
+        );
         if let Some(note) = self.rename_note() {
             ui.add_space(form::PANE_GAP);
             form::warning(ui, note);

@@ -509,10 +509,14 @@ As built (FEAT-0037):
   blue — one for the dark theme and one for the light, not the accent,
   which can be any colour — and debug and trace in the dim text colour.
   `look::level_color` is the one place that says so.
-- A section of any page is a card, `form::card`: a frame with its title, a
-  rule and its controls, at most 920 px wide (owner, 2026-12-23). The
-  selected widget's pane is one frame whose sections are headings
-  (`form::subsection`), not cards inside a card (CR-0004).
+- A section anywhere is a shaded card (owner, 2026-12-28, CR-0005): its title
+  on a band 34 high, tinted with the accent and with an accent mark before it,
+  and its controls under that on a shade halfway between the band and the
+  window, so the three are told apart in both themes. On a page it is `form::card`, at most
+  920 px wide; in the selected widget's pane, in a dialog and where a page is as
+  wide as the window it is `form::section`, 12 inside. The pane itself has only
+  a line around it and the window's own colour, so its cards stand out. No card
+  is inside another, but for the pictures of the widget types.
 - **Export Logs** runs on a `log-export` thread: `zenith_log::export_logs`
   writes `exports/logs-<stamp>.zip.part` (the `zip` crate, deflate, ADR-032)
   and renames it when whole; a second export in the same second is

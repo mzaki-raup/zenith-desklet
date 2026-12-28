@@ -346,17 +346,18 @@ fn each(ui: &mut egui::Ui, title: &str, asked: &[String], ticked: &mut Vec<Strin
     if asked.is_empty() {
         return;
     }
-    form::subsection(ui, title);
-    for name in asked {
-        let mut on = ticked.contains(name);
-        if ui.checkbox(&mut on, name.as_str()).changed() {
-            if on {
-                ticked.push(name.clone());
-            } else {
-                ticked.retain(|t| t != name);
+    form::section(ui, title, |ui| {
+        for name in asked {
+            let mut on = ticked.contains(name);
+            if ui.checkbox(&mut on, name.as_str()).changed() {
+                if on {
+                    ticked.push(name.clone());
+                } else {
+                    ticked.retain(|t| t != name);
+                }
             }
         }
-    }
+    });
     ui.add_space(form::ROW_GAP);
 }
 

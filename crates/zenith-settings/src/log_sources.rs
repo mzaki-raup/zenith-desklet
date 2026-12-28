@@ -503,107 +503,108 @@ fn tables(
 ) -> Option<Editing> {
     let mut edit = None;
     let sources = list_of(lists, "sources");
-    form::subsection(ui, "Sources");
-    form::hint(
-        ui,
-        "Zenith opens only what you choose here. Lines from every source are shown in one list, in the order they were written.",
-    );
-    let columns = [
-        Column {
-            name: "Label",
-            width: 110.0,
-        },
-        Column {
-            name: "Kind",
-            width: 140.0,
-        },
-        Column {
-            name: "Reads",
-            width: 0.0,
-        },
-        Column {
-            name: "State",
-            width: 140.0,
-        },
-        Column {
-            name: "",
-            width: 136.0,
-        },
-    ];
-    let (mut gone, mut approved) = (None, None);
-    form::table(
-        ui,
-        &columns,
-        sources.len(),
-        form::INPUT_ROW_HEIGHT,
-        "It follows nothing yet. Add a source.",
-        |ui, row, column| {
-            let source = &sources[row];
-            let kind = text_of(source, "kind");
-            let state = states.get(row);
-            match column {
-                0 => {
-                    let label = text_of(source, "label");
-                    cut(ui, if label.is_empty() { kind } else { label });
+    form::section(ui, "Sources", |ui| {
+        form::hint(
+            ui,
+            "Zenith opens only what you choose here. Lines from every source are shown in one list, in the order they were written.",
+        );
+        let columns = [
+            Column {
+                name: "Label",
+                width: 110.0,
+            },
+            Column {
+                name: "Kind",
+                width: 140.0,
+            },
+            Column {
+                name: "Reads",
+                width: 0.0,
+            },
+            Column {
+                name: "State",
+                width: 140.0,
+            },
+            Column {
+                name: "",
+                width: 136.0,
+            },
+        ];
+        let (mut gone, mut approved) = (None, None);
+        form::table(
+            ui,
+            &columns,
+            sources.len(),
+            form::INPUT_ROW_HEIGHT,
+            "It follows nothing yet. Add a source.",
+            |ui, row, column| {
+                let source = &sources[row];
+                let kind = text_of(source, "kind");
+                let state = states.get(row);
+                match column {
+                    0 => {
+                        let label = text_of(source, "label");
+                        cut(ui, if label.is_empty() { kind } else { label });
+                    }
+                    1 => {
+                        cut(ui, title(KINDS, &kind));
+                    }
+                    2 => {
+                        cut(ui, reads(source));
+                    }
+                    3 => match state {
+                        Some(SourceState::Following) => {
+                            ui.label("Following");
+                        }
+                        Some(SourceState::Paused) => {
+                            ui.label(RichText::new("Paused").weak())
+                                .on_hover_text("The widget is hidden");
+                        }
+                        Some(SourceState::NeedsApproval) => {
+                            let colour = ui.visuals().warn_fg_color;
+                            ui.label(RichText::new("Needs Approval").color(colour));
+                        }
+                        Some(SourceState::Problem(why)) => {
+                            let colour = ui.visuals().warn_fg_color;
+                            cut(ui, RichText::new(why).color(colour)).on_hover_text(why);
+                        }
+                        None => {}
+                    },
+                    _ => {
+                        let waits = state == Some(&SourceState::NeedsApproval);
+                        if form::icon_button(ui, waits, icon::PERMISSIONS, "Approve").clicked() {
+                            approved = Some(row);
+                        }
+                        if form::icon_button(ui, true, icon::EDIT, "Edit").clicked() {
+                            edit = Some(Editing::Source(Some(row), Draft::of(source)));
+                        }
+                        if form::icon_button(ui, true, icon::REMOVE, "Remove").clicked() {
+                            gone = Some(row);
+                        }
+                    }
                 }
-                1 => {
-                    cut(ui, title(KINDS, &kind));
-                }
-                2 => {
-                    cut(ui, reads(source));
-                }
-                3 => match state {
-                    Some(SourceState::Following) => {
-                        ui.label("Following");
-                    }
-                    Some(SourceState::Paused) => {
-                        ui.label(RichText::new("Paused").weak())
-                            .on_hover_text("The widget is hidden");
-                    }
-                    Some(SourceState::NeedsApproval) => {
-                        let colour = ui.visuals().warn_fg_color;
-                        ui.label(RichText::new("Needs Approval").color(colour));
-                    }
-                    Some(SourceState::Problem(why)) => {
-                        let colour = ui.visuals().warn_fg_color;
-                        cut(ui, RichText::new(why).color(colour)).on_hover_text(why);
-                    }
-                    None => {}
-                },
-                _ => {
-                    let waits = state == Some(&SourceState::NeedsApproval);
-                    if form::icon_button(ui, waits, icon::PERMISSIONS, "Approve").clicked() {
-                        approved = Some(row);
-                    }
-                    if form::icon_button(ui, true, icon::EDIT, "Edit").clicked() {
-                        edit = Some(Editing::Source(Some(row), Draft::of(source)));
-                    }
-                    if form::icon_button(ui, true, icon::REMOVE, "Remove").clicked() {
-                        gone = Some(row);
-                    }
-                }
-            }
-        },
-    );
-    if let Some(row) = approved
-        && let Some(Setting::List(list)) = lists.get_mut("sources")
-        && let Some(Setting::Table(source)) = list.get_mut(row)
-    {
-        source.insert("approve".into(), Setting::Bool(true));
-        *changed = true;
-    }
-    if let Some(row) = gone {
-        remove(lists, "sources", row);
-        *changed = true;
-    }
-    let add = form::button_of(ui, icon::ADD, "Add Source");
-    if ui
-        .add_enabled(sources.len() < MAX_SOURCES, add)
-        .on_disabled_hover_text(format!("A Log Scroller has at most {MAX_SOURCES} sources"))
-        .clicked()
-    {
-        edit = Some(Editing::Source(None, Draft::new()));
-    }
+            },
+        );
+        if let Some(row) = approved
+            && let Some(Setting::List(list)) = lists.get_mut("sources")
+            && let Some(Setting::Table(source)) = list.get_mut(row)
+        {
+            source.insert("approve".into(), Setting::Bool(true));
+            *changed = true;
+        }
+        if let Some(row) = gone {
+            remove(lists, "sources", row);
+            *changed = true;
+        }
+        let add = form::button_of(ui, icon::ADD, "Add Source");
+        if ui
+            .add_enabled(sources.len() < MAX_SOURCES, add)
+            .on_disabled_hover_text(format!("A Log Scroller has at most {MAX_SOURCES} sources"))
+            .clicked()
+        {
+            edit = Some(Editing::Source(None, Draft::new()));
+        }
+    });
     for (key, name, empty, first, adds) in [
         (
             "filters",
@@ -620,90 +621,91 @@ fn tables(
             "Add Highlight",
         ),
     ] {
-        form::subsection(ui, name);
-        let rules = list_of(lists, key);
-        let kind_key = if key == "filters" { "kind" } else { "color" };
-        let kinds = if key == "filters" { FILTERS } else { COLOURS };
-        let start = if key == "filters" { "include" } else { "crit" };
-        let of = |rule: &Settings| {
-            let kind = text_of(rule, kind_key);
-            if kind.is_empty() { start.into() } else { kind }
-        };
-        let is_pattern = |rule: &Settings| rule.get("pattern") == Some(&Setting::Bool(true));
-        let columns = [
-            Column {
-                name: first,
-                width: 140.0,
-            },
-            Column {
-                name: "With",
-                width: 0.0,
-            },
-            Column {
-                name: "Matching",
-                width: 110.0,
-            },
-            Column {
-                name: "",
-                width: 96.0,
-            },
-        ];
-        let mut gone = None;
-        ui.push_id(key, |ui| {
-            form::table(
-                ui,
-                &columns,
-                rules.len(),
-                form::INPUT_ROW_HEIGHT,
-                empty,
-                |ui, row, column| {
-                    let rule = &rules[row];
-                    match column {
-                        0 => {
-                            cut(ui, title(kinds, &of(rule)));
-                        }
-                        1 => {
-                            cut(ui, text_of(rule, "text"));
-                        }
-                        2 => {
-                            ui.label(if is_pattern(rule) { "Pattern" } else { "Text" });
-                        }
-                        _ => {
-                            if form::icon_button(ui, true, icon::EDIT, "Edit").clicked() {
-                                edit = Some(Editing::Rule {
-                                    list: key,
-                                    at: Some(row),
-                                    kind: of(rule),
-                                    text: text_of(rule, "text"),
-                                    pattern: is_pattern(rule),
-                                });
-                            }
-                            if form::icon_button(ui, true, icon::REMOVE, "Remove").clicked() {
-                                gone = Some(row);
-                            }
-                        }
-                    }
+        form::section(ui, name, |ui| {
+            let rules = list_of(lists, key);
+            let kind_key = if key == "filters" { "kind" } else { "color" };
+            let kinds = if key == "filters" { FILTERS } else { COLOURS };
+            let start = if key == "filters" { "include" } else { "crit" };
+            let of = |rule: &Settings| {
+                let kind = text_of(rule, kind_key);
+                if kind.is_empty() { start.into() } else { kind }
+            };
+            let is_pattern = |rule: &Settings| rule.get("pattern") == Some(&Setting::Bool(true));
+            let columns = [
+                Column {
+                    name: first,
+                    width: 140.0,
                 },
-            );
-        });
-        if let Some(row) = gone {
-            remove(lists, key, row);
-            *changed = true;
-        }
-        let add = form::button_of(ui, icon::ADD, adds);
-        if ui
-            .add_enabled(rules.len() < MAX_RULES, add)
-            .on_disabled_hover_text(format!("There can be at most {MAX_RULES}"))
-            .clicked()
-        {
-            edit = Some(Editing::Rule {
-                list: key,
-                at: None,
-                kind: start.into(),
-                text: String::new(),
-                pattern: false,
+                Column {
+                    name: "With",
+                    width: 0.0,
+                },
+                Column {
+                    name: "Matching",
+                    width: 110.0,
+                },
+                Column {
+                    name: "",
+                    width: 96.0,
+                },
+            ];
+            let mut gone = None;
+            ui.push_id(key, |ui| {
+                form::table(
+                    ui,
+                    &columns,
+                    rules.len(),
+                    form::INPUT_ROW_HEIGHT,
+                    empty,
+                    |ui, row, column| {
+                        let rule = &rules[row];
+                        match column {
+                            0 => {
+                                cut(ui, title(kinds, &of(rule)));
+                            }
+                            1 => {
+                                cut(ui, text_of(rule, "text"));
+                            }
+                            2 => {
+                                ui.label(if is_pattern(rule) { "Pattern" } else { "Text" });
+                            }
+                            _ => {
+                                if form::icon_button(ui, true, icon::EDIT, "Edit").clicked() {
+                                    edit = Some(Editing::Rule {
+                                        list: key,
+                                        at: Some(row),
+                                        kind: of(rule),
+                                        text: text_of(rule, "text"),
+                                        pattern: is_pattern(rule),
+                                    });
+                                }
+                                if form::icon_button(ui, true, icon::REMOVE, "Remove").clicked() {
+                                    gone = Some(row);
+                                }
+                            }
+                        }
+                    },
+                );
             });
-        }
+            if let Some(row) = gone {
+                remove(lists, key, row);
+                *changed = true;
+            }
+            let add = form::button_of(ui, icon::ADD, adds);
+            if ui
+                .add_enabled(rules.len() < MAX_RULES, add)
+                .on_disabled_hover_text(format!("There can be at most {MAX_RULES}"))
+                .clicked()
+            {
+                edit = Some(Editing::Rule {
+                    list: key,
+                    at: None,
+                    kind: start.into(),
+                    text: String::new(),
+                    pattern: false,
+                });
+            }
+        });
     }
     edit
 }

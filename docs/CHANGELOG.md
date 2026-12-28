@@ -10,6 +10,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Security: a skin replaced by an imported one no longer passes on what you allowed it; the new one asks again (BUG-0008)
+- Security: an imported pack can no longer make Windows contact another computer by a Dock item or a widget's picture (BUG-0008)
+- Security: a widget's side is at most 4096 DIPs and a pack brings at most five widgets of a type, so a layout cannot use up the memory (BUG-0008)
+- Security: a skin's script gets the network's 10 s once a sample, not again at every fetch (BUG-0008)
+- Security: the question before a pack's Dock item opens names the folder it starts in, and a path that hides what it opens is refused (BUG-0008)
+- Security: a backdrop picture of more than 4096 × 4096 pixels, put in place of the one copied in, is refused before it is decoded (BUG-0008)
+- Changed: less work while running: nothing is put together for a Settings window that isn't open, the graphics adapter is looked up once, the text halo and cut-off lines take less time, and frames kept for an entrance are freed after it (CR-0006)
+- Changed: a colour being dragged makes the Dock's icons and writes `look.toml` once it rests, not at every step (CR-0006)
+- Changed: the Dock's Wireframe, Shaded and Hatched icons have brighter lines in the plain accent, as the widgets' brackets are (FEAT-0070)
+- Changed: a Settings card has a shade of its own, halfway between the window and its title band (CR-0005)
+- Fixed: a Store app on the Dock lost its icon and no longer opened after the app updated itself; the Dock now keeps such an app by its lasting name, and mends those it has (BUG-0007)
+- Added: Restart Widgets in the tray menu plays every widget in again, as when Zenith starts (FEAT-0072)
+- Changed: every section in Settings, in the pages, the selected widget's pane and the dialogs, is a shaded card with its title on a band (CR-0005)
+- Added: twelve looks for the Dock's icons, made from each app's own icon: Monochrome (white, black, accent or your own colour), Wireframe, Shaded, Hatched, Neon, Blueprint, Hologram, Duotone, Halftone, Glass, Metal and Pixel (FEAT-0070)
+- Added: Change Icon… and Reset Icon on the Dock's menu: your own picture for one item (FEAT-0070)
+- Docs: ADR-046, own icons are copied into the data folder
 - Added: a window you open or minimise from the Dock pours out of its icon and back, as Genie or one of nine other effects: Suck, Scale, Wave, Tornado, Tiles, Shatter, Blinds, Fold and Beam, with a speed. What a window showed when you minimised it from the Dock is kept in memory, never in a file, until it opens or closes (FEAT-0069)
 - Docs: ADR-045, window effects drawn from Windows' own live picture
 - Added: Close Window and Force Close on the Dock's menu; Force Close asks first, and also ends an app that is only in the system tray (FEAT-0068)

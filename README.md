@@ -52,6 +52,8 @@ What runs today (`ZenithDesklet.exe`):
   click brings a running one to the front, minimises it or lists its windows,
   and its menu closes it, by force if need be, from the system tray too.
   A minimised window pours out of its icon like a genie, or in nine other ways.
+  The icons can be drawn again in one of twelve looks, such as Wireframe, Neon,
+  Blueprint, Glass or one flat colour, or be a picture of your own.
   Add any app Start knows, Store, Chrome and Edge apps among them, or a
   command such as `shell:Downloads` or `ms-settings:display`.
 - **A supervisor** that starts them, and starts them again after a crash or a

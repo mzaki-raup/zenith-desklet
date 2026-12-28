@@ -62,7 +62,40 @@ options = [
     { value = "grey", name = "Greyscale" },
     { value = "hover", name = "Colour on Hover" },
     { value = "accent", name = "Accent Tint" },
+    { value = "mono", name = "Monochrome" },
+    { value = "wireframe", name = "Wireframe" },
+    { value = "shaded", name = "Shaded" },
+    { value = "hatched", name = "Hatched" },
+    { value = "neon", name = "Neon" },
+    { value = "blueprint", name = "Blueprint" },
+    { value = "hologram", name = "Hologram" },
+    { value = "duotone", name = "Duotone" },
+    { value = "halftone", name = "Halftone" },
+    { value = "glass", name = "Glass" },
+    { value = "metal", name = "Metal" },
+    { value = "pixel", name = "Pixel" },
 ]
+
+[[setting]]
+key     = "mono"
+type    = "choice"
+title   = "Colour"
+group   = "Icons"
+default = "white"
+when    = { icon_style = "mono" }
+options = [
+    { value = "white", name = "White" },
+    { value = "black", name = "Black" },
+    { value = "accent", name = "Accent" },
+    { value = "own", name = "Own Colour" },
+]
+
+[[setting]]
+key     = "mono_color"
+type    = "color"
+title   = "Icon Colour"
+default = "accent"
+when    = { icon_style = "mono", mono = "own" }
 
 [[setting]]
 key     = "labels"

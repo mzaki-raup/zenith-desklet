@@ -171,6 +171,9 @@ enum SkinNews {
         text: String,
         notes: Vec<String>,
     },
+    /// The skins with these ids are about to be replaced by a pack's:
+    /// nothing the old ones were allowed is the new ones'.
+    Replaced(Vec<String>),
     /// Another skin is current.
     Switched(Box<Switched>),
     /// What was asked could not be done, for the Skins page to say.
@@ -849,7 +852,7 @@ impl HostApp {
             placed.fonts.clone(),
         )));
         let code: Rc<code::Feed> = Rc::default();
-        let dock = Rc::new(dock::Shared::new(Arc::clone(&self.docks.running)));
+        let dock = Rc::new(self.docks.shared(&placed.id.to_string()));
         #[allow(unused_mut, reason = "a debug build may show something else instead")]
         let mut content: Box<dyn WidgetContent> = Box::new(
             DefinitionWidget::new(
@@ -1206,6 +1209,9 @@ impl HostApp {
         let Some((file, manifest)) = skins::script(kind) else {
             return Err("its script did not load".into());
         };
+        // After the script was read: a pack's was not there before this
+        // was said.
+        self.forget_replaced();
         let asks = approvals::asks(&manifest);
         let granted = self.approvals.granted(&manifest.id, &asks);
         if !granted.scripts {
@@ -1265,8 +1271,36 @@ impl HostApp {
         }
     }
 
+    /// Takes back what the skins a pack replaces were allowed, as soon as
+    /// the saver has said so.
+    fn forget_replaced(&mut self) {
+        let mut replaced = Vec::new();
+        let mut news = self.saver.news.lock().unwrap_or_else(|e| e.into_inner());
+        news.retain_mut(|one| match one {
+            SkinNews::Replaced(ids) => {
+                replaced.append(ids);
+                false
+            }
+            _ => true,
+        });
+        drop(news);
+        self.forget(&replaced);
+    }
+
+    fn forget(&mut self, ids: &[String]) {
+        if ids.is_empty() {
+            return;
+        }
+        for id in ids {
+            self.approvals.remove(id);
+            self.waiting.remove(id);
+        }
+        self.save_approvals();
+    }
+
     /// What the user allows the skin `id`, from its Permissions dialog.
     fn approve(&mut self, id: &str, grants: ipc::SkinGrants) {
+        self.forget_replaced();
         self.approvals.set(
             id,
             zenith_skin::approvals::Grants {
@@ -1372,6 +1406,7 @@ impl HostApp {
     /// made at the first change is said once, where the user sees it; a
     /// skin made current is shown; a refusal goes to the Skins page.
     fn skin_news(&mut self) {
+        self.forget_replaced();
         let news = std::mem::take(&mut *self.saver.news.lock().unwrap_or_else(|e| e.into_inner()));
         if news.is_empty() {
             return;
@@ -1397,6 +1432,8 @@ impl HostApp {
                 }),
                 SkinNews::Refused(reason) => self.settings.send(Message::Refused { reason }),
                 SkinNews::Switched(to) => self.skin_switched(*to),
+                // Told since: the next news has it no more.
+                SkinNews::Replaced(ids) => self.forget(&ids),
             }
         }
         self.send_settings_state();
@@ -1993,7 +2030,7 @@ impl HostApp {
             instance.settings.insert(setting.to_owned(), value);
         }
         // The window is told of the setting first.
-        self.docks_moved |= DOCK_PLACED_BY.contains(&setting);
+        self.docks_moved |= DOCK_SHOWN_BY.contains(&setting);
         true
     }
 
@@ -2028,12 +2065,13 @@ impl HostApp {
                 items
             }
         };
-        shown.dock.items.borrow_mut().clone_from(&items);
+        shown.dock.items.replace(items);
         self.place_dock(key);
         let scale = widget::dpi(key).unwrap_or(96) as f32 / 96.0;
         if let Some(shown) = self.widgets.get(&key) {
-            let side = (Dock::of(&shown.placed.settings).largest() * scale).ceil() as u32;
-            self.docks.show(&id, items, side);
+            let dock = Dock::of(&shown.placed.settings);
+            let side = (dock.largest() * scale).ceil() as u32;
+            shown.dock.show(dock, side);
         }
     }
 
@@ -2193,6 +2231,15 @@ impl HostApp {
                 dock::open(item, true, approved, &self.docks.answers);
             }
             dock::Command::ShowInFolder => dock::show_in_folder(&item),
+            dock::Command::ChangeIcon => {
+                self.docks.change_icon(&shown.placed.id.to_string(), item);
+            }
+            dock::Command::ResetIcon => {
+                if let Some(items) = dock::with_icon(&shown.placed.settings, &item, "") {
+                    tracing::info!(target: "activity", "dock: {item:?} has its app's icon again");
+                    self.set_dock_items(key, items, &[]);
+                }
+            }
             dock::Command::Close => {
                 tracing::info!(target: "activity", "dock: {item:?} asked to close");
                 for window in shown.dock.windows() {
@@ -2275,6 +2322,32 @@ impl HostApp {
                 dock::Answer::Approved(identity) => {
                     self.approvals.allow_open(identity);
                     self.save_approvals();
+                }
+                dock::Answer::Known(id, item, now) => {
+                    let Some(key) = self.key_of(&id) else {
+                        continue;
+                    };
+                    let settings = &self.widgets[&key].placed.settings;
+                    if let Some(items) = dock::with_target(settings, &item, &now) {
+                        tracing::info!(target: "activity", "dock: {now:?} is kept by its Store name");
+                        // The same app: what the user allowed stays allowed.
+                        let allowed = item
+                            .identity()
+                            .is_some_and(|identity| self.approvals.allows_open(&identity));
+                        let known = if allowed { vec![now] } else { Vec::new() };
+                        self.set_dock_items(key, items, &known);
+                    }
+                }
+                dock::Answer::Icon(id, item, name) => {
+                    let Some(key) = self.key_of(&id) else {
+                        continue;
+                    };
+                    let settings = &self.widgets[&key].placed.settings;
+                    // Taken off meanwhile, it needs none.
+                    if let Some(items) = dock::with_icon(settings, &item, &name) {
+                        tracing::info!(target: "activity", "dock: {item:?} has an icon of the user's");
+                        self.set_dock_items(key, items, &[]);
+                    }
                 }
                 dock::Answer::Notice(text) => self.notify(&text),
             }
@@ -2908,6 +2981,11 @@ impl HostApp {
 
     /// Tells an open settings window how things stand now.
     fn send_settings_state(&self) {
+        // It is much to put together, and asks every drive; the window has
+        // it when it says Hello.
+        if !self.settings.connected() {
+            return;
+        }
         let instances = self
             .widgets
             .iter()
@@ -3329,8 +3407,8 @@ fn can_hold(definition: &Definition, setting: &str, value: &Setting) -> bool {
     }
 }
 
-/// The settings a dock's window and the size of its icons go by.
-const DOCK_PLACED_BY: [&str; 7] = [
+/// The settings a dock's window, and how its icons are made, go by.
+const DOCK_SHOWN_BY: [&str; 10] = [
     "edge",
     "offset",
     "icon_size",
@@ -3338,6 +3416,9 @@ const DOCK_PLACED_BY: [&str; 7] = [
     "hover",
     "hover_size",
     "spread",
+    "icon_style",
+    "mono",
+    "mono_color",
 ];
 
 /// Between a dock and its edge, in DIPs.
@@ -4040,13 +4121,14 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
             let mut files = files;
             let started = Instant::now();
             let mut debounce = Debounce::new(SAVE_QUIET, SAVE_WITHIN);
+            let mut look_debounce = Debounce::new(SAVE_QUIET, SAVE_WITHIN);
             let mut values_due = files.values.as_ref().map(|_| started + VALUES_EVERY);
             let mut last_good_due = (!files.keep.is_empty()).then(|| started + LAST_GOOD_AFTER);
             loop {
                 // Never one long wait: whatever is due next, and the clock
                 // read again on waking.
                 let now = Instant::now();
-                let next = [debounce.due(), values_due, last_good_due]
+                let next = [debounce.due(), look_debounce.due(), values_due, last_good_due]
                     .into_iter()
                     .flatten()
                     .min()
@@ -4089,7 +4171,7 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                     }
                     Ok(Save::Appearance) => {
                         appearance_queued.store(false, Ordering::Release);
-                        write_appearance(&mut files, &appearance);
+                        look_debounce.changed(Instant::now());
                     }
                     Ok(Save::Approvals(approvals)) => {
                         let file = files.config.with_file_name(zenith_skin::approvals::FILE);
@@ -4182,6 +4264,9 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                     files.own.wrote(&files.config);
                 }
                 let now = Instant::now();
+                if look_debounce.take(now) {
+                    write_appearance(&mut files, &appearance);
+                }
                 if debounce.take(now) {
                     write_layout(&mut files, &latest);
                 }
@@ -4196,6 +4281,7 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
             }
             // The host is closing: what was still waiting, and the values
             // as they were at the end.
+            write_appearance(&mut files, &appearance);
             write_layout(&mut files, &latest);
             write_values(&files);
         });
@@ -4453,7 +4539,16 @@ fn pack_ask(files: &mut SaverFiles, ask: ipc::PackAsk) {
             } else {
                 pack::Choice::KeepBoth
             };
-            match pack::import(Path::new(&path), &data, choice, &files.cancel) {
+            let replacing = |ids: &[String]| {
+                files
+                    .news
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(SkinNews::Replaced(ids.to_vec()));
+            };
+            let done =
+                pack::import_telling(Path::new(&path), &data, choice, &files.cancel, &replacing);
+            match done {
                 Ok(got) => {
                     let current = current_id(files);
                     let mut notes = got.notices;
@@ -4863,6 +4958,26 @@ mod tests {
         );
         assert!(!start.on);
         assert!(saves.try_recv().is_err(), "nothing was sent to be saved");
+    }
+
+    #[test]
+    fn every_setting_a_docks_icons_are_made_by_has_them_made_again() {
+        let made_by = |settings: &[(&str, &str)]| {
+            let text =
+                |(key, value): &(&str, &str)| (key.to_string(), Setting::Text((*value).into()));
+            let dock = Dock::of(&settings.iter().map(text).collect());
+            (dock.look, dock.flat)
+        };
+        let own = ("mono", "own");
+        for (before, after) in [
+            (vec![], vec![("icon_style", "neon")]),
+            (vec![], vec![("mono", "black")]),
+            (vec![own], vec![own, ("mono_color", "#112233")]),
+        ] {
+            assert_ne!(made_by(&before), made_by(&after));
+            let (changed, _) = after[after.len() - 1];
+            assert!(DOCK_SHOWN_BY.contains(&changed), "{changed}");
+        }
     }
 
     #[test]

@@ -265,7 +265,8 @@ add  = [0, 34]
 ```
 
 `[[resize]]` adds to both `size` and `min_size`; its `each` must be a key an
-element repeats over. A written size below 40 × 24 DIPs is an error, and a
+element repeats over. A written size below 40 × 24 DIPs or
+above 4096 on a side is an error, and a
 size that `[[resize]]` takes below it is raised to it.
 
 ### 4.9 Limits

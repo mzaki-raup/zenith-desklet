@@ -8,13 +8,15 @@ use std::time::Duration;
 use tiny_skia::{
     FillRule, FilterQuality, Paint, Pattern, Pixmap, PixmapRef, SpreadMode, Stroke, Transform,
 };
+use zenith_core::config::Rgb;
 use zenith_core::value::{ImageRef, Key, Table, Value};
 use zenith_core::widget::{Setting, Settings};
 
 use super::dock_live::{Pose, State};
 use super::{Frame, Px, rounded_rect, solid};
+use crate::icon_look::{Inks, Look};
 use crate::text::{Face, Fonts};
-use crate::theme::Token;
+use crate::theme::{Theme, Token, pigment};
 use crate::window_effect::WindowEffect;
 
 /// Around the icons.
@@ -201,6 +203,17 @@ impl Tint {
     }
 }
 
+/// The one colour of the Monochrome look.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Flat {
+    #[default]
+    White,
+    Black,
+    Accent,
+    /// The user's; the accent until one is picked.
+    Own(Option<Rgb>),
+}
+
 /// Icons from a `Table` value with the columns `label`, `kind`
 /// (`separator`, or anything else), `icon`, `state` (`gone`, or nothing) and
 /// `windows` (how many its app has open).
@@ -227,6 +240,9 @@ pub struct Dock {
     pub repeat: bool,
     pub click: Click,
     pub tint: Tint,
+    /// The icons come drawn again in this look, not as they are.
+    pub look: Option<Look>,
+    pub flat: Flat,
     pub mark: Mark,
     /// A plate behind the icon under the pointer.
     pub plate: bool,
@@ -253,6 +269,8 @@ impl Default for Dock {
             repeat: false,
             click: Click::default(),
             tint: Tint::default(),
+            look: None,
+            flat: Flat::default(),
             mark: Mark::default(),
             plate: true,
             dim: false,
@@ -321,6 +339,13 @@ impl Dock {
         }
         self.click = Click::parse(&word("click")).unwrap_or(self.click);
         self.tint = Tint::parse(&word("icon_style")).unwrap_or(self.tint);
+        self.look = Look::parse(&word("icon_style"));
+        self.flat = match word("mono").as_str() {
+            "black" => Flat::Black,
+            "accent" => Flat::Accent,
+            "own" => Flat::Own(Rgb::parse(&word("mono_color"))),
+            _ => Flat::White,
+        };
         self.mark = Mark::parse(&word("indicator")).unwrap_or(self.mark);
         if let Some(n) = number("spacing", 0, 32) {
             self.gap = n as f32;
@@ -347,6 +372,25 @@ impl Dock {
         let mut dock = Self::default();
         dock.follow(&|name| settings.get(name).cloned());
         dock
+    }
+
+    /// What its look is drawn with in `theme`.
+    pub fn inks(&self, theme: &Theme) -> Inks {
+        let of = |token| {
+            let c = theme.color(token).to_color_u8();
+            [c.red(), c.green(), c.blue()]
+        };
+        let accent = of(Token::Accent);
+        Inks {
+            accent,
+            second: of(Token::AccentAlt),
+            flat: match self.flat {
+                Flat::White => pigment::FLAT_WHITE,
+                Flat::Black => pigment::FLAT_BLACK,
+                Flat::Own(Some(Rgb(r, g, b))) => [r, g, b],
+                Flat::Accent | Flat::Own(None) => accent,
+            },
+        }
     }
 
     /// The bar's length and thickness in DIPs.

@@ -361,8 +361,8 @@ impl eframe::App for SettingsApp {
                 shared.refused.clone(),
             )
         };
-        let theme = state.as_ref().map(|s| s.theme);
-        let widgets = state.as_ref().map(|s| s.instances.len());
+        let theme = state.as_deref().map(|s| s.theme);
+        let widgets = state.as_deref().map(|s| s.instances.len());
         let ctx = ui.ctx().clone();
         if connection != self.connection {
             self.connection = connection;
@@ -373,7 +373,7 @@ impl eframe::App for SettingsApp {
         }
         self.desktop.take(&ctx, snapshots);
         let connected = status == Status::Connected;
-        if let Some(state) = state.as_ref().filter(|_| connected) {
+        if let Some(state) = state.as_deref().filter(|_| connected) {
             self.ask_backdrop(&ctx, state);
             // The Settings role's font, read off this thread.
             self.font_picker
@@ -484,7 +484,7 @@ impl eframe::App for SettingsApp {
             if self.page == Page::Desktop {
                 // Nothing to change while Zenith isn't there or is another
                 // version (§4.1).
-                let live = state.as_ref().filter(|_| connected);
+                let live = state.as_deref().filter(|_| connected);
                 ui.add_enabled_ui(connected, |ui| {
                     self.desktop.ui(
                         ui,
@@ -496,7 +496,7 @@ impl eframe::App for SettingsApp {
                     );
                 });
             } else if self.page == Page::Widgets {
-                let live = state.as_ref().filter(|_| connected);
+                let live = state.as_deref().filter(|_| connected);
                 ui.add_enabled_ui(connected, |ui| {
                     self.desktop.widgets_ui(
                         ui,
@@ -507,7 +507,7 @@ impl eframe::App for SettingsApp {
                     );
                 });
             } else if self.page == Page::Appearance {
-                match state.as_ref().filter(|_| connected) {
+                match state.as_deref().filter(|_| connected) {
                     Some(state) => {
                         if let Some(skin) = state.skins.iter().find(|skin| skin.current) {
                             let says = if skin.read_only {
@@ -540,14 +540,14 @@ impl eframe::App for SettingsApp {
             } else if self.page == Page::Skins {
                 self.skins.ui(
                     ui,
-                    state.as_ref().filter(|_| connected),
+                    state.as_deref().filter(|_| connected),
                     refused.as_deref(),
                     &mut startup,
                 );
             } else if self.page == Page::StartupRecovery {
                 self.startup.ui(
                     ui,
-                    state.as_ref().filter(|_| connected),
+                    state.as_deref().filter(|_| connected),
                     refused.as_deref(),
                     &mut startup,
                 );
@@ -561,7 +561,7 @@ impl eframe::App for SettingsApp {
                 let logs = &self.logs;
                 self.packs.ui(
                     ui,
-                    state.as_ref().filter(|_| connected),
+                    state.as_deref().filter(|_| connected),
                     done,
                     self.picking,
                     &|| logs.open_exports(),
@@ -570,7 +570,7 @@ impl eframe::App for SettingsApp {
                 );
             } else if self.page == Page::Logs {
                 self.logs
-                    .ui(ui, state.as_ref().filter(|_| connected), &mut startup);
+                    .ui(ui, state.as_deref().filter(|_| connected), &mut startup);
             } else {
                 ui.label(self.page.note());
             }

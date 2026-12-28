@@ -35,7 +35,7 @@ pub struct PackDone {
 pub struct Shared {
     pub status: Status,
     /// The host's settings, once it has sent them.
-    pub state: Option<State>,
+    pub state: Option<Arc<State>>,
     /// How many `State`s have come, so the page knows one has.
     pub states: u64,
     /// How many connections there have been: the page subscribes again on
@@ -223,7 +223,7 @@ fn read_until_gone(
                 window.set(|s| s.status = Status::Mismatch { host });
             }
             Message::State(state) => window.set(|s| {
-                s.state = Some(*state);
+                s.state = Some(Arc::from(state));
                 s.states += 1;
             }),
             Message::Focus => (calls.raise)(),

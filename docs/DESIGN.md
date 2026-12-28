@@ -395,6 +395,7 @@ DWM system backdrops are not used on widgets: they don't apply to layered window
   Built so far (FEAT-0025): Lock, Click-Through, Z-Order, Duplicate, Remove... and Close. **Close** is the list's Hide (owner, 2026-12-19): it hides that one widget and is remembered (`visible = false`), so the widget stays away after a restart; its settings are kept, and the tray's Show All brings it back. **Remove...** asks first (No is the default) and deletes the instance. **Duplicate** puts an unlocked copy 24 DIP down and across. Every change, and the end of a drag, is written to `layout.toml`.
 - **Tray menu:**
   - Show / Hide all
+  - Restart Widgets: plays the widgets that are shown in again, one after the other, as at the start (FEAT-0072)
   - Lock / Unlock all (Unlock once every widget is locked)
   - Theme ▸ Dark / Light / System (§4.4)
   - Skins ▸ (toggle)
@@ -615,7 +616,8 @@ A dock is a special widget: a bar of app icons on a screen edge, with hover magn
 **Custom icons**
 
 - By default, the icon is extracted from the app itself: `IShellItemImageFactory::GetImage` at 256 px, which also works for `.lnk` and Store apps. It's cached in `cache/icons/`.
-- Right-click → **Change icon…**: choose a PNG, ICO, SVG or JPG, or pick from an **icon pack**. Icon packs are folders of images (`ZenithDeskletData/iconpacks/<pack>/`) matched to apps by executable name, so a whole dock can be re-themed at once. SVG is rendered with `resvg`.
+- One look for the whole dock, made from each app's own icon: Monochrome, Wireframe, Shaded, Hatched, Neon, Blueprint, Hologram, Duotone, Halftone, Glass, Metal or Pixel (dock.md §4.9).
+- Right-click → **Change icon…**: choose a PNG, ICO, BMP, GIF or JPG, copied into `icons/` (ADR-046). From FEAT-0061 also an SVG, or one from an **icon pack**. Icon packs are folders of images (`ZenithDeskletData/iconpacks/<pack>/`) matched to apps by executable name, so a whole dock can be re-themed at once. SVG is rendered with `resvg`.
 - Per-icon options: tint with the accent colour (for monochrome icon packs), custom label, badge.
 
 **Look and behaviour**
@@ -830,6 +832,7 @@ ZenithDeskletData/
 ├── skins/               # one folder a skin (ADR-035). A skin of the user's holds look.toml (colours, backgrounds, backdrop, widget fonts) and layout.toml (the widgets, their places and own styles); the built-in skin is written here at start as a reference, and put back when a file differs (ADR-033)
 ├── cache/               # weather/feeds/ip/geo cache, map tiles (safe to delete)
 ├── packs/               # imported .zdpack originals
+├── icons/               # the user's own icons for dock items, each named by a hash of what it holds (ADR-046)
 ├── iconpacks/           # custom icon packs for docks (one folder of PNG/ICO/SVG per pack)
 ├── widgets/             # pasted texts, each named by a hash of what it holds (§7.5)
 ├── wallpapers/          # the backdrop picture acrylic and Mica blur (§5.1), one at a time: choosing another replaces it
