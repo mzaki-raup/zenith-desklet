@@ -33,6 +33,7 @@ pub enum Folder {
     Logs,
     Exports,
     IconPacks,
+    Consoles,
 }
 
 /// Opens one of Zenith's folders; why not, if it couldn't.
@@ -156,6 +157,11 @@ impl LogsPage {
     /// Opens `iconpacks/` in File Explorer.
     pub fn open_icon_packs(&self) -> Result<(), String> {
         (self.open)(Folder::IconPacks)
+    }
+
+    /// Opens `consoles/` in File Explorer.
+    pub fn open_consoles(&self) -> Result<(), String> {
+        (self.open)(Folder::Consoles)
     }
 
     pub fn closed(&mut self) {

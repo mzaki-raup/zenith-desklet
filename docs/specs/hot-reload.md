@@ -40,6 +40,7 @@ that worked stays drawn, and Zenith says what is wrong.
 | Watched | How | Reloaded |
 |---|---|---|
 | `ZenithDeskletData/skins/`, with everything under it | one change notification on the folder tree | every skin folder but the built-in one |
+| `ZenithDeskletData/consoles/` | a change notification on the folder, which is made if it is not there | the list of collections; a widget reads its own at its next round ([console-runner.md](console-runner.md) §4.2) |
 | `ZenithDeskletData/config.toml` | a change notification on the data folder itself, not its subfolders, with every other file name ignored | the whole file |
 
 `layout.toml` is **not** hot-reloaded: Zenith writes it constantly (every

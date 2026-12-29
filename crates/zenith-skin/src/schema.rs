@@ -273,6 +273,8 @@ pub(crate) const TOKENS: &[(&str, Token)] = &[
     ("code_string", Token::CodeString),
     ("code_number", Token::CodeNumber),
     ("code_comment", Token::CodeComment),
+    ("console_green", Token::ConsoleGreen),
+    ("console_amber", Token::ConsoleAmber),
     ("info", Token::Info),
 ];
 

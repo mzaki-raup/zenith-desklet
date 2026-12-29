@@ -72,6 +72,7 @@ pub fn readable(listed: &[String], approved: &[String]) -> Vec<String> {
             ![
                 zenith_skin::LOG_SOURCE,
                 zenith_skin::CODE_SOURCE,
+                zenith_skin::TERMINAL_SOURCE,
                 zenith_skin::DOCK_SOURCE,
             ]
             .contains(&name.as_str())

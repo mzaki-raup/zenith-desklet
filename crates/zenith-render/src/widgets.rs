@@ -295,6 +295,57 @@ fn code_lines() -> Value {
     }))
 }
 
+/// A console that has done three commands, all of it there at once.
+fn terminal_lines() -> Value {
+    let text = |text: &str| Value::Text(Arc::from(text));
+    let rows = [
+        (
+            "",
+            "ghost@relay.example:~$ netsweep --range 192.0.2.0/24",
+            "23u8f1p7k1p12i",
+            "",
+        ),
+        ("", "9 machines answered in 3.8 s", "", "good"),
+        (
+            "",
+            "ghost@relay.example:~$ ping -c 3 192.0.2.77",
+            "23u4f1p2k1p1n1p10i",
+            "",
+        ),
+        ("", "64 bytes from 192.0.2.77: time=14.2 ms", "", ""),
+        ("", "3 packets sent, 3 received, 0% lost", "", "dim"),
+        (
+            "",
+            "ghost@relay.example:~$ banner-grab 192.0.2.77:4444",
+            "23u11f1p15i",
+            "",
+        ),
+        ("", "Not a protocol I know", "", "warn"),
+        ("banner", "ACCESS GRANTED", "", "good"),
+        ("end", "", "", ""),
+    ];
+    let names = [
+        "kind", "text", "spans", "color", "seconds", "from", "to", "label",
+    ];
+    let row = |(kind, words, spans, color): (&str, &str, &str, &str)| {
+        let none = Value::Number(0.0);
+        vec![
+            text(kind),
+            text(words),
+            text(spans),
+            text(color),
+            none.clone(),
+            none.clone(),
+            none,
+            text("ghost@relay.example:~$ "),
+        ]
+    };
+    Value::Table(Arc::new(Table {
+        columns: names.into_iter().map(Key::from).collect(),
+        rows: rows.into_iter().map(row).collect(),
+    }))
+}
+
 /// Made-up values to draw a widget with when no provider is asked: the
 /// Widgets page's gallery (`normal`) and the golden images. In `state`: `normal`, `warn`,
 /// `crit` (a load, a full disk, a low battery, a loud sound) or
@@ -409,6 +460,7 @@ pub fn sample(state: &str, key: &str) -> Option<Value> {
         "audio.state" => text(if state == "crit" { "muted" } else { "" }),
         "log.lines" => log_lines(),
         "code.lines" => code_lines(),
+        "terminal.lines" => terminal_lines(),
         "dock.items" => dock_items(),
         _ => return None,
     })

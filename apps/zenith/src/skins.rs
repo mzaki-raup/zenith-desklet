@@ -684,16 +684,17 @@ mod tests {
     #[test]
     fn the_built_in_skin_loads_and_every_source_is_a_provider_this_app_has() {
         assert_eq!(load_error(), None);
-        assert_eq!(types().len(), 12);
+        assert_eq!(types().len(), 13);
         let have: Vec<String> =
             crate::providers::system(&zenith_providers::audio::Control::default())
                 .iter()
                 .map(|source| source.key.kind.to_string())
                 .collect();
-        // The host, not a provider, gives these three.
+        // The host, not a provider, gives these four.
         let from_feed = [
             zenith_skin::LOG_SOURCE,
             zenith_skin::CODE_SOURCE,
+            zenith_skin::TERMINAL_SOURCE,
             zenith_skin::DOCK_SOURCE,
         ];
         let asked = zenith_skin::PROVIDERS.iter();

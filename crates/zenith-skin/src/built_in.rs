@@ -13,6 +13,9 @@ pub const LOG_SOURCE: &str = "log";
 /// The source of a Code Scroller: the lines of the text the user chose for
 /// it (docs/specs/code-scroller.md).
 pub const CODE_SOURCE: &str = "code";
+/// The source of a Console Runner: a round of the collection the user chose
+/// for it (docs/specs/console-runner.md).
+pub const TERMINAL_SOURCE: &str = "terminal";
 /// The source of a Dock: the items the user put on it (docs/specs/dock.md).
 pub const DOCK_SOURCE: &str = "dock";
 
@@ -32,6 +35,7 @@ pub const PROVIDERS: &[&str] = &[
     "uptime",
     LOG_SOURCE,
     CODE_SOURCE,
+    TERMINAL_SOURCE,
     DOCK_SOURCE,
 ];
 
@@ -78,6 +82,10 @@ const WIDGETS: &[(&str, &str)] = &[
     (
         "widgets/code-scroller.widget.toml",
         include_str!("../../../skins/zenith-nova/widgets/code-scroller.widget.toml"),
+    ),
+    (
+        "widgets/console-runner.widget.toml",
+        include_str!("../../../skins/zenith-nova/widgets/console-runner.widget.toml"),
     ),
     (
         "widgets/log-scroller.widget.toml",

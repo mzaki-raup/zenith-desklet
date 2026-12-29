@@ -12,6 +12,9 @@ publish.workspace = true
 icu_calendar = { version = "2.4.0", default-features = false }
 # Log filters and line formats (ADR-039).
 regex-lite = "0.1.9"
+thiserror = "2.0.21"
+# A Console Runner's collections.
+toml_edit = { version = "0.25.22", default-features = false, features = ["parse", "display"] }
 zenith-core = { path = "../zenith-core" }
 
 [lints]

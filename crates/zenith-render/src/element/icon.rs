@@ -25,12 +25,14 @@ pub enum Glyph {
     Log,
     /// An angle bracket on each side of a stroke.
     Code,
+    /// A prompt and a line behind it.
+    Console,
     /// The sign of a power button.
     Uptime,
 }
 
 impl Glyph {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Cpu,
         Self::Memory,
         Self::Gpu,
@@ -43,6 +45,7 @@ impl Glyph {
         Self::Battery,
         Self::Log,
         Self::Code,
+        Self::Console,
         Self::Uptime,
     ];
 }
@@ -151,6 +154,11 @@ impl Pen {
                 self.line(&[(7.5, 6.5), (2.0, 12.0), (7.5, 17.5)]);
                 self.line(&[(16.5, 6.5), (22.0, 12.0), (16.5, 17.5)]);
                 self.line(&[(14.0, 4.0), (10.0, 20.0)]);
+            }
+            Glyph::Console => {
+                self.frame(2.0, 4.0, 22.0, 20.0);
+                self.line(&[(6.0, 8.5), (9.5, 12.0), (6.0, 15.5)]);
+                self.line(&[(12.0, 15.5), (17.5, 15.5)]);
             }
             Glyph::Drive => {
                 self.closed(&[(5.5, 5.0), (18.5, 5.0), (22.0, 13.0), (2.0, 13.0)]);

@@ -532,6 +532,7 @@ a `.zdpack` is a zip:
 
 ```
 manifest.toml        # [pack] format = 1, kind (skin | skin-layout | settings), app version, created
+consoles/<name>.toml # the collections of the user's that its Console Runners play
 skins/<id>/...       # one skin, or every skin of the user's: skin.toml, look.toml, layout.toml, widgets/, scripts/, assets/
 config.toml          # kind settings only
 wallpapers/...       # backdrop pictures, when the user included them
@@ -802,6 +803,7 @@ Every other file is plain text. Colours come only from theme tokens:
 | `theme.code_keyword`, `theme.code_type`, `theme.code_function` | Keywords, types, functions |
 | `theme.code_string`, `theme.code_number` | Strings, numbers |
 | `theme.code_comment` | Comments and line numbers |
+| `theme.console_green`, `theme.console_amber` | A Console Runner's Green Screen and Amber Screen (§7.6) |
 | `theme.text` | Everything else |
 
 They are an editor's colours and do not follow the accent (owner, 2026-12-27).
@@ -821,7 +823,7 @@ There is no provider: each widget has a feed thread that reads into its own buff
 
 ### 7.6 Console Runner
 
-A make-believe hacker's console: commands are typed and servers that do not exist answer, from built-in collections or the user's own text files. It only plays text: nothing in it is ever run, sent or looked up. Not built yet; the spec is [specs/console-runner.md](specs/console-runner.md) (FEAT-0077).
+A make-believe hacker's console: commands are typed and servers that do not exist answer, from built-in collections or the user's own text files. It only plays text: nothing in it is ever run, sent or looked up. A `terminal` element types and answers; nine collections are in the exe, and the user's own are TOML files in `consoles/` (ADR-054). The spec is [specs/console-runner.md](specs/console-runner.md); how to write a collection is [guides/console-collections.md](guides/console-collections.md).
 
 ## 8. Data folder and configuration
 
@@ -850,6 +852,7 @@ ZenithDeskletData/
 ├── packs/               # imported .zdpack originals
 ├── icons/               # the user's own icons for dock items, each named by a hash of what it holds (ADR-046)
 ├── iconpacks/           # custom icon packs for docks (one folder of PNG/ICO/SVG per pack)
+├── consoles/            # the user's Console Runner collections, a TOML file each (§7.6)
 ├── widgets/             # pasted texts, each named by a hash of what it holds (§7.5)
 ├── wallpapers/          # the backdrop picture acrylic and Mica blur (§5.1), one at a time: choosing another replaces it
 ├── logs/                # one folder of rolling files per category (see §12)
@@ -1227,6 +1230,8 @@ An **original** neon/HUD aesthetic in the spirit of sci-fi Rainmeter suites. It 
 | `code_string` | `#A5D66F` (`#3E7B1F` on light) | Strings |
 | `code_number` | `#F78C6C` (`#B5490B` on light) | Numbers |
 | `code_comment` | `#6F7F9C` (`#68758B` on light) | Comments and line numbers |
+| `console_green` | `#4DF58A` (`#1B7A3D` on light) | Console Runner: Green Screen |
+| `console_amber` | `#FFA534` (`#9A5A00` on light) | Console Runner: Amber Screen |
 
 Preset accent swaps: **Cyan** (default) · **Plasma Violet** · **Solar Amber** · **Matrix Green** · **Crimson** · **Ice White** · **Follow Windows**.
 

@@ -59,6 +59,15 @@ const USER_PATHS: &[&str] = &["background_image"];
 const TEXTS: &str = "widgets";
 /// The largest pasted text (docs/specs/code-scroller.md §3).
 const MAX_TEXT: u64 = 48 << 10;
+/// Where the user's Console Runner collections are, in the data folder and
+/// in a pack.
+pub const CONSOLES: &str = "consoles";
+/// The largest of them (docs/specs/console-runner.md §4.2).
+const MAX_CONSOLE: u64 = 256 << 10;
+/// The setting that says which collection a widget plays, and what that
+/// starts with when it is one of those.
+pub const CONSOLE_SETTING: &str = "collection";
+pub const USER_CONSOLE: &str = "user:";
 /// The most levels of folders walked under a skin's folder.
 const MAX_DEPTH: usize = 6;
 
@@ -78,6 +87,8 @@ pub enum Place<'a> {
     Wallpaper(&'a str),
     /// `widgets/<hash>.txt`: a text pasted into a Code Scroller.
     Text(&'a str),
+    /// `consoles/<name>.toml`: a collection a Console Runner plays.
+    Console(&'a str),
 }
 
 /// `name` for a message: it is a stranger's text.
@@ -143,6 +154,7 @@ pub fn check_name(name: &str) -> Result<Place<'_>, String> {
             Ok(Place::Wallpaper(file))
         }
         [TEXTS, file] if is_text(file) => Ok(Place::Text(file)),
+        [CONSOLES, file] if is_console(file) => Ok(Place::Console(file)),
         [SKINS_FOLDER, id, first, more @ ..] if is_id(id) && *id != BUILT_IN_ID => {
             let folder = matches!(*first, "widgets" | "scripts" | "assets") && !more.is_empty();
             let file = more.is_empty()
@@ -193,7 +205,21 @@ fn is_text(file: &str) -> bool {
     hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// Whether `file` can be what a collection of the user's is called: a plain
+/// name of a `.toml` file, so it is directly in `consoles/`.
+pub fn is_console(file: &str) -> bool {
+    let plain = |c: char| !c.is_control() && !r#"\/:<>"|?*"#.contains(c);
+    file.chars().count() <= 100
+        && file.chars().all(plain)
+        && extension(file).as_deref() == Some("toml")
+        && !file.starts_with([' ', '.'])
+        && !is_device(file)
+}
+
 fn limit_of(name: &str) -> u64 {
+    if name.starts_with("consoles/") {
+        return MAX_CONSOLE;
+    }
     if name.starts_with("widgets/") {
         return MAX_TEXT;
     }
@@ -274,7 +300,7 @@ fn open(pack: &Path, skins: &Path) -> Result<(Review, ZipArchive<File>), String>
             Place::Skin { id, .. } => {
                 ids.insert(id.to_owned());
             }
-            Place::Wallpaper(_) | Place::Text(_) => {}
+            Place::Wallpaper(_) | Place::Text(_) | Place::Console(_) => {}
         }
         if !seen.insert(name.to_lowercase()) {
             return Err(format!("{}: it is in the pack twice", shown(&name)));
@@ -559,6 +585,24 @@ fn set_picture(file: &Path, picture: Option<&str>) -> io::Result<()> {
     fs::write(file, doc.to_string())
 }
 
+/// What the file `from` can be called in `folder`: `file`, or that with a
+/// number if there is one that says something else.
+fn free_name(folder: &Path, file: &str, from: &Path) -> Option<String> {
+    let same = |at: &Path| {
+        fs::read(at)
+            .ok()
+            .zip(fs::read(from).ok())
+            .is_some_and(|(a, b)| a == b)
+    };
+    let (stem, kind) = file.rsplit_once('.')?;
+    (1..=99u32)
+        .map(|n| match n {
+            1 => file.to_owned(),
+            n => format!("{stem}-{n}.{kind}"),
+        })
+        .find(|name| !folder.join(name).exists() || same(&folder.join(name)))
+}
+
 /// Sets `[skin] imported = true` in `file`.
 fn mark_imported(file: &Path) -> io::Result<()> {
     let mut doc: toml_edit::DocumentMut = fs::read_to_string(file)?
@@ -660,19 +704,7 @@ fn settle(
                 }
                 None
             } else {
-                let same = |at: &Path| {
-                    fs::read(at)
-                        .ok()
-                        .zip(fs::read(&from).ok())
-                        .is_some_and(|(a, b)| a == b)
-                };
-                let (stem, kind) = picture.rsplit_once('.').unwrap_or((&picture, "png"));
-                (1..=99u32)
-                    .map(|n| match n {
-                        1 => picture.clone(),
-                        n => format!("{stem}-{n}.{kind}"),
-                    })
-                    .find(|name| !wallpapers.join(name).exists() || same(&wallpapers.join(name)))
+                free_name(&wallpapers, &picture, &from)
             };
             match &to {
                 Some(name) if !wallpapers.join(name).exists() => {
@@ -695,6 +727,47 @@ fn settle(
             && !texts.join(file).exists()
         {
             moves.push((staging.join(TEXTS).join(file), texts.join(file)));
+        }
+    }
+    // A collection of the same name that says something else is the user's:
+    // this one gets a number, in the layouts that came with it too.
+    let consoles = data.join(CONSOLES);
+    let mut renamed = Vec::new();
+    for (name, _) in &review.files {
+        let Ok(Place::Console(file)) = check_name(name) else {
+            continue;
+        };
+        let from = staging.join(CONSOLES).join(file);
+        let to = free_name(&consoles, file, &from);
+        let taken = |to: &String| !moves.iter().any(|(_, at)| *at == consoles.join(to));
+        let Some(to) = to.filter(taken) else {
+            out.notices
+                .push(format!("{file} was left out: that name is taken."));
+            continue;
+        };
+        if to != file {
+            renamed.push((
+                format!("{USER_CONSOLE}{file}"),
+                format!("{USER_CONSOLE}{to}"),
+            ));
+        }
+        moves.push((from, consoles.join(to)));
+    }
+    if !renamed.is_empty() {
+        for (id, ..) in &arriving {
+            let layout = staged.join(id).join(layout::LAYOUT_FILE);
+            let new = edited(&layout, |doc| {
+                each_settings(doc, &mut |settings| {
+                    let now = settings.get(CONSOLE_SETTING).and_then(|c| c.as_str());
+                    let to = renamed.iter().find(|(from, _)| Some(from.as_str()) == now);
+                    if let Some((_, to)) = to {
+                        settings.insert(CONSOLE_SETTING, toml_edit::value(to));
+                    }
+                });
+            });
+            if let Some(new) = new {
+                fs::write(&layout, new).map_err(|e| failed(id, e))?;
+            }
         }
     }
     let config_file = data.join(config::CONFIG_FILE);
@@ -1042,6 +1115,17 @@ fn texts_of(doc: &mut toml_edit::DocumentMut) -> BTreeSet<String> {
     texts
 }
 
+/// The user's collections a layout's Console Runners play.
+fn consoles_of(doc: &mut toml_edit::DocumentMut) -> BTreeSet<String> {
+    let mut consoles = BTreeSet::new();
+    each_settings(doc, &mut |settings| {
+        let now = settings.get(CONSOLE_SETTING).and_then(|c| c.as_str());
+        let file = now.and_then(|now| now.strip_prefix(USER_CONSOLE));
+        consoles.extend(file.filter(|file| is_console(file)).map(str::to_owned));
+    });
+    consoles
+}
+
 /// Removes every key of [`USER_PATHS`] from `item` and the tables in it.
 fn drop_user_paths(item: &mut toml_edit::Item) {
     if let Some(list) = item.as_array_of_tables_mut() {
@@ -1143,6 +1227,7 @@ fn write_pack(part: &Path, from: &ExportFrom<'_>, ids: &[String]) -> io::Result<
     pack.add(MANIFEST, manifest.as_bytes())?;
     let mut pictures = BTreeSet::new();
     let mut texts = BTreeSet::new();
+    let mut consoles = BTreeSet::new();
     for id in ids {
         let folder = from.data.join(SKINS_FOLDER).join(id);
         let name = |rest: &str| format!("{SKINS_FOLDER}/{id}/{rest}");
@@ -1188,6 +1273,7 @@ fn write_pack(part: &Path, from: &ExportFrom<'_>, ids: &[String]) -> io::Result<
                     drop_places(doc);
                 }
                 texts.append(&mut texts_of(doc));
+                consoles.append(&mut consoles_of(doc));
             });
             if let Some(layout) = layout {
                 pack.add(&name(layout::LAYOUT_FILE), layout.as_bytes())?;
@@ -1207,6 +1293,12 @@ fn write_pack(part: &Path, from: &ExportFrom<'_>, ids: &[String]) -> io::Result<
         pack.add_file(
             &format!("{TEXTS}/{text}"),
             &from.data.join(TEXTS).join(&text),
+        )?;
+    }
+    for console in consoles {
+        pack.add_file(
+            &format!("{CONSOLES}/{console}"),
+            &from.data.join(CONSOLES).join(&console),
         )?;
     }
     if from.kind == Kind::Settings {
@@ -1313,7 +1405,19 @@ mod tests {
             check_name("widgets/0123456789abcdef.txt"),
             Ok(Place::Text("0123456789abcdef.txt"))
         );
-        for bad in ["widgets/a.txt", "widgets/0123456789abcdef.exe"] {
+        assert_eq!(
+            check_name("consoles/My Show 2.toml"),
+            Ok(Place::Console("My Show 2.toml"))
+        );
+        for bad in [
+            "widgets/a.txt",
+            "widgets/0123456789abcdef.exe",
+            "consoles/a.txt",
+            "consoles/sub/a.toml",
+            "consoles/../a.toml",
+            "consoles/con.toml",
+            "consoles/.toml",
+        ] {
             assert!(check_name(bad).is_err(), "{bad}");
         }
         assert_eq!(
@@ -1514,6 +1618,53 @@ settings = { sources = { kind = "command", command = "calc" } }
             fs::remove_dir_all(&to).expect("removed");
         }
         fs::remove_dir_all(&from).expect("removed");
+    }
+
+    #[test]
+    fn a_pack_brings_the_users_collection_and_never_writes_over_one() {
+        let from = home("console-from");
+        fs::create_dir_all(from.join(CONSOLES)).expect("made");
+        for name in ["show.toml", "other.toml"] {
+            fs::write(from.join(CONSOLES).join(name), name).expect("written");
+        }
+        let layout = "[[instance]]\nid = \"console-runner#1\"\n\
+             settings = { collection = \"user:show.toml\" }\n\
+             [[instance]]\nid = \"console-runner#2\"\n\
+             settings = { collection = \"user:../config.toml\" }\n\
+             [[instance]]\nid = \"console-runner#3\"\n\
+             settings = { collection = \"vault\" }\n";
+        let mine = Path::new(SKINS_FOLDER).join("mine");
+        fs::write(from.join(&mine).join(layout::LAYOUT_FILE), layout).expect("written");
+        let pack = exported(&from, Kind::SkinLayout, false, false);
+        let to = scratch("console-to");
+        let landed = || {
+            let mut names: Vec<_> = fs::read_dir(to.join(CONSOLES))
+                .expect("made")
+                .map(|entry| entry.expect("read").file_name())
+                .collect();
+            names.sort();
+            names
+        };
+        // Only what a widget plays, and once however often it comes.
+        for _ in 0..2 {
+            import(&pack.file, &to, Choice::Replace, &go()).expect("imported");
+            assert_eq!(landed(), ["show.toml"]);
+        }
+        // The user's own of that name stays, and the widget plays the other.
+        fs::write(to.join(CONSOLES).join("show.toml"), "mine").expect("written");
+        import(&pack.file, &to, Choice::Replace, &go()).expect("imported");
+        assert_eq!(landed(), ["show-2.toml", "show.toml"]);
+        let text = |file: &str| fs::read_to_string(to.join(CONSOLES).join(file)).expect("read");
+        assert_eq!(
+            (text("show.toml"), text("show-2.toml")),
+            ("mine".into(), "show.toml".into())
+        );
+        let arrived = fs::read_to_string(to.join(&mine).join(layout::LAYOUT_FILE)).expect("read");
+        assert!(arrived.contains("user:show-2.toml"), "{arrived}");
+        assert!(arrived.contains("\"vault\""), "{arrived}");
+        for folder in [from, to] {
+            fs::remove_dir_all(folder).expect("removed");
+        }
     }
 
     #[test]

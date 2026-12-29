@@ -196,6 +196,10 @@ pub(crate) fn build_leaf(
             code.bind = bind;
             code.follow(value);
         }
+        Kind::Terminal(terminal) => {
+            terminal.bind = bind;
+            terminal.follow(value);
+        }
         Kind::Dock(dock) => {
             dock.bind = bind;
             dock.follow(value);

@@ -1345,8 +1345,14 @@ fn widgets_reflow_at_their_minimum_default_and_twice_default_size() {
         // The check can fail: at half its minimum, every widget is cramped,
         // but for the one that has no text to cut and those whose lines
         // are cut at any size.
-        if ["wireframe", "log-scroller", "code-scroller", "dock"]
-            .contains(&definition.widget.id.name())
+        if [
+            "wireframe",
+            "log-scroller",
+            "code-scroller",
+            "console-runner",
+            "dock",
+        ]
+        .contains(&definition.widget.id.name())
         {
             continue;
         }

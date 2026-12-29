@@ -12,8 +12,8 @@ use zenith_core::config::{
 };
 use zenith_core::fonts::{FontId, UserFonts};
 use zenith_core::ipc::{
-    ChoiceInfo, ColorInfo, InstanceInfo, LogsCount, Monitor, NumberInfo, State, SwitchInfo,
-    TextInfo,
+    ChoiceInfo, ColorInfo, ConsoleInfo, InstanceInfo, LogsCount, Monitor, NumberInfo, RunnerInfo,
+    State, SwitchInfo, TextInfo,
 };
 use zenith_core::snap::SnapSettings;
 use zenith_core::widget::{Outline, Settings};
@@ -110,6 +110,23 @@ fn instances() -> Vec<InstanceInfo> {
             sources: 3,
             waiting: 1,
             problems: 1,
+        });
+        // The one with the most to say: a mistake in the user's own.
+        let collection = |id: &str, wrong: Option<String>| ConsoleInfo {
+            id: id.into(),
+            name: "A collection with a rather long name".into(),
+            description: "Machines are found on a network, and one stands out".into(),
+            wrong,
+        };
+        one.runner = (type_id == "console-runner").then(|| RunnerInfo {
+            collections: vec![
+                collection("vault", None),
+                collection(
+                    "user:my-collection.toml",
+                    Some("Line 12: answer must be a text or a list of lines".into()),
+                ),
+            ],
+            current: 1,
         });
         all.push(one);
     }

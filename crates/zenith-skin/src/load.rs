@@ -12,10 +12,11 @@ use zenith_core::widget::Setting;
 use zenith_render::{
     Action, Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Chart, ChartStyle, Code, Column,
     Console, DataTable, Dial, Direction, Dock, Ease, Effect, Fit, Glow, Glyph, Graph, GraphStyle,
-    Histogram, Icon, Image, Kind, Layout, Length, Shape, Slice, Text, Thresholds, Token, Wireframe,
+    Histogram, Icon, Image, Kind, Layout, Length, Shape, Slice, Terminal, Text, Thresholds, Token,
+    Wireframe,
 };
 
-use crate::built_in::{CODE_SOURCE, DOCK_SOURCE, LOG_SOURCE};
+use crate::built_in::{CODE_SOURCE, DOCK_SOURCE, LOG_SOURCE, TERMINAL_SOURCE};
 use crate::resolve::{SMALLEST, Sub, build_leaf};
 use crate::schema::{
     Body, Each, Leaf, Loaded, Manifest, Node, PADDING, PADDING_MAX, Permissions, Picked,
@@ -512,6 +513,7 @@ const GLYPHS: &[(&str, Glyph)] = &[
     ("battery", Glyph::Battery),
     ("log", Glyph::Log),
     ("code", Glyph::Code),
+    ("console", Glyph::Console),
     ("uptime", Glyph::Uptime),
 ];
 
@@ -935,7 +937,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
                 cx.err(
                     line,
                     "name is missing: cpu, memory, gpu, download, upload, drive, volume, \
-                     calendar, clock, battery, log, code or uptime",
+                     calendar, clock, battery, log, code, console or uptime",
                 )
             })?;
             let mut icon = Icon::new(glyph);
@@ -949,6 +951,13 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             let mut code = Code::default();
             code.role = role(cx, &mut reader)?.unwrap_or(code.role);
             leaf.kind = Kind::Code(code);
+            Body::Leaf(leaf)
+        }
+        "terminal" => {
+            // The same.
+            let mut terminal = Terminal::default();
+            terminal.role = role(cx, &mut reader)?.unwrap_or(terminal.role);
+            leaf.kind = Kind::Terminal(terminal);
             Body::Leaf(leaf)
         }
         "dock" => {
@@ -986,7 +995,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
                 line,
                 format!(
                     "{other} is not an element: text, bar, arc, dial, graph, histogram, image, \
-                     table, console, chart, anim, brackets, wireframe, icon, code, dock, row, column, grid or layers"
+                     table, console, chart, anim, brackets, wireframe, icon, code, terminal, dock, row, column, grid or layers"
                 ),
             ));
         }
@@ -1472,7 +1481,7 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
             return Err(cx.err(line, format!("{kind} is not a provider Zenith has")));
         }
         // A widget's own lines come when they are written, or needed.
-        let interval = if [LOG_SOURCE, CODE_SOURCE, DOCK_SOURCE].contains(&kind) {
+        let interval = if [LOG_SOURCE, CODE_SOURCE, TERMINAL_SOURCE, DOCK_SOURCE].contains(&kind) {
             Duration::ZERO
         } else {
             duration(reader.need(&cx, "interval")?)

@@ -21,6 +21,7 @@ pub mod gpu;
 pub mod logs;
 pub mod memory;
 pub mod network;
+pub mod runner;
 pub mod time;
 pub mod uptime;
 

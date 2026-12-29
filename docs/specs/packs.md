@@ -49,6 +49,7 @@ skins/<id>/skin.toml            # at least one skin
 skins/<id>/look.toml
 skins/<id>/layout.toml          # kinds skin-layout and settings
 skins/<id>/widgets/…  scripts/…  assets/…
+consoles/<name>.toml   # a collection a Console Runner of these skins plays
 config.toml                     # kind settings only
 wallpapers/<file>               # backdrop pictures a look in the pack names
 ```

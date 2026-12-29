@@ -417,7 +417,7 @@ fn unreadable(e: &io::Error) -> String {
 }
 
 /// xorshift: enough to pick a line by.
-fn random_from(seed: &mut u64) -> u64 {
+pub(crate) fn random_from(seed: &mut u64) -> u64 {
     let mut x = *seed | 1;
     x ^= x << 13;
     x ^= x >> 7;

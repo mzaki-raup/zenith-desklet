@@ -31,6 +31,7 @@ use zenith_render::{
 };
 
 use crate::code;
+use crate::consoles;
 
 /// DESIGN §13.4.
 const FRAMES_PER_SECOND: u32 = 60;
@@ -142,6 +143,9 @@ pub struct DefinitionWidget {
     /// The same for its `code.lines`; what reads them, and how they play.
     code_lines: Key,
     code: Rc<code::Feed>,
+    /// The same for its `terminal.lines`.
+    console_lines: Key,
+    console: Rc<consoles::Feed>,
     /// The same for its `dock.items`; what is on it, and the item the
     /// pointer is on.
     dock_items: Key,
@@ -304,6 +308,8 @@ impl DefinitionWidget {
             lines: Key::from(""),
             code_lines: Key::from(""),
             code: Rc::default(),
+            console_lines: Key::from(""),
+            console: Rc::default(),
             dock_items: Key::from(""),
             dock: Rc::default(),
             on_item: None,
@@ -345,6 +351,7 @@ impl DefinitionWidget {
     pub fn named(mut self, id: String) -> Self {
         self.lines = crate::logs::key(&id);
         self.code_lines = code::key(&id);
+        self.console_lines = consoles::key(&id);
         self.dock_items = crate::dock::key(&id);
         self.id = id;
         self
@@ -354,6 +361,18 @@ impl DefinitionWidget {
     pub fn with_code(mut self, code: Rc<code::Feed>) -> Self {
         self.code = code;
         self
+    }
+
+    /// Asks `console` for each round it plays.
+    pub fn with_console(mut self, console: Rc<consoles::Feed>) -> Self {
+        self.console = console;
+        self
+    }
+
+    /// Plays what its settings say from its first round, on an empty screen.
+    fn play_console(&mut self) {
+        self.scene.wipe();
+        self.console.play(&self.settings);
     }
 
     /// Tells `dock` which item is clicked.
@@ -869,13 +888,15 @@ impl WidgetContent for DefinitionWidget {
         let scale = dpi as f32 / 96.0;
         let bus = &self.bus;
         let (lines, code_lines) = (&self.lines, &self.code_lines);
-        let dock_items = &self.dock_items;
-        // A widget has no log or code lines but its own.
+        let (dock_items, console_lines) = (&self.dock_items, &self.console_lines);
+        // A widget has no lines but its own.
         let values = |key: &str| {
             if key.starts_with(crate::logs::PREFIX) {
                 bus.get(lines)
             } else if key.starts_with(code::PREFIX) {
                 bus.get(code_lines)
+            } else if key.starts_with(consoles::PREFIX) {
+                bus.get(console_lines)
             } else if key.starts_with(crate::dock::PREFIX) {
                 bus.get(dock_items)
             } else {
@@ -1016,6 +1037,11 @@ impl WidgetContent for DefinitionWidget {
             && let Some(playing) = playing
         {
             self.code.at(playing.top);
+        }
+        if let Some(playing) = playing
+            && self.console.is_on()
+        {
+            self.console.at(playing.ended, &self.settings);
         }
         self.playing = playing;
         Tick {
@@ -1319,6 +1345,8 @@ impl WidgetContent for DefinitionWidget {
         ];
         if self.code.opens() {
             all.push("Open File...");
+        } else if self.console.is_on() {
+            all.push("Next Command");
         }
         all.into_iter().map(str::to_owned).collect()
     }
@@ -1335,6 +1363,8 @@ impl WidgetContent for DefinitionWidget {
             code::PAUSE => {
                 self.scene.toggle_pause();
             }
+            code::RESTART if self.console.is_on() => self.play_console(),
+            consoles::NEXT if self.console.is_on() => self.scene.skip(),
             code::FASTER | code::SLOWER => {
                 let paces = code::paces(&self.definition, &self.settings, n == code::FASTER);
                 let mut said = Vec::new();
@@ -1375,6 +1405,14 @@ impl WidgetContent for DefinitionWidget {
     }
 
     fn choice(&self) -> Option<Choice> {
+        if self.console.is_on() {
+            let (options, current) = self.console.names(&self.settings);
+            return Some(Choice {
+                title: "Collection".into(),
+                options,
+                current,
+            });
+        }
         let looks = self.definition.looks.as_ref()?;
         Some(Choice {
             title: looks.title.clone(),
@@ -1388,6 +1426,12 @@ impl WidgetContent for DefinitionWidget {
     }
 
     fn choose(&mut self, option: usize) {
+        if self.console.is_on() {
+            if let Some(id) = self.console.id(option, &self.settings) {
+                self.set_option(consoles::COLLECTION, &id);
+            }
+            return;
+        }
         let Some(looks) = self.definition.looks.clone() else {
             return;
         };
@@ -1450,6 +1494,10 @@ impl WidgetContent for DefinitionWidget {
         self.show_change();
         self.settings
             .insert(setting.into(), Setting::Text(value.into()));
+        if setting == consoles::COLLECTION && self.console.is_on() {
+            self.play_console();
+            return;
+        }
         if let Some(definition) = self.made() {
             self.rebuild(definition);
         }

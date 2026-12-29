@@ -12,11 +12,14 @@ use eframe::egui::{
 use zenith_core::config::{self, Background, OPACITY, Rgb};
 use zenith_core::entrance::{Easing, Entrance};
 use zenith_core::fonts::Role;
-use zenith_core::ipc::{Change, InstanceInfo, Message, Snapshot, State, TextInfo};
+use zenith_core::ipc::{
+    Change, ConsoleInfo, InstanceInfo, Message, RunnerInfo, Snapshot, State, TextInfo,
+};
 use zenith_core::layout::ZOrder;
 use zenith_core::snap::Rect;
 use zenith_core::widget::{LINE_CHARS, OUTLINE_WIDTH_MAX, Outline};
 use zenith_skin::PADDING;
+use zenith_skin::pack::{CONSOLE_SETTING, USER_CONSOLE};
 
 use crate::appearance::{drawn_accent, drawn_secondary};
 use crate::fonts::FontPicker;
@@ -83,6 +86,74 @@ pub enum Ask {
     EditDock(String, String),
     /// The folder icon packs go in.
     OpenIconPacks,
+    /// The folder the user's collections are in.
+    OpenConsoles,
+    /// New from Template for the Console Runner with this id.
+    NewCollection(String),
+    /// Edit… for the collection with this file name.
+    EditCollection(String),
+}
+
+/// What a Console Runner plays: the list, what the chosen one is about or
+/// what is wrong with it, and the user's own files.
+fn collections(ui: &mut egui::Ui, id: &str, runner: &RunnerInfo, asks: &mut Vec<Ask>) {
+    let Some(now) = runner.collections.get(usize::from(runner.current)) else {
+        return;
+    };
+    let mut chosen = now.id.as_str();
+    form::field_grid(ui, ("collection", id), LABEL_WIDTH, |ui| {
+        form::label(ui, "Collection");
+        egui::ComboBox::from_id_salt(("collection", id))
+            .width(CONTROL_WIDTH)
+            .selected_text(now.name.as_str())
+            .show_ui(ui, |ui| {
+                form::drag_list(ui);
+                for (title, own) in [("Built-in", false), ("My Collections", true)] {
+                    let of = |c: &&ConsoleInfo| c.id.starts_with(USER_CONSOLE) == own;
+                    let mut group = runner.collections.iter().filter(of).peekable();
+                    if group.peek().is_some() {
+                        form::hint(ui, title);
+                    }
+                    for one in group {
+                        ui.selectable_value(&mut chosen, one.id.as_str(), one.name.as_str());
+                    }
+                }
+            });
+        ui.end_row();
+    });
+    if chosen != now.id {
+        asks.push(Ask::Send(Message::Change {
+            id: id.to_owned(),
+            change: Change::Words(CONSOLE_SETTING.into(), chosen.to_owned()),
+        }));
+    }
+    if !now.description.is_empty() {
+        form::hint(ui, &now.description);
+    }
+    if let Some(wrong) = &now.wrong {
+        form::warning(ui, wrong);
+    }
+    form::centred_row_wrapped(ui, |ui| {
+        if form::button(ui, icon::ADD, "New from Template")
+            .on_hover_text("Writes a file that shows every kind of step, and opens it in Notepad")
+            .clicked()
+        {
+            asks.push(Ask::NewCollection(id.to_owned()));
+        }
+        if let Some(file) = now.id.strip_prefix(USER_CONSOLE)
+            && form::button(ui, icon::EDIT, "Edit…")
+                .on_hover_text(
+                    "Opens its file in Notepad; what you save is played from the next round on",
+                )
+                .clicked()
+        {
+            asks.push(Ask::EditCollection(file.to_owned()));
+        }
+        if form::button(ui, icon::FOLDER, "Open Folder").clicked() {
+            asks.push(Ask::OpenConsoles);
+        }
+    });
+    form::hint(ui, "It is only a show: nothing it types is ever run.");
 }
 
 /// Whether `words` can be what `text` holds.
@@ -744,6 +815,11 @@ impl DesktopPage {
                 form::warning(ui, note);
             }
         });
+        if let Some(runner) = &instance.runner {
+            form::section(ui, "Plays", |ui| {
+                collections(ui, &instance.id, runner, asks);
+            });
+        }
         self.own_settings(ui, instance, asks);
         if let Some(logs) = instance.logs {
             form::section(ui, "Logs", |ui| {

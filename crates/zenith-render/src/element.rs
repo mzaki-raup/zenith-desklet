@@ -29,6 +29,7 @@ mod larger;
 mod lists;
 mod shapes;
 mod spread;
+mod terminal;
 mod wireframe;
 
 pub use code::{Code, Motion, Playing};
@@ -43,6 +44,7 @@ pub use larger::{LARGEST, Larger};
 pub use lists::{Clicked, Column, Console, DataTable};
 pub use shapes::{Anim, Brackets, Chart, ChartStyle, Effect, Slice};
 pub use spread::{FolderCards, Opening, Spread};
+pub use terminal::{Cursor, Palette, Terminal};
 pub use wireframe::{Shape, Wireframe};
 
 /// A distance: device-independent pixels, or a part of the parent's width
@@ -146,6 +148,7 @@ pub enum Kind {
     Wireframe(Wireframe),
     Icon(Icon),
     Code(Code),
+    Terminal(Terminal),
     Dock(Dock),
     Group(Group),
 }
@@ -524,6 +527,8 @@ struct Node {
     turned_at: Option<Duration>,
     /// How far a `code` has got.
     code: Option<Box<code::State>>,
+    /// How far a `terminal` has got.
+    terminal: Option<Box<terminal::State>>,
     /// How a `dock` is being pointed at and moves, and its icons in another
     /// colouring.
     dock: dock_live::State,
@@ -580,6 +585,18 @@ fn each_code(element: &Element, node: &mut Node, f: &mut dyn FnMut(&Code, &mut N
     }
 }
 
+fn each_terminal(element: &Element, node: &mut Node, f: &mut dyn FnMut(&Terminal, &mut Node)) {
+    match &element.kind {
+        Kind::Group(group) => {
+            for (child, node) in group.children.iter().zip(&mut node.children) {
+                each_terminal(child, node, f);
+            }
+        }
+        Kind::Terminal(terminal) => f(terminal, node),
+        _ => {}
+    }
+}
+
 /// How an element that shows a value looks. Two that are equal paint the
 /// same pixels in the same rectangle.
 #[derive(Clone, PartialEq)]
@@ -601,7 +618,7 @@ enum Shown {
     /// How far round a wireframe is, in 65,536ths of a turn, and how far
     /// its dot's signal is while it moves.
     Turn(u16, Option<u8>),
-    /// How often a `code` has looked different.
+    /// How often a `code` or a `terminal` has looked different.
     Code(u32),
     /// A dock's items, and how often what is seen of them changed.
     Dock(Option<Arc<zenith_core::value::Table>>, u64),
@@ -817,21 +834,60 @@ impl Scene {
                 }
             });
         }
+        fn terminal(node: &Node) -> Option<&terminal::State> {
+            let own = node.terminal.as_deref();
+            own.or_else(|| node.children.iter().find_map(terminal))
+        }
+        if let Some(old) = terminal(&old.node) {
+            each_terminal(&self.root, &mut self.node, &mut |_, node| {
+                if let Some(state) = &mut node.terminal {
+                    state.go_on_from(old);
+                }
+            });
+        }
     }
 
-    /// Every `code` pauses, or goes on; whether they are paused now.
+    /// Every `terminal` shows what is left of its command at once, and goes
+    /// to the next.
+    pub fn skip(&mut self) {
+        each_terminal(&self.root, &mut self.node, &mut |_, node| {
+            if let Some(state) = &mut node.terminal {
+                state.skip();
+            }
+        });
+    }
+
+    /// Every `terminal` is empty, for the round it is given next.
+    pub fn wipe(&mut self) {
+        each_terminal(&self.root, &mut self.node, &mut |_, node| {
+            if let Some(state) = &mut node.terminal {
+                state.wipe();
+            }
+        });
+    }
+
+    /// Every `code` and `terminal` pauses, or goes on; whether they are
+    /// paused now.
     pub fn toggle_pause(&mut self) -> bool {
         let mut paused = false;
         each_code(&self.root, &mut self.node, &mut |_, node| {
             paused |= node.code.as_mut().is_some_and(|state| state.toggle());
         });
+        each_terminal(&self.root, &mut self.node, &mut |_, node| {
+            paused |= node.terminal.as_mut().is_some_and(|state| state.toggle());
+        });
         paused
     }
 
-    /// Every `code` shows `text` for a moment.
+    /// Every `code` and `terminal` shows `text` for a moment.
     pub fn say(&mut self, text: &str) {
         each_code(&self.root, &mut self.node, &mut |_, node| {
             if let Some(state) = &mut node.code {
+                state.say(text);
+            }
+        });
+        each_terminal(&self.root, &mut self.node, &mut |_, node| {
+            if let Some(state) = &mut node.terminal {
                 state.say(text);
             }
         });
@@ -845,6 +901,11 @@ impl Scene {
         });
         each_code(&self.root, &mut self.node, &mut |_, node| {
             if let Some(state) = &mut node.code {
+                state.point(over);
+            }
+        });
+        each_terminal(&self.root, &mut self.node, &mut |_, node| {
+            if let Some(state) = &mut node.terminal {
                 state.point(over);
             }
         });
@@ -870,6 +931,12 @@ impl Scene {
             let here = node.rect.holds(at.0, at.1);
             if let Some(state) = node.code.as_mut().filter(|_| here) {
                 taken |= state.turn(code, lines);
+            }
+        });
+        each_terminal(&self.root, &mut self.node, &mut |terminal, node| {
+            let here = node.rect.holds(at.0, at.1);
+            if let Some(state) = node.terminal.as_mut().filter(|_| here) {
+                taken |= terminal.turn(state, lines);
             }
         });
         taken
@@ -1300,6 +1367,15 @@ impl Scene {
                 };
             }
         });
+        each_terminal(&self.root, &mut self.node, &mut |terminal, node| {
+            if let (Some(state), Some(face)) = (&mut node.terminal, &node.face) {
+                let one = terminal.advance(state, face, node.rect, frame);
+                playing = playing.or(state.playing());
+                if let Some(wake) = one.wake {
+                    going.wake_in(wake);
+                }
+            }
+        });
         update(
             &self.root,
             &mut self.node,
@@ -1425,6 +1501,11 @@ fn build(
             let id = user_fonts.resolve(code.role, None, own.for_role(code.role), None);
             node.face = Some(fonts.face(&id, code.role));
             node.code = Some(Box::default());
+        }
+        Kind::Terminal(terminal) => {
+            let id = user_fonts.resolve(terminal.role, None, own.for_role(terminal.role), None);
+            node.face = Some(fonts.face(&id, terminal.role));
+            node.terminal = Some(Box::default());
         }
         Kind::Dock(_) => {
             let role = Role::DockLabels;
@@ -1590,6 +1671,7 @@ fn collect_keys(element: &Element, keys: &mut Vec<Key>) {
         Kind::Console(console) => &console.bind,
         Kind::Anim(anim) => &anim.bind,
         Kind::Code(code) => &code.bind,
+        Kind::Terminal(terminal) => &terminal.bind,
         Kind::Dock(dock) => &dock.bind,
         Kind::Brackets(_) | Kind::Wireframe(_) | Kind::Icon(_) => &None,
         Kind::Chart(chart) => {
@@ -2066,6 +2148,10 @@ fn update(
             let changes = node.code.as_ref().map_or(0, |state| state.changes);
             (Shown::Code(changes), 0)
         }
+        Kind::Terminal(_) => {
+            let changes = node.terminal.as_ref().map_or(0, |state| state.changes);
+            (Shown::Code(changes), 0)
+        }
         Kind::Dock(dock) => {
             let items = match value(&dock.bind) {
                 Some(Value::Table(table)) => Some(table),
@@ -2340,6 +2426,11 @@ fn paint_dynamic(
         (Kind::Code(code), Shown::Code(_)) => {
             if let Some(state) = &mut node.code {
                 code.paint(state, rect, fonts, frame, pixmap);
+            }
+        }
+        (Kind::Terminal(terminal), Shown::Code(_)) => {
+            if let Some(state) = &mut node.terminal {
+                terminal.paint(state, rect, fonts, frame, pixmap);
             }
         }
         (Kind::Dock(dock), Shown::Dock(Some(items), _)) => {

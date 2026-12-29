@@ -18,6 +18,7 @@ HTTP call look tidier. `deny.toml` bans `tokio` outright.
 | **Log thread** | Writes log lines from a bounded channel (DESIGN §12.3). |
 | **`log-feed`**, and one thread a source | A Log Scroller's lines (ADR-040). The sources wait when its bounded channel is full; they stop while the widget is hidden. |
 | **`code-<id>`**, one a Code Scroller | Reads its text ahead of the page (ADR-041). Asleep until the page has moved on. |
+| **`consoles`** | Reads the collections of every Console Runner and makes their rounds (ADR-054). Asleep until the next round. |
 | **`dock`**, and one `launch` a click | Every dock's icons, fetched and cached; a launch ends its thread (ADR-042). |
 | **`dock-windows`**, one a view | Takes the small pictures of an app's windows when the Dock shows them, and ends (ADR-048). |
 | **`dock-preview`**, one a view | Waits for the pointer to rest on an entry, makes its larger preview, and ends with the view (ADR-049). |

@@ -1,0 +1,95 @@
+format      = 1
+name        = "Vault Decryption"
+description = "The pieces of a key are found one by one while a clock runs down"
+user        = "cipher"
+host        = "workbench.test"
+
+[[step]]
+run    = "ls -l /vault"
+answer = ["-r--------  1 root vault  48M  sealed.box", "-r--r--r--  1 root vault  312  README"]
+
+[[step]]
+run    = "cat /vault/README"
+answer = ["The box opens with four pieces of one key.", { text = "After ten minutes it forgets them.", color = "warn" }]
+
+[[step]]
+run    = "vault inspect sealed.box"
+answer = ["Cipher:  MOONLOCK-256", "Rounds:  {number:6}", "Pieces:  0 of 4", { hex = 4 }]
+
+[[step]]
+run    = "entropy sealed.box"
+answer = [{ progress = "Reading", seconds = 2 }, "7.9998 bits a byte: no pattern"]
+
+[[step]]
+run    = "vault timer start --minutes 10"
+answer = [{ text = "10:00", color = "warn" }]
+
+[[step]]
+run    = "find / -name '*.piece' 2>/dev/null"
+answer = ["/home/cipher/notes/one.piece", "/var/cache/old/two.piece"]
+
+[[step]]
+joined = true
+run    = "vault add /home/cipher/notes/one.piece"
+answer = ["Piece 1: {hex:16}", { text = "1 of 4", color = "good" }]
+
+[[step]]
+joined = true
+run    = "vault add /var/cache/old/two.piece"
+answer = [{ text = "The piece is damaged: 3 letters are missing", color = "bad" }]
+
+[[step]]
+joined = true
+run    = "mend /var/cache/old/two.piece --guess 3"
+answer = [{ counter = "Guess", from = 0, to = 4096, seconds = 4 }, { text = "Found it: {hex:3}", color = "good" }, { text = "2 of 4", color = "good" }]
+
+[[step]]
+run    = "vault timer"
+answer = [{ text = "07:12", color = "warn" }]
+
+[[step]]
+run    = "strings picture-of-a-cat.png | tail -n 3"
+answer = ["IDAT", "IEND", { text = "piece3={hex:16:3}", color = "accent" }]
+
+[[step]]
+joined = true
+run    = "vault add --text {hex:16:3}"
+answer = [{ text = "3 of 4", color = "good" }]
+
+[[step]]
+run    = "cat crack/last.rs"
+answer = [{ language = "rust", code = """
+fn last_piece(known: &[Piece; 3]) -> Option<Piece> {
+    // The four of them add up to nothing.
+    let sum = known.iter().fold(0, |sum, piece| sum ^ piece.0);
+    (sum != 0).then_some(Piece(sum))
+}""" }]
+
+[[step]]
+joined = true
+run    = "cargo run --release --bin last"
+answer = ["   Compiling crack v0.4.0", { spinner = "    Building", seconds = 2.5, done = "done" }, "Piece 4: {hex:16:4}"]
+
+[[step]]
+joined = true
+run    = "vault add --text {hex:16:4}"
+answer = [{ text = "4 of 4", color = "good" }, { text = "The key is whole", color = "good" }]
+
+[[step]]
+run    = "vault timer"
+answer = [{ text = "01:48", color = "bad" }]
+
+[[step]]
+run    = "vault open sealed.box"
+wait   = 1.5
+answer = [{ rain = 4 }, { counter = "Rounds left", from = 100000, to = 0, seconds = 5 }, { banner = "VAULT OPEN", color = "good" }]
+
+[[step]]
+joined = true
+run    = "ls sealed.box/"
+answer = ["plans.pdf  letter.txt  recipe.txt"]
+
+[[step]]
+joined = true
+run    = "head -n 3 sealed.box/recipe.txt"
+answer = ["Grandmother's curry", "1. Never tell anyone the fourth spice", "2. ..."]

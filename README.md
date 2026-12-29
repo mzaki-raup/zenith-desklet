@@ -44,7 +44,10 @@ What runs today (`ZenithDesklet.exe`):
   dot at the coordinates you set, and each can have a title), Log Scroller (Windows event logs, files, a file in WSL or on
   a server you reach by SSH, or what any command prints, in one timeline),
   Code Scroller (a file, a folder or a pasted text that types and scrolls by
-  itself in an editor's colours) and a Dock; add the last five from Settings.
+  itself in an editor's colours), Console Runner (a make-believe hacker's console
+  that types commands and gets answers, from nine collections or
+  [your own](docs/guides/console-collections.md); nothing it shows is ever
+  run) and a Dock; add the last six from Settings.
   Their places are saved in `layout.toml` and come back at the next start.
 - **A dock** on any edge of the screen, beside the Windows taskbar: apps,
   files, folders, links and actions, starting with the apps you pinned to the

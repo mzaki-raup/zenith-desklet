@@ -1,0 +1,80 @@
+# A collection for the Console Runner: commands somebody types, and what
+# comes back. It is only shown. Nothing in it is ever run, sent or looked up.
+#
+# Save the file, and the console plays it as it is now from its next round
+# on. A mistake is shown in Settings, with its line.
+
+format      = 1
+name        = "My Collection"
+description = "What the list in Settings says about it"
+
+# Who types, and where. {user} and {host} stand for them everywhere below.
+user        = "neo"
+host        = "relay.example"
+prompt      = "{user}@{host}:~$ "
+
+# Each [[step]] is a command and its answer. The answer can be left out.
+[[step]]
+run    = "whoami"
+answer = ["{user}"]
+
+# In braces is what is made up anew for each round: {ip}, {name}, {port},
+# {time}, {date}, {number:4} with so many digits, {hex:8}. The same one is
+# the same all through a round; {ip:2} is a second one. {{ is a brace.
+[[step]]
+run    = "scan --fast {ip}"
+answer = [
+    "Looking at {ip}...",
+    { progress = "Ports", seconds = 3 },
+    { text = "22/tcp  open    ssh", color = "good" },
+    { text = "80/tcp  closed  http", color = "dim" },
+]
+
+# joined keeps a step behind the one before it when the order is shuffled.
+# wait is how many seconds pass before the answer.
+[[step]]
+joined = true
+run    = "connect {ip} --key {hex:8}"
+wait   = 1.5
+answer = [
+    { spinner = "Knocking", seconds = 2, done = "ok" },
+    { banner = "ACCESS GRANTED", color = "good" },
+]
+
+# The colours: plain, good, warn, bad, dim, accent.
+[[step]]
+run    = "status"
+answer = [
+    { table = [
+        ["Name", "Load", "State"],
+        ["{name}", "41%", "up"],
+        ["{name:2}", "3%", "asleep"],
+    ] },
+    { text = "One of them sleeps", color = "warn" },
+]
+
+# A number that runs, a hex dump, falling signs, and a pause.
+[[step]]
+run    = "unlock box-{number:3}"
+answer = [
+    { counter = "Tries left", from = 9000, to = 0, seconds = 3 },
+    { hex = 4 },
+    { wait = 0.5 },
+    { rain = 3 },
+    { text = "Open", color = "good" },
+]
+
+# Code, in the colours of its language. Braces in it stay as they are.
+[[step]]
+run    = "cat hello.rs"
+answer = [{ language = "rust", code = """
+fn main() {
+    println!("Hello from nowhere");
+}""" }]
+
+# Several plain lines can be one text.
+[[step]]
+run    = "exit"
+answer = """
+Connection to {host} closed.
+Good night, {user}."""

@@ -121,7 +121,9 @@ animate = { ease = "out-cubic", ms = 150 }
   under the key `log.lines` ([log-scroller.md](log-scroller.md)). A skin can't
   say which logs, and a script can't read them. `code` is the same for the
   text the user chose, under `code.lines`
-  ([code-scroller.md](code-scroller.md)).
+  ([code-scroller.md](code-scroller.md)), and `terminal` for the round a
+  Console Runner plays, under `terminal.lines`
+  ([console-runner.md](console-runner.md)).
 - **`on_click`, `on_scroll`** — one of the host's actions by name:
   `toggle-mute`, `change-volume`. An unknown one is an error.
 
@@ -146,7 +148,7 @@ and the first whose `when` holds is the widget's.
 
 `type` is one of the element kinds of [elements.md](elements.md) — `text`,
 `bar`, `arc`, `dial`, `graph`, `histogram`, `image`, `table`, `console`,
-`chart`, `anim`, `brackets`, `wireframe`, `code`, `icon`, `dock` — or a group by its
+`chart`, `anim`, `brackets`, `wireframe`, `code`, `terminal`, `icon`, `dock` — or a group by its
 layout: `row`, `column`, `grid` (with `columns`) or `layers` (children one
 over another). Every other key is that element's own field from
 elements.md §4, under the name it has there (`bind`, `format`, `size`,
@@ -177,7 +179,8 @@ no padding unless it writes one. The built-in widgets write 12.
 
 - **A colour is a theme token by name** — `bg`, `panel_line`, `accent`,
   `accent_alt`, `text`, `text_dim`, `warn`, `crit`, `info`, `code_keyword`,
-  `code_type`, `code_function`, `code_string`, `code_number`, `code_comment`
+  `code_type`, `code_function`, `code_string`, `code_number`, `code_comment`,
+  `console_green`, `console_amber`
   (DESIGN §4.4, §13.1). A hex
   colour is an error: the look belongs to the theme.
 - **A font is a role** — `widget_text`, `widget_display`, `widget_mono`,
@@ -240,7 +243,7 @@ what the field takes.
 An icon's `color` may follow a `color` setting: `color = { setting =
 "icon_color" }`.
 
-A `code` element takes every setting it knows by its name, without being told
+A `code` or `terminal` element takes every setting it knows by its name, without being told
 (elements.md §4.23).
 
 A dial's on/off fields (`seconds`, `marks`, `numbers`) may follow a switch

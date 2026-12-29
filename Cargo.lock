@@ -3546,6 +3546,8 @@ version = "0.0.0"
 dependencies = [
  "icu_calendar",
  "regex-lite",
+ "thiserror 2.0.21",
+ "toml_edit",
  "zenith-core",
 ]
 

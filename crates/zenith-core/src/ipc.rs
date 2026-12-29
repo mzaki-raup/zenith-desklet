@@ -595,6 +595,8 @@ pub struct InstanceInfo {
     pub choices: Vec<ChoiceInfo>,
     /// What it plays, if it is a Code Scroller.
     pub code: Option<CodeInfo>,
+    /// What it plays and could, if it is a Console Runner.
+    pub runner: Option<RunnerInfo>,
     /// How many items are on it, if it is a dock.
     pub dock: Option<u8>,
 }
@@ -606,6 +608,27 @@ pub struct CodeInfo {
     pub source: LogLists,
     /// The user chose it, or it needs no approval.
     pub approved: bool,
+}
+
+/// What a Console Runner plays, for its pane.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunnerInfo {
+    /// The built-in collections, then the user's.
+    pub collections: Vec<ConsoleInfo>,
+    /// The one of them it is set to.
+    pub current: u8,
+}
+
+/// A collection a Console Runner can play.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConsoleInfo {
+    /// What its widget's `collection` says: `vault`, or `user:` and the name
+    /// of a file.
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    /// What is wrong with its file, with the line.
+    pub wrong: Option<String>,
 }
 
 /// How many logs a Log Scroller follows, for its pane.
@@ -1234,6 +1257,14 @@ fn encode(message: &Message) -> String {
                     table["code"] = value(settings_value(&code.source.0));
                     table["code_approved"] = value(code.approved);
                 }
+                if let Some(runner) = &instance.runner {
+                    let all = runner.collections.iter().map(|one| {
+                        let wrong = one.wrong.as_deref().unwrap_or_default();
+                        Array::from_iter([&one.id, &one.name, &one.description, wrong])
+                    });
+                    table["runner"] = value(Array::from_iter(all));
+                    table["runner_now"] = value(i64::from(runner.current));
+                }
                 if let Some(items) = instance.dock {
                     table["dock"] = value(i64::from(items));
                 }
@@ -1573,6 +1604,36 @@ fn choices(table: &Table) -> Result<Vec<ChoiceInfo>, IpcError> {
             })
         })
         .collect()
+}
+
+/// What a Console Runner can play, if the instance is one.
+fn runner(table: &Table) -> Result<Option<RunnerInfo>, IpcError> {
+    let bad = || missing("runner");
+    let Some(item) = table.get("runner") else {
+        return Ok(None);
+    };
+    let one = |one: &Value| {
+        let words: Vec<&str> = one.as_array()?.iter().filter_map(Value::as_str).collect();
+        let [id, name, description, wrong] = words[..] else {
+            return None;
+        };
+        Some(ConsoleInfo {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            description: description.to_owned(),
+            wrong: (!wrong.is_empty()).then(|| wrong.to_owned()),
+        })
+    };
+    let all = item.as_array().ok_or_else(bad)?.iter().map(one);
+    let collections: Vec<ConsoleInfo> = all.collect::<Option<_>>().ok_or_else(bad)?;
+    let current = table.get("runner_now").and_then(Item::as_integer);
+    Ok(Some(RunnerInfo {
+        current: current
+            .and_then(|n| u8::try_from(n).ok())
+            .filter(|n| usize::from(*n) < collections.len())
+            .ok_or_else(bad)?,
+        collections,
+    }))
 }
 
 /// An instance's numbers, none if it has none.
@@ -2255,6 +2316,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                             approved: boolean(table, "code_approved")?,
                         }),
                     },
+                    runner: runner(table)?,
                     dock: match table.get("dock") {
                         None => None,
                         Some(items) => Some(
@@ -2948,6 +3010,23 @@ pub fn samples() -> Vec<Message> {
                     }),
                     choices: Vec::new(),
                     code: None,
+                    runner: Some(RunnerInfo {
+                        collections: vec![
+                            ConsoleInfo {
+                                id: "vault".into(),
+                                name: "Vault \"One\"".into(),
+                                description: "A key".into(),
+                                wrong: None,
+                            },
+                            ConsoleInfo {
+                                id: "user:a.toml".into(),
+                                name: "a".into(),
+                                description: String::new(),
+                                wrong: Some("Line 3: no".into()),
+                            },
+                        ],
+                        current: 1,
+                    }),
                     dock: Some(12),
                     texts: vec![
                         TextInfo {
@@ -3024,6 +3103,7 @@ pub fn samples() -> Vec<Message> {
                         ])),
                         approved: false,
                     }),
+                    runner: None,
                     dock: None,
                     texts: Vec::new(),
                     groups: Vec::new(),

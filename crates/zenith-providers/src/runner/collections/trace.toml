@@ -1,0 +1,88 @@
+format      = 1
+name        = "Beating a Trace"
+description = "Someone traces the line, hop by hop, and has to be lost in time"
+user        = "shade"
+host        = "nowhere.invalid"
+
+[[step]]
+run    = "route show --chain"
+answer = ["you -> {name} -> {name:2} -> {name:3} -> {name:4} -> target", { text = "4 hops between you and them", color = "good" }]
+
+[[step]]
+run    = "session status"
+answer = ["Connected for 00:14:{number:2}", "Copied 38 of 120 files"]
+
+[[step]]
+run    = "tail -n 4 /remote/log/watch.log"
+answer = ["{time} INFO  guard: all quiet", "{time} INFO  guard: all quiet", { text = "{time} WARN  guard: unknown session", color = "warn" }, { text = "{time} ERROR guard: trace started", color = "bad" }]
+
+[[step]]
+joined = true
+run    = "trace-watch --on"
+wait   = 0.1
+answer = [{ banner = "TRACE DETECTED", color = "bad" }]
+
+[[step]]
+joined = true
+run    = "trace-watch --where"
+answer = [{ progress = "Hop 4", seconds = 2 }, { text = "{name:4} is found", color = "bad" }]
+
+[[step]]
+run    = "decoy start --count 40"
+answer = [{ counter = "Decoys", from = 0, to = 40, seconds = 2 }, { text = "40 sessions that look like yours", color = "good" }]
+
+[[step]]
+run    = "copy --resume --fast"
+answer = [{ progress = "File 38 to 71", seconds = 3 }]
+
+[[step]]
+run    = "trace-watch --where"
+answer = [{ progress = "Hop 3", seconds = 2.5 }, { text = "{name:3} is found", color = "bad" }]
+
+[[step]]
+run    = "route add {name:5} --before {name:2}"
+answer = [{ spinner = "Bending the line", seconds = 1.5, done = "ok" }, "5 hops again"]
+
+[[step]]
+run    = "trace-watch --stats"
+answer = [{ table = [["Trail", "Hops found", "Certainty"], ["A", "2 of 5", "61%"], ["B (decoy)", "3 of 4", "88%"], ["C (decoy)", "1 of 4", "12%"]] }]
+
+[[step]]
+joined = true
+run    = "decoy feed B --more"
+answer = [{ text = "They like B", color = "good" }]
+
+[[step]]
+run    = "copy --resume --fast"
+answer = [{ progress = "File 72 to 119", seconds = 3 }, { text = "1 file left, and it is the large one", color = "warn" }]
+
+[[step]]
+run    = "trace-watch --where"
+answer = [{ counter = "Metres to you", from = 9000, to = 400, seconds = 4 }, { text = "Certainty 97%", color = "bad" }]
+
+[[step]]
+run    = "copy last.tar --hurry"
+wait   = 0.1
+answer = [{ progress = "last.tar", seconds = 5 }, { text = "120 of 120 files", color = "good" }]
+
+[[step]]
+joined = true
+run    = "session cut --now"
+wait   = 0.1
+answer = [{ text = "Connection closed", color = "dim" }, { banner = "TRACE LOST", color = "good" }]
+
+[[step]]
+run    = "decoy stop --all"
+answer = ["40 stopped"]
+
+[[step]]
+run    = "shred --passes 3 session.key"
+answer = ["pass 1/3 (random)", { wait = 0.5 }, "pass 2/3 (random)", { wait = 0.5 }, "pass 3/3 (zeros)"]
+
+[[step]]
+run    = "route forget"
+answer = [{ rain = 2 }, "There was never a route"]
+
+[[step]]
+run    = "sleep 5 && echo safe"
+answer = [{ wait = 3 }, { text = "safe", color = "good" }]

@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: the Console Runner, a make-believe hacker's console that types commands and gets answers: nine collections, four colour schemes, your own collections from a template, and typing slips, Tab completion, scanlines, glow, flicker and glitch, each with a switch. Nothing it shows is ever run (FEAT-0077)
+- Added: packs carry the Console Runner collections their widgets play (FEAT-0077)
 - Fixed: text copied in another program can be pasted into every field in Settings, and text copied there can be pasted elsewhere (BUG-0010)
 - Fixed: invisible signs that web pages add are taken out of what is pasted in Settings, and a path may be in quotes, as Copy as Path has it (BUG-0010)
 - Added: 21 more Wireframe shapes: a planet, the Earth, a rocket, a spaceship, a satellite, a UFO, a jet fighter, a modern building, a city skyline, a bridge, a radio tower, a wind turbine, a stadium, a man's and a woman's head, an alien, a robot head, a skull, an exoskeleton, a heart and a sports car (FEAT-0074)

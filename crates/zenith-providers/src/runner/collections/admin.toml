@@ -1,0 +1,109 @@
+format      = 1
+name        = "Server Admin's Day"
+description = "Calm: disks, logs, updates, a restart, and coffee"
+user        = "admin"
+host        = "web-01.example"
+
+[[step]]
+run    = "uptime"
+answer = [" {time} up 212 days,  3 users,  load average: 0.14, 0.09, 0.07"]
+
+[[step]]
+run    = "df -h"
+answer = [{ table = [
+    ["Filesystem", "Size", "Used", "Avail", "Use%", "Mounted on"],
+    ["/dev/sda2", "98G", "41G", "52G", "45%", "/"],
+    ["/dev/sdb1", "1.8T", "1.6T", "120G", "93%", "/srv"],
+    ["tmpfs", "7.8G", "0", "7.8G", "0%", "/dev/shm"],
+] }]
+
+[[step]]
+joined = true
+run    = "du -sh /srv/* | sort -h | tail -n 3"
+answer = ["88G     /srv/www", "310G    /srv/photos", { text = "1.2T    /srv/backups", color = "warn" }]
+
+[[step]]
+joined = true
+run    = "find /srv/backups -mtime +90 | wc -l"
+answer = ["{number:3}"]
+
+[[step]]
+joined = true
+run    = "prune-backups --older 90d"
+answer = [{ progress = "Pruning", seconds = 4 }, { text = "Freed 640G", color = "good" }]
+
+[[step]]
+run    = "systemctl status nginx"
+answer = [{ text = "nginx.service - web server", color = "accent" }, "     Loaded: loaded (/lib/systemd/system/nginx.service; enabled)", { text = "     Active: active (running) since Mon", color = "good" }, "   Main PID: {number:4} (nginx)"]
+
+[[step]]
+run    = "tail -n 5 /var/log/nginx/access.log"
+answer = [{ language = "log", code = """
+198.51.100.23 [{time}] INFO GET / 200
+198.51.100.23 [{time}] INFO GET /style.css 200
+203.0.113.80 [{time}] INFO GET /menu 200
+203.0.113.80 [{time}] WARN GET /admin 403
+192.0.2.14 [{time}] INFO GET /photos 200""" }]
+
+[[step]]
+run    = "ss -tlnp | grep LISTEN"
+answer = ["LISTEN 0 511 0.0.0.0:443", "LISTEN 0 511 0.0.0.0:80", "LISTEN 0 128 0.0.0.0:22"]
+
+[[step]]
+run    = "sudo apt update"
+answer = [{ wait = 0.5 }, "Get:1 packages.example stable InRelease [151 kB]", { spinner = "Reading package lists...", seconds = 2, done = "Done" }, "14 packages can be upgraded."]
+
+[[step]]
+joined = true
+run    = "sudo apt upgrade -y"
+answer = [
+    { progress = "Downloading", seconds = 3 },
+    { progress = "Unpacking", seconds = 3 },
+    "Setting up openssl ...",
+    "Setting up curl ...",
+    { text = "14 upgraded, 0 newly installed, 0 to remove", color = "good" },
+]
+
+[[step]]
+run    = "cat /etc/cron.d/backup"
+answer = [{ language = "shell", code = """
+# Every night, when nobody looks
+MAILTO=admin
+15 3 * * * root /usr/local/bin/backup --quiet && echo "ok" """ }]
+
+[[step]]
+run    = "journalctl -p err --since today"
+answer = [{ text = "-- No entries --", color = "dim" }]
+
+[[step]]
+run    = "free -h"
+answer = [{ table = [["", "total", "used", "free", "available"], ["Mem:", "15Gi", "4.1Gi", "2.2Gi", "10Gi"], ["Swap:", "2.0Gi", "0B", "2.0Gi", ""]] }]
+
+[[step]]
+run    = "certbot renew --dry-run"
+answer = [{ spinner = "Simulating renewal of shop.example", seconds = 3, done = "ok" }, { text = "All renewals succeeded", color = "good" }]
+
+[[step]]
+run    = "ping -c 2 db-01.example"
+answer = ["64 bytes from 192.0.2.31: icmp_seq=1 ttl=64 time=0.31 ms", { wait = 0.8 }, "64 bytes from 192.0.2.31: icmp_seq=2 ttl=64 time=0.29 ms"]
+
+[[step]]
+run    = "psql -c 'select count(*) from orders'"
+answer = [" count", "--------", " {number:6}", "(1 row)"]
+
+[[step]]
+run    = "sudo systemctl restart nginx"
+answer = [{ wait = 1 }]
+
+[[step]]
+joined = true
+run    = "curl -sI https://shop.example | head -n 1"
+answer = [{ text = "HTTP/2 200", color = "good" }]
+
+[[step]]
+run    = "coffee --status"
+answer = [{ counter = "Cups today", from = 0, to = 3, seconds = 1.5 }, { text = "Pot is empty. This is an incident.", color = "warn" }]
+
+[[step]]
+run    = "echo 'All quiet. Good night.' | wall"
+answer = ["Broadcast message from admin@{host} ({time}):", "All quiet. Good night."]

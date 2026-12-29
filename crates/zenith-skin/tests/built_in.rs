@@ -93,7 +93,7 @@ fn the_table_of_files_is_the_folder() {
 }
 
 #[test]
-fn there_are_twelve_built_in_widgets_each_with_its_own_type() {
+fn there_are_thirteen_built_in_widgets_each_with_its_own_type() {
     let all: Vec<Definition> = widgets().iter().map(|w| plain(&w.id)).collect();
     let ids: Vec<&str> = all.iter().map(|d| d.widget.id.as_str()).collect();
     assert_eq!(
@@ -109,6 +109,7 @@ fn there_are_twelve_built_in_widgets_each_with_its_own_type() {
             "zenith-nova/uptime",
             "zenith-nova/wireframe",
             "zenith-nova/code-scroller",
+            "zenith-nova/console-runner",
             "zenith-nova/log-scroller",
             "zenith-nova/dock",
         ]
@@ -485,7 +486,7 @@ fn a_title_is_the_users_words_and_the_default_without_any() {
             _ => {}
         }
     }
-    for id in ["log-scroller", "code-scroller", "uptime"] {
+    for id in ["log-scroller", "code-scroller", "console-runner", "uptime"] {
         let widgets = widgets();
         let widget = widgets.iter().find(|w| w.id == id).expect("built in");
         let shown = |settings: &[(&str, Setting)]| {

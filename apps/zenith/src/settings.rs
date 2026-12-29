@@ -76,8 +76,9 @@ pub fn run(data: &Path) -> ExitCode {
                     Folder::Logs => "logs",
                     Folder::Exports => "exports",
                     Folder::IconPacks => crate::icon_packs::FOLDER,
+                    Folder::Consoles => crate::consoles::FOLDER,
                 });
-                if matches!(folder, Folder::IconPacks) {
+                if matches!(folder, Folder::IconPacks | Folder::Consoles) {
                     // There is none until the user wants to fill it.
                     std::fs::create_dir_all(&path)
                         .map_err(|e| format!("The folder could not be made: {e}."))?;
@@ -86,6 +87,24 @@ pub fn run(data: &Path) -> ExitCode {
                     tracing::warn!(target: "error", "settings: a folder did not open: {e}");
                     format!("The folder could not be opened: {e}.")
                 })
+            })
+        },
+        collections: {
+            let data = data.to_path_buf();
+            Box::new(move |file| {
+                let file = match file {
+                    Some(file) if zenith_skin::pack::is_console(file) => file.to_owned(),
+                    Some(_) => return Err("That is not one of your collections.".into()),
+                    None => crate::consoles::new_from_template(&data)
+                        .map_err(|e| format!("The collection could not be written: {e}."))?,
+                };
+                let path = data.join(crate::consoles::FOLDER).join(&file);
+                if !path.is_file() {
+                    return Err("That file is gone.".into());
+                }
+                zenith_platform_win::shell::open_in_notepad(&path)
+                    .map_err(|e| format!("Notepad did not open: {e}."))?;
+                Ok(file)
             })
         },
         version: crate::VERSION.to_string(),

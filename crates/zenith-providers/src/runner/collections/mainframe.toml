@@ -1,0 +1,106 @@
+format      = 1
+name        = "Mainframe Break-in"
+description = "An old mainframe says no, and no again, and then ACCESS GRANTED"
+user        = "guest"
+host        = "orion.test"
+prompt      = "{host}> "
+
+[[step]]
+run    = "connect ORION --line 7"
+answer = [
+    { spinner = "Dialling", seconds = 2, done = "CARRIER 9600" },
+    { banner = "ORION SYSTEM 7" },
+    { text = "Unauthorised use is forbidden. All sessions are recorded.", color = "warn" },
+]
+
+[[step]]
+run    = "login operator"
+answer = ["Password: ********", { wait = 0.8 }, { text = "Login refused. 2 attempts left.", color = "bad" }]
+
+[[step]]
+run    = "login operator"
+answer = ["Password: ************", { wait = 0.8 }, { text = "Login refused. 1 attempt left.", color = "bad" }]
+
+[[step]]
+run    = "help"
+answer = ["LOGIN  LOGOFF  STATUS  NEWS  HELP", { text = "4 commands hidden", color = "dim" }]
+
+[[step]]
+run    = "status"
+answer = [{ table = [
+    ["Region", "Jobs", "Load", "State"],
+    ["PAYROLL", "12", "41%", "running"],
+    ["ARCHIVE", "3", "8%", "running"],
+    ["VAULT", "0", "0%", "sealed"],
+] }]
+
+[[step]]
+run    = "news --all"
+answer = ["{date}  Tape drive 3 is making the noise again", "{date}  Do not leave passwords in the news", "{date}  Reminder: the maintenance account is still open"]
+
+[[step]]
+joined = true
+run    = "login maintenance"
+answer = ["Password: ****", { wait = 1.2 }, { text = "Checking badge {number:6}", color = "dim" }, { banner = "ACCESS GRANTED", color = "good" }]
+
+[[step]]
+run    = "status --me"
+answer = ["User: MAINTENANCE", "Level: 3 of 9", "Idle since: 1 994 days"]
+
+[[step]]
+run    = "list jobs --region VAULT"
+answer = [{ text = "Level 9 needed. You have level 3.", color = "bad" }]
+
+[[step]]
+run    = "show tape 3 --raw"
+answer = [{ hex = 8 }]
+
+[[step]]
+run    = "decode tape 3 --table {hex:4}"
+answer = [{ progress = "Decoding", seconds = 4 }, "Found: 1 schedule, 2 letters, 1 key card"]
+
+[[step]]
+run    = "print keycard"
+answer = [
+    "+----------------------+",
+    "| ORION   LEVEL 9      |",
+    "| {hex:4}-{hex:4:2}-{hex:4:3}       |",
+    "| Valid until midnight |",
+    "+----------------------+",
+]
+
+[[step]]
+joined = true
+run    = "raise level --card {hex:4}-{hex:4:2}-{hex:4:3}"
+answer = [{ counter = "Level", from = 3, to = 9, seconds = 3 }, { text = "Level 9", color = "good" }]
+
+[[step]]
+run    = "unseal VAULT"
+answer = [{ rain = 3 }, { spinner = "Turning locks", seconds = 2, done = "7 of 7" }, { text = "Region VAULT is open", color = "good" }]
+
+[[step]]
+run    = "list files --region VAULT"
+answer = [{ table = [
+    ["Name", "Size", "Written"],
+    ["PROJECT.BLUEBIRD", "2 104 K", "1987-03-11"],
+    ["LETTERS.UNSENT", "12 K", "1991-10-02"],
+    ["README.LAST", "1 K", "never"],
+] }]
+
+[[step]]
+run    = "type README.LAST"
+answer = ["If you can read this, you are the maintenance crew.", "Please fix tape drive 3."]
+
+[[step]]
+run    = "list users"
+answer = ["OPERATOR     active", { text = "MAINTENANCE  active  <- you", color = "accent" }, "AUDITOR      logging in", { text = "AUDITOR is on line 2", color = "warn" }]
+
+[[step]]
+joined = true
+run    = "clear log --mine"
+wait   = 0.1
+answer = [{ progress = "Clearing", seconds = 1.5 }, "Nothing happened here"]
+
+[[step]]
+run    = "logoff"
+answer = [{ text = "NO CARRIER", color = "dim" }]

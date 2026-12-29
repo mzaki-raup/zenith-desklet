@@ -1894,3 +1894,29 @@ need the same again.
 **Consequences.** Only the settings process touches the clipboard, and only when
 the user presses the keys for it. The desktop's process and skins don't: reading it
 there stays a sensitive provider that has to be approved (DESIGN §6.5).
+
+## ADR-054 · Console Runner collections are plain TOML, played and never run
+
+**Status:** Accepted 2026-12-30 · **Milestone:** M3 · **Date:** 2026-12-30
+
+**Context.** The Console Runner shows someone typing commands and servers that
+answer (FEAT-0077). Users want to write their own, and packs carry them, so the
+format is a stranger's text on the user's desktop.
+
+**Decision.**
+
+- A collection is a TOML file with its own `format = 1`: steps with a command and
+  an answer made of a fixed set of kinds. Placeholders come from a fixed list, of
+  which only the time and the date say anything about this computer.
+- The user's are files directly in `consoles/`, named by a plain `.toml` name.
+  Only regular files are read, 256 KB at most.
+- One thread, `consoles`, makes a whole round at a time and hands it over as a
+  `Value::Table`. The `terminal` element does all the timing.
+- It needs no approval: there is nothing in the format that could be allowed.
+
+**Instead of** a Rhai script for each collection, which would need its limits and an
+approval to print text; or a recording of a real terminal (asciinema), which can't
+follow the settings for speed and colour and may hold what was really typed.
+
+**Consequences.** A new kind of answer needs a new Zenith. An older one says which
+line it does not know.

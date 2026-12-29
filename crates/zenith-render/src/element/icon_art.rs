@@ -227,6 +227,15 @@ impl Art {
                     fine.push_circle(x, 5.7, 0.45);
                 }
             }
+            Glyph::Console => {
+                boxed(body, (2.0, 3.5), (22.0, 20.5), 2.0);
+                boxed(part, (2.0, 3.5), (22.0, 7.8), 2.0);
+                line(on, &[(6.0, 11.0), (9.0, 13.8), (6.0, 16.6)]);
+                line(on, &[(11.5, 16.6), (17.5, 16.6)]);
+                for x in [4.6, 6.8, 9.0] {
+                    fine.push_circle(x, 5.7, 0.45);
+                }
+            }
             Glyph::Uptime => {
                 body.push_circle(12.0, 12.0, 10.0);
                 push_arc(on, 12.0, 12.8, 4.9, -52.0, 232.0);
@@ -530,11 +539,11 @@ fn mono(c: &mut Canvas, a: Rgb, glyph: Glyph, width: f32) {
     // A detail is seen on what it lies on: in a hole it is solid.
     let in_a_hole = matches!(
         glyph,
-        Glyph::Gpu | Glyph::Memory | Glyph::Code | Glyph::Volume
+        Glyph::Gpu | Glyph::Memory | Glyph::Code | Glyph::Console | Glyph::Volume
     );
     c.stroke(FINE, if in_a_hole { &whole } else { &cut }, width * 0.8);
     // A bar cut off the top leaves its edge.
-    if matches!(glyph, Glyph::Calendar | Glyph::Code) {
+    if matches!(glyph, Glyph::Calendar | Glyph::Code | Glyph::Console) {
         c.stroke(BODY, &whole, width * 0.7);
     }
 }

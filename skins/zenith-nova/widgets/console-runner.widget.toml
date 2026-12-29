@@ -1,0 +1,277 @@
+# Which collection it plays is the user's to choose in Settings and is not a
+# setting of the skin (docs/specs/console-runner.md). Its `terminal` element
+# follows the settings below by their names; `mode`, `rounds`, `order` and
+# `next` say what is played after what. Nothing it shows is ever run.
+[widget]
+name        = "Console Runner"
+description = "A make-believe console where someone types and servers answer"
+size        = [440, 280]
+min_size    = [200, 100]
+
+[[source]]
+type = "terminal"
+
+[[setting]]
+key     = "mode"
+type    = "choice"
+title   = "Mode"
+default = "continuous"
+options = [
+    { value = "continuous", name = "Continuous" },
+    { value = "once", name = "One Round" },
+    { value = "rounds", name = "Number of Rounds" },
+]
+
+[[setting]]
+key     = "rounds"
+type    = "number"
+title   = "Rounds"
+when    = { mode = ["rounds"] }
+min     = 2
+max     = 99
+default = 3
+
+[[setting]]
+key     = "order"
+type    = "choice"
+title   = "Order"
+default = "written"
+options = [
+    { value = "written", name = "As Written" },
+    { value = "shuffled", name = "Shuffled" },
+]
+
+[[setting]]
+key     = "next"
+type    = "choice"
+title   = "Next Round"
+when    = { mode = ["continuous", "rounds"] }
+default = "same"
+options = [
+    { value = "same", name = "Same Collection" },
+    { value = "list", name = "Next in the List" },
+    { value = "any", name = "Any" },
+]
+
+[[setting]]
+key     = "typing"
+type    = "number"
+title   = "Typing Speed"
+min     = 2
+max     = 80
+default = 16
+unit    = " chars/s"
+
+[[setting]]
+key     = "answer_delay"
+type    = "number"
+title   = "Answer Delay"
+min     = 0
+max     = 5000
+default = 400
+unit    = " ms"
+
+[[setting]]
+key     = "answer_speed"
+type    = "number"
+title   = "Answer Speed"
+min     = 2
+max     = 200
+default = 25
+unit    = " lines/s"
+
+[[setting]]
+key     = "pause"
+type    = "number"
+title   = "Pause Between Commands"
+min     = 0
+max     = 30000
+default = 1200
+unit    = " ms"
+
+[[setting]]
+key     = "slips"
+type    = "switch"
+title   = "Typing Slips"
+default = true
+
+[[setting]]
+key     = "tab_complete"
+type    = "switch"
+title   = "Tab Completion"
+default = true
+
+[[setting]]
+key     = "hover_pause"
+type    = "switch"
+title   = "Pause When Hovered"
+default = false
+
+[[setting]]
+key     = "colors"
+type    = "choice"
+title   = "Colours"
+group   = "Screen"
+default = "editor"
+options = [
+    { value = "editor", name = "Editor" },
+    { value = "green", name = "Green Screen" },
+    { value = "amber", name = "Amber Screen" },
+    { value = "accent", name = "My Accent" },
+]
+
+[[setting]]
+key     = "font_size"
+type    = "number"
+title   = "Text Size"
+group   = "Screen"
+min     = 8
+max     = 24
+default = 11
+
+[[setting]]
+key     = "cursor"
+type    = "choice"
+title   = "Cursor"
+group   = "Screen"
+default = "block"
+options = [
+    { value = "block", name = "Block" },
+    { value = "bar", name = "Bar" },
+    { value = "underline", name = "Underline" },
+]
+
+[[setting]]
+key     = "blink"
+type    = "switch"
+title   = "Blinking Cursor"
+group   = "Screen"
+default = true
+
+[[setting]]
+key     = "scanlines"
+type    = "switch"
+title   = "Scanlines"
+group   = "Screen"
+default = true
+
+[[setting]]
+key     = "glow"
+type    = "switch"
+title   = "Glow"
+group   = "Screen"
+default = false
+
+[[setting]]
+key     = "flicker"
+type    = "switch"
+title   = "Flicker"
+group   = "Screen"
+default = false
+
+[[setting]]
+key     = "glitch"
+type    = "switch"
+title   = "Glitch"
+group   = "Screen"
+default = false
+
+[[setting]]
+key     = "icons"
+type    = "switch"
+title   = "Icon"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+default = "accent"
+when    = { icons = true }
+
+[[setting]]
+key     = "show_title"
+type    = "switch"
+title   = "Title"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "title"
+type    = "text"
+title   = "Title Text"
+group   = "Heading"
+default = "Console"
+when    = { show_title = true }
+
+[[setting]]
+key     = "brackets"
+type    = "switch"
+title   = "Corner Brackets"
+default = true
+
+# Read by Zenith itself: the dark edge a widget has on the Transparent
+# background.
+[[setting]]
+key     = "halo"
+type    = "switch"
+title   = "Halo on Transparent"
+default = true
+
+# The frame every Zenith Nova widget has: corner brackets around the whole
+# widget (DESIGN §13.3), under what the widget shows.
+[[element]]
+id      = "frame"
+type    = "layers"
+padding = 0
+
+[[element]]
+in   = "frame"
+when = { brackets = true }
+type = "brackets"
+
+[[element]]
+id      = "body"
+in      = "frame"
+type    = "column"
+padding = 12
+gap     = 6
+
+# The heading: an icon, a title, both or neither.
+[[element]]
+id   = "head"
+in   = "body"
+when = { icons = true }
+type = "row"
+h    = 18
+gap  = 8
+
+[[element]]
+in    = "head"
+type  = "icon"
+name  = "console"
+color = { setting = "icon_color" }
+w     = 16
+
+[[element]]
+in    = "head"
+when  = { show_title = true }
+type  = "text"
+text  = { setting = "title" }
+size  = 13
+color = "accent"
+
+[[element]]
+in    = "body"
+when  = { icons = false, show_title = true }
+type  = "text"
+h     = 18
+text  = { setting = "title" }
+size  = 13
+color = "accent"
+
+[[element]]
+in   = "body"
+type = "terminal"
+bind = "terminal.lines"

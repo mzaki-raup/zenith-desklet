@@ -522,6 +522,21 @@ Lines of a `Table` that play by themselves (code-scroller.md, FEAT-0011).
   (`Drawn.wake`).
 - With nothing allowed to scroll it turns a page every 6 seconds.
 
+### 4.23a `terminal`
+
+A round of a make-believe console, typed and answered
+([console-runner.md](console-runner.md) §6, FEAT-0077).
+
+| Field | Meaning | Default |
+|---|---|---|
+| `bind` | A table with `kind`, `text`, `spans`, `color`, `seconds`, `from`, `to`, `label` | — (needed) |
+| `role` | A font role | `widget_mono` |
+
+- The rest follows the widget's settings by their names, as `code` does.
+- Another table is another round, played under what is there. 500 lines are kept.
+- It has no frame rate: it is drawn when a letter, a line or a moving part
+  is due, and asks to be woken for the next.
+
 ### 4.24 Coming in and going
 
 A widget comes onto the desktop with an **entrance** and leaves it with the
@@ -597,7 +612,7 @@ layer: it costs nothing once drawn.
 
 | Field | Default | |
 |---|---|---|
-| `name` | required | `cpu`, `memory`, `gpu`, `download`, `upload`, `drive`, `volume`, `calendar`, `clock`, `battery`, `log`, `code` or `uptime` |
+| `name` | required | `cpu`, `memory`, `gpu`, `download`, `upload`, `drive`, `volume`, `calendar`, `clock`, `battery`, `log`, `code`, `console` or `uptime` |
 | `color` | `accent` | A theme token, or `{ setting = "…" }` naming a `color` setting ([skin-format.md](skin-format.md) §4.5) |
 | `thickness` | 1.25 | The line, in DIPs; thinner where the icon is very small |
 

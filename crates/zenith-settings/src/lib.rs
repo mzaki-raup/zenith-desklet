@@ -145,7 +145,14 @@ pub struct Options {
     pub logs_dir: PathBuf,
     pub export_logs: ExportLogs,
     pub open_folder: OpenFolder,
+    /// What is done with a Console Runner's collections of the user's.
+    pub collections: Collections,
 }
+
+/// Opens the user's collection of this file name in Notepad, or with none
+/// writes the commented template under a new one and opens that: its file
+/// name, or why not.
+pub type Collections = Box<dyn Fn(Option<&str>) -> Result<String, String>>;
 
 /// What a picture is being chosen for.
 enum Picking {
@@ -192,6 +199,7 @@ pub fn run(options: Options) -> Result<(), String> {
         logs_dir,
         export_logs,
         open_folder,
+        collections,
     } = options;
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(WINDOW_TITLE)
@@ -249,6 +257,7 @@ pub fn run(options: Options) -> Result<(), String> {
                 startup: StartupPage::new(list_crashes, open_crash),
                 skins: skins::SkinsPage::default(),
                 logs: LogsPage::new(logs_dir, export_logs, open_folder),
+                collections,
                 subscribed: None,
                 gallery_for: None,
                 connection: 0,
@@ -271,6 +280,7 @@ struct SettingsApp {
     startup: StartupPage,
     skins: skins::SkinsPage,
     logs: LogsPage,
+    collections: Collections,
     /// The connection the Desktop page subscribed on, while it is.
     subscribed: Option<u64>,
     /// The connection the Widgets page asked for its gallery on, while it
@@ -617,10 +627,30 @@ impl eframe::App for SettingsApp {
                 Ask::EditDock(id, name) => self.dock_items.open(id, name),
                 Ask::OpenIconPacks => {
                     if let Err(why) = self.logs.open_icon_packs() {
-                        let mut shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
-                        shared.refused = Some(why);
+                        self.refuse(why);
                     }
                 }
+                Ask::OpenConsoles => {
+                    if let Err(why) = self.logs.open_consoles() {
+                        self.refuse(why);
+                    }
+                }
+                Ask::EditCollection(file) => {
+                    if let Err(why) = (self.collections)(Some(&file)) {
+                        self.refuse(why);
+                    }
+                }
+                // Written, then played by the widget it was asked for.
+                Ask::NewCollection(id) => match (self.collections)(None) {
+                    Ok(file) => self.send(Message::Change {
+                        id,
+                        change: zenith_core::ipc::Change::Words(
+                            zenith_skin::pack::CONSOLE_SETTING.into(),
+                            format!("{}{file}", zenith_skin::pack::USER_CONSOLE),
+                        ),
+                    }),
+                    Err(why) => self.refuse(why),
+                },
                 Ask::EditCode(id, name, code) => self.code_source.open(id, name, &code),
             }
         }
@@ -663,6 +693,12 @@ impl eframe::App for SettingsApp {
 }
 
 impl SettingsApp {
+    /// Says why something was not done, as the host's refusals are said.
+    fn refuse(&self, why: String) {
+        let mut shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+        shared.refused = Some(why);
+    }
+
     /// Makes the Desktop page's backdrop again, on a thread of its own,
     /// when what it shows changed: the backdrop or the monitors.
     fn ask_backdrop(&mut self, ctx: &egui::Context, state: &zenith_core::ipc::State) {

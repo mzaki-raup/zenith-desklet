@@ -34,6 +34,9 @@ pub enum Token {
     CodeString,
     CodeNumber,
     CodeComment,
+    /// An old screen's light, for a `terminal` of one colour.
+    ConsoleGreen,
+    ConsoleAmber,
 }
 
 /// The colours of the `code_*` tokens.
@@ -60,6 +63,8 @@ pub struct Theme {
     pub crit: Color,
     pub info: Color,
     pub code: CodeColors,
+    pub console_green: Color,
+    pub console_amber: Color,
     /// A widget's own frame line: its colour, with how much of it shows
     /// as the alpha, and how thick it is in DIPs. `None` is the theme's
     /// hairline in `panel_line`. Not a token: no element draws with it.
@@ -107,6 +112,8 @@ impl Theme {
                 number: rgb(0xF78C6C, 1.0),
                 comment: rgb(0x6F7F9C, 1.0),
             },
+            console_green: rgb(0x4DF58A, 1.0),
+            console_amber: rgb(0xFFA534, 1.0),
             outline: None,
             icons: WidgetIcons::Simple,
         }
@@ -134,6 +141,8 @@ impl Theme {
                 number: rgb(0xB5490B, 1.0),
                 comment: rgb(0x68758B, 1.0),
             },
+            console_green: rgb(0x1B7A3D, 1.0),
+            console_amber: rgb(0x9A5A00, 1.0),
             outline: None,
             icons: WidgetIcons::Simple,
         }
@@ -201,6 +210,8 @@ impl Theme {
             Token::CodeString => self.code.string,
             Token::CodeNumber => self.code.number,
             Token::CodeComment => self.code.comment,
+            Token::ConsoleGreen => self.console_green,
+            Token::ConsoleAmber => self.console_amber,
         }
     }
 
@@ -216,6 +227,8 @@ impl Theme {
             crit: o.crit.unwrap_or(self.crit),
             info: o.info.unwrap_or(self.info),
             code: o.code.unwrap_or(self.code),
+            console_green: self.console_green,
+            console_amber: self.console_amber,
             outline: self.outline,
             icons: self.icons,
         }
@@ -338,6 +351,8 @@ mod tests {
             Token::CodeString,
             Token::CodeNumber,
             Token::CodeComment,
+            Token::ConsoleGreen,
+            Token::ConsoleAmber,
         ];
         for (i, a) in tokens.iter().enumerate() {
             for b in &tokens[i + 1..] {

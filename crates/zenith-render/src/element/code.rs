@@ -16,16 +16,16 @@ use crate::text::{Face, Fonts, Ink};
 use crate::theme::{Theme, Token};
 
 /// How long a page stands when nothing may scroll.
-const PAGE: Duration = Duration::from_secs(6);
+pub(super) const PAGE: Duration = Duration::from_secs(6);
 /// The longest step one frame moves by: after a wait it does not jump.
 const LONGEST_STEP: f32 = 0.25;
 /// The end of a line is typed as this many characters are.
 const LINE_END: f32 = 3.0;
 /// How long the speed is shown after it was changed.
-const LABEL: Duration = Duration::from_millis(1200);
+pub(super) const LABEL: Duration = Duration::from_millis(1200);
 /// The cursor is on and off for this long while nothing is typed.
-const BLINK: Duration = Duration::from_millis(500);
-const GLOW: Glow = Glow {
+pub(super) const BLINK: Duration = Duration::from_millis(500);
+pub(super) const GLOW: Glow = Glow {
     radius: 4.0,
     strength: 0.35,
 };
@@ -144,10 +144,10 @@ impl Code {
 }
 
 /// One line on the screen as a picture: a long row that wraps has several.
-struct Piece {
-    pixmap: Pixmap,
+pub(super) struct Piece {
+    pub pixmap: Pixmap,
     /// Where each of its characters ends, from the text's left edge.
-    stops: Vec<f32>,
+    pub stops: Vec<f32>,
     /// How many of them are the space before the row's text; none in a row
     /// of nothing else.
     blank: usize,
@@ -155,16 +155,16 @@ struct Piece {
 
 /// What the pictures were made for: with another, they are made again.
 #[derive(Clone, PartialEq)]
-struct Look {
-    size: f32,
-    step: f32,
-    width: f32,
-    gutter: f32,
+pub(super) struct Look {
+    pub size: f32,
+    pub step: f32,
+    pub width: f32,
+    pub gutter: f32,
     /// DIPs a glow reaches, in pixels, above and below a line.
-    pad: i32,
-    theme: Theme,
-    face: Face,
-    wrap: bool,
+    pub pad: i32,
+    pub theme: Theme,
+    pub face: Face,
+    pub wrap: bool,
 }
 
 /// A place on the page: a row, and how many pixels of it are above.
@@ -221,7 +221,7 @@ pub(super) struct Going {
 }
 
 impl Going {
-    fn wake_in(&mut self, wait: Duration) {
+    pub fn wake_in(&mut self, wait: Duration) {
         let wait = wait.max(Duration::from_millis(1));
         self.wake = Some(self.wake.map_or(wait, |was| was.min(wait)));
     }
@@ -245,11 +245,11 @@ struct Cx<'a, 'f> {
     height: f32,
 }
 
-fn cell<'a>(table: &'a Table, row: &'a [Value], name: &str) -> Option<&'a Value> {
+pub(super) fn cell<'a>(table: &'a Table, row: &'a [Value], name: &str) -> Option<&'a Value> {
     row.get(table.column(name)?)
 }
 
-fn text<'a>(table: &'a Table, row: &'a [Value], name: &str) -> &'a str {
+pub(super) fn text<'a>(table: &'a Table, row: &'a [Value], name: &str) -> &'a str {
     match cell(table, row, name) {
         Some(Value::Text(text)) => text,
         _ => "",
@@ -264,7 +264,10 @@ fn whole(table: &Table, row: &[Value], name: &str) -> Option<u64> {
 }
 
 /// The parts of a line, as `3k1p5s` says: three bytes of a keyword, …
-fn parts(spans: &str, theme: &Theme) -> Vec<(std::ops::Range<usize>, tiny_skia::Color)> {
+pub(super) fn parts(
+    spans: &str,
+    color: impl Fn(char) -> Option<tiny_skia::Color>,
+) -> Vec<(std::ops::Range<usize>, tiny_skia::Color)> {
     let mut parts = Vec::new();
     let (mut at, mut len) = (0_usize, 0_usize);
     for c in spans.chars() {
@@ -272,22 +275,9 @@ fn parts(spans: &str, theme: &Theme) -> Vec<(std::ops::Range<usize>, tiny_skia::
             len = len.saturating_mul(10).saturating_add(digit as usize);
             continue;
         }
-        let token = match c {
-            'k' => Some(Token::CodeKeyword),
-            't' => Some(Token::CodeType),
-            'f' => Some(Token::CodeFunction),
-            's' => Some(Token::CodeString),
-            'n' => Some(Token::CodeNumber),
-            'c' => Some(Token::CodeComment),
-            'd' => Some(Token::TextDim),
-            'i' => Some(Token::Info),
-            'w' => Some(Token::Warn),
-            'e' => Some(Token::Crit),
-            _ => None,
-        };
         let end = at.saturating_add(len);
-        if let Some(token) = token {
-            parts.push((at..end, theme.color(token)));
+        if let Some(color) = color(c) {
+            parts.push((at..end, color));
         }
         (at, len) = (end, 0);
     }
@@ -524,101 +514,137 @@ fn dwell(text: &str, spans: &str) -> (f32, f32) {
     }
 }
 
-impl Cx<'_, '_> {
-    /// The pictures of one row: its number and its text, on as many lines
-    /// as it takes.
-    fn make(&mut self, look: &Look, table: &Table, cells: &[Value]) -> Vec<Piece> {
-        let theme = self.frame.theme;
-        let line = text(table, cells, "text");
-        let kind = text(table, cells, "kind");
-        let color = theme.color(match kind {
-            "header" => Token::Accent,
-            "note" | "end" => Token::TextDim,
-            _ => Token::Text,
-        });
-        let parts = parts(text(table, cells, "spans"), theme);
-        let room = (look.width - look.gutter).max(1.0);
-        let words = line.trim_start().len();
-        let indent = if words == 0 { 0 } else { line.len() - words };
-        let mut made = Vec::new();
-        let mut from = 0;
-        loop {
-            let rest = &line[from..];
-            let mut shaped = self.fonts.line(&look.face, rest, look.size, true);
-            let mut len = rest.len();
-            if self.fonts.measure(&mut shaped).0 > room + 0.5 {
-                let stops = shaped.stops();
-                let over = stops.iter().find(|(_, end)| *end > room);
-                match over {
-                    // At least one character to a line.
-                    Some((at, _)) if look.wrap => {
-                        let first = rest.chars().next().map_or(rest.len(), char::len_utf8);
-                        len = (*at).max(first);
-                        self.fonts.set(&mut shaped, &rest[..len]);
-                    }
-                    _ => {
-                        cut_to_fit(self.fonts, &mut shaped, rest, room);
-                    }
-                }
-            }
-            let (width, high) = (look.width.ceil(), look.step + 2.0 * look.pad as f32);
-            let Some(mut pixmap) = Pixmap::new(width as u32, high as u32) else {
-                break;
-            };
-            let up = |height: f32| look.pad + ((look.step - height) / 2.0).round() as i32;
-            let (_, height) = self.fonts.measure(&mut shaped);
-            let (x, y) = (look.gutter.round() as i32, up(height));
-            if self.code.glow {
-                let whole = Px {
-                    x: 0.0,
-                    y: look.pad as f32,
-                    w: width,
-                    h: look.step,
-                };
-                let fonts = &mut *self.fonts;
-                let ink = theme.color(Token::Text);
-                let mask = glow_mask(whole, GLOW, self.frame.scale, |shape, at| {
-                    let (x, y) = (at.x as i32 + x, at.y as i32 + y - look.pad);
-                    fonts.draw(&mut shaped, shape, x, y, ink);
-                });
-                if let Some(mask) = mask {
-                    paint_glow(&mask, &mut pixmap, theme.color(Token::Accent), |_, _| true);
-                }
-            }
-            let ink = Ink {
-                color,
-                parts: parts
-                    .iter()
-                    .filter(|(at, _)| at.end > from && at.start < from + len)
-                    .map(|(at, color)| (at.start.saturating_sub(from)..at.end - from, *color))
-                    .collect(),
-            };
-            let all = (0, 0, width as i32, high as i32);
-            self.fonts
-                .draw_within(&mut shaped, &mut pixmap, x, y, &ink, all);
-            if from == 0
-                && look.gutter > 0.0
-                && let Some(n) = whole(table, cells, "number")
-            {
-                let mut number = self.fonts.line(&look.face, &n.to_string(), look.size, true);
-                let (wide, height) = self.fonts.measure(&mut number);
-                let x = (look.gutter - look.size - wide).round() as i32;
-                let dim = theme.color(Token::CodeComment);
-                self.fonts
-                    .draw(&mut number, &mut pixmap, x, up(height), dim);
-            }
+/// The colours of a line: its own, those of its parts by their bytes, and a
+/// glow's.
+pub(super) struct Colors {
+    pub ink: tiny_skia::Color,
+    pub parts: Vec<(std::ops::Range<usize>, tiny_skia::Color)>,
+    pub glow: Option<tiny_skia::Color>,
+}
+
+/// The pictures of one line of text, with its number if it has one: as many
+/// as it takes when it wraps, otherwise one, cut.
+pub(super) fn pictures(
+    line: &str,
+    number: Option<u64>,
+    colors: &Colors,
+    look: &Look,
+    fonts: &mut Fonts,
+    frame: &Frame<'_>,
+) -> Vec<Piece> {
+    let theme = frame.theme;
+    let room = (look.width - look.gutter).max(1.0);
+    let words = line.trim_start().len();
+    let indent = if words == 0 { 0 } else { line.len() - words };
+    let mut made = Vec::new();
+    let mut from = 0;
+    loop {
+        let rest = &line[from..];
+        let mut shaped = fonts.line(&look.face, rest, look.size, true);
+        let mut len = rest.len();
+        if fonts.measure(&mut shaped).0 > room + 0.5 {
             let stops = shaped.stops();
-            made.push(Piece {
-                pixmap,
-                blank: stops.iter().filter(|(at, _)| from + at < indent).count(),
-                stops: stops.iter().map(|(_, end)| *end).collect(),
-            });
-            from += len;
-            if !look.wrap || from >= line.len() {
-                break;
+            let over = stops.iter().find(|(_, end)| *end > room);
+            match over {
+                // At least one character to a line.
+                Some((at, _)) if look.wrap => {
+                    let first = rest.chars().next().map_or(rest.len(), char::len_utf8);
+                    len = (*at).max(first);
+                    fonts.set(&mut shaped, &rest[..len]);
+                }
+                _ => {
+                    cut_to_fit(fonts, &mut shaped, rest, room);
+                }
             }
         }
-        made
+        let (width, high) = (look.width.ceil(), look.step + 2.0 * look.pad as f32);
+        let Some(mut pixmap) = Pixmap::new(width as u32, high as u32) else {
+            break;
+        };
+        let up = |height: f32| look.pad + ((look.step - height) / 2.0).round() as i32;
+        let (_, height) = fonts.measure(&mut shaped);
+        let (x, y) = (look.gutter.round() as i32, up(height));
+        if let Some(glow) = colors.glow {
+            let whole = Px {
+                x: 0.0,
+                y: look.pad as f32,
+                w: width,
+                h: look.step,
+            };
+            let ink = theme.color(Token::Text);
+            let mask = glow_mask(whole, GLOW, frame.scale, |shape, at| {
+                let (x, y) = (at.x as i32 + x, at.y as i32 + y - look.pad);
+                fonts.draw(&mut shaped, shape, x, y, ink);
+            });
+            if let Some(mask) = mask {
+                paint_glow(&mask, &mut pixmap, glow, |_, _| true);
+            }
+        }
+        let ink = Ink {
+            color: colors.ink,
+            parts: colors
+                .parts
+                .iter()
+                .filter(|(at, _)| at.end > from && at.start < from + len)
+                .map(|(at, color)| (at.start.saturating_sub(from)..at.end - from, *color))
+                .collect(),
+        };
+        let all = (0, 0, width as i32, high as i32);
+        fonts.draw_within(&mut shaped, &mut pixmap, x, y, &ink, all);
+        if from == 0
+            && look.gutter > 0.0
+            && let Some(n) = number
+        {
+            let mut number = fonts.line(&look.face, &n.to_string(), look.size, true);
+            let (wide, height) = fonts.measure(&mut number);
+            let x = (look.gutter - look.size - wide).round() as i32;
+            let dim = theme.color(Token::CodeComment);
+            fonts.draw(&mut number, &mut pixmap, x, up(height), dim);
+        }
+        let stops = shaped.stops();
+        made.push(Piece {
+            pixmap,
+            blank: stops.iter().filter(|(at, _)| from + at < indent).count(),
+            stops: stops.iter().map(|(_, end)| *end).collect(),
+        });
+        from += len;
+        if !look.wrap || from >= line.len() {
+            break;
+        }
+    }
+    made
+}
+
+impl Cx<'_, '_> {
+    /// The pictures of one row: its number and its text.
+    fn make(&mut self, look: &Look, table: &Table, cells: &[Value]) -> Vec<Piece> {
+        let theme = self.frame.theme;
+        let colors = Colors {
+            ink: theme.color(match text(table, cells, "kind") {
+                "header" => Token::Accent,
+                "note" | "end" => Token::TextDim,
+                _ => Token::Text,
+            }),
+            parts: parts(text(table, cells, "spans"), |class| {
+                Some(theme.color(match class {
+                    'k' => Token::CodeKeyword,
+                    't' => Token::CodeType,
+                    'f' => Token::CodeFunction,
+                    's' => Token::CodeString,
+                    'n' => Token::CodeNumber,
+                    'c' => Token::CodeComment,
+                    'd' => Token::TextDim,
+                    'i' => Token::Info,
+                    'w' => Token::Warn,
+                    'e' => Token::Crit,
+                    _ => return None,
+                }))
+            }),
+            glow: self.code.glow.then(|| theme.color(Token::Accent)),
+        };
+        let number = whole(table, cells, "number");
+        let line = text(table, cells, "text");
+        pictures(line, number, &colors, look, self.fonts, self.frame)
     }
 }
 
@@ -933,6 +959,7 @@ impl Code {
             } else {
                 0.0
             },
+            light: 1.0,
         };
         let x = rect.x.round() as i32;
         let mut y = rect.y.round() as i32 - state.top.offset.round() as i32;
@@ -988,35 +1015,47 @@ impl Code {
             }
         }
         if self.scanlines {
-            let every = (3.0 * frame.scale).round().max(2.0);
-            let mut color = frame.theme.color(Token::Bg);
-            color.set_alpha(SCANLINE);
-            let mut y = rect.y.round();
-            while y < rect.y + rect.h {
-                if let Some(line) = Rect::from_xywh(rect.x, y, rect.w, (every / 3.0).round()) {
-                    pixmap.fill_rect(line, &solid(color), Transform::identity(), None);
-                }
-                y += every;
-            }
+            paint_scanlines(rect, frame, pixmap);
         }
         if let Some((text, _)) = &state.label {
-            paint_label(text, &look, rect, cx, pixmap);
+            paint_label(text, &look, rect, cx.fonts, frame, pixmap);
         }
     }
 }
 
+/// Dark lines across `rect`, as an old screen has.
+pub(super) fn paint_scanlines(rect: Px, frame: &Frame<'_>, pixmap: &mut Pixmap) {
+    let every = (3.0 * frame.scale).round().max(2.0);
+    let mut color = frame.theme.color(Token::Bg);
+    color.set_alpha(SCANLINE);
+    let mut y = rect.y.round();
+    while y < rect.y + rect.h {
+        if let Some(line) = Rect::from_xywh(rect.x, y, rect.w, (every / 3.0).round()) {
+            pixmap.fill_rect(line, &solid(color), Transform::identity(), None);
+        }
+        y += every;
+    }
+}
+
 /// `text` on a plate in the bottom right corner.
-fn paint_label(text: &str, look: &Look, rect: Px, cx: &mut Cx, pixmap: &mut Pixmap) {
-    let mut line = cx.fonts.line(&look.face, text, look.size, true);
-    let (w, h) = cx.fonts.measure(&mut line);
-    let pad = (6.0 * cx.frame.scale).round();
+pub(super) fn paint_label(
+    text: &str,
+    look: &Look,
+    rect: Px,
+    fonts: &mut Fonts,
+    frame: &Frame<'_>,
+    pixmap: &mut Pixmap,
+) {
+    let mut line = fonts.line(&look.face, text, look.size, true);
+    let (w, h) = fonts.measure(&mut line);
+    let pad = (6.0 * frame.scale).round();
     let (wide, high) = (w + 2.0 * pad, look.step + pad);
     let (x, y) = (rect.x + rect.w - wide, rect.y + rect.h - high);
     if x < rect.x || y < rect.y {
         return;
     }
-    if let Some(plate) = rounded_rect(x, y, wide, high, 4.0 * cx.frame.scale) {
-        let paint = solid(cx.frame.theme.color(Token::Accent));
+    if let Some(plate) = rounded_rect(x, y, wide, high, 4.0 * frame.scale) {
+        let paint = solid(frame.theme.color(Token::Accent));
         pixmap.fill_path(
             &plate,
             &paint,
@@ -1025,22 +1064,24 @@ fn paint_label(text: &str, look: &Look, rect: Px, cx: &mut Cx, pixmap: &mut Pixm
             None,
         );
     }
-    let mut ink = cx.frame.theme.color(Token::Bg);
+    let mut ink = frame.theme.color(Token::Bg);
     ink.set_alpha(1.0);
     let at = (
         (x + pad).round() as i32,
         (y + (high - h) / 2.0).round() as i32,
     );
-    cx.fonts.draw(&mut line, pixmap, at.0, at.1, ink);
+    fonts.draw(&mut line, pixmap, at.0, at.1, ink);
 }
 
 /// The rows of pixels a page has, and how its edges fade.
 #[derive(Clone, Copy)]
-struct Shade {
-    top: i32,
-    bottom: i32,
-    fade_top: f32,
-    fade_bottom: f32,
+pub(super) struct Shade {
+    pub top: i32,
+    pub bottom: i32,
+    pub fade_top: f32,
+    pub fade_bottom: f32,
+    /// How much of all of it shows.
+    pub light: f32,
 }
 
 impl Shade {
@@ -1054,12 +1095,12 @@ impl Shade {
             }
         };
         let shown = part(y - self.top, self.fade_top) * part(self.bottom - 1 - y, self.fade_bottom);
-        (shown * 255.0) as u32
+        (shown * self.light * 255.0) as u32
     }
 }
 
 /// `from`, left of `right`, over `to` at `at`: both are premultiplied.
-fn blit(from: &Pixmap, right: f32, to: &mut Pixmap, (x, y): (i32, i32), within: Shade) {
+pub(super) fn blit(from: &Pixmap, right: f32, to: &mut Pixmap, (x, y): (i32, i32), within: Shade) {
     let (width, to_width) = (from.width() as i32, to.width() as i32);
     let left = (-x).max(0);
     let end = width

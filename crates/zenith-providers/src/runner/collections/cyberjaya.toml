@@ -1,0 +1,101 @@
+format      = 1
+name        = "Cyberjaya Data Centre"
+description = "Racks, cooling and one failing disk, in a data centre nobody has"
+user        = "nightshift"
+host        = "hall-b.test"
+
+[[step]]
+run    = "hall status"
+answer = [{ table = [
+    ["Row", "Racks", "Load", "Inlet"],
+    ["B1", "24", "61 %", "22.4 C"],
+    ["B2", "24", "74 %", "23.1 C"],
+    ["B3", "20", "88 %", "26.8 C"],
+] }, { text = "Row B3 is warm", color = "warn" }]
+
+[[step]]
+joined = true
+run    = "cooling show b3"
+answer = ["Fan 1  1 480 rpm", "Fan 2  1 475 rpm", { text = "Fan 3      0 rpm", color = "bad" }]
+
+[[step]]
+joined = true
+run    = "cooling restart b3 --fan 3"
+answer = [{ spinner = "Spinning up", seconds = 2, done = "ok" }, { counter = "rpm", from = 0, to = 1480, seconds = 3 }, { text = "Inlet falls: 26.8, 25.1, 23.0 C", color = "good" }]
+
+[[step]]
+run    = "power --feeds"
+answer = ["Feed A  412 kW  ok", "Feed B  398 kW  ok", "Diesel  98 %    asleep"]
+
+[[step]]
+run    = "ups test --battery 2 --seconds 5"
+answer = [{ counter = "Charge", from = 100, to = 96, seconds = 5 }, { text = "Battery 2 passed", color = "good" }]
+
+[[step]]
+run    = "disks --failing"
+answer = [{ text = "rack b2-17, slot 04: 2 104 bad sectors", color = "bad" }]
+
+[[step]]
+joined = true
+run    = "smartctl -a /dev/b2-17/slot-04 | grep -i sector"
+answer = ["Reallocated_Sector_Ct   2104", "Current_Pending_Sector   {number:2}"]
+
+[[step]]
+joined = true
+run    = "raid replace b2-17 --slot 04 --with spare-1"
+answer = [{ text = "Rebuilding onto spare-1", color = "warn" }, { progress = "Rebuild", seconds = 6 }, { banner = "ARRAY HEALTHY", color = "good" }]
+
+[[step]]
+joined = true
+run    = "ticket open 'Swap disk b2-17/04' --for morning"
+answer = ["Ticket {number:5} is open"]
+
+[[step]]
+run    = "door log --hall b --last 4"
+answer = [{ language = "log", code = """
+{time} INFO  door-2 opened by nightshift
+{time} INFO  door-2 closed
+{time} WARN  door-1 held open for 40 s
+{time} INFO  door-1 closed""" }]
+
+[[step]]
+run    = "links --map"
+answer = ["hall-b ==== core-1 ==== exchange", "       ==== core-2 ==== exchange", { text = "All four paths carry traffic", color = "good" }]
+
+[[step]]
+run    = "traffic --live --seconds 4"
+answer = [{ counter = "Gbit/s", from = 180, to = 342, seconds = 4 }]
+
+[[step]]
+run    = "vm list | grep -c running"
+answer = ["1 {number:3}"]
+
+[[step]]
+run    = "cat playbooks/drain.yaml"
+answer = [{ language = "yaml", code = """
+- name: Empty a rack before it is opened
+  hosts: "{{ rack }}"
+  tasks:
+    - move_guests: { to: neighbours, slowly: true }
+    - wait_until: guests == 0""" }]
+
+[[step]]
+joined = true
+run    = "play drain.yaml --rack b1-09 --check"
+answer = [{ spinner = "Checking 31 guests", seconds = 2, done = "ok" }, { text = "ok=3  changed=0  failed=0", color = "good" }]
+
+[[step]]
+run    = "backup verify --newest"
+answer = [{ progress = "Verifying", seconds = 4 }, "Digest {hex:24}", { text = "The backup is whole", color = "good" }]
+
+[[step]]
+run    = "leak-sensor --all"
+answer = [{ text = "24 dry, 0 wet", color = "good" }]
+
+[[step]]
+run    = "weather --outside"
+answer = ["31 C, thunder over the lake, lights steady"]
+
+[[step]]
+run    = "handover write"
+answer = ["Fan 3 of row B3 restarted, disk b2-17/04 replaced.", "Ticket {number:5}. The kopi machine works again.", { text = "Handover saved at {time}", color = "dim" }]

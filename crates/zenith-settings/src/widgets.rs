@@ -437,6 +437,7 @@ pub(crate) mod tests {
             texts: Vec::new(),
             groups: Vec::new(),
             code: None,
+            runner: None,
         }
     }
 

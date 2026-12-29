@@ -165,7 +165,7 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
         };
         // A scroller's lines and a dock's items come from the host, not a
         // provider.
-        for lines in ["log.lines", "code.lines", "dock.items"] {
+        for lines in ["log.lines", "code.lines", "terminal.lines", "dock.items"] {
             if let Some(rows) = zenith_render::widgets::sample("normal", lines) {
                 seen.insert(lines.into(), rows);
             }

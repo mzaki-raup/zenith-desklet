@@ -1,7 +1,7 @@
 # Spec — Console Runner
 
-**Status:** draft · **Last updated:** 2026-12-29 · **Source:** docs/DESIGN.md §7.6 · **ADR:** one for the collection format, with the code
-**Owner crates:** `zenith-core` (the collection format, a round), `zenith-render` (the `terminal` element), `apps/zenith` (the feed), `zenith-settings` (its pane) · **Milestone:** M3 (FEAT-0077)
+**Status:** implemented · **Last updated:** 2026-12-30 · **Source:** docs/DESIGN.md §7.6 · **ADR:** ADR-054
+**Owner crates:** `zenith-providers` (the collection format, a round), `zenith-render` (the `terminal` element), `apps/zenith` (the feed), `zenith-settings` (its pane) · **Milestone:** M3 (FEAT-0077)
 
 ## 1. Purpose
 
@@ -33,12 +33,12 @@ pauses and goes on, as in the Code Scroller.
   last round. While it stands still the wheel looks back through what was
   shown (the last 500 lines). Ctrl + wheel changes the typing speed, shows it
   for a moment and saves it.
-- **Menu:** Pause or Go On, Next Command, Restart, Faster, Slower, Collection
+- **Menu:** Pause or Go On, Restart, Faster, Slower, Next Command, Collection
   (a submenu).
-- **Desktop pane:** **Collection**, a searchable list in two groups, Built-in
-  and My Collections, with each one's description; **New from Template…**,
-  **Open Folder**; under it what is wrong with a file of the user's, with its
-  line; then the settings (§7).
+- **Desktop pane, Plays:** **Collection**, a list in two groups, Built-in and
+  My Collections; under it what the chosen one is about, or what is wrong with
+  a file of the user's, with its line; **New from Template**, **Edit…** (one of
+  the user's, in Notepad), **Open Folder**. Then the settings (§7).
 
 ## 4. Collections
 
@@ -69,10 +69,13 @@ story, embedded in the exe:
 
 ### 4.2 The user's own
 
-One TOML file each in `ZenithDeskletData/consoles/`. **New from Template…**
-asks for a name and writes a commented file there that shows every kind of
-step; the guide is `docs/guides/console-collections.md`. A changed file is
-read again when the next round starts.
+One TOML file each in `ZenithDeskletData/consoles/`. **New from Template**
+writes a commented file there that shows every kind of step, under the first
+free name (`my-collection.toml`, `my-collection-2.toml`), has the widget play it
+and opens it in Notepad; the guide is `docs/guides/console-collections.md`. A changed file is
+read again when the next round starts. The folder is watched
+([hot-reload.md](hot-reload.md)), so the list and what is wrong follow it, and
+one that could not be played is tried again.
 
 ```toml
 format      = 1
@@ -97,6 +100,7 @@ wait   = 1.5               # seconds before the answer, in place of the setting
 answer = [{ banner = "ACCESS GRANTED", color = "good" }]
 ```
 
+`answer` may also be one text of several lines (`"""`), each shown plain.
 What an answer's line can be:
 
 | Kind | What it is |
@@ -115,11 +119,13 @@ What an answer's line can be:
 **Placeholders**, in `run`, `answer` and `prompt`: `{user}`, `{host}`,
 `{ip}`, `{name}`, `{port}`, `{time}`, `{date}`, `{number:4}`, `{hex:8}`. One
 is the same all through a round and another in the next; `{ip:2}` is a
-second address. `{{` is a brace. An unknown one is a mistake in the file.
-`{time}` and `{date}` are the clock's; nothing else about the computer or its
+second address, `{hex:8:2}` a second key. `{{` is a brace. An unknown one is a mistake in the file, but not in
+`code`, which has braces of its own: there they stay as written.
+`{time}` and `{date}` are the clock's when the round starts; nothing else about the computer or its
 user can be asked for.
 
-**Limits:** 256 KB a file, 200 steps, 200 lines an answer, 500 characters a
+**Limits:** 256 KB a file, 200 steps, 200 lines an answer, 5,000 lines in
+a round with what dumps and tables become, 500 characters a
 line, 60 seconds for anything that takes time, 100 files. Over one, the file
 is refused with the line and the limit. An unknown field is a warning.
 
@@ -132,7 +138,8 @@ under `terminal.<id>`, bound as `terminal.lines`. Between rounds:
 - **Mode:** Continuous, One Round, or Number of Rounds (2 to 99).
 - **Next Collection:** the same again, or the next in the list, or any.
 
-At the end the prompt waits with its cursor.
+The new round goes on under the last one. After the last, the prompt stands
+there with its cursor, which no longer blinks.
 
 ## 6. The `terminal` element
 
@@ -160,7 +167,7 @@ At the end the prompt waits with its cursor.
 
 | Setting | Values | Starts as |
 |---|---|---|
-| `mode`, `rounds` | Continuous, One Round, Number of Rounds; 2 to 99 | Continuous |
+| `mode`, `rounds` | Continuous, One Round, Number of Rounds; 2 to 99 | Continuous; 3 |
 | `order` | As Written, Shuffled | As Written |
 | `next` | Same Collection, Next in the List, Any | Same Collection |
 | `typing` | 2 to 80 characters a second | 16 |
@@ -172,7 +179,7 @@ At the end the prompt waits with its cursor.
 | `slips`, `tab_complete` | switches | on |
 | `scanlines`, `glow` | switches | on, off |
 | `flicker`, `glitch` | switches | off |
-| `font_size`, `fps` | 8 to 24; 10 to 60 | 11; 30 |
+| `font_size` | 8 to 24 | 11 |
 | `hover_pause` | switch | off |
 
 And the heading, brackets, padding and halo every widget has.
@@ -187,9 +194,11 @@ its own, `format = 1`.
 
 ## 9. Threads and idle cost
 
-- A round is read and made on the worker pool. No thread of its own.
-- The element asks for a frame only while something moves: each letter, a bar.
-  For a wait it asks to be woken at its end. A blinking cursor wakes it twice
+- One thread, `consoles`, reads the collections and makes the rounds of every
+  Console Runner, and sleeps in between. It starts with the first of them.
+- The element never runs a frame clock: it asks to be woken for the next
+  letter or line, or at the end of a wait, and 12 times a second while a bar,
+  spinner, counter or rain moves. A blinking cursor wakes it twice
   a second and paints only the cursor; with Blink off a wait costs nothing.
 - Nothing runs while it is paused, at the end or hidden.
 - At most 500 lines are kept. Budget: that of the Code Scroller.
@@ -199,8 +208,9 @@ its own, `format = 1`.
 - A collection is text. It holds no script, no address that is opened and no
   file that is read, so it needs no approval, from a pack either.
 - **Packs:** an export takes the user's collections its widgets show. The
-  import lists them as files, checks them as §4.2 says and writes them only to
-  `consoles/`; one whose name is taken gets a number behind it.
+  import lists them as files, checks their names and sizes and writes them only
+  to `consoles/`; one whose name is taken by another text gets a number behind
+  it, in the layout too. What is in it is checked when it is read, as any.
 - Logs name a collection by its id, and one of the user's as "a collection of
   the user's", never its words.
 

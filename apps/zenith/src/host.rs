@@ -36,6 +36,7 @@ use zenith_render::{
 };
 
 use crate::code;
+use crate::consoles::{self, Consoles};
 use crate::dock;
 use crate::folder::{self, FolderWindow, Has, LargerWindow};
 use crate::skins::{self, definition_of};
@@ -55,6 +56,7 @@ use zenith_platform_win::widget::{
 
 use crate::backdrop::{self, Backdrops, DesktopPicture, Job, Source};
 use crate::definition_widget::{self, DefinitionWidget, Shared, same_shape};
+use crate::reload::Reload;
 use crate::safe_mode::{self, SafeMode, Suspect};
 use crate::settings_pipe::{Inbound, SettingsPipe};
 
@@ -112,6 +114,8 @@ struct Shown {
     fonts: Shared<InstanceFonts>,
     /// Reads what it plays, if it is a Code Scroller.
     code: Rc<code::Feed>,
+    /// Asks for what it plays, if it is a Console Runner.
+    console: Rc<consoles::Feed>,
     /// What is on it, if it is a dock.
     dock: Rc<dock::Shared>,
 }
@@ -503,7 +507,9 @@ struct HostApp {
     unshown: Vec<Placed>,
     /// The thread watching the skins' files and `config.toml`; it stops
     /// when this goes.
-    reload: Option<crate::reload::Reload>,
+    reload: Option<Reload>,
+    /// What Console Runners play.
+    consoles: Consoles,
     /// A change is being applied from `config.toml` as someone else
     /// wrote it, or from a skin made current: it is not saved back.
     from_file: bool,
@@ -848,6 +854,7 @@ impl App for HostApp {
             AppEvent::Settings => {
                 self.skins_reloaded();
                 self.config_reloaded();
+                self.consoles_changed();
                 self.skin_news();
                 self.follow_backdrop_colours();
                 self.heard_from_settings();
@@ -965,6 +972,11 @@ impl HostApp {
             placed.fonts.clone(),
         )));
         let code: Rc<code::Feed> = Rc::default();
+        let console: Rc<consoles::Feed> = if consoles::plays(&definition) {
+            Rc::new(self.consoles.feed(&placed.id.to_string()))
+        } else {
+            Rc::default()
+        };
         let dock = Rc::new(self.docks.shared(&placed.id.to_string()));
         #[allow(unused_mut, reason = "a debug build may show something else instead")]
         let mut content: Box<dyn WidgetContent> = Box::new(
@@ -979,6 +991,7 @@ impl HostApp {
             )
             .named(placed.id.to_string())
             .with_code(Rc::clone(&code))
+            .with_console(Rc::clone(&console))
             .with_dock(Rc::clone(&dock))
             .with_background(Rc::clone(&background), backdrop_key.clone())
             .with_panel_opacity(Rc::clone(&panel_opacity))
@@ -1038,6 +1051,7 @@ impl HostApp {
                 coming,
                 fonts: own_fonts,
                 code,
+                console,
                 dock,
             },
         );
@@ -1068,11 +1082,14 @@ impl HostApp {
     }
 
     /// Has the widget `key` play what its settings say, if it is a Code
-    /// Scroller; `pasted` is a text just chosen for it.
+    /// Scroller or a Console Runner; `pasted` is a text just chosen for it.
     fn play(&self, key: WidgetKey, begin: code::Begin, pasted: Option<(String, String)>) {
         let Some(shown) = self.widgets.get(&key) else {
             return;
         };
+        if begin == code::Begin::New && shown.console.is_on() {
+            shown.console.play(&shown.placed.settings);
+        }
         if !code::plays(&shown.definition) {
             return;
         }
@@ -1240,6 +1257,14 @@ impl HostApp {
                 // The same, from its own thread ([`Self::play`]).
                 if let Some(instance) = self.instances.get_mut(widget) {
                     let key = code::key(&instance.id.to_string());
+                    self.bus.subscribe(widget, key, 0.0);
+                }
+                continue;
+            }
+            if wanted.kind == zenith_skin::TERMINAL_SOURCE {
+                // Its round, from the thread that makes them all.
+                if let Some(instance) = self.instances.get_mut(widget) {
+                    let key = consoles::key(&instance.id.to_string());
                     self.bus.subscribe(widget, key, 0.0);
                 }
                 continue;
@@ -1675,6 +1700,20 @@ impl HostApp {
                 text: "Zenith is still saving earlier changes. Try again in a moment.".into(),
                 notes: Vec::new(),
             });
+        }
+    }
+
+    /// A file in `consoles/` changed, or the list of them did: the settings
+    /// window shows it, and what could not be played is tried again.
+    fn consoles_changed(&mut self) {
+        if self.reload.as_ref().is_some_and(Reload::take_consoles) {
+            self.consoles.look_again();
+        }
+        if self.consoles.take_changed() {
+            for shown in self.widgets.values() {
+                shown.console.retry(&shown.placed.settings);
+            }
+            self.send_settings_state();
         }
     }
 
@@ -2116,6 +2155,13 @@ impl HostApp {
         let Some(shown) = self.widgets.get_mut(&key) else {
             return;
         };
+        // The widget plays it already.
+        if shown.console.is_on() {
+            if let Some(id) = shown.console.id(option, &shown.placed.settings) {
+                self.set_own(key, consoles::COLLECTION, Setting::Text(id));
+            }
+            return;
+        }
         let Some(looks) = shown.definition.looks.clone() else {
             return;
         };
@@ -3743,6 +3789,11 @@ impl HostApp {
                     .map(choice_info)
                     .chain(self.icon_packs(shown))
                     .collect(),
+                runner: {
+                    let console = &shown.console;
+                    let is_on = console.is_on();
+                    is_on.then(|| console.info(&shown.placed.settings))
+                },
                 code: code::plays(&shown.definition).then(|| {
                     code::told(&shown.placed.settings, &|identity| {
                         self.approvals.allows_log(identity)
@@ -4086,7 +4137,7 @@ pub(crate) fn number_now(number: &Number, settings: &Settings) -> i64 {
 }
 
 /// What a desktop without a `layout.toml` shows: one of each built-in
-/// widget but Wireframe, Uptime, the scrollers and the Dock, which are the
+/// widget but Wireframe, Uptime, the scrollers, the Console Runner and the Dock, which are the
 /// user's to add, and Battery only on a PC that has one. A debug build shows the
 /// Battery widget anyway with `ZENITH_DEBUG_BATTERY=1`.
 fn new_desktop() -> Vec<TypeId> {
@@ -4102,7 +4153,12 @@ fn new_desktop() -> Vec<TypeId> {
         .filter(|id| {
             !matches!(
                 id.name(),
-                "wireframe" | "uptime" | "log-scroller" | "code-scroller" | "dock"
+                "wireframe"
+                    | "uptime"
+                    | "log-scroller"
+                    | "code-scroller"
+                    | "console-runner"
+                    | "dock"
             ) && (battery || id.name() != "battery")
         })
         .collect()
@@ -4129,7 +4185,10 @@ fn can_hold(definition: &Definition, setting: &str, value: &Setting) -> bool {
                     && (!s.place || text.is_empty() || zenith_core::place::parse(text).is_some())
             };
             // Its first choice is its look, which its menu has too.
-            definition.looks.iter().any(option)
+            (setting == consoles::COLLECTION
+                && consoles::plays(definition)
+                && consoles::is_id(text))
+                || definition.looks.iter().any(option)
                 || definition.choices.iter().any(option)
                 || definition.colors.iter().any(color)
                 || definition.texts.iter().any(words)
@@ -4546,6 +4605,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         .ok()
     };
     let app = HostApp {
+        consoles: Consoles::new(data, &bus),
         bus,
         safe_mode,
         scheduler,

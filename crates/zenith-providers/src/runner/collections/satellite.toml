@@ -1,0 +1,115 @@
+format      = 1
+name        = "Satellite Link"
+description = "A dish is turned, a signal is found, and a satellite answers"
+user        = "station"
+host        = "dish-2.example"
+
+[[step]]
+run    = "date -u"
+answer = ["{date} {time} UTC"]
+
+[[step]]
+run    = "orbit next --bird KESTREL-4"
+answer = [{ table = [
+    ["Pass", "Rises", "Highest", "Sets"],
+    ["1", "+00:02", "61 deg", "+00:13"],
+    ["2", "+01:37", "24 deg", "+01:46"],
+    ["3", "+11:20", "78 deg", "+11:32"],
+] }]
+
+[[step]]
+run    = "weather --site"
+answer = ["Wind 11 km/h, cloud 20 %, no rain", { text = "Dish may move", color = "good" }]
+
+[[step]]
+run    = "dish unpark"
+answer = [{ spinner = "Releasing brakes", seconds = 1.5, done = "free" }]
+
+[[step]]
+joined = true
+run    = "dish turn --az 214.6 --el 12.0"
+answer = [
+    { counter = "Azimuth", from = 90, to = 215, seconds = 4 },
+    { counter = "Elevation", from = 0, to = 12, seconds = 1.5 },
+    { text = "On target, error 0.02 deg", color = "good" },
+]
+
+[[step]]
+run    = "receiver tune 2245.5 MHz --bandwidth 4M"
+answer = ["Noise floor -112 dBm"]
+
+[[step]]
+joined = true
+run    = "receiver search --around 200k"
+answer = [
+    { progress = "Searching", seconds = 4 },
+    "  -112 dBm ........................",
+    { text = "   -84 dBm ..........#..............  2245.5{number:2} MHz", color = "good" },
+]
+
+[[step]]
+joined = true
+run    = "receiver lock"
+answer = [{ spinner = "Locking carrier", seconds = 2, done = "locked" }, { spinner = "Locking frames", seconds = 1, done = "locked" }, { banner = "SIGNAL ACQUIRED", color = "good" }]
+
+[[step]]
+run    = "link hello KESTREL-4"
+answer = [{ text = "Round trip 5.8 ms, 870 km", color = "dim" }, "KESTREL-4: awake, clock ok, 3 messages waiting"]
+
+[[step]]
+run    = "telemetry read --all"
+answer = [{ table = [
+    ["Part", "Value", "State"],
+    ["Battery", "27.9 V", "charging"],
+    ["Panel A", "4.1 A", "sunlit"],
+    ["Panel B", "3.8 A", "sunlit"],
+    ["Wheel 3", "2 810 rpm", "warm"],
+    ["Tank", "38 %", "ok"],
+] }]
+
+[[step]]
+joined = true
+run    = "telemetry watch wheel-3 --seconds 4"
+answer = [{ counter = "rpm", from = 2810, to = 2640, seconds = 4 }, { text = "Wheel 3 is cooling", color = "good" }]
+
+[[step]]
+run    = "link raw --frames 5"
+answer = [{ hex = 5 }]
+
+[[step]]
+run    = "messages fetch"
+answer = [
+    { progress = "Message 1", seconds = 1.5 },
+    { progress = "Message 2", seconds = 1.5 },
+    { progress = "Message 3", seconds = 1.5 },
+]
+
+[[step]]
+joined = true
+run    = "messages show 3"
+answer = ["From:  camera", "Text:  picture {number:5} is ready, 48 MB"]
+
+[[step]]
+run    = "camera download {number:5}"
+answer = [{ progress = "Picture", seconds = 6 }, "Checksum {hex:16}", { text = "Checksum matches", color = "good" }]
+
+[[step]]
+run    = "cat uplink/plan.toml"
+answer = [{ language = "toml", code = """
+[pass]
+bird  = "KESTREL-4"
+dish  = 2
+steps = ["hello", "telemetry", "camera", "sleep"]
+quiet = true  # no commands below 10 degrees""" }]
+
+[[step]]
+run    = "link send --plan uplink/plan.toml --dry"
+answer = ["4 steps, 212 bytes, nothing sent", { text = "Plan is valid", color = "good" }]
+
+[[step]]
+run    = "link bye"
+answer = ["KESTREL-4: good night", { text = "Signal fades: -84, -97, -112 dBm", color = "dim" }]
+
+[[step]]
+run    = "dish park --lock"
+answer = [{ counter = "Azimuth", from = 215, to = 90, seconds = 3 }, "Parked. Next pass in 01:24"]

@@ -1,0 +1,103 @@
+format      = 1
+name        = "KL Traffic Control"
+description = "Lights, cameras and rain over Kuala Lumpur, in a control room nobody has"
+user        = "operator"
+host        = "lampu.test"
+
+[[step]]
+run    = "selamat-pagi"
+answer = ["Selamat pagi, operator. It is {time}.", { text = "412 junctions watched, 3 need a look", color = "warn" }]
+
+[[step]]
+run    = "junction list --slow"
+answer = [{ table = [
+    ["Junction", "Speed", "Queue", "State"],
+    ["Jalan Ampang 3", "9 km/h", "420 m", "slow"],
+    ["Jalan Tun Razak 7", "6 km/h", "880 m", "jam"],
+    ["Bukit Bintang 1", "4 km/h", "150 m", "crowd"],
+] }]
+
+[[step]]
+run    = "camera open tun-razak-7"
+answer = [{ spinner = "Opening picture", seconds = 1.5, done = "live" }, { text = "One lorry, two lanes, many horns", color = "warn" }]
+
+[[step]]
+joined = true
+run    = "junction count tun-razak-7 --seconds 4"
+answer = [{ counter = "Cars", from = 0, to = 96, seconds = 4 }]
+
+[[step]]
+joined = true
+run    = "lights set tun-razak-7 --north 75s --east 30s"
+answer = [{ text = "New timing from the next cycle", color = "good" }]
+
+[[step]]
+run    = "lights show tun-razak-7"
+answer = [{ text = "North  ########  green 41 s", color = "good" }, { text = "East   ########  red   41 s", color = "bad" }, { text = "Walk   ########  red   41 s", color = "bad" }]
+
+[[step]]
+run    = "rain radar --klang-valley"
+answer = [{ rain = 3 }, { text = "Heavy rain from the west in 18 minutes", color = "warn" }]
+
+[[step]]
+joined = true
+run    = "drain level --all | sort -k 2 -r | head -n 3"
+answer = [{ table = [["Drain", "Level", "Trend"], ["Masjid Jamek", "38 %", "rising"], ["Kampung Baru", "31 %", "steady"], ["Titiwangsa", "22 %", "steady"]] }]
+
+[[step]]
+joined = true
+run    = "signs say --all 'Hujan lebat. Pandu cermat.'"
+answer = [{ progress = "Signs", seconds = 2.5 }, { text = "64 signs changed", color = "good" }]
+
+[[step]]
+run    = "speed map --rows 5"
+answer = [
+    { text = "Ampang        ######..............  28 km/h", color = "warn" },
+    { text = "Bangsar       ##############......  52 km/h", color = "good" },
+    { text = "Bukit Bintang ##..................   7 km/h", color = "bad" },
+    { text = "Cheras        #########...........  36 km/h", color = "warn" },
+    { text = "Sentul        ###############.....  58 km/h", color = "good" },
+]
+
+[[step]]
+run    = "route clear --ambulance --from ampang --to cheras"
+wait   = 0.1
+answer = [{ progress = "Green wave", seconds = 4 }, { text = "Through in 6 min 12 s", color = "good" }]
+
+[[step]]
+run    = "camera find 'durian lorry'"
+answer = [{ counter = "Cameras", from = 0, to = 412, seconds = 3 }, { text = "Found on Jalan Ampang 3, and it explains the queue", color = "accent" }]
+
+[[step]]
+run    = "cat plans/evening.yaml"
+answer = [{ language = "yaml", code = """
+name: evening rush
+from: "17:00"
+until: "20:00"
+north_out: 80s   # everybody goes home
+buses_first: true""" }]
+
+[[step]]
+joined = true
+run    = "plan load plans/evening.yaml"
+answer = [{ spinner = "Checking 412 junctions", seconds = 2, done = "ok" }, { text = "Evening plan is ready for 17:00", color = "good" }]
+
+[[step]]
+run    = "sensor test --broken-only"
+answer = ["Sensor {hex:4}: no answer since Tuesday", "Sensor {hex:4:2}: a cat sits on it"]
+
+[[step]]
+run    = "trains --next masjid-jamek"
+answer = ["Towards the towers   2 min", "Towards the lake     4 min"]
+
+[[step]]
+run    = "junction list --slow"
+answer = [{ text = "Jalan Tun Razak 7 moves again: 34 km/h", color = "good" }, "2 left"]
+
+[[step]]
+run    = "log add 'teh tarik, 10 minutes'"
+answer = [{ text = "Noted at {time}", color = "dim" }]
+
+[[step]]
+run    = "city status"
+answer = [{ banner = "SEMUA LANCAR", color = "good" }]

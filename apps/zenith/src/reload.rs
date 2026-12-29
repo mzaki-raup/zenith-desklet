@@ -5,7 +5,7 @@
 //! never polls and uses no CPU while nothing changes.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -25,6 +25,7 @@ pub struct Reload {
     stop: Stopper,
     thread: Option<JoinHandle<()>>,
     config: ConfigSlot,
+    consoles: Arc<AtomicBool>,
 }
 
 /// `config.toml` as it was last read after a change made outside Zenith,
@@ -35,6 +36,11 @@ impl Reload {
     /// What was read of `config.toml` since the last call, if anything.
     pub fn take_config(&self) -> Option<Result<config::Loaded, String>> {
         self.config.lock().ok()?.take()
+    }
+
+    /// Whether a file in `consoles/` changed since the last call.
+    pub fn take_consoles(&self) -> bool {
+        self.consoles.swap(false, Ordering::AcqRel)
     }
 }
 
@@ -88,13 +94,19 @@ pub struct Touched {
     pub others: bool,
     /// `config.toml`.
     pub config: bool,
+    /// A Console Runner's collection of the user's.
+    pub consoles: bool,
 }
 
 impl Touched {
     /// Notes the changes to `names` in the folder numbered `folder`: the
-    /// skins (0), with everything under them, or the data folder itself
-    /// (1), where only `config.toml` counts.
+    /// skins (0), with everything under them, the data folder itself
+    /// (1), where only `config.toml` counts, or `consoles/` (2).
     fn mark(&mut self, skins: &Path, folder: usize, names: &[PathBuf], all: bool) {
+        if folder == 2 {
+            self.consoles = true;
+            return;
+        }
         if folder == 1 {
             self.config |= all
                 || names.iter().any(|name| {
@@ -129,16 +141,19 @@ impl Touched {
     }
 
     fn any(self) -> bool {
-        self.built_in || self.others || self.config
+        self.built_in || self.others || self.config || self.consoles
     }
 }
 
-/// Waits on `<data>/skins/` (all of it) and on `data` itself until `stop`,
+/// Waits on `<data>/skins/` (all of it), `<data>/consoles/`, which is made if
+/// it is not there, and on `data` itself until `stop`,
 /// calling `changed` once for each burst of changes that touched
 /// something reloaded, after it has been quiet for [`QUIET`].
 fn watch(data: &Path, stop: &Stopper, mut changed: impl FnMut(Touched)) -> std::io::Result<()> {
     let skins = data.join(skins::SKINS_FOLDER);
-    let mut watch = Watch::open(&[(&skins, true), (data, false)], stop)?;
+    let consoles = data.join(crate::consoles::FOLDER);
+    std::fs::create_dir_all(&consoles)?;
+    let mut watch = Watch::open(&[(&skins, true), (data, false), (&consoles, false)], stop)?;
     loop {
         let mut touched = Touched::default();
         match watch.wait(None)? {
@@ -201,6 +216,8 @@ pub fn start(data: &Path, own: OwnSaves) -> Option<Reload> {
     let theirs = stop.clone();
     let config: ConfigSlot = Arc::default();
     let slot = Arc::clone(&config);
+    let consoles: Arc<AtomicBool> = Arc::default();
+    let changed = Arc::clone(&consoles);
     let spawned = std::thread::Builder::new()
         .name("watch".into())
         .spawn(move || {
@@ -227,6 +244,10 @@ pub fn start(data: &Path, own: OwnSaves) -> Option<Reload> {
                 if touched.config {
                     wake |= read_config(&config_file, &own, &slot);
                 }
+                if touched.consoles {
+                    changed.store(true, Ordering::Release);
+                    wake = true;
+                }
                 if wake {
                     widget::notify_settings();
                 }
@@ -240,6 +261,7 @@ pub fn start(data: &Path, own: OwnSaves) -> Option<Reload> {
             stop,
             thread: Some(thread),
             config,
+            consoles,
         }),
         Err(e) => {
             off(&e);
@@ -280,6 +302,7 @@ mod tests {
             built_in,
             others,
             config,
+            consoles: false,
         };
         let first = seen.recv_timeout(Duration::from_secs(5)).expect("a reload");
         assert_eq!(first, only(false, true, false));
@@ -305,6 +328,14 @@ mod tests {
         std::fs::rename(data.join("config.toml.tmp"), data.join("config.toml")).expect("renamed");
         let fourth = seen.recv_timeout(Duration::from_secs(5)).expect("a reload");
         assert_eq!(fourth, only(false, false, true));
+        // A collection saved in place, as Notepad does it.
+        std::fs::write(data.join("consoles").join("a.toml"), "x").expect("written");
+        let fifth = seen.recv_timeout(Duration::from_secs(5)).expect("a reload");
+        let consoles = Touched {
+            consoles: true,
+            ..Touched::default()
+        };
+        assert_eq!(fifth, consoles);
         stop.stop();
         thread.join().expect("joined").expect("watched");
         let _ = std::fs::remove_dir_all(data);

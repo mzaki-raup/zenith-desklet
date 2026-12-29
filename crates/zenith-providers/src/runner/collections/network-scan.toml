@@ -1,0 +1,137 @@
+format      = 1
+name        = "Network Scan"
+description = "Machines are found on a network, their ports listed, and one stands out"
+user        = "ghost"
+host        = "relay.example"
+
+[[step]]
+run    = "whoami"
+answer = ["ghost"]
+
+[[step]]
+run    = "ip addr show tun0 | grep inet"
+answer = ["    inet 198.51.100.{number:2}/24 scope global tun0", "    inet6 2001:db8::{hex:4}/64 scope global"]
+
+[[step]]
+run    = "netsweep --range 192.0.2.0/24 --quiet"
+answer = [
+    "Sweeping 256 addresses from {host}",
+    { progress = "Sweep", seconds = 4 },
+    { text = "9 machines answered in 3.8 s", color = "good" },
+]
+
+[[step]]
+joined = true
+run    = "netsweep --last --table"
+answer = [{ table = [
+    ["Address", "Name", "Latency", "State"],
+    ["192.0.2.1", "gateway.example", "0.4 ms", "up"],
+    ["192.0.2.12", "print.example", "1.9 ms", "up"],
+    ["192.0.2.23", "mail.example", "1.1 ms", "up"],
+    ["192.0.2.40", "files.example", "0.9 ms", "up"],
+    ["192.0.2.77", "unknown", "14.2 ms", "up"],
+    ["192.0.2.90", "cam-01.example", "2.3 ms", "up"],
+] }]
+
+[[step]]
+run    = "ping -c 3 192.0.2.77"
+answer = [
+    "64 bytes from 192.0.2.77: icmp_seq=1 ttl=57 time=14.2 ms",
+    { wait = 0.6 },
+    "64 bytes from 192.0.2.77: icmp_seq=2 ttl=57 time=13.9 ms",
+    { wait = 0.6 },
+    "64 bytes from 192.0.2.77: icmp_seq=3 ttl=57 time=14.6 ms",
+    "3 packets sent, 3 received, 0% lost",
+]
+
+[[step]]
+run    = "portwalk 192.0.2.77 --from 1 --to 9000"
+answer = [
+    { counter = "Port", from = 1, to = 9000, seconds = 4 },
+    { text = "22/tcp    open     ssh", color = "good" },
+    { text = "80/tcp    filtered http", color = "warn" },
+    { text = "443/tcp   open     https", color = "good" },
+    { text = "4444/tcp  open     unknown", color = "bad" },
+    { text = "8080/tcp  closed   proxy", color = "dim" },
+]
+
+[[step]]
+joined = true
+run    = "echo \"port 4444 should not be there\" >> notes.txt"
+
+[[step]]
+run    = "banner-grab 192.0.2.77:22"
+answer = [{ spinner = "Listening", seconds = 1.5, done = "ok" }, "SSH-2.0-HiddenDoor_{number:1}.{number:1}p1"]
+
+[[step]]
+run    = "banner-grab 192.0.2.77:4444 --raw"
+answer = [{ hex = 6 }, { text = "Not a protocol I know", color = "warn" }]
+
+[[step]]
+run    = "whois 192.0.2.77"
+answer = [
+    "NetRange:   192.0.2.0 - 192.0.2.255",
+    "NetName:    TEST-NET-1",
+    "OrgName:    Nobody in Particular",
+    "Address:    1 Nowhere Lane, Example Town",
+]
+
+[[step]]
+run    = "traceroute 192.0.2.77"
+answer = [
+    " 1  gateway.example (198.51.100.1)  0.412 ms",
+    { wait = 0.4 },
+    " 2  core-{number:1}.example (198.51.100.254)  2.118 ms",
+    { wait = 0.4 },
+    " 3  * * *",
+    { wait = 0.8 },
+    " 4  edge.example (203.0.113.9)  9.730 ms",
+    " 5  192.0.2.77  14.205 ms",
+]
+
+[[step]]
+run    = "arp -a | sort -k 4"
+answer = [
+    "gateway.example (192.0.2.1) at 02:00:5e:{hex:2}:{hex:2:2}:01 on eth0",
+    "files.example (192.0.2.40) at 02:00:5e:{hex:2:3}:{hex:2:4}:28 on eth0",
+    "? (192.0.2.77) at 02:00:5e:00:00:00 on eth0",
+]
+
+[[step]]
+run    = "cat scripts/listen.py"
+answer = [{ language = "python", code = """
+def listen(port, seconds=30):
+    heard = []
+    for frame in tap(port, timeout=seconds):
+        if frame.size > 0:
+            heard.append(frame.digest())  # keep the shape, not the words
+    return heard""" }]
+
+[[step]]
+joined = true
+run    = "python scripts/listen.py --port 4444"
+answer = [
+    { progress = "Listening", seconds = 5 },
+    "Frames heard: {number:4}",
+    { text = "Every frame is 77 bytes long", color = "warn" },
+]
+
+[[step]]
+run    = "diff today.map yesterday.map"
+answer = [{ text = "> 192.0.2.77  unknown  first seen {time}", color = "good" }]
+
+[[step]]
+run    = "grep -c 192.0.2.77 /var/log/firewall.log"
+answer = ["{number:5}"]
+
+[[step]]
+run    = "netsweep --draw"
+answer = ["""  relay ---- gateway ---+--- mail""", "                        +--- files", "                        +--- print", { text = "                        +--- ???", color = "bad" }]
+
+[[step]]
+run    = "firewall block 192.0.2.77 --both-ways"
+answer = [{ spinner = "Writing rules", seconds = 1.5, done = "3 rules" }, { banner = "HOST ISOLATED", color = "good" }]
+
+[[step]]
+run    = "save-report scan-{date}.txt"
+answer = ["Saved 214 lines to /home/ghost/reports/scan-{date}.txt"]
