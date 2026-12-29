@@ -55,6 +55,7 @@ options = [
     { value = "malaysia_emblem", name = "Emblem of Malaysia" },
     { value = "malacca_emblem", name = "Emblem of Malacca" },
     { value = "selangor_emblem", name = "Emblem of Selangor" },
+    { value = "formula_one", name = "Formula One Car" },
 ]
 
 # How fast each shape turns: one setting a shape, each with the least and
@@ -64,7 +65,7 @@ key     = "globe_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 12
+max     = 60
 default = 4
 unit    = " turns/min"
 when    = { shape = "globe" }
@@ -74,7 +75,7 @@ key     = "cube_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 20
+max     = 60
 default = 5
 unit    = " turns/min"
 when    = { shape = "cube" }
@@ -84,7 +85,7 @@ key     = "pyramid_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 20
+max     = 60
 default = 5
 unit    = " turns/min"
 when    = { shape = "pyramid" }
@@ -94,7 +95,7 @@ key     = "diamond_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 20
+max     = 60
 default = 5
 unit    = " turns/min"
 when    = { shape = "diamond" }
@@ -104,7 +105,7 @@ key     = "icosahedron_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 15
+max     = 60
 default = 4
 unit    = " turns/min"
 when    = { shape = "icosahedron" }
@@ -114,7 +115,7 @@ key     = "torus_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 12
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "torus" }
@@ -124,7 +125,7 @@ key     = "helix_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 20
+max     = 60
 default = 6
 unit    = " turns/min"
 when    = { shape = "helix" }
@@ -134,7 +135,7 @@ key     = "planet_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 12
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "planet" }
@@ -144,7 +145,7 @@ key     = "earth_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 12
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "earth" }
@@ -154,7 +155,7 @@ key     = "rocket_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 20
+max     = 60
 default = 5
 unit    = " turns/min"
 when    = { shape = "rocket" }
@@ -164,7 +165,7 @@ key     = "spaceship_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 20
+max     = 60
 default = 4
 unit    = " turns/min"
 when    = { shape = "spaceship" }
@@ -174,7 +175,7 @@ key     = "satellite_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 20
+max     = 60
 default = 4
 unit    = " turns/min"
 when    = { shape = "satellite" }
@@ -184,7 +185,7 @@ key     = "ufo_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 30
+max     = 60
 default = 8
 unit    = " turns/min"
 when    = { shape = "ufo" }
@@ -194,7 +195,7 @@ key     = "jet_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 20
+max     = 60
 default = 4
 unit    = " turns/min"
 when    = { shape = "jet" }
@@ -204,7 +205,7 @@ key     = "building_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 15
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "building" }
@@ -214,7 +215,7 @@ key     = "skyline_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 12
+max     = 60
 default = 2
 unit    = " turns/min"
 when    = { shape = "skyline" }
@@ -224,7 +225,7 @@ key     = "bridge_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 15
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "bridge" }
@@ -234,7 +235,7 @@ key     = "radio_tower_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 15
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "radio_tower" }
@@ -244,7 +245,7 @@ key     = "wind_turbine_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 15
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "wind_turbine" }
@@ -254,7 +255,7 @@ key     = "stadium_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 12
+max     = 60
 default = 2
 unit    = " turns/min"
 when    = { shape = "stadium" }
@@ -264,7 +265,7 @@ key     = "man_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 15
+max     = 60
 default = 4
 unit    = " turns/min"
 when    = { shape = "man" }
@@ -274,7 +275,7 @@ key     = "woman_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 15
+max     = 60
 default = 4
 unit    = " turns/min"
 when    = { shape = "woman" }
@@ -284,7 +285,7 @@ key     = "alien_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 15
+max     = 60
 default = 4
 unit    = " turns/min"
 when    = { shape = "alien" }
@@ -294,7 +295,7 @@ key     = "robot_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 15
+max     = 60
 default = 4
 unit    = " turns/min"
 when    = { shape = "robot" }
@@ -304,7 +305,7 @@ key     = "skull_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 15
+max     = 60
 default = 4
 unit    = " turns/min"
 when    = { shape = "skull" }
@@ -314,7 +315,7 @@ key     = "exoskeleton_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 15
+max     = 60
 default = 4
 unit    = " turns/min"
 when    = { shape = "exoskeleton" }
@@ -324,7 +325,7 @@ key     = "heart_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 20
+max     = 60
 default = 6
 unit    = " turns/min"
 when    = { shape = "heart" }
@@ -334,7 +335,7 @@ key     = "car_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 20
+max     = 60
 default = 4
 unit    = " turns/min"
 when    = { shape = "car" }
@@ -346,7 +347,7 @@ key     = "twin_towers_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 8
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "twin_towers" }
@@ -356,7 +357,7 @@ key     = "penang_bridge_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 8
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "penang_bridge" }
@@ -366,7 +367,7 @@ key     = "a_famosa_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 10
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "a_famosa" }
@@ -376,7 +377,7 @@ key     = "kinabalu_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 8
+max     = 60
 default = 2
 unit    = " turns/min"
 when    = { shape = "kinabalu" }
@@ -386,7 +387,7 @@ key     = "palace_of_justice_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 8
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "palace_of_justice" }
@@ -396,7 +397,7 @@ key     = "istana_negara_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 8
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "istana_negara" }
@@ -406,7 +407,7 @@ key     = "shah_alam_mosque_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 8
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "shah_alam_mosque" }
@@ -416,7 +417,7 @@ key     = "federal_mosque_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 8
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "federal_mosque" }
@@ -426,7 +427,7 @@ key     = "al_azim_mosque_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 8
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "al_azim_mosque" }
@@ -436,7 +437,7 @@ key     = "eagle_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 12
+max     = 60
 default = 4
 unit    = " turns/min"
 when    = { shape = "eagle" }
@@ -446,7 +447,7 @@ key     = "ground_station_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 8
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "ground_station" }
@@ -456,7 +457,7 @@ key     = "satellite_dish_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 10
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "satellite_dish" }
@@ -466,7 +467,7 @@ key     = "tiger_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 10
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "tiger" }
@@ -476,7 +477,7 @@ key     = "flag_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 10
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "flag" }
@@ -486,7 +487,7 @@ key     = "malaysia_emblem_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 10
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "malaysia_emblem" }
@@ -496,7 +497,7 @@ key     = "malacca_emblem_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 10
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "malacca_emblem" }
@@ -506,10 +507,20 @@ key     = "selangor_emblem_speed"
 type    = "number"
 title   = "Speed"
 min     = 1
-max     = 10
+max     = 60
 default = 3
 unit    = " turns/min"
 when    = { shape = "selangor_emblem" }
+
+[[setting]]
+key     = "formula_one_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 60
+default = 3
+unit    = " turns/min"
+when    = { shape = "formula_one" }
 
 [[setting]]
 key     = "place"
@@ -895,6 +906,13 @@ when  = { shape = "selangor_emblem" }
 type  = "wireframe"
 shape = "selangor_emblem"
 speed = { setting = "selangor_emblem_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "formula_one" }
+type  = "wireframe"
+shape = "formula_one"
+speed = { setting = "formula_one_speed" }
 
 [[element]]
 in    = "body"

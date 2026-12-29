@@ -1,0 +1,224 @@
+# Spec — Console Runner
+
+**Status:** draft · **Last updated:** 2026-12-29 · **Source:** docs/DESIGN.md §7.6 · **ADR:** one for the collection format, with the code
+**Owner crates:** `zenith-core` (the collection format, a round), `zenith-render` (the `terminal` element), `apps/zenith` (the feed), `zenith-settings` (its pane) · **Milestone:** M3 (FEAT-0077)
+
+## 1. Purpose
+
+A make-believe Linux console: someone types commands, and servers that do not
+exist answer. It is a show, played from a text file called a **collection**.
+
+It is not a terminal. **Nothing in a collection is ever run, sent or looked
+up**, and there is no setting that changes that.
+
+The owner's answers (2026-12-29): all nine collections offered, the two
+Malaysian ones included; every effect offered, the screen's each with a
+switch; editor-like colours to begin with, the other three to choose; a click
+pauses and goes on, as in the Code Scroller.
+
+## 2. User stories
+
+- As a desktop customiser I want a console that hacks away by itself, so that
+  my desktop looks like a film's.
+- As the same, I want it slower, quieter or in green, without editing a file.
+- As a power user I want to write my own commands and answers from a template,
+  and be told which line is wrong.
+
+## 3. Surfaces
+
+- **Widget** `zenith-nova/console-runner`, 440 × 280, least 200 × 100: a
+  `terminal` element (§6) in the frame every widget has. New: Network Scan,
+  so it moves at once. At most 5, as every type.
+- **Mouse:** a click pauses and goes on, or starts again at the end of the
+  last round. While it stands still the wheel looks back through what was
+  shown (the last 500 lines). Ctrl + wheel changes the typing speed, shows it
+  for a moment and saves it.
+- **Menu:** Pause or Go On, Next Command, Restart, Faster, Slower, Collection
+  (a submenu).
+- **Desktop pane:** **Collection**, a searchable list in two groups, Built-in
+  and My Collections, with each one's description; **New from Template…**,
+  **Open Folder**; under it what is wrong with a file of the user's, with its
+  line; then the settings (§7).
+
+## 4. Collections
+
+### 4.1 Built-in
+
+About 170 commands in all, each collection 18 to 22 and telling a small
+story, embedded in the exe:
+
+| Id | Name | What happens |
+|---|---|---|
+| `network-scan` | Network Scan | Hosts are found, ports listed, one stands out |
+| `mainframe` | Mainframe Break-in | A login is guessed, refused, then ACCESS GRANTED |
+| `satellite` | Satellite Link | A dish is turned, a signal locked, telemetry read |
+| `vault` | Vault Decryption | Key pieces are found one by one, a counter runs down |
+| `trace` | Beating a Trace | A trace comes nearer hop by hop and is lost in time |
+| `exploit` | Building an Exploit | Code is written, compiled, fails, is mended |
+| `admin` | Server Admin's Day | Calm: disks, logs, updates, a restart, coffee |
+| `kl-traffic` | KL Traffic Control | Junctions, cameras and rain in a made-up control room |
+| `cyberjaya` | Cyberjaya Data Centre | Racks, cooling and a failing disk in a made-up data centre |
+
+- **Made up, always:** addresses from the ranges kept for examples
+  (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32), names under
+  `.example`, `.test` and `.invalid`. No real company, agency, person or
+  product is named as a target; the Malaysian two use place names only.
+- **No recipe:** tools that break in are invented. Everyday commands (`ls`,
+  `ssh`, `grep`) look real. No code shown works as an attack.
+- A test holds the built-in ones to the addresses and names above.
+
+### 4.2 The user's own
+
+One TOML file each in `ZenithDeskletData/consoles/`. **New from Template…**
+asks for a name and writes a commented file there that shows every kind of
+step; the guide is `docs/guides/console-collections.md`. A changed file is
+read again when the next round starts.
+
+```toml
+format      = 1
+name        = "My Collection"
+description = "What the list says about it"
+user        = "neo"
+host        = "relay.example"
+prompt      = "{user}@{host}:~$ "
+
+[[step]]
+run    = "scan --fast {ip}"
+answer = [
+    "Looking at {ip}...",
+    { progress = "Ports", seconds = 3 },
+    { text = "22/tcp open", color = "good" },
+]
+
+[[step]]
+joined = true              # stays after the step before it when shuffled
+run    = "connect {ip} --key {hex:8}"
+wait   = 1.5               # seconds before the answer, in place of the setting
+answer = [{ banner = "ACCESS GRANTED", color = "good" }]
+```
+
+What an answer's line can be:
+
+| Kind | What it is |
+|---|---|
+| a text, or `{ text, color }` | One line. `color`: `plain`, `good`, `warn`, `bad`, `dim`, `accent` |
+| `{ progress, seconds }` | A bar that fills, with its per cent |
+| `{ spinner, seconds, done }` | A turning sign, then the word in `done` |
+| `{ counter, from, to, seconds }` | A number that runs up or down |
+| `{ hex, lines }` | A hex dump of made-up bytes |
+| `{ table }` | Rows of cells, lined up |
+| `{ rain, seconds }` | A few lines of falling signs |
+| `{ banner, color }` | Words in a box, large |
+| `{ code, language }` | Lines in the Code Scroller's colours |
+| `{ wait }` | Seconds in which nothing happens |
+
+**Placeholders**, in `run`, `answer` and `prompt`: `{user}`, `{host}`,
+`{ip}`, `{name}`, `{port}`, `{time}`, `{date}`, `{number:4}`, `{hex:8}`. One
+is the same all through a round and another in the next; `{ip:2}` is a
+second address. `{{` is a brace. An unknown one is a mistake in the file.
+`{time}` and `{date}` are the clock's; nothing else about the computer or its
+user can be asked for.
+
+**Limits:** 256 KB a file, 200 steps, 200 lines an answer, 500 characters a
+line, 60 seconds for anything that takes time, 100 files. Over one, the file
+is refused with the line and the limit. An unknown field is a warning.
+
+## 5. A round
+
+A collection played through once. The feed reads the file, fills in the
+placeholders, shuffles if asked and hands the whole round over as a `Table`
+under `terminal.<id>`, bound as `terminal.lines`. Between rounds:
+
+- **Mode:** Continuous, One Round, or Number of Rounds (2 to 99).
+- **Next Collection:** the same again, or the next in the list, or any.
+
+At the end the prompt waits with its cursor.
+
+## 6. The `terminal` element
+
+- A command is typed at an uneven pace, as a person does, quicker inside a
+  word. **Typing Slips:** now and then a wrong letter, seen and taken back.
+  **Tab Completion:** a long path sometimes appears at once.
+- After the command it waits, then the answer comes line by line. A
+  progress bar, spinner, counter or rain is drawn over in its own place.
+- Commands are coloured by a tokeniser of its own, a line at a time:
+  prompt, command, option, string, path, address, number, operator.
+- **Colours:** *Editor* takes the theme's `code_*` tokens; *Green Screen* and
+  *Amber Screen* two new tokens, `console_green` and `console_amber`, in
+  three strengths; *My Accent* the accent and the secondary colour. In all of
+  them `warn` and `bad` are the theme's `warn` and `crit`.
+- **Screen effects**, each a switch: Scanlines, Glow, Flicker, Glitch. Glow is
+  a blur made once a line, never a frame. Flicker is faint and slower than
+  three times a second, and a glitch moves a few lines sideways for a moment
+  and never flashes: quick bright flashes can cause a seizure. Both are off to
+  begin with.
+- With animations off, or Scrolling Code off in Appearance, a command and its
+  whole answer appear at once, one every 6 seconds, with no screen effect that
+  moves.
+
+## 7. Settings
+
+| Setting | Values | Starts as |
+|---|---|---|
+| `mode`, `rounds` | Continuous, One Round, Number of Rounds; 2 to 99 | Continuous |
+| `order` | As Written, Shuffled | As Written |
+| `next` | Same Collection, Next in the List, Any | Same Collection |
+| `typing` | 2 to 80 characters a second | 16 |
+| `answer_delay` | 0 to 5,000 ms | 400 |
+| `answer_speed` | 2 to 200 lines a second | 25 |
+| `pause` | 0 to 30,000 ms between commands | 1,200 |
+| `colors` | Editor, Green Screen, Amber Screen, My Accent | Editor |
+| `cursor`, `blink` | Block, Bar, Underline; a switch | Block, on |
+| `slips`, `tab_complete` | switches | on |
+| `scanlines`, `glow` | switches | on, off |
+| `flicker`, `glitch` | switches | off |
+| `font_size`, `fps` | 8 to 24; 10 to 60 | 11; 30 |
+| `hover_pause` | switch | off |
+
+And the heading, brackets, padding and halo every widget has.
+
+## 8. Data
+
+`[instance.settings] collection = "network-scan"`, or `"user:<file name>"`.
+A file name only: a separator, `..`, a drive or a device name is refused, and
+the file must be a regular one directly in `consoles/`; links are not followed.
+`config.toml` and `layout.toml` keep their format version. A collection has
+its own, `format = 1`.
+
+## 9. Threads and idle cost
+
+- A round is read and made on the worker pool. No thread of its own.
+- The element asks for a frame only while something moves: each letter, a bar.
+  For a wait it asks to be woken at its end. A blinking cursor wakes it twice
+  a second and paints only the cursor; with Blink off a wait costs nothing.
+- Nothing runs while it is paused, at the end or hidden.
+- At most 500 lines are kept. Budget: that of the Code Scroller.
+
+## 10. Permissions and privacy
+
+- A collection is text. It holds no script, no address that is opened and no
+  file that is read, so it needs no approval, from a pack either.
+- **Packs:** an export takes the user's collections its widgets show. The
+  import lists them as files, checks them as §4.2 says and writes them only to
+  `consoles/`; one whose name is taken gets a number behind it.
+- Logs name a collection by its id, and one of the user's as "a collection of
+  the user's", never its words.
+
+## 11. Failure
+
+| What | What is seen |
+|---|---|
+| The file is gone or cannot be read | "Collection not found" in the widget and the pane |
+| A mistake in it | "Line 12: ..." in the pane; the widget says to look in Settings |
+| It breaks while it plays | The round goes on to its end, then the message |
+
+Each is one line in the `render` log. No other collection is put in its place.
+
+## 12. Not here
+
+Split panes, sound, typing into it, playing what a real program prints (the
+Log Scroller does that), and the pause behind a full-screen app (M5).
+
+## 13. Open questions
+
+1. The starting values in §7 are proposals, for the owner to feel in the app.

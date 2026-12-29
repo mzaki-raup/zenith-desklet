@@ -567,7 +567,7 @@ Every widget is a **live, multi-source, interactive card** (the idea taken from 
 | **Calendar** | `calendar` (the month grid, due again just past local midnight) plus optional local `.ics` file | Month grid with today highlighted, in any of seventeen calendars (FEAT-0064) | A second calendar's date beside it: Hijri and Gregorian, or any two. JAKIM's Hijri date comes with Prayer Times. |
 | **Battery** | `battery` (`GetSystemPowerStatus` plus `RegisterPowerSettingNotification`) | Arc, time remaining, charging glyph | Event-driven. Hidden automatically on desktops. |
 | **Volume** | `audio` (Core Audio `IAudioEndpointVolume` plus `IAudioMeterInformation` for peaks) | Volume level and live VU meter | Scroll to change volume, click to mute. The VU meter animates only while audio plays. |
-| **Wireframe** | none | An outline shape that keeps turning, one of 45: solids, planets and spacecraft, buildings, landmarks and emblems of Malaysia, heads, animals and objects ([specs/elements.md](specs/elements.md) §4.22) | Speed per shape; on the planet and the earth a blinking dot at the coordinates the user sets; a title under it, off at first. Not on a new desktop: it never rests while shown (§14). |
+| **Wireframe** | none | An outline shape that keeps turning, one of 46: solids, planets and spacecraft, buildings, landmarks and emblems of Malaysia, heads, animals and objects ([specs/elements.md](specs/elements.md) §4.22) | Speed per shape; on the planet and the earth a blinking dot at the coordinates the user sets; a title under it, off at first. Not on a new desktop: it never rests while shown (§14). |
 | **Network Monitor** | `network` (`GetIfTable2` deltas; per interface) | Up/down graphs and totals | Selectable interface or auto (default route). |
 | **World Map Location** 🔒🌐 | `geo` (Windows Location API, or IP geolocation as fallback) | Equirectangular map with a blinking dot in the secondary colour where you are, rings going out from it like a signal (owner, 2026-12-28), and the day/night terminator | Map asset: **Natural Earth** (public domain), pre-rendered to a compact vector or PNG at build time. |
 | **Local and Public IP** 🌐(public) | `ip.local` (`GetAdaptersAddresses`) and `ip.public` 🔒 (an `ipify`-style endpoint, user-configurable) | Table: interface, IPv4, IPv6, public IP | Public IP is off until enabled. Refreshes on network change. |
@@ -818,6 +818,10 @@ Lines are tokenised once on the worker thread as they are read, never per frame.
 - Budget (§14): one 400×300 instance at 30 fps stays under 1.5 % CPU, and 0 % while paused.
 
 There is no provider: each widget has a feed thread that reads into its own buffer and sleeps until the widget says how far it has got (ADR-041), so two on the same file each have their own place. It never draws; the widget never opens the file. Motion, speed and pauses belong to `zenith-render`. How it is built: [specs/code-scroller.md](specs/code-scroller.md).
+
+### 7.6 Console Runner
+
+A make-believe hacker's console: commands are typed and servers that do not exist answer, from built-in collections or the user's own text files. It only plays text: nothing in it is ever run, sent or looked up. Not built yet; the spec is [specs/console-runner.md](specs/console-runner.md) (FEAT-0077).
 
 ## 8. Data folder and configuration
 

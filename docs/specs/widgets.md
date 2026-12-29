@@ -57,7 +57,7 @@ anything else, so a skin never reaches a Windows call of its own.
 | Battery | 160 × 160 | `battery` (event-driven) | Charge as an arc and a figure, the state, the time left | falling: warn 0.2, crit 0.1 |
 | System Monitor | 320 × 200 | `cpu`, `memory`, `gpu` 1 s | Three segmented rings, the CPU history, RAM and GPU memory used and total | warn 0.75, crit 0.9 |
 | Disk Space | 300 × (76 + 34 per volume) | `disks` 30 s, `diskio` 1 s | Per volume: letter, label, free of total, a bar; read and write rates with their histories | bar: warn 0.85, crit 0.95 |
-| Wireframe | 200 × 200 | none | A shape's outline, turning: one of 45 (§5) | none |
+| Wireframe | 200 × 200 | none | A shape's outline, turning: one of 46 (§5) | none |
 | Log Scroller | 420 × 220 | `log`, as lines arrive | The lines of the logs the user chose, in time order, a colour bar for each source | by level: warn, crit |
 | Network | 300 × 160 | `network` 1 s | Down and up rates with their histories, totals, the adapters counted | none |
 
@@ -143,10 +143,10 @@ anything else, so a skin never reaches a Windows call of its own.
 - **Wireframe** (FEAT-0056; owner, 2026-12-26) is a `wireframe` element
   ([elements.md](elements.md) §4.22) in the accent colour, which each widget
   can have of its own. Its **Shape** is chosen in its pane or its
-  right-click menu, and its **Speed** by a slider in turns a minute, one
-  setting a shape so each has bounds that suit it: Globe 1 to 12 (4), Cube,
-  Pyramid and Diamond 1 to 20 (5), Icosahedron 1 to 15 (4), Torus 1 to 12
-  (3), DNA Helix 1 to 20 (6). FEAT-0074 (owner, 2026-12-29) added 21 more:
+  right-click menu, and its **Speed** by a slider, 1 to 60 turns a minute for
+  every shape (CR-0009; first each had a lower limit of its own), one setting
+  a shape so each starts at what suits it: Globe 4, Cube, Pyramid and Diamond
+  5, Icosahedron 4, Torus 3, DNA Helix 6. FEAT-0074 (owner, 2026-12-29) added 21 more:
   Planet, Earth, Rocket, Spaceship, Satellite, UFO, Jet Fighter, Modern
   Building, City Skyline, Bridge, Radio Tower, Wind Turbine, Stadium, Man's
   Head, Woman's Head, Alien, Robot Head, Skull, Exoskeleton, Heart and Sports
@@ -154,7 +154,8 @@ anything else, so a skin never reaches a Windows call of its own.
   Bridge, A Famosa, Mount Kinabalu, Palace of Justice, Istana Negara, Shah
   Alam Mosque, Federal Territory Mosque, Al-Azim Mosque, Eagle, Space Ground
   Station and Satellite Dish; and FEAT-0094 five: Malayan Tiger, Malaysian
-  Flag and the Emblems of Malaysia, Malacca and Selangor. Planet and Earth have a **Location Dot**: a
+  Flag, the Emblems of Malaysia, Malacca and Selangor; and FEAT-0095 a Formula
+  One Car. Planet and Earth have a **Location Dot**: a
   switch (on), and its **Coordinates**, a place as a map writes it
   ([skin-format.md](skin-format.md) §4.5), Greenwich until the user sets
   them; no location is looked up (M4: FEAT-0093). Every shape can have a

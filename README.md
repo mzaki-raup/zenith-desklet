@@ -39,7 +39,7 @@ What runs today (`ZenithDesklet.exe`):
   of seventeen calendars, from Gregorian and Islamic to Chinese and Maya, with
   a second one's date under each day if you like),
   Volume, Battery (on a PC that has one), System Monitor, Disk Space,
-  Network, Uptime, Wireframe (one of 45 outline shapes that keep turning, from
+  Network, Uptime, Wireframe (one of 46 outline shapes that keep turning, from
   a cube to a spaceship, the KLCC towers, a tiger or a skull; the Earth shows a blinking
   dot at the coordinates you set, and each can have a title), Log Scroller (Windows event logs, files, a file in WSL or on
   a server you reach by SSH, or what any command prints, in one timeline),

@@ -5,6 +5,7 @@ mod coast;
 mod emblems;
 mod landmarks;
 mod models;
+mod racer;
 
 use std::f32::consts::{PI, TAU};
 use std::sync::OnceLock;
@@ -70,11 +71,12 @@ pub enum Shape {
     MalaysiaEmblem,
     MalaccaEmblem,
     SelangorEmblem,
+    FormulaOne,
 }
 
 impl Shape {
     /// Every shape by the name a skin writes, in the order of the enum.
-    pub const ALL: [(&'static str, Self); 45] = [
+    pub const ALL: [(&'static str, Self); 46] = [
         ("globe", Self::Globe),
         ("cube", Self::Cube),
         ("pyramid", Self::Pyramid),
@@ -120,6 +122,7 @@ impl Shape {
         ("malaysia_emblem", Self::MalaysiaEmblem),
         ("malacca_emblem", Self::MalaccaEmblem),
         ("selangor_emblem", Self::SelangorEmblem),
+        ("formula_one", Self::FormulaOne),
     ];
 
     /// Whether it has ground a dot can be on.

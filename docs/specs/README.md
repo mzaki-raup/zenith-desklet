@@ -18,6 +18,7 @@ enough to work from. For every area without one, DESIGN.md is the spec.
 | [hot-reload.md](hot-reload.md) | Hot reload of skins and `config.toml`: what is watched, from a save to the desktop, a broken edit, Zenith's own saves |
 | [dock.md](dock.md) | The Dock (FEAT-0053, FEAT-0059 to FEAT-0061): its items, place, pointer, magnification, icons and what an export leaves out |
 | [log-scroller.md](log-scroller.md) | The Log Scroller (FEAT-0052): its sources, lines, filters and highlights, the mouse, the feed's threads, approval and what a pack leaves out |
+| [console-runner.md](console-runner.md) | The Console Runner (FEAT-0077, not built yet): its collections and their file format, a round, the `terminal` element, settings and limits |
 | [widgets.md](widgets.md) | The nine built-in widgets as definitions: what each shows and asks for, click and wheel, the start layout, their golden images |
 
 Likely first specs, in roadmap order: `widget-engine.md` (M1),

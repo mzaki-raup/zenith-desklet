@@ -433,7 +433,7 @@ FEAT-0056).
 
 | Field | Meaning | Default |
 |---|---|---|
-| `shape` | One of the 45 below | — (needed) |
+| `shape` | One of the 46 below | — (needed) |
 | `speed` | Turns a minute, 0 to 60, or `{ setting = "name" }` for one of the widget's `number` settings (skin-format.md §4.5) | 5 |
 | `angle` | Where it starts, in degrees | 30 |
 | `thickness` | The lines' thickness in DIPs | 1.5 |
@@ -442,7 +442,7 @@ FEAT-0056).
 | `place` | Where the dot is: a latitude and a longitude as [skin-format.md](skin-format.md) §4.5 has them (`"2.9228° N, 101.6572° E"`), or `{ setting = "name" }` for a `place` setting | 0, 0 |
 | `dot_color` | | `accent_alt` |
 
-The shapes (the first seven FEAT-0056; the rest FEAT-0074, 0091 and 0094,
+The shapes (the first seven FEAT-0056; the rest FEAT-0074, 0091, 0094 and 0095,
 chosen by the owner on 2026-12-29):
 
 | Kind | `shape` |
@@ -452,7 +452,7 @@ chosen by the owner on 2026-12-29):
 | City | `building`, `skyline`, `bridge`, `radio_tower`, `wind_turbine`, `stadium` |
 | Landmarks of Malaysia | `twin_towers` (KLCC), `penang_bridge` (the first), `a_famosa`, `kinabalu`, `palace_of_justice`, `istana_negara`, `shah_alam_mosque`, `federal_mosque`, `al_azim_mosque` |
 | Malaysia | `tiger` (Malayan, the whole body), `flag`, `malaysia_emblem`, `malacca_emblem`, `selangor_emblem` |
-| Figures and objects | `man`, `woman` (heads), `alien`, `robot`, `skull`, `exoskeleton` (a powered suit), `heart`, `car`, `eagle` |
+| Figures and objects | `man`, `woman` (heads), `alien`, `robot`, `skull`, `exoskeleton` (a powered suit), `heart`, `car`, `formula_one` (a racing car of no team), `eagle` |
 
 - **How a shape is held:** points and lines made in the code
   (`element/wireframe/models.rs`), never a model file, made the first time

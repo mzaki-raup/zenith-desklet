@@ -687,6 +687,7 @@ fn wireframes() {
     check("wireframe-landmarks", wireframe_scene(28..36, 30.0));
     check("wireframe-aerials", wireframe_scene(36..40, 30.0));
     check("wireframe-emblems", wireframe_scene(40..45, 30.0));
+    check("wireframe-racer", wireframe_scene(45..46, 30.0));
 }
 
 /// A title under a shape: a short one, and one too long for the widget.

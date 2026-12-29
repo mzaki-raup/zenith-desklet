@@ -1731,12 +1731,12 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** The owner tried it in the release on 2026-12-29: "All work". Gate 2026-12-29 (799 tests). The emblems are simplified outlines without their words, drawn after the pictures on Wikimedia Commons. The Emblems and Names (Prevention of Improper Use) Act 1963, as Wikipedia has it, forbids the flag for commercial purposes without a minister's permission. Whether an app that is given away or sold may show the flag and the emblems is the owner's to check before a release.
 
 ### FEAT-0077 · Console Runner: a make-believe hacker's console
-- **State:** Pending · **Spec:** docs/specs/console-runner.md (to be written first); docs/DESIGN.md §7 · **Milestone:** M3
+- **State:** In-Progress · **Spec:** docs/specs/console-runner.md; docs/DESIGN.md §7.6 · **Milestone:** M3
 - **Source:** owner request, 2026-12-29, for later: a Linux console that runs fake hacking commands, scripts and programs as a scroller does, 100 to 200 commands with fake server answers, sample collections to choose from, a template for the user's own, colours for syntax, commands and code, continuous or one loop, typing speed and answer delay, and "any other brilliant idea"
 - **Depends on:** FEAT-0011
-- [ ] Spec first, with the owner's word on the ideas in Notes
+- [x] Spec first, with the owner's word on the ideas in Notes
 - [ ] It only plays text: nothing in a collection is ever run, sent or looked up; names and addresses are made up, from the ranges kept for examples (192.0.2.0/24, `.example`)
-- [ ] 100 to 200 commands with their answers in all, in a few built-in collections, one chosen in Settings
+- [ ] 100 to 200 commands with their answers in all, in the nine built-in collections, one chosen in Settings
 - [ ] The user's own collections: files in a folder of the data folder, a commented template to copy, a guide, and a message with the line for a mistake; size limits, and no scripts
 - [ ] Colours from theme tokens for the prompt, commands, options, strings, paths, addresses, and good, warning and error answers; code in the Code Scroller's colours
 - [ ] Settings: collection, continuous, one loop or a number of loops, order or shuffled, typing speed, answer delay, pause between commands
@@ -1744,7 +1744,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — each collection, one of the user's own, each loop mode, the slowest and fastest speed, idle cost
 - [ ] Docs: spec · guide and template · DESIGN §7 · README · CHANGELOG · CHECKLIST
-- **Notes:** Ideas to choose from. Collections: network scan, breaking into a mainframe, a satellite link, decrypting a vault, a trace being beaten, building an exploit, a calm server admin's day. Answers: progress bars, spinners, hex dumps, tables, counters, matrix rain, a map trace, ASCII banners, ACCESS GRANTED or DENIED. Typing: uneven like a person's, slips that are corrected, Tab completion, a pause to think. Looks: green, amber or the accent, scanlines, screen glow, flicker, a glitch now and then, a block, bar or underline cursor, a title bar, split panes. In a template: `{ip}`, `{host}`, `{user}`, `{time}`, `{random}`, so that no loop is the same as the last. Mouse: pause under the pointer, a click for the next command.
+- **Notes:** The owner's answers (2026-12-29): all nine collections, the two Malaysian ones with them; all effects, with switches; editor-like colours first; a click pauses. Split panes are left out. The ideas they chose from. Collections: network scan, breaking into a mainframe, a satellite link, decrypting a vault, a trace being beaten, building an exploit, a calm server admin's day. Answers: progress bars, spinners, hex dumps, tables, counters, matrix rain, a map trace, ASCII banners, ACCESS GRANTED or DENIED. Typing: uneven like a person's, slips that are corrected, Tab completion, a pause to think. Looks: green, amber or the accent, scanlines, screen glow, flicker, a glitch now and then, a block, bar or underline cursor, a title bar, split panes. In a template: `{ip}`, `{host}`, `{user}`, `{time}`, `{random}`, so that no loop is the same as the last. Mouse: pause under the pointer, a click for the next command.
 
 ### FEAT-0075 · Dock: six more views, for folders and an app's windows, and how they open
 - **State:** Completed · **Spec:** docs/specs/dock.md §4.6, §4.11, §4.12; ADR-048; docs/DESIGN.md §7.2 · **Milestone:** M3
@@ -1776,6 +1776,32 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] App: `--data-dir ./tmp-data` — a folder of pictures, videos and PDFs in each view; Chrome with two windows; each switch off
 - [x] Docs: spec · ADR-049 · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · threads table
 - **Notes:** Both Chrome windows were minimised, and not from the Dock, so no picture of them was kept; Windows' own last picture is used now (ADR-048). Checked once with the owner's two minimised Chrome windows; no test, since one would have to open a window. Gate 2026-12-29: 750 tests. The sample pictures were looked at. That a file in the cloud is not downloaded is tested by how it is asked for, not with a real one. Tried by the owner 2026-12-29 ("All work").
+
+### FEAT-0095 · A Formula One car as a Wireframe shape
+- **State:** Completed · **Spec:** docs/specs/elements.md §4.22; docs/specs/widgets.md §5 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-29: "Can you add a formula one car too for wireframe?"
+- **Depends on:** FEAT-0094
+- [x] Spec: the shape in elements.md §4.22 and the widget's list
+- [x] The shape: nose, front and rear wing, halo, side pods, floor, open wheels with their suspension; of no team, no name or mark on it
+- [x] In the widget's Shape setting, with its own speed
+- [x] Test: the tests every shape has; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — the car turning
+- [x] Docs: spec · DESIGN · README · CHANGELOG
+- **Notes:** The owner tried it in the release on 2026-12-29: "Both work". Gate 2026-12-29 (799 tests). Drawn in a car's real proportions (3.6 m between the axles, 2 m wide).
+
+### CR-0009 · Wireframe shapes may turn faster
+- **State:** Completed · **Spec:** docs/specs/widgets.md §5 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-29: "increase the maximum limit of speed. 10 is still to slow. Make it 20-30 if possible or maybe 60 if possible"
+- [x] Spec: 1 to 60 turns a minute for every shape, in place of a limit of 8 to 30 each
+- [x] The 46 speed settings; what each starts at stays, and what the user set stays
+- [x] Test: each shape turns at the least and the most its slider gives
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — a shape at 60
+- [x] Docs: spec · CHANGELOG
+- **Notes:** The owner tried it in the release on 2026-12-29: "Both work". Gate 2026-12-29 (799 tests). 60 was already the `wireframe` element's own limit. A shape is drawn 30 times a second at any speed, so at 60 it moves 12 degrees a picture and costs no more. The CPU at 60 was not measured.
 
 ### BUG-0010 · Nothing copied in another program could be pasted in Settings
 - **State:** Completed · **Spec:** docs/specs/settings-app.md · **Milestone:** M3

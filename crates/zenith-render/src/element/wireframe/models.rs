@@ -5,7 +5,7 @@
 use std::f32::consts::{PI, TAU};
 
 use super::coast::COAST;
-use super::{Lines, Point, Shape, curve, emblems, landmarks, ring};
+use super::{Lines, Point, Shape, curve, emblems, landmarks, racer, ring};
 
 /// The longest a straight piece is once a shape is fitted, so a line's
 /// strength follows its depth.
@@ -51,6 +51,7 @@ pub(super) fn lines(shape: Shape) -> Lines {
         Shape::MalaysiaEmblem => emblems::malaysia_emblem(),
         Shape::MalaccaEmblem => emblems::malacca_emblem(),
         Shape::SelangorEmblem => emblems::selangor_emblem(),
+        Shape::FormulaOne => racer::formula_one(),
         // The seven solids are made beside the element.
         _ => Lines::new(),
     }
