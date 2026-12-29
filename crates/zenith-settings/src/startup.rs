@@ -163,9 +163,10 @@ impl StartupPage {
                 Err(why) => History::Failed(why),
             };
         }
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
+        crate::form::scroll(
+            ui,
+            egui::ScrollArea::vertical().auto_shrink([false, true]),
+            |ui| {
                 match state {
                     Some(state) => self.settings(ui, state, refused, asks),
                     None => {
@@ -175,7 +176,8 @@ impl StartupPage {
                     }
                 }
                 self.crashes(ui);
-            });
+            },
+        );
     }
 
     fn settings(
@@ -209,8 +211,7 @@ impl StartupPage {
                 let mut delay = self.delay.shown(seconds);
                 form::label(ui, "Start Delay");
                 let most = DELAY_SLIDER.max(delay).min(START_DELAY_MAX);
-                let response =
-                    form::slider(ui, egui::Slider::new(&mut delay, 0..=most).suffix(" s"));
+                let response = form::slider(ui, &mut delay, 0..=most, " s");
                 ui.end_row();
                 if let Some(to) =
                     self.delay
@@ -265,9 +266,12 @@ impl StartupPage {
                 let current = state.recovery.max_restarts;
                 let mut restarts = self.restarts.shown(current);
                 form::sub_label(ui, "Restarts Before Giving Up");
-                let response = ui.add_enabled(
+                let response = form::number(
+                    ui,
                     state.recovery.auto_restart,
-                    egui::DragValue::new(&mut restarts).range(MAX_RESTARTS),
+                    &mut restarts,
+                    MAX_RESTARTS,
+                    "",
                 );
                 ui.end_row();
                 if let Some(to) =
@@ -280,11 +284,7 @@ impl StartupPage {
                     u32::try_from(state.recovery.hang_timeout.as_secs()).unwrap_or(u32::MAX);
                 let mut hang = self.hang.shown(current);
                 form::label(ui, "Hang Timeout");
-                let response = ui.add(
-                    egui::DragValue::new(&mut hang)
-                        .range(HANG_TIMEOUT)
-                        .suffix(" s"),
-                );
+                let response = form::number(ui, true, &mut hang, HANG_TIMEOUT, " s");
                 ui.end_row();
                 if let Some(to) =
                     self.hang

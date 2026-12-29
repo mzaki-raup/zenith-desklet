@@ -97,8 +97,22 @@ piece, and a page uses them instead of laying a row out by hand
   An empty table says so under its header.
 - **A slider** has a rail that shows, filled up to the handle, and its
   number beside it (`form::slider`).
+- **The wheel over a slider or a number field changes it** (FEAT-0090), up for
+  more: a step a notch, or a hundredth of a wide range; the page stays still
+  meanwhile. Only when the pointer was moved onto it while nothing scrolled, so
+  a slider that passes under the pointer while a page scrolls is left alone. A
+  slider is `form::slider`, a number field `form::number`.
+- **A long dropdown list can be dragged** like a page (`form::drag_list`); a
+  click still picks.
 - A page's scroll bar has its own 12 points beside the cards, so it never
   lies over a card's edge.
+- **What scrolls can be dragged** (FEAT-0089): a page, a pane or a list whose
+  content is longer than its room scrolls while its content is held and dragged
+  with the mouse, and runs on a little when let go (`form::scroll`). A drag that
+  begins on a button or a checkbox scrolls and does not press it; a slider, a
+  text box, the colour wheel and the desktop's preview keep their own drag. Text
+  in these places can't be selected, except on the Logs page, where dragging
+  over a line selects it and dragging beside it scrolls.
 
 ## 4. Pages and the pieces under them
 
@@ -549,6 +563,7 @@ As built (FEAT-0037):
 | `[instance.settings] beep` | `layout.toml`, Volume | `true` | |
 | `[instance.settings] icons`, `icon_color` | `layout.toml`, every built-in widget but Wireframe and the scrollers | `true`, `accent` | FEAT-0058; a checkbox, and Icon Colour in the pane's Colours |
 | `[instance.settings] analog_digital_top`, `digital_ring_top` | `layout.toml`, Clock | `analog`, `digital` | FEAT-0058; On Top, for the face of two parts it goes with |
+| `[instance.settings] padding` | `layout.toml`, every widget but the Dock | the skin's own, 12 for most built-in ones | FEAT-0055; a slider, 0 to 32 px, with a button back to the skin's own ([skin-format.md](skin-format.md) §4.4) |
 | `[instance.settings] date`, `numbers`, `marks`, `second_hand` | `layout.toml`, Clock | `true`, `false`, `true`, `true` | FEAT-0043; all but `date` are the Analog face's ([widgets.md](widgets.md) §5) |
 
 The format numbers don't change: every key is new and optional, and an older

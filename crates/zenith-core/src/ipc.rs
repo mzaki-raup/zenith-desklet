@@ -669,6 +669,8 @@ pub struct NumberInfo {
     pub now: i64,
     pub min: i64,
     pub max: i64,
+    /// What it is until the user sets it.
+    pub default: i64,
 }
 
 /// A line of text of a widget's type: its title.
@@ -1253,9 +1255,13 @@ fn encode(message: &Message) -> String {
                     table["number_settings"] = of(|n| &n.setting);
                     table["number_titles"] = of(|n| &n.title);
                     table["number_units"] = of(|n| &n.unit);
-                    // Three for each: what it is, its least and its most.
+                    // Four for each: what it is, its least, its most and
+                    // its default.
                     table["number_values"] = value(Array::from_iter(
-                        instance.numbers.iter().flat_map(|n| [n.now, n.min, n.max]),
+                        instance
+                            .numbers
+                            .iter()
+                            .flat_map(|n| [n.now, n.min, n.max, n.default]),
                     ));
                 }
                 list.push(table);
@@ -1575,7 +1581,7 @@ fn numbers(table: &Table) -> Result<Vec<NumberInfo>, IpcError> {
     let values: Vec<i64> = list("number_values").map_or_else(Vec::new, |a| {
         a.iter().filter_map(Value::as_integer).collect()
     });
-    let values = values.as_chunks::<3>();
+    let values = values.as_chunks::<4>();
     let count = settings.len();
     if titles.len() != count || units.len() != count || values.0.len() != count {
         return Err(missing("number_values"));
@@ -1585,7 +1591,7 @@ fn numbers(table: &Table) -> Result<Vec<NumberInfo>, IpcError> {
         .zip(titles)
         .zip(units)
         .zip(values.0)
-        .map(|(((setting, title), unit), &[now, min, max])| {
+        .map(|(((setting, title), unit), &[now, min, max, default])| {
             if min > max {
                 return Err(missing("number_values"));
             }
@@ -1596,6 +1602,7 @@ fn numbers(table: &Table) -> Result<Vec<NumberInfo>, IpcError> {
                 now,
                 min,
                 max,
+                default,
             })
         })
         .collect()
@@ -2916,6 +2923,7 @@ pub fn samples() -> Vec<Message> {
                             now: 4,
                             min: 1,
                             max: 12,
+                            default: 6,
                         },
                         NumberInfo {
                             setting: "lines".into(),
@@ -2924,6 +2932,7 @@ pub fn samples() -> Vec<Message> {
                             now: -3,
                             min: -5,
                             max: 0,
+                            default: -1,
                         },
                     ],
                     logs: Some(LogsCount {

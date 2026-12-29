@@ -12,7 +12,7 @@ use zenith_render::{
 };
 
 use crate::schema::{
-    Body, Each, Leaf, Node, Picked, Repeat, SettingKind, SettingSpec, When, Widget,
+    Body, Each, Leaf, Node, PADDING, Picked, Repeat, SettingKind, SettingSpec, When, Widget,
 };
 
 /// The smallest a widget may be, in DIPs.
@@ -25,6 +25,23 @@ pub struct Resolved {
     pub size: (f32, f32),
     pub min_size: (f32, f32),
     pub root: Element,
+}
+
+/// Puts `padding` round what `root` holds: inside its brackets if it is a
+/// `frame`.
+fn pad(root: &mut Element, frame: bool, padding: f32) {
+    let Kind::Group(group) = &mut root.kind else {
+        return;
+    };
+    if !frame {
+        group.padding = padding;
+        return;
+    }
+    for child in &mut group.children {
+        if let Kind::Group(inside) = &mut child.kind {
+            inside.padding = padding;
+        }
+    }
 }
 
 /// One turn of a `repeat`.
@@ -469,6 +486,14 @@ impl Widget {
         for root in &self.roots {
             if self.holds(&root.when, settings) {
                 self.expand(root, None, settings, &value, &items, &mut found);
+                if let (Some(own), Some(made)) = (root.panel_padding(), found.last_mut())
+                    && let Some(wanted) = self.own_padding(settings)
+                {
+                    pad(made, root.is_frame(), wanted);
+                    // More padding takes no room from the content.
+                    let more = 2.0 * (wanted - own).max(0.0);
+                    min_size = (min_size.0 + more, min_size.1 + more);
+                }
                 break;
             }
         }
@@ -480,6 +505,16 @@ impl Widget {
             root: found
                 .pop()
                 .unwrap_or_else(|| Element::new(Kind::Group(Group::default()))),
+        }
+    }
+
+    /// The padding an instance with `settings` sets; `None` leaves the
+    /// file's, as does one it cannot be.
+    fn own_padding(&self, settings: &Settings) -> Option<f32> {
+        let set = self.padded.then(|| settings.get(PADDING)).flatten()?;
+        match self.value(settings, PADDING)? {
+            Setting::Integer(n) if set == &Setting::Integer(n) => Some(n as f32),
+            _ => None,
         }
     }
 

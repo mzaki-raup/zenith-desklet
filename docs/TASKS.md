@@ -1382,19 +1382,19 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** Exit criterion 9. The suspect is what the host was working on, not the last thing loaded (ADR-052). The start into safe mode and out of it is tested with real processes, what each choice does to the files by unit tests. The forced crash is `ZENITH_DEBUG_CRASH=wireframe#1`, in debug builds only. Not tried in the app: safe mode with no suspect (Disable Your Skin), an imported skin, and Settings from the tray bringing the window back.
 
 ### FEAT-0055 · A widget's padding, set per widget in Settings
-- **State:** Pending · **Spec:** docs/specs/skin-format.md §4.4 (the panel's padding); docs/specs/settings-app.md (a widget's pane); docs/DESIGN.md §8.3 (`layout.toml`) · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/skin-format.md §4.4 (the panel's padding); docs/specs/settings-app.md (a widget's pane); docs/DESIGN.md §8.3 (`layout.toml`) · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Source:** the owner, 2026-12-25, on seeing the example skin's widgets: "can user customize the padding?" — asked for with the smaller default
 - **Depends on:** FEAT-0045
-- [ ] Spec first: `padding` on an `[[instance]]` in `layout.toml`, in DIPs, 0 to a stated most; it replaces the padding of the widget's root, whatever the file writes; unset means the file's
-- [ ] The resolver takes it: one function still makes the definition, for the host and the tests
-- [ ] A **Padding** slider in the widget's pane on the Desktop page (`form::slider`), with a way back to the skin's own; the preview and the desktop follow it live
-- [ ] Sent over the settings pipe and saved through the save thread, newest only
-- [ ] Test: an instance's padding replaces the root's in the resolved definition; unset leaves the file's; out of range is refused with a message; the layout round-trips it
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the slider on a built-in widget and on one from another skin, at the smallest and largest value and at the widget's minimum size; nothing clipped; kept over a restart
-- [ ] Docs: spec · DESIGN §8.3 · README · CHANGELOG · CHECKLIST
-- **Notes:** Belongs with the look CR-0003 moves into skins: when that lands, say whether a padding set here is the instance's or the skin's.
+- [x] Spec first: `padding` in `[instance.settings]` of `layout.toml`, in DIPs, 0 to 32; it replaces the padding of the widget's root, or of the content inside its brackets; unset means the file's
+- [x] The resolver takes it: one function still makes the definition, for the host and the tests
+- [x] A **Padding** slider in the widget's pane on the Desktop page (`form::slider`), with a way back to the skin's own; the preview and the desktop follow it live
+- [x] Sent over the settings pipe and saved through the save thread, newest only
+- [x] Test: an instance's padding replaces the root's in the resolved definition; unset leaves the file's; out of range is refused with a message; the layout round-trips it
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — the slider and its way back, at the smallest and largest value; tried by the owner in the release, 2026-12-29 ("All work")
+- [x] Docs: spec · DESIGN §8.3 · README · CHANGELOG · CHECKLIST
+- **Notes:** Not confirmed separately in the app: a widget from another skin, and the value after a restart (the round trip through `layout.toml` is tested). An ordinary number setting that the loader gives every widget, instead of a key on the `[[instance]]` as first written: the file, the pipe, the preview, Duplicate and packs carry those already. So it is the instance's, kept in the skin's layout. Belongs with the look CR-0003 moves into skins: when that lands, say whether a padding set here is the instance's or the skin's.
 
 ### FEAT-0056 · Spinning outline shapes: a globe, a cube and the like, as wireframes
 - **State:** In-Progress · **Spec:** docs/specs/elements.md §4.22; docs/specs/skin-format.md §4.5 (`number`); docs/specs/widgets.md §5; docs/DESIGN.md §13.3, §14 · **Milestone:** M3
@@ -1754,6 +1754,30 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [ ] App: `--data-dir ./tmp-data` — a sixth Wireframe added and duplicated; the 16th refused with the reason
 - [x] Docs: DESIGN · spec · CHANGELOG
 - **Notes:** "10 to 15" is read as 15. A turning one costs 0.4 to 0.6 % of a 4-core PC (elements.md §4.22), so 15 cost about 6 to 9 %.
+
+### FEAT-0089 · Settings scrolls when its content is dragged
+- **State:** Completed · **Spec:** docs/specs/settings-app.md (the pieces) · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-29: "in settings page, when user and click on the scrollable content, it will scroll too", taken as holding and dragging the content
+- [x] One helper, `form::scroll`, for every page, pane, dialog and list that scrolls
+- [x] Test: a drag that begins on text and one on a button scroll the page; a press alone does not
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — a long page dragged by its text and its buttons; tried by the owner in the release, 2026-12-29 ("All work")
+- [x] Docs: spec · rules/ui.md · CHANGELOG
+- **Notes:** A dropdown's own list is FEAT-0090. Not confirmed page by page.
+
+### FEAT-0090 · The wheel on sliders, and dropdown lists that can be dragged
+- **State:** Completed · **Spec:** docs/specs/settings-app.md (the pieces) · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-29: "when user hover over a slider, user can scroll mouse to change the value. Add also to input component where scrolling is more convenients", and "for the drop down menu list, user can click and drag to scroll the list"
+- [x] The wheel over a slider or a number field changes it, a step a notch; the page stays still
+- [x] A slider that passes under the pointer while the page scrolls is left alone
+- [x] A long dropdown list scrolls when dragged; a click still picks
+- [x] Test: each of the three
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — the wheel over a slider; a page scrolled past sliders; a long dropdown dragged; tried by the owner in the release, 2026-12-29 ("All work")
+- [x] Docs: spec · rules/ui.md · CHANGELOG
+- **Notes:** The wheel over a closed dropdown was asked for and taken back the same day.
 
 ### CR-0008 · Large pictures are shrunk, not refused
 - **State:** In-Progress · **Spec:** docs/specs/elements.md §8; docs/specs/settings-app.md (Backdrop); docs/specs/dock.md; ADR-026 · **Milestone:** M3

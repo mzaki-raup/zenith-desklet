@@ -3790,6 +3790,7 @@ impl HostApp {
                         now: number_now(number, &shown.placed.settings),
                         min: number.min,
                         max: number.max,
+                        default: number.default,
                     })
                     .collect(),
                 colors: shown

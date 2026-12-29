@@ -38,9 +38,10 @@ pub fn ui(
     let mut pick = false;
     // The full width of the panel, not the widest row's: the picture's name
     // truncates at the window's edge instead of under the scroll bar.
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
+    crate::form::scroll(
+        ui,
+        egui::ScrollArea::vertical().auto_shrink([false, true]),
+        |ui| {
             card(ui, "Accent", |ui| {
                 form::field_grid(ui, "accent", form::LABEL_WIDTH, |ui| {
                     let mut mode = state.accent_mode;
@@ -120,6 +121,7 @@ pub fn ui(
                                 .width(CONTROL_WIDTH)
                                 .selected_text(harmony_title(harmony))
                                 .show_ui(ui, |ui| {
+                                    crate::form::drag_list(ui);
                                     for option in Harmony::ALL {
                                         ui.selectable_value(
                                             &mut harmony,
@@ -200,6 +202,7 @@ pub fn ui(
                         .width(CONTROL_WIDTH)
                         .selected_text(background_title(background))
                         .show_ui(ui, |ui| {
+                            crate::form::drag_list(ui);
                             for option in Background::ALL {
                                 ui.selectable_value(
                                     &mut background,
@@ -214,8 +217,7 @@ pub fn ui(
                     ui.end_row();
                     form::label(ui, "Opacity");
                     let mut opacity = state.opacity;
-                    let slider =
-                        form::slider(ui, egui::Slider::new(&mut opacity, OPACITY).suffix(" %"));
+                    let slider = form::slider(ui, &mut opacity, OPACITY, " %");
                     if slider.changed() && opacity != state.opacity {
                         asks.push(AppearanceChange::Opacity(opacity));
                     }
@@ -226,6 +228,7 @@ pub fn ui(
                         .width(CONTROL_WIDTH)
                         .selected_text(icons_title(look))
                         .show_ui(ui, |ui| {
+                            crate::form::drag_list(ui);
                             for option in WidgetIcons::ALL {
                                 ui.selectable_value(&mut look, option, icons_title(option))
                                     .on_hover_text(icons_hint(option));
@@ -455,8 +458,10 @@ pub fn ui(
                             }
                         }
                         (Some(role), _) => {
-                            ui.add(egui::Label::new(RichText::new(role_hint(*role)).weak()).truncate())
-                                .on_hover_text(role_hint(*role));
+                            ui.add(
+                                egui::Label::new(RichText::new(role_hint(*role)).weak()).truncate(),
+                            )
+                            .on_hover_text(role_hint(*role));
                         }
                         (None, 0) => {
                             ui.label("Emoji");
@@ -467,6 +472,7 @@ pub fn ui(
                                 .width(FONT_WIDTH)
                                 .selected_text(emoji_title(emoji))
                                 .show_ui(ui, |ui| {
+                                    crate::form::drag_list(ui);
                                     for style in EmojiStyle::ALL {
                                         ui.selectable_value(&mut emoji, style, emoji_title(style));
                                     }
@@ -490,7 +496,8 @@ pub fn ui(
                     font_asks.push(FontsChange::UseMyFontsInEverySkin(mine));
                 }
             });
-        });
+        },
+    );
     pick
 }
 

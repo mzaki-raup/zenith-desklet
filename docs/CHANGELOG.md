@@ -10,6 +10,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: the Settings pages, panes and lists scroll when their content is held and dragged with the mouse (FEAT-0089)
+- Added: a Padding slider for every widget but the Dock, with a way back to the skin's own (FEAT-0055)
+- Added: the mouse wheel over a slider or a number field in Settings changes its value (FEAT-0090)
+- Added: a long dropdown list in Settings scrolls when it is dragged (FEAT-0090)
 - Added: safe mode. After three crashes in two minutes Zenith starts with only its built-in widgets, names the widget that kept crashing, and offers Disable It, Restore Last Good and Try Again (FEAT-0054)
 - Added: crash reports from the supervisor say which widget Zenith was working on (FEAT-0054)
 - Added: the Dock can hide itself, always or only while a window covers it, by one of four effects, and comes back when the pointer touches its edge of the screen (FEAT-0061)

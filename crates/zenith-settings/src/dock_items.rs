@@ -406,9 +406,10 @@ impl DockItems {
             } else if let Some(installed) = &mut open.installed {
                 changed = apps_table(ui, installed, items, screen.y);
             } else {
-                egui::ScrollArea::vertical()
-                    .max_height((screen.y - 260.0).max(120.0))
-                    .show(ui, |ui| match table(ui, items) {
+                crate::form::scroll(
+                    ui,
+                    egui::ScrollArea::vertical().max_height((screen.y - 260.0).max(120.0)),
+                    |ui| match table(ui, items) {
                         None => {}
                         Some(Did::Edit(row)) => {
                             if let Some(Setting::Table(fields)) = items.get(row) {
@@ -416,7 +417,8 @@ impl DockItems {
                             }
                         }
                         Some(did) => changed = act(items, &did),
-                    });
+                    },
+                );
                 let mut list = false;
                 changed |= adds(ui, items, picking, browse, &mut open.editing, &mut list);
                 if list {
@@ -582,9 +584,10 @@ fn apps_table(
         .collect();
     let room = items.len() < MAX_ITEMS;
     let mut add = None;
-    egui::ScrollArea::vertical()
-        .max_height((height - 260.0).max(120.0))
-        .show(ui, |ui| {
+    crate::form::scroll(
+        ui,
+        egui::ScrollArea::vertical().max_height((height - 260.0).max(120.0)),
+        |ui| {
             form::table(
                 ui,
                 &columns,
@@ -615,7 +618,8 @@ fn apps_table(
                     }
                 },
             );
-        });
+        },
+    );
     if installed.rows.len() > MAX_SHOWN {
         form::hint(
             ui,
@@ -757,6 +761,7 @@ fn adds(
             egui::ComboBox::from_id_salt("dock action")
                 .selected_text("Add Action")
                 .show_ui(ui, |ui| {
+                    crate::form::drag_list(ui);
                     for (action, title) in ACTIONS {
                         if ui.selectable_label(false, *title).clicked() {
                             items.push(item("action", action));

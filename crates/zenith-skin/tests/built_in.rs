@@ -54,6 +54,25 @@ fn has(keys: &[zenith_core::value::Key], name: &str) -> bool {
 }
 
 #[test]
+fn every_built_in_widget_but_the_dock_has_a_padding_to_set() {
+    let (_, widgets) = zenith_skin::built_in().expect("built in").value;
+    for widget in widgets {
+        let made = widget.definition(BUILT_IN_ID, &Settings::new(), &|_| None);
+        let found = made
+            .numbers
+            .iter()
+            .find(|n| n.setting == zenith_skin::PADDING);
+        let least = found.map(|n| (n.min, n.max, n.default));
+        let expected = match widget.id.as_str() {
+            "dock" => None,
+            "wireframe" => Some((0, 32, 16)),
+            _ => Some((0, 32, 12)),
+        };
+        assert_eq!(least, expected, "{}", widget.id);
+    }
+}
+
+#[test]
 fn the_table_of_files_is_the_folder() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skins/zenith-nova");
     let mut on_disk = BTreeSet::new();
@@ -545,8 +564,9 @@ fn a_wireframe_is_the_shape_it_is_set_to_at_that_shapes_own_speed() {
     for (value, _) in &options {
         let chosen = Setting::Text(value.clone());
         let definition = at(&[("shape", chosen.clone())]);
-        // Its own speed is the only number it offers, within its bounds.
-        let [speed] = &definition.numbers[..] else {
+        // Its own speed is the only number it offers beside the padding,
+        // within its bounds.
+        let [speed, _] = &definition.numbers[..] else {
             panic!("{value}: {:?}", definition.numbers);
         };
         assert_eq!(speed.setting, format!("{value}_speed"));

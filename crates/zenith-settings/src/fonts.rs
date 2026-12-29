@@ -332,21 +332,23 @@ impl FontPicker {
         }
         let mut chosen = None;
         let mut wanted = Vec::new();
-        egui::ScrollArea::vertical()
-            .max_height(LIST_HEIGHT)
-            .auto_shrink([false, true])
-            .show_rows(ui, ROW_HEIGHT, rows.len(), |ui, range| {
-                // Only the rows on screen are drawn, and only they ask for
-                // a preview.
-                for (font, name) in &rows[range] {
-                    if *font != FontId::Default && self.previews.want(font) {
-                        wanted.push(font.clone());
-                    }
-                    if self.row(ui, font, name, font == current) {
-                        chosen = Some(font.clone());
-                    }
+        crate::form::dragged(
+            egui::ScrollArea::vertical()
+                .max_height(LIST_HEIGHT)
+                .auto_shrink([false, true]),
+        )
+        .show_rows(ui, ROW_HEIGHT, rows.len(), |ui, range| {
+            // Only the rows on screen are drawn, and only they ask for
+            // a preview.
+            for (font, name) in &rows[range] {
+                if *font != FontId::Default && self.previews.want(font) {
+                    wanted.push(font.clone());
                 }
-            });
+                if self.row(ui, font, name, font == current) {
+                    chosen = Some(font.clone());
+                }
+            }
+        });
         for font in wanted {
             let px = PREVIEW_POINTS * self.scale;
             self.ask(&ctx, Job::Preview(font, px));

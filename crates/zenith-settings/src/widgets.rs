@@ -78,10 +78,12 @@ impl DesktopPage {
         pane.min.x = list.max.x + PANE_GAP;
         ui.allocate_rect(list, Sense::hover());
         ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
-            egui::ScrollArea::vertical()
-                .id_salt("widgets page")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
+            crate::form::scroll(
+                ui,
+                egui::ScrollArea::vertical()
+                    .id_salt("widgets page")
+                    .auto_shrink([false, false]),
+                |ui| {
                     // The page's width and no more, less the scroll bar's
                     // room: what the cards and the list arrange to.
                     let width = (list.width() - 14.0).max(1.0);
@@ -91,7 +93,8 @@ impl DesktopPage {
                     ui.add_space(14.0);
                     self.instances(ui, state, asks);
                     ui.add_space(8.0);
-                });
+                },
+            );
         });
         self.pane(ui, pane, state, picking, picker, asks, false);
         self.confirm_remove(ui.ctx(), state, asks);

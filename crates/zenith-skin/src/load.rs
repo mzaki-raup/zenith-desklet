@@ -18,8 +18,9 @@ use zenith_render::{
 use crate::built_in::{CODE_SOURCE, DOCK_SOURCE, LOG_SOURCE};
 use crate::resolve::{SMALLEST, Sub, build_leaf};
 use crate::schema::{
-    Body, Each, Leaf, Loaded, Manifest, Node, Permissions, Picked, ProviderSpec, Repeat, Resize,
-    SettingKind, SettingSpec, SizeRule, SkinError, SourceSpec, TOKENS, When, Widget,
+    Body, Each, Leaf, Loaded, Manifest, Node, PADDING, PADDING_MAX, Permissions, Picked,
+    ProviderSpec, Repeat, Resize, SettingKind, SettingSpec, SizeRule, SkinError, SourceSpec,
+    TOKENS, When, Widget,
 };
 
 /// The format this build reads.
@@ -1520,6 +1521,24 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
         }
     }
     let eaches = checker.eaches;
+    // Every widget's padding can be set, beside what its file offers.
+    let own = roots.last().and_then(Node::panel_padding);
+    let padded = own.filter(|_| settings.iter().all(|spec| spec.key != PADDING));
+    if let Some(own) = padded {
+        let default = own.round() as i64;
+        settings.push(SettingSpec {
+            key: PADDING.into(),
+            title: "Padding".into(),
+            kind: SettingKind::Number {
+                min: 0,
+                max: PADDING_MAX.max(default),
+                default,
+                unit: " px".into(),
+            },
+            group: None,
+            when: When::new(),
+        });
+    }
 
     Ok(Loaded {
         value: Widget {
@@ -1538,6 +1557,7 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
             resizes,
             eaches,
             roots,
+            padded: padded.is_some(),
         },
         warnings: cx.warnings,
     })
@@ -1716,6 +1736,61 @@ pub fn load_manifest(folder: &str, file: &str, text: &str) -> Result<Loaded<Mani
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_instance_sets_the_padding_of_its_panel() {
+        use zenith_core::widget::{Setting, Settings};
+        let column = "[[element]]\nid = \"all\"\ntype = \"column\"\npadding = 5\n";
+        let framed = "[[element]]\nid = \"frame\"\ntype = \"layers\"\npadding = 0\n\
+            [[element]]\nin = \"frame\"\ntype = \"brackets\"\n\
+            [[element]]\nin = \"frame\"\ntype = \"column\"\npadding = 12\n";
+        let group = |element: &zenith_render::Element| match &element.kind {
+            Kind::Group(group) => group.clone(),
+            other => panic!("a group, not {other:?}"),
+        };
+        let with = |body: &str, padding: Option<i64>| {
+            let set = padding.map(|n| (PADDING.to_owned(), Setting::Integer(n)));
+            let settings: Settings = set.into_iter().collect();
+            let made = widget(body)
+                .expect("loads")
+                .value
+                .resolve(&settings, &|_| None);
+            (group(&made.root), made.min_size)
+        };
+        // The root's own; unset, or one it cannot be, is the file's.
+        let (plain, least) = with(column, None);
+        assert_eq!(plain.padding, 5.0);
+        for (set, padding, more) in [
+            (0, 0.0, 0.0),
+            (5, 5.0, 0.0),
+            (32, 32.0, 54.0),
+            (33, 5.0, 0.0),
+            (-1, 5.0, 0.0),
+        ] {
+            let (root, min) = with(column, Some(set));
+            assert_eq!(root.padding, padding, "{set}");
+            // Padding past the file's makes the smallest size larger.
+            assert_eq!(min, (least.0 + more, least.1 + more), "{set}");
+        }
+        // Inside a frame, the brackets stay at the panel's edge.
+        let (root, _) = with(framed, Some(3));
+        assert_eq!(root.padding, 0.0);
+        assert_eq!(group(&root.children[1]).padding, 3.0);
+        assert_eq!(group(&with(framed, None).0.children[1]).padding, 12.0);
+        // A dock has none to set, and a file's own setting is its own.
+        let offers = |body: &str| {
+            let settings = widget(body).expect("loads").value.settings;
+            settings.iter().filter(|spec| spec.key == PADDING).count()
+        };
+        assert_eq!(offers(column), 1);
+        assert_eq!(offers("[[element]]\ntype = \"dock\"\n"), 0);
+        let own = format!(
+            "[[setting]]\nkey = \"padding\"\ntype = \"number\"\ntitle = \"Mine\"\n\
+             min = 1\nmax = 9\ndefault = 2\n{column}"
+        );
+        assert_eq!(offers(&own), 1);
+        assert_eq!(with(&own, Some(7)).0.padding, 5.0);
+    }
 
     #[test]
     fn a_root_that_does_not_say_its_padding_gets_the_panels() {

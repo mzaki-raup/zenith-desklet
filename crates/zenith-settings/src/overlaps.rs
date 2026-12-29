@@ -60,6 +60,7 @@ fn instances() -> Vec<InstanceInfo> {
                 min: n.min,
                 max: n.max,
                 now: n.max,
+                default: n.default,
             })
             .collect();
         one.switches = definition

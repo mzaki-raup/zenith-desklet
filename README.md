@@ -77,8 +77,8 @@ What runs today (`ZenithDesklet.exe`):
   you import asks before it reads anything sensitive or runs a script.
 - **The settings app**, with these pages built so far:
   - **Desktop** — a live preview of your monitors; drag a widget to move it,
-    its edges to resize it, and change its background, colours and fonts in
-    the pane beside it.
+    its edges to resize it, and change its background, colours, padding and
+    fonts in the pane beside it.
   - **Widgets** — a gallery to add from, and your widgets listed to rename,
     duplicate or remove; up to five of each.
   - **Appearance** — the accent (your own or Windows'), a secondary colour,

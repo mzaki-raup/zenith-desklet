@@ -161,8 +161,19 @@ it says otherwise (owner, 2026-12-25; 12 looked too wide on a small
 widget): a root group that does not write `padding` has 8, and a root that is a lone element — one text, one image —
 is drawn inside that padding and fills what is left. `padding = 0` on a root
 group puts the content against the panel's edge. A group inside another has
-no padding unless it writes one. The built-in widgets write 12. A padding
-the user sets per widget in Settings is FEAT-0055.
+no padding unless it writes one. The built-in widgets write 12.
+
+**The user can set it for each widget** (FEAT-0055). Every widget has a
+**Padding** number, 0 to 32 px, without its file saying so. It is kept as
+`padding` in the instance's `[instance.settings]`; unset is the file's own.
+
+- It replaces the root's padding. Where the root holds `brackets`, it is that of
+  the groups beside them, so the brackets stay at the panel's edge.
+- A padding wider than the file's makes the widget's smallest size larger by as
+  much, so the content keeps its room; a widget under that size grows.
+- A `dock` has none: its bar is measured without one.
+- A file with a setting of its own named `padding` keeps that one, and the
+  panel's can't be set.
 
 - **A colour is a theme token by name** — `bg`, `panel_line`, `accent`,
   `accent_alt`, `text`, `text_dim`, `warn`, `crit`, `info`, `code_keyword`,

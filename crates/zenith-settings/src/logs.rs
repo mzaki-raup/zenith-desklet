@@ -281,6 +281,7 @@ impl LogsPage {
                 .width(110.0)
                 .selected_text(level_title(self.filter.lowest))
                 .show_ui(ui, |ui| {
+                    crate::form::drag_list(ui);
                     for level in [
                         Level::ERROR,
                         Level::WARN,
@@ -406,47 +407,48 @@ impl LogsPage {
                 }
                 let mono = egui::TextStyle::Monospace;
                 let row = ui.text_style_height(&mono);
-                egui::ScrollArea::both()
-                    .auto_shrink([false, false])
-                    .stick_to_bottom(!self.paused)
-                    .show_rows(ui, row, self.shown.len(), |ui, rows| {
-                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                        // A row is a line of text high, not a field: egui
-                        // opens a horizontal row at the inputs' height.
-                        ui.spacing_mut().interact_size.y = row;
-                        for at in rows {
-                            let Some(held) = self.shown.get(at).and_then(|&i| self.lines.get(i))
-                            else {
-                                continue;
-                            };
-                            let line = &held.line;
-                            // Only the level's word wears its colour.
-                            let colour = crate::look::level_color(&visuals, line.level);
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 8.0;
-                                ui.label(
-                                    RichText::new(time_of(&line.stamp))
-                                        .text_style(mono.clone())
-                                        .color(visuals.weak_text_color()),
-                                );
-                                ui.label(
-                                    RichText::new(format!("{:<5}", line.level.as_str()))
-                                        .text_style(mono.clone())
-                                        .color(colour),
-                                );
-                                ui.label(
-                                    RichText::new(format!("{:<10}", line.category))
-                                        .text_style(mono.clone())
-                                        .color(visuals.weak_text_color()),
-                                );
-                                ui.label(
-                                    RichText::new(&line.text)
-                                        .text_style(mono.clone())
-                                        .color(visuals.text_color()),
-                                );
-                            });
-                        }
-                    });
+                crate::form::dragged(
+                    egui::ScrollArea::both()
+                        .auto_shrink([false, false])
+                        .stick_to_bottom(!self.paused),
+                )
+                .show_rows(ui, row, self.shown.len(), |ui, rows| {
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                    // A row is a line of text high, not a field: egui
+                    // opens a horizontal row at the inputs' height.
+                    ui.spacing_mut().interact_size.y = row;
+                    for at in rows {
+                        let Some(held) = self.shown.get(at).and_then(|&i| self.lines.get(i)) else {
+                            continue;
+                        };
+                        let line = &held.line;
+                        // Only the level's word wears its colour.
+                        let colour = crate::look::level_color(&visuals, line.level);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            ui.label(
+                                RichText::new(time_of(&line.stamp))
+                                    .text_style(mono.clone())
+                                    .color(visuals.weak_text_color()),
+                            );
+                            ui.label(
+                                RichText::new(format!("{:<5}", line.level.as_str()))
+                                    .text_style(mono.clone())
+                                    .color(colour),
+                            );
+                            ui.label(
+                                RichText::new(format!("{:<10}", line.category))
+                                    .text_style(mono.clone())
+                                    .color(visuals.weak_text_color()),
+                            );
+                            ui.label(
+                                RichText::new(&line.text)
+                                    .text_style(mono.clone())
+                                    .color(visuals.text_color()),
+                            );
+                        });
+                    }
+                });
             });
     }
 }
@@ -472,6 +474,7 @@ fn levels(ui: &mut egui::Ui, state: Option<&State>, asks: &mut Vec<Message>) {
                     .width(110.0)
                     .selected_text(log_level_title(chosen))
                     .show_ui(ui, |ui| {
+                        crate::form::drag_list(ui);
                         for option in LogLevel::ALL {
                             ui.selectable_value(&mut chosen, option, log_level_title(option));
                         }

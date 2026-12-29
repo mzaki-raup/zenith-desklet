@@ -124,11 +124,15 @@ finding.
 
 - **Inputs are one height** (`form::FIELD_HEIGHT`, 32), set in the window's
   style by `form::style`. A text box is `form::line_edit`, a slider
-  `form::slider`. Hover never grows a control.
+  `form::slider`, a number field `form::number`; both take the wheel. A
+  dropdown's list begins with `form::drag_list`. Hover never grows a control.
 - **Gaps come from the constants:** `ROW_GAP` (10) between rows,
   `BUTTON_GAP` (8) between controls on a row, `OPTION_GAP` (18) between
   the options of one setting, `PANE_GAP` (8) between a block and the next,
   `CARD_GAP` (12) between cards. No bare `add_space(6.0)`.
+- **What scrolls goes through `form::scroll`** (or `form::dragged` for a list
+  drawn by rows), so its content can be dragged with the mouse. No bare
+  `ScrollArea::show`, except round a text box.
 - **A form is `form::field_grid`:** `form::label` then the control, then
   `end_row`; `form::sub_label` for a setting that depends on the one above;
   `form::control_row` for a checkbox; `form::row_hint` for the hint under a

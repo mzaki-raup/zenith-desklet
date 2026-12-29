@@ -335,15 +335,180 @@ pub(crate) fn line_edit(value: &mut String) -> egui::TextEdit<'_> {
         .align(egui::Align2::LEFT_CENTER)
 }
 
+/// A scroll area whose content scrolls when it is held and dragged with the
+/// mouse too, not only with the wheel and the bar. What takes a drag itself,
+/// such as a slider, keeps it.
+pub(crate) fn dragged(area: egui::ScrollArea) -> egui::ScrollArea {
+    area.scroll_source(egui::scroll_area::ScrollSource::ALL)
+        .on_drag_cursor(egui::CursorIcon::Grabbing)
+}
+
+/// [`dragged`], with its text not selectable, so that a drag that begins on
+/// a word scrolls as well.
+pub(crate) fn scroll<R>(
+    ui: &mut egui::Ui,
+    area: egui::ScrollArea,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    dragged(area).show(ui, |ui| {
+        ui.style_mut().interaction.selectable_labels = false;
+        add(ui)
+    })
+}
+
+/// For the top of a dropdown's list: a long one scrolls when it is held and
+/// dragged with the mouse, as [`dragged`] does for a page; a click still
+/// picks.
+pub(crate) fn drag_list(ui: &mut egui::Ui) {
+    let list = ui.interact(
+        ui.clip_rect(),
+        ui.scope_id().with("dragged list"),
+        Sense::DRAG,
+    );
+    if list.dragged() {
+        ui.set_cursor_icon(egui::CursorIcon::Grabbing);
+        let by = vec2(0.0, ui.input(|input| input.pointer.delta().y));
+        ui.scroll_with_delta_animation(by, egui::style::ScrollAnimation::none());
+    }
+}
+
+/// How long after a notch the next one counts on from it, in seconds:
+/// Zenith may not have answered with the new value yet.
+const WHEEL_HOLD: f64 = 0.5;
+
+/// How long after the last notch the pointer can be moved onto a control
+/// for the wheel to be its, in seconds: a hand that scrolls a page moves
+/// the mouse a little between two notches.
+const WHEEL_REST: f32 = 0.3;
+
+/// What the wheel did over a control.
+#[derive(Clone, Copy, Debug, Default)]
+struct Wheel {
+    /// The pointer was moved onto it while nothing scrolled, so the wheel is
+    /// for it and not for the page that is passing under the pointer.
+    ready: bool,
+    /// What a touch pad has turned of the next notch.
+    part: f32,
+    /// The value the last notch made, and when.
+    last: Option<(f64, f64)>,
+}
+
+/// Turns the wheel over a slider or a number field into its value, `step` a
+/// notch, up for more, and keeps the page still meanwhile.
+fn wheel<N: egui::emath::Numeric>(
+    ui: &egui::Ui,
+    response: &mut egui::Response,
+    value: &mut N,
+    range: &std::ops::RangeInclusive<N>,
+    step: f64,
+) {
+    let id = response.id.with("wheel");
+    let mut state: Wheel = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    if !response.enabled() || !ui.rect_contains_pointer(response.rect) {
+        if state.ready {
+            ui.data_mut(|data| data.remove::<Wheel>(id));
+        }
+        return;
+    }
+    let (moved, scrolls, rested, now, turned) = ui.input(|input| {
+        let turned: f32 = input
+            .raw
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                egui::Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                    ..
+                } if !modifiers.any() => Some(match unit {
+                    egui::MouseWheelUnit::Point => delta.y / 50.0,
+                    egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page => delta.y,
+                }),
+                _ => None,
+            })
+            .sum();
+        let moved = input.pointer.delta() != Vec2::ZERO;
+        let rested = input.time_since_last_scroll() > WHEEL_REST;
+        (moved, input.is_scrolling(), rested, input.time, turned)
+    });
+    state.ready |= moved && rested && !scrolls && turned == 0.0;
+    if state.ready && (scrolls || turned != 0.0) {
+        ui.input_mut(|input| input.smooth_scroll_delta = Vec2::ZERO);
+        state.part += turned;
+        let notches = state.part.trunc();
+        state.part -= notches;
+        if notches != 0.0 {
+            let from = state
+                .last
+                .filter(|(_, at)| now - at < WHEEL_HOLD)
+                .map_or(value.to_f64(), |(last, _)| last);
+            let to = (from + f64::from(notches) * step)
+                .clamp(range.start().to_f64(), range.end().to_f64());
+            state.last = Some((to, now));
+            if to != value.to_f64() {
+                *value = N::from_f64(to);
+                response.mark_changed();
+            }
+        }
+    }
+    ui.data_mut(|data| data.insert_temp(id, state));
+}
+
+/// A slider in whole steps, its number followed by `unit`.
+pub(crate) fn slider<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+    unit: &str,
+) -> egui::Response {
+    slider_by(ui, value, range, 1.0, unit)
+}
+
 /// A slider with a rail that shows at its lowest value and a fill behind
-/// the handle.
-pub(crate) fn slider(ui: &mut egui::Ui, slider: egui::Slider<'_>) -> egui::Response {
+/// the handle, in steps of `step`. The wheel over it moves it too: a step a
+/// notch, or a hundredth of a wide range.
+pub(crate) fn slider_by<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+    step: f64,
+    unit: &str,
+) -> egui::Response {
     ui.scope(|ui| {
         let rail = ui.visuals().widgets.noninteractive.bg_stroke.color;
         ui.visuals_mut().widgets.inactive.bg_fill = rail;
-        ui.add(slider.trailing_fill(true))
+        let mut slider = egui::Slider::new(value, range.clone())
+            .step_by(step)
+            .suffix(unit)
+            .trailing_fill(true);
+        if step < 1.0 {
+            slider = slider.fixed_decimals(1);
+        }
+        let mut response = ui.add(slider);
+        let wide = range.end().to_f64() - range.start().to_f64();
+        let notch = (wide / 100.0 / step).round().max(1.0) * step;
+        wheel(ui, &mut response, value, &range, notch);
+        response
     })
     .inner
+}
+
+/// A field for a whole number that is dragged, typed in or turned with the
+/// wheel, followed by `unit`.
+pub(crate) fn number<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+    unit: &str,
+) -> egui::Response {
+    let field = egui::DragValue::new(value)
+        .range(range.clone())
+        .suffix(unit);
+    let mut response = ui.add_enabled(enabled, field);
+    wheel(ui, &mut response, value, &range, 1.0);
+    response
 }
 
 /// A button's text: `icon` in the accent, then `label`.
@@ -495,6 +660,237 @@ pub(crate) fn table(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lays a long page out in a small window after `events`, and says how far
+    /// it is scrolled. A word fills its left half, a button its right.
+    fn scrolled(ctx: &egui::Context, time: f64, events: Vec<egui::Event>) -> f32 {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                pos2(0.0, 0.0),
+                vec2(400.0, 300.0),
+            )),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut offset = 0.0;
+        ctx.run_ui(input, |ui| {
+            let area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+            offset = scroll(ui, area, |ui| {
+                for _ in 0..40 {
+                    ui.horizontal(|ui| {
+                        ui.add_sized(
+                            [180.0, FIELD_HEIGHT],
+                            egui::Label::new("Some text on a page"),
+                        );
+                        ui.add_sized([180.0, FIELD_HEIGHT], egui::Button::new("A Button"));
+                    });
+                }
+            })
+            .state
+            .clamped_offset()
+            .y;
+        })
+        .drop_without_applying_deltas();
+        offset
+    }
+
+    #[test]
+    fn a_page_scrolls_when_its_text_or_a_button_on_it_is_dragged() {
+        for x in [90.0, 280.0] {
+            let ctx = egui::Context::default();
+            ctx.all_styles_mut(style);
+            for frame in 0..3 {
+                assert_eq!(scrolled(&ctx, f64::from(frame) * 0.1, Vec::new()), 0.0);
+            }
+            let press = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let (from, to) = (pos2(x, 220.0), pos2(x, 100.0));
+            let down = vec![egui::Event::PointerMoved(from), press(from, true)];
+            assert_eq!(
+                scrolled(&ctx, 0.3, down),
+                0.0,
+                "a press alone moves nothing"
+            );
+            for (frame, y) in [(4, 190.0), (5, 160.0), (6, 130.0), (7, 100.0)] {
+                scrolled(
+                    &ctx,
+                    f64::from(frame) * 0.1,
+                    vec![egui::Event::PointerMoved(pos2(x, y))],
+                );
+            }
+            let offset = scrolled(&ctx, 0.8, Vec::new());
+            assert!((80.0..=125.0).contains(&offset), "from {x}: {offset}");
+            scrolled(&ctx, 0.9, vec![press(to, false)]);
+        }
+    }
+
+    /// One frame of a page of forty rows whose second is a slider, and what
+    /// the slider and the page are at after it.
+    fn wheeled(
+        ctx: &egui::Context,
+        time: f64,
+        value: &mut i64,
+        events: Vec<egui::Event>,
+    ) -> (f32, egui::Rect) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                pos2(0.0, 0.0),
+                vec2(400.0, 300.0),
+            )),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut found = (0.0, egui::Rect::NOTHING);
+        ctx.run_ui(input, |ui| {
+            let area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+            let out = scroll(ui, area, |ui| {
+                ui.add_sized([180.0, FIELD_HEIGHT], egui::Label::new("Above"));
+                found.1 = slider(ui, value, 0..=32, " px").rect;
+                for _ in 0..40 {
+                    ui.add_sized([180.0, FIELD_HEIGHT], egui::Label::new("Below"));
+                }
+            });
+            found.0 = out.state.clamped_offset().y;
+        })
+        .drop_without_applying_deltas();
+        found
+    }
+
+    fn turn(notches: f32) -> egui::Event {
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: vec2(0.0, notches),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn the_wheel_over_a_slider_moves_it_and_not_the_page() {
+        let ctx = egui::Context::default();
+        ctx.all_styles_mut(style);
+        let mut value = 12;
+        let (_, rect) = wheeled(&ctx, 0.0, &mut value, Vec::new());
+        wheeled(&ctx, 0.1, &mut value, Vec::new());
+        let onto = [rect.center() + vec2(0.0, 60.0), rect.center()];
+        for (time, at) in [0.15, 0.2].into_iter().zip(onto) {
+            wheeled(&ctx, time, &mut value, vec![egui::Event::PointerMoved(at)]);
+        }
+        wheeled(&ctx, 0.3, &mut value, vec![turn(1.0)]);
+        assert_eq!(value, 13);
+        // Zenith has not answered yet: the second notch counts on.
+        value = 12;
+        wheeled(&ctx, 0.35, &mut value, vec![turn(1.0)]);
+        assert_eq!(value, 14);
+        wheeled(&ctx, 0.4, &mut value, vec![turn(-40.0)]);
+        assert_eq!(value, 0, "never past its end");
+        let mut offset = 0.0;
+        for frame in 0..20 {
+            let time = 0.45 + f64::from(frame) * 0.05;
+            offset = wheeled(&ctx, time, &mut value, Vec::new()).0;
+        }
+        assert_eq!((offset, value), (0.0, 0));
+    }
+
+    #[test]
+    fn a_slider_that_scrolls_under_the_pointer_is_left_alone() {
+        let ctx = egui::Context::default();
+        ctx.all_styles_mut(style);
+        let mut value = 12;
+        for frame in 0..2 {
+            wheeled(&ctx, f64::from(frame) * 0.1, &mut value, Vec::new());
+        }
+        // The pointer rests where the page is about to bring the slider.
+        let down = wheeled(&ctx, 0.2, &mut value, vec![turn(-3.0)]);
+        let mut offset = down.0;
+        for frame in 0..20 {
+            let time = 0.25 + f64::from(frame) * 0.05;
+            let over = egui::Event::PointerMoved(pos2(60.0, 60.0));
+            offset = wheeled(&ctx, time, &mut value, vec![over, turn(-1.0)]).0;
+        }
+        assert!(offset > 0.0, "the page scrolls");
+        let mut rect = egui::Rect::NOTHING;
+        for frame in 0..40 {
+            let time = 1.3 + f64::from(frame) * 0.05;
+            let over = egui::Event::PointerMoved(pos2(60.0 + (frame % 2) as f32, 60.0));
+            (offset, rect) = wheeled(&ctx, time, &mut value, vec![over, turn(3.0)]);
+        }
+        assert_eq!(offset, 0.0, "and back");
+        assert!(rect.contains(pos2(60.0, 60.0)), "{rect:?}");
+        assert_eq!(value, 12);
+        // Nor does a hand that shakes between two slow notches give it the
+        // wheel, once the page has come to rest.
+        for n in 0..12 {
+            let time = 3.3 + f64::from(n) * 0.2;
+            wheeled(&ctx, time, &mut value, vec![turn(1.0)]);
+            for (after, x) in [(0.12, 61.0), (0.16, 60.0)] {
+                let over = egui::Event::PointerMoved(pos2(x, 60.0));
+                wheeled(&ctx, time + after, &mut value, vec![over]);
+            }
+        }
+        assert_eq!(value, 12);
+        // Moved again after a pause, it is meant.
+        for (time, x) in [(6.5, 62.0), (6.6, 63.0)] {
+            let over = egui::Event::PointerMoved(pos2(x, 60.0));
+            wheeled(&ctx, time, &mut value, vec![over]);
+        }
+        wheeled(&ctx, 6.7, &mut value, vec![turn(1.0)]);
+        assert_eq!(value, 13);
+    }
+
+    #[test]
+    fn a_long_dropdown_list_scrolls_when_it_is_dragged() {
+        let ctx = egui::Context::default();
+        let frame = |time: f64, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    pos2(0.0, 0.0),
+                    vec2(400.0, 200.0),
+                )),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let (mut offset, mut picked) = (0.0, false);
+            ctx.run_ui(input, |ui| {
+                // What egui puts round a dropdown's list.
+                let out = egui::ScrollArea::vertical().show(ui, |ui| {
+                    drag_list(ui);
+                    for n in 0..40 {
+                        picked |= ui.selectable_label(false, format!("Entry {n}")).clicked();
+                    }
+                });
+                offset = out.state.clamped_offset().y;
+            })
+            .drop_without_applying_deltas();
+            (offset, picked)
+        };
+        let button = |y, pressed| egui::Event::PointerButton {
+            pos: pos2(20.0, y),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let moved = |y| egui::Event::PointerMoved(pos2(20.0, y));
+        frame(0.0, Vec::new());
+        frame(0.1, vec![moved(150.0), button(150.0, true)]);
+        for (n, y) in [(2, 120.0), (3, 90.0), (4, 60.0)] {
+            frame(f64::from(n) * 0.1, vec![moved(y)]);
+        }
+        let (_, picked) = frame(0.5, vec![button(60.0, false)]);
+        assert!(!picked, "a drag picks nothing");
+        let (offset, _) = frame(0.6, Vec::new());
+        assert!((50.0..=95.0).contains(&offset), "{offset}");
+        frame(0.7, vec![button(60.0, true)]);
+        assert!(frame(0.8, vec![button(60.0, false)]).1, "a click picks");
+    }
 
     #[test]
     fn the_windows_style_makes_every_input_one_height_and_nothing_grow_on_hover() {

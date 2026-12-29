@@ -596,12 +596,12 @@ impl DefinitionWidget {
 }
 
 impl DefinitionWidget {
-    /// What it is drawn at, in DIPs: the user's size, never under the
-    /// definition's minimum, or the definition's own.
+    /// What it is drawn at, in DIPs: the user's size or the definition's
+    /// own, never under its minimum, which a wide padding raises.
     fn size(&self) -> (f32, f32) {
+        let (w, h) = self.size.unwrap_or(self.definition.size);
         let min = self.definition.min_size;
-        self.size
-            .map_or(self.definition.size, |(w, h)| (w.max(min.0), h.max(min.1)))
+        (w.max(min.0), h.max(min.1))
     }
 }
 

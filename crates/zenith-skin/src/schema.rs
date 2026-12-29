@@ -73,6 +73,13 @@ pub struct SourceSpec {
 /// must hold.
 pub(crate) type When = Vec<(String, Vec<Setting>)>;
 
+/// The setting every widget has whose content has a padding to set, unless
+/// its file has a setting of that name of its own.
+pub const PADDING: &str = "padding";
+
+/// The most it can be set to, in DIPs, if the file's own is not more.
+pub(crate) const PADDING_MAX: i64 = 32;
+
 /// Something each instance of a widget can set.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SettingSpec {
@@ -174,6 +181,43 @@ pub(crate) struct Node {
     pub line: usize,
 }
 
+impl Node {
+    fn is(&self, what: fn(&Kind) -> bool) -> bool {
+        matches!(&self.body, Body::Leaf(leaf) if what(&leaf.kind))
+    }
+
+    /// Whether this root is a frame: brackets at the panel's edge round
+    /// the groups that hold the content, whose padding is the panel's then.
+    pub(crate) fn is_frame(&self) -> bool {
+        matches!(&self.body, Body::Group { children, .. }
+            if children.iter().any(|c| c.is(|kind| matches!(kind, Kind::Brackets(_)))))
+    }
+
+    /// The padding between the panel's edge and what this root holds;
+    /// `None` for a dock, whose bar is measured without one.
+    pub(crate) fn panel_padding(&self) -> Option<f32> {
+        let Body::Group {
+            padding, children, ..
+        } = &self.body
+        else {
+            return None;
+        };
+        if children
+            .iter()
+            .any(|c| c.is(|kind| matches!(kind, Kind::Dock(_))))
+        {
+            return None;
+        }
+        if !self.is_frame() {
+            return Some(*padding);
+        }
+        children.iter().find_map(|child| match &child.body {
+            Body::Group { padding, .. } => Some(*padding),
+            Body::Leaf(_) => None,
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Body {
     Leaf(Box<Leaf>),
@@ -264,4 +308,6 @@ pub struct Widget {
     /// The roots, in the file's order; the first whose `when` holds is
     /// the widget's.
     pub(crate) roots: Vec<Node>,
+    /// Whether each instance can set its panel's padding ([`PADDING`]).
+    pub(crate) padded: bool,
 }

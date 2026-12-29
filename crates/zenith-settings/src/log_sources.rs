@@ -367,9 +367,10 @@ impl LogSources {
                 done = form::button(ui, icon::NO, "Close").clicked();
                 return;
             };
-            egui::ScrollArea::vertical()
-                .max_height((screen.y - 190.0).max(160.0))
-                .show(ui, |ui| match &mut open.editing {
+            crate::form::scroll(
+                ui,
+                egui::ScrollArea::vertical().max_height((screen.y - 190.0).max(160.0)),
+                |ui| match &mut open.editing {
                     None => {
                         let info = open.info.as_ref();
                         let states = info.map_or(&[][..], |info| &info.states);
@@ -395,7 +396,8 @@ impl LogSources {
                         pattern,
                         ..
                     }) => rule_form(ui, list, kind, text, pattern),
-                });
+                },
+            );
             if let Some(wrong) = &open.wrong {
                 form::warning(ui, &format!("Not saved: {wrong}."));
             }
@@ -716,6 +718,7 @@ fn choose(ui: &mut egui::Ui, id: &str, options: &[(&str, &str)], now: &mut Strin
         .width(CONTROL)
         .selected_text(title(options, now).to_owned())
         .show_ui(ui, |ui| {
+            crate::form::drag_list(ui);
             for (name, title) in options {
                 ui.selectable_value(now, (*name).to_owned(), *title);
             }
@@ -881,10 +884,12 @@ fn channel_list(
                 if found.is_empty() {
                     form::hint(ui, "No channel has that in its name.");
                 }
-                egui::ScrollArea::vertical()
-                    .id_salt("channels")
-                    .max_height(130.0)
-                    .show(ui, |ui| {
+                crate::form::scroll(
+                    ui,
+                    egui::ScrollArea::vertical()
+                        .id_salt("channels")
+                        .max_height(130.0),
+                    |ui| {
                         ui.set_width(ui.available_width());
                         ui.spacing_mut().interact_size.y = 22.0;
                         ui.spacing_mut().item_spacing.y = 0.0;
@@ -893,7 +898,8 @@ fn channel_list(
                                 picked = Some(name.clone());
                             }
                         }
-                    });
+                    },
+                );
             }
         }
         form::hint(

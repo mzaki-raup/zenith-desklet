@@ -16,6 +16,7 @@ use zenith_core::ipc::{Change, InstanceInfo, Message, Snapshot, State, TextInfo}
 use zenith_core::layout::ZOrder;
 use zenith_core::snap::Rect;
 use zenith_core::widget::{LINE_CHARS, OUTLINE_WIDTH_MAX, Outline};
+use zenith_skin::PADDING;
 
 use crate::appearance::{drawn_accent, drawn_secondary};
 use crate::fonts::FontPicker;
@@ -369,9 +370,7 @@ impl DesktopPage {
                     ui.set_min_height(ui.available_height());
                     match selected {
                         Some(instance) => {
-                            egui::ScrollArea::vertical()
-                                .auto_shrink([false, false])
-                                .show(ui, |ui| {
+                            crate::form::scroll(ui, egui::ScrollArea::vertical().auto_shrink([false, false]), |ui| {
                                     self.row(ui, instance, state, picking, picker, asks, edit);
                                 });
                         }
@@ -551,6 +550,7 @@ impl DesktopPage {
                                     choice.options.get(current).map_or("", String::as_str),
                                 )
                                 .show_ui(ui, |ui| {
+                                    crate::form::drag_list(ui);
                                     for (i, option) in choice.options.iter().enumerate() {
                                         ui.selectable_value(&mut current, i, option.as_str());
                                     }
@@ -574,9 +574,22 @@ impl DesktopPage {
                         for number in numbers {
                             form::label(ui, number.title.as_str());
                             let mut now = number.now;
-                            let slider = egui::Slider::new(&mut now, number.min..=number.max)
-                                .suffix(number.unit.as_str());
-                            if form::slider(ui, slider).changed() && now != number.now {
+                            form::centred_row(ui, |ui| {
+                                let range = number.min..=number.max;
+                                form::slider(ui, &mut now, range, &number.unit);
+                                if number.setting == PADDING
+                                    && form::icon_button(
+                                        ui,
+                                        now != number.default,
+                                        icon::REFRESH,
+                                        "Back to the skin's own padding",
+                                    )
+                                    .clicked()
+                                {
+                                    now = number.default;
+                                }
+                            });
+                            if now != number.now {
                                 change(Change::Number(number.setting.clone(), now));
                             }
                             ui.end_row();
@@ -697,6 +710,7 @@ impl DesktopPage {
                     .width(CONTROL_WIDTH)
                     .selected_text(z_order_title(z))
                     .show_ui(ui, |ui| {
+                        crate::form::drag_list(ui);
                         for option in [ZOrder::OnDesktop, ZOrder::Normal, ZOrder::Topmost] {
                             ui.selectable_value(&mut z, option, z_order_title(option));
                         }
@@ -708,8 +722,7 @@ impl DesktopPage {
 
                 form::label(ui, "Opacity");
                 let mut opacity = instance.opacity;
-                let slider =
-                    form::slider(ui, egui::Slider::new(&mut opacity, OPACITY).suffix(" %"));
+                let slider = form::slider(ui, &mut opacity, OPACITY, " %");
                 if slider.changed() && opacity != instance.opacity {
                     change(asks, Change::Opacity(opacity));
                 }
@@ -766,6 +779,7 @@ impl DesktopPage {
                         .width(CONTROL_WIDTH)
                         .selected_text(background_title(background))
                         .show_ui(ui, |ui| {
+                            crate::form::drag_list(ui);
                             for option in Background::ALL {
                                 ui.selectable_value(
                                     &mut background,
@@ -782,9 +796,8 @@ impl DesktopPage {
                 if instance.background == Background::Solid {
                     form::label(ui, "Fill Opacity");
                     let mut percent = instance.background_opacity;
-                    let slider =
-                        form::slider(ui, egui::Slider::new(&mut percent, 0..=100).suffix(" %"))
-                            .on_hover_text("How much of the panel shows. The text stays whole.");
+                    let slider = form::slider(ui, &mut percent, 0..=100, " %")
+                        .on_hover_text("How much of the panel shows. The text stays whole.");
                     if slider.changed() && percent != instance.background_opacity {
                         change(asks, Change::BackgroundOpacity(percent));
                     }
@@ -935,6 +948,7 @@ impl DesktopPage {
                         .width(CONTROL_WIDTH)
                         .selected_text(entrance.map_or(app.as_str(), |e| entrance_title(e)))
                         .show_ui(ui, |ui| {
+                            crate::form::drag_list(ui);
                             ui.selectable_value(&mut entrance, None, app.as_str());
                             for option in Entrance::ALL {
                                 ui.selectable_value(
@@ -953,6 +967,7 @@ impl DesktopPage {
                         .width(CONTROL_WIDTH)
                         .selected_text(easing.map_or(app.as_str(), |e| easing_title(e)))
                         .show_ui(ui, |ui| {
+                            crate::form::drag_list(ui);
                             ui.selectable_value(&mut easing, None, app.as_str());
                             for option in Easing::ALL {
                                 ui.selectable_value(
@@ -1006,13 +1021,8 @@ impl DesktopPage {
                 if let Some(outline) = instance.outline {
                     form::label(ui, "Thickness");
                     let mut width = outline.width;
-                    let slider = form::slider(
-                        ui,
-                        egui::Slider::new(&mut width, 0.0..=OUTLINE_WIDTH_MAX)
-                            .step_by(0.5)
-                            .fixed_decimals(1)
-                            .suffix(" px"),
-                    );
+                    let slider =
+                        form::slider_by(ui, &mut width, 0.0..=OUTLINE_WIDTH_MAX, 0.5, " px");
                     if slider.changed() && width != outline.width {
                         change(asks, Change::Outline(Some(Outline { width, ..outline })));
                     }
@@ -1020,8 +1030,7 @@ impl DesktopPage {
 
                     form::label(ui, "Opacity");
                     let mut opacity = outline.opacity;
-                    let slider =
-                        form::slider(ui, egui::Slider::new(&mut opacity, 0..=100).suffix(" %"));
+                    let slider = form::slider(ui, &mut opacity, 0..=100, " %");
                     if slider.changed() && opacity != outline.opacity {
                         change(asks, Change::Outline(Some(Outline { opacity, ..outline })));
                     }
@@ -1151,6 +1160,7 @@ pub(crate) fn entrance_box(ui: &mut egui::Ui, salt: &str, now: &mut Entrance) {
         .width(CONTROL_WIDTH)
         .selected_text(entrance_title(*now))
         .show_ui(ui, |ui| {
+            crate::form::drag_list(ui);
             for option in Entrance::ALL {
                 ui.selectable_value(now, option, entrance_title(option));
             }
@@ -1163,6 +1173,7 @@ pub(crate) fn easing_box(ui: &mut egui::Ui, salt: &str, now: &mut Easing) {
         .width(CONTROL_WIDTH)
         .selected_text(easing_title(*now))
         .show_ui(ui, |ui| {
+            crate::form::drag_list(ui);
             for option in Easing::ALL {
                 ui.selectable_value(now, option, easing_title(option));
             }

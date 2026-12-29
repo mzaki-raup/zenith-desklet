@@ -341,6 +341,7 @@ impl PacksPage {
                         .width(SKIN_WIDTH)
                         .selected_text(shown)
                         .show_ui(ui, |ui| {
+                            crate::form::drag_list(ui);
                             for skin in &own {
                                 ui.selectable_value(
                                     &mut self.skin,
@@ -448,9 +449,7 @@ fn review_dialog(ctx: &egui::Context, reviewing: &mut Reviewing) -> Option<bool>
                 width: 110.0,
             },
         ];
-        egui::ScrollArea::vertical()
-            .max_height(FILES_HEIGHT)
-            .show(ui, |ui| {
+        crate::form::scroll(ui, egui::ScrollArea::vertical().max_height(FILES_HEIGHT), |ui| {
                 form::table(
                     ui,
                     &columns,
