@@ -2,6 +2,7 @@
 //! backdrops, z-order, the tray, the single-instance mutex, the Start with
 //! Windows value (DESIGN §5, §11.1).
 
+mod app_bar;
 pub mod app_windows;
 pub mod appearance;
 pub mod apps;

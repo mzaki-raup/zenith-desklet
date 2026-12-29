@@ -42,8 +42,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_ESCAPE, VK_MENU,
 };
 use windows::Win32::UI::Shell::{
-    ABM_NEW, ABM_REMOVE, ABN_FULLSCREENAPP, APPBARDATA, DragAcceptFiles, DragFinish,
-    DragQueryFileW, DragQueryPoint, HDROP, SHAppBarMessage,
+    ABN_FULLSCREENAPP, DragAcceptFiles, DragFinish, DragQueryFileW, DragQueryPoint, HDROP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE,
@@ -74,10 +73,14 @@ use windows::core::{BOOL, GUID, HSTRING, PCWSTR, Result, w};
 
 use zenith_core::value::ImageRef;
 
+use crate::app_bar;
 use crate::appearance::{self, MenuTheme};
 use crate::carried::{self, CarriedOff};
 use crate::composition::Composed;
 use crate::heartbeat;
+
+mod edge;
+pub use edge::reserve;
 
 /// A rectangle in physical pixels; `right` and `bottom` are exclusive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -241,6 +244,18 @@ pub trait WidgetContent {
     fn leaving(&self) -> bool {
         false
     }
+    /// The side of the screen it hides behind when nothing keeps it, if it
+    /// does, and whether it is there to be seen now: a strip along that side
+    /// says when the pointer touches it.
+    fn strip(&self) -> Option<(Side, bool)> {
+        None
+    }
+    /// The pointer came onto that strip, or left it: whether that is news.
+    fn touched(&mut self, _on: bool) -> bool {
+        false
+    }
+    /// A menu of it is open or it is being dragged, or no longer.
+    fn busy(&mut self, _on: bool) {}
 }
 
 /// What became of something that was carried and let go.
@@ -584,7 +599,7 @@ const MK_CONTROL: usize = 0x0008;
 const WM_APP_COMMAND: u32 = WM_APP + 1;
 const WM_APP_DIRTY: u32 = WM_APP + 2;
 const WM_APP_SETTINGS: u32 = WM_APP + 3;
-const WM_APP_BAR: u32 = WM_APP + 4;
+pub(crate) const WM_APP_BAR: u32 = WM_APP + 4;
 const CMD_LOCK: usize = 1;
 const CMD_CLICK_THROUGH: usize = 2;
 const CMD_ON_DESKTOP: usize = 3;
@@ -680,6 +695,7 @@ struct Widget {
     alpha: Cell<u8>,
     /// [`WidgetOptions::popup`].
     popup: bool,
+    edge: edge::AtEdge,
     inner: RefCell<Inner>,
 }
 
@@ -779,6 +795,7 @@ pub fn start(app: Box<dyn App>) -> Result<()> {
             lpszClassName: CONTROL_CLASS,
             ..Default::default()
         });
+        edge::register_class()?;
         TASKBAR_CREATED.set(RegisterWindowMessageW(w!("TaskbarCreated")));
         HAND_OVER.set(crate::instance::hand_over_message());
         // A top-level window that is never shown: Windows' broadcasts
@@ -909,6 +926,7 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
         pointed: Cell::new(false),
         alpha: Cell::new(alpha_of(options.opacity)),
         popup: options.popup,
+        edge: edge::AtEdge::default(),
         inner: RefCell::new(Inner {
             content,
             surface: None,
@@ -991,21 +1009,11 @@ pub fn watch_full_screen(on: bool, again: bool) {
     if was == on && !(on && again) {
         return;
     }
-    let mut bar = APPBARDATA {
-        cbSize: size_of::<APPBARDATA>() as u32,
-        hWnd: HWND(control as *mut _),
-        uCallbackMessage: WM_APP_BAR,
-        ..Default::default()
-    };
-    // SAFETY: a filled-in struct for our own window. Nothing is borrowed:
-    // the call may re-enter window procedures.
-    unsafe {
-        if was {
-            SHAppBarMessage(ABM_REMOVE, &mut bar);
-        }
-        if on {
-            SHAppBarMessage(ABM_NEW, &mut bar);
-        }
+    if was {
+        app_bar::register(HWND(control as *mut _), false);
+    }
+    if on {
+        app_bar::register(HWND(control as *mut _), true);
     }
 }
 
@@ -1033,6 +1041,8 @@ pub fn cover(key: WidgetKey, covered: bool) {
     let how = if covered { SW_HIDE } else { SW_SHOWNOACTIVATE };
     // SAFETY: shows or hides our own window without activating it.
     let _ = unsafe { ShowWindow(widget.hwnd, how) };
+    widget.edge.covered.set(covered);
+    edge::follow(&widget);
 }
 
 /// Where the widget `key` is, in physical pixels. `None` if there is no
@@ -1152,7 +1162,7 @@ pub fn place(key: WidgetKey, to: PxRect, done: bool) {
         right: to.right,
         bottom: to.bottom,
     };
-    let work = work_area(&r);
+    let work = edge::own_area(&widget, work_area(&r));
     // SAFETY: a monitor lookup by rectangle.
     let dpi = monitor_dpi(unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST) });
     let scale = dpi as f32 / 96.0;
@@ -1175,8 +1185,17 @@ pub fn place(key: WidgetKey, to: PxRect, done: bool) {
     if (x, y) != (shown.left, shown.top) {
         move_window(widget.hwnd, x, y);
     }
+    edge::follow(&widget);
     if done {
         emit(&widget, WidgetEvent::Moved);
+    }
+}
+
+/// Has the widget `key` look at what it is drawn from again, and draw if
+/// that changed.
+pub fn nudge(key: WidgetKey) {
+    if let Some(widget) = by_key(key) {
+        redraw(&widget, false);
     }
 }
 
@@ -1356,6 +1375,7 @@ fn redraw(widget: &Widget, redraw: bool) {
     }
     draw(widget, redraw);
     let Some(leaving) = leaving else {
+        edge::follow(widget);
         return;
     };
     if widget.inner.borrow().content.leaving() {
@@ -2218,6 +2238,7 @@ fn start_leaving(widget: &Widget, then: Leaving) {
 fn hide(widget: &Widget) {
     // SAFETY: hides our own window.
     let _ = unsafe { ShowWindow(widget.hwnd, SW_HIDE) };
+    edge::follow(widget);
     stop_ticking(widget);
     apply_click_through(widget);
 }
@@ -2455,7 +2476,8 @@ fn clicked(widget: &Widget, at: (i32, i32)) {
             widget.pointed.set(false);
             widget.inner.borrow_mut().content.pointer(false);
             redraw(widget, false);
-            if let Some(n) = pick(widget, &names, icon.as_deref(), beside) {
+            let picked = busy(widget, || pick(widget, &names, icon.as_deref(), beside));
+            if let Some(n) = picked {
                 command(widget, first + n);
             }
         }
@@ -2485,16 +2507,29 @@ fn clicked_otherwise(widget: &Widget, at: (i32, i32)) -> bool {
 fn drag(widget: &Widget, at: LPARAM) -> LRESULT {
     widget.dragged.set(false);
     // SAFETY: the default handler, which drags our own window.
-    let result = unsafe {
+    let result = busy(widget, || unsafe {
         DefWindowProcW(
             widget.hwnd,
             WM_NCLBUTTONDOWN,
             WPARAM(HTCAPTION as usize),
             at,
         )
-    };
+    });
     if widget.dragged.get() {
         emit(widget, WidgetEvent::Moved);
+    }
+    result
+}
+
+/// Does `what`, which serves messages until the user is done, with the
+/// content knowing it: one that hides itself stays meanwhile.
+fn busy<T>(widget: &Widget, what: impl FnOnce() -> T) -> T {
+    widget.inner.borrow_mut().content.busy(true);
+    let result = what();
+    // It may be gone by now.
+    if find(widget.hwnd).is_some() {
+        widget.inner.borrow_mut().content.busy(false);
+        redraw(widget, false);
     }
     result
 }
@@ -2623,6 +2658,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         // Explorer restarted (a new Progman to belong to) or the display
         // changed; re-owning and re-pinning is right for both.
         apply_z_order(widget);
+        edge::again(widget);
         emit(widget, WidgetEvent::TaskbarCreated);
         return LRESULT(0);
     }
@@ -2633,6 +2669,10 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         }
         WM_KEYDOWN if widget.popup && wparam.0 == usize::from(VK_ESCAPE.0) => {
             emit(widget, WidgetEvent::Dismissed);
+            LRESULT(0)
+        }
+        WM_APP_BAR => {
+            edge::told(widget, wparam.0 as u32);
             LRESULT(0)
         }
         // It has no menu.
@@ -2911,7 +2951,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         }
         WM_NCRBUTTONUP | WM_RBUTTONUP => {
             end_press(widget, false);
-            show_menu(widget);
+            busy(widget, || show_menu(widget));
             LRESULT(0)
         }
         WM_DESTROY => {
@@ -2919,6 +2959,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             unsafe {
                 let _ = KillTimer(Some(hwnd), TICK);
             }
+            edge::end(widget);
             WIDGETS.with_borrow_mut(|all| all.retain(|w| w.hwnd != hwnd));
             LRESULT(0)
         }

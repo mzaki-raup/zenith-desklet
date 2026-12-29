@@ -32,6 +32,7 @@ pub type ExportLogs = Arc<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
 pub enum Folder {
     Logs,
     Exports,
+    IconPacks,
 }
 
 /// Opens one of Zenith's folders; why not, if it couldn't.
@@ -150,6 +151,11 @@ impl LogsPage {
     /// Opens `exports/` in File Explorer.
     pub fn open_exports(&self) -> Result<(), String> {
         (self.open)(Folder::Exports)
+    }
+
+    /// Opens `iconpacks/` in File Explorer.
+    pub fn open_icon_packs(&self) -> Result<(), String> {
+        (self.open)(Folder::IconPacks)
     }
 
     pub fn closed(&mut self) {

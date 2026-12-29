@@ -278,7 +278,7 @@ size that `[[resize]]` takes below it is raised to it.
 | Skins under `skins/` | 32 (the first 32 folders by name) |
 | Elements in a widget, after `repeat` | 1,024 |
 | Depth of groups | 16 |
-| Sources | 16 · Settings 32 · Options in a choice 32 |
+| Sources | 16 · Settings 48 · Options in a choice 48 |
 
 Past a limit is an error for that file, but for the two counts of files
 and folders, which are a warning. A file is size-checked before it is read,

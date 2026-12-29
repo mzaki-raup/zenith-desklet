@@ -28,6 +28,7 @@ use zenith_core::snap::{Rect, SnapSettings};
 use zenith_core::value::{ImageRef, Key, Value};
 use zenith_core::widget::{Instances, Setting, Settings, TypeId, resolve};
 use zenith_providers::audio;
+use zenith_render::hiding::AutoHide;
 use zenith_render::window_effect::WindowEffect;
 use zenith_render::{
     Action, Definition, Dock, Edge, FolderEntry, FolderView, Fonts, Larger, Number, Spread, Switch,
@@ -641,6 +642,14 @@ impl App for HostApp {
                 return;
             }
             WidgetEvent::Rearranged(from, to) => {
+                let own = shown.dock.own.get();
+                if from >= own {
+                    // One that only runs, dragged in among the user's.
+                    if let Some(item) = shown.dock.extra(from).filter(|_| to < own) {
+                        self.keep_on_dock(key, &item, to);
+                    }
+                    return;
+                }
                 if let Some(items) = dock::rearranged(&shown.placed.settings, from, to) {
                     tracing::info!(target: "activity", "dock: item {from} moved to {to}");
                     self.set_dock_items(key, items, &[]);
@@ -691,6 +700,11 @@ impl App for HostApp {
                 if let Some(logs) = &self.logs {
                     logs.show(&shown.placed.id.to_string(), visible);
                 }
+                // The space it keeps free is kept only while it is there.
+                self.place_dock(key);
+                let Some(shown) = self.widgets.get_mut(&key) else {
+                    return;
+                };
                 // Hide All is for now and is not saved; being shown
                 // again undoes a Close, which was.
                 if !visible || shown.placed.visible {
@@ -709,6 +723,10 @@ impl App for HostApp {
             WidgetEvent::ClickThrough(on) => shown.placed.click_through = on,
             WidgetEvent::ZOrder(z) => {
                 shown.placed.z_order = saved_z_order(z);
+                // Behind other windows it would not come back when called.
+                if z != ZOrder::Topmost {
+                    self.stop_hiding(key);
+                }
                 self.watch_full_screen(false);
             }
             WidgetEvent::Moved => {
@@ -2134,6 +2152,17 @@ impl HostApp {
         }
     }
 
+    /// The dock `key` no longer hides itself.
+    fn stop_hiding(&mut self, key: WidgetKey) {
+        let hides = self.widgets.get(&key).is_some_and(|shown| {
+            dock::is_dock(&shown.definition)
+                && Dock::of(&shown.placed.settings).hides.when != AutoHide::Never
+        });
+        if hides && self.set_own(key, "auto_hide", Setting::Text("never".into())) {
+            widget::change(key, Change::Option("auto_hide".into(), "never".into()));
+        }
+    }
+
     /// Reads what the dock `key` has on it from its settings, has its icons
     /// fetched for the scale it is shown at, and puts it in its place. One
     /// that never had an item is given its first ones.
@@ -2157,9 +2186,12 @@ impl HostApp {
                 items
             }
         };
-        shown.dock.items.replace(items);
+        shown
+            .dock
+            .fill(items, Dock::of(&shown.placed.settings).running);
         widget::accept_files(key);
         self.place_dock(key);
+        self.watch_windows();
         let scale = widget::dpi(key).unwrap_or(96) as f32 / 96.0;
         if let Some(shown) = self.widgets.get(&key) {
             let dock = Dock::of(&shown.placed.settings);
@@ -2191,7 +2223,19 @@ impl HostApp {
             _ => 50,
         };
         let gap = (DOCK_GAP * scale).round() as i32;
-        let to = dock_place(dock.edge, offset, size, rect(monitor.work), gap);
+        let side = match dock.edge {
+            Edge::Bottom => widget::Side::Below,
+            Edge::Top => widget::Side::Above,
+            Edge::Left => widget::Side::Left,
+            Edge::Right => widget::Side::Right,
+        };
+        // One that hides itself leaves its place to the windows.
+        let keeps = dock.reserve && dock.hides.when == AutoHide::Never && shown.visible;
+        let thick = (dock.thickness() * scale).ceil() as i32 + 2 * gap;
+        let kept_free = widget::reserve(key, keeps.then_some((monitor.full, side, thick)));
+        // The work area is without that space by now, or will be.
+        let within = kept_free.unwrap_or(monitor.work);
+        let to = dock_place(dock.edge, offset, size, rect(within), gap);
         // Kept on the monitor the user gave it while that one is unplugged.
         let (kept, there) = (shown.placed.monitor, on.is_some());
         let at = PxRect {
@@ -2207,6 +2251,38 @@ impl HostApp {
             locate(key, &mut shown.placed, &work_areas());
             if !there {
                 shown.placed.monitor = kept;
+            }
+        }
+        self.look_for_cover();
+    }
+
+    /// Tells the docks that hide from windows whether one is over them.
+    fn look_for_cover(&self) {
+        let mut places = None;
+        for (key, shown) in &self.widgets {
+            if !shown.visible || !dock::is_dock(&shown.definition) {
+                continue;
+            }
+            let dock = Dock::of(&shown.placed.settings);
+            if dock.hides.when != AutoHide::Covered {
+                continue;
+            }
+            let Some(at) = widget::rect(*key) else {
+                continue;
+            };
+            let scale = widget::dpi(*key).unwrap_or(96) as f32 / 96.0;
+            let size = ((at.right - at.left) as f32, (at.bottom - at.top) as f32);
+            let (x, y, w, h) = dock.panel(separators(&shown.dock).into_iter(), size, scale);
+            let (left, top) = (at.left + x, at.top + y);
+            let places = places.get_or_insert_with(|| self.docks.places());
+            let covered = places.iter().any(|window| {
+                window.left < left + w
+                    && window.right > left
+                    && window.top < top + h
+                    && window.bottom > top
+            });
+            if shown.dock.covered.replace(covered) != covered {
+                widget::nudge(*key);
             }
         }
     }
@@ -2280,9 +2356,11 @@ impl HostApp {
         let Some((at, item)) = shown.dock.picked() else {
             return;
         };
-        let approved = item
-            .identity()
-            .is_none_or(|identity| self.approvals.allows_open(&identity));
+        // What runs already is no pack's doing.
+        let approved = at >= shown.dock.own.get()
+            || item
+                .identity()
+                .is_none_or(|identity| self.approvals.allows_open(&identity));
         // The icon of what is open, clicked again, only closes it.
         let again = was_open.is_some_and(|was| was == (key, item.clone()));
         if item.kind == dock::Kind::Folder
@@ -2367,7 +2445,26 @@ impl HostApp {
                 }
             }
             dock::Command::Remove => self.take_off_dock(key, at),
+            dock::Command::Keep => self.keep_on_dock(key, &item, usize::MAX),
         }
+    }
+
+    /// Puts `item`, which is on the dock `key` only because it runs, among
+    /// the user's items there, before the one at `place`.
+    fn keep_on_dock(&mut self, key: WidgetKey, item: &dock::Item, place: usize) {
+        let Some(shown) = self.widgets.get(&key) else {
+            return;
+        };
+        let new = std::slice::from_ref(item);
+        let (items, fit) = dock::with_dropped(&shown.placed.settings, place, new);
+        if fit == 0 {
+            self.notify(&too_many());
+            return;
+        }
+        tracing::info!(target: "activity", "dock: {item:?} kept");
+        // Not on it twice until the next look.
+        shown.dock.extras.borrow_mut().retain(|extra| extra != item);
+        self.set_dock_items(key, items, new);
     }
 
     /// Brings the window `window` of the app `item` on the dock `key` to the
@@ -2417,8 +2514,11 @@ impl HostApp {
         let Some(shown) = self.widgets.get(&key) else {
             return;
         };
+        // An app that only runs is there for as long as it does.
+        let own = at < shown.dock.own.get();
         let item = shown.dock.items.borrow().get(at).cloned();
-        let left = dock::without(&shown.placed.settings, at);
+        let left = own.then(|| dock::without(&shown.placed.settings, at));
+        let left = left.flatten();
         let (Some(item), Some((items, removed))) = (item, left) else {
             return;
         };
@@ -2441,10 +2541,7 @@ impl HostApp {
                 tracing::info!(target: "activity", "dock: the item removed last is back");
                 self.set_dock_items(key, items, &[]);
             }
-            None => self.notify(&format!(
-                "There can be at most {} items on a dock.",
-                dock::MAX_ITEMS
-            )),
+            None => self.notify(&too_many()),
         }
         widget::change(key, Change::Redraw);
     }
@@ -2457,6 +2554,10 @@ impl HostApp {
         }
         // Played out first, if it opened by an animation.
         widget::change(open.window, Change::Remove);
+        if let Some(shown) = self.widgets.get(&open.dock) {
+            shown.dock.held.set(false);
+            widget::nudge(open.dock);
+        }
         Some((open.dock, open.item))
     }
 
@@ -2614,6 +2715,10 @@ impl HostApp {
         if let Err(e) = widget::add(window, Box::new(content), options) {
             tracing::error!(target: "error", "the folder could not be shown: {e}");
             return;
+        }
+        if let Some(shown) = self.widgets.get(&key) {
+            shown.dock.held.set(true);
+            widget::nudge(key);
         }
         self.folder = Some(OpenFolder {
             window,
@@ -2856,16 +2961,52 @@ impl HostApp {
                         self.show_larger(window, n, picture);
                     }
                 }
+                dock::Answer::Extras(id, extras) => {
+                    if let Some(key) = self.key_of(&id) {
+                        self.widgets[&key].dock.extras.replace(extras);
+                        self.show_dock(key);
+                        self.request_backdrop(key);
+                    }
+                }
+                dock::Answer::Places => self.look_for_cover(),
+                dock::Answer::Packs => self.send_settings_state(),
                 dock::Answer::Notice(text) => self.notify(&text),
             }
         }
     }
 
+    /// The icon packs the dock `shown` can have, for its settings.
+    fn icon_packs(&self, shown: &Shown) -> Option<ipc::ChoiceInfo> {
+        if !dock::is_dock(&shown.definition) {
+            return None;
+        }
+        let now = Dock::of(&shown.placed.settings).pack;
+        let mut options = vec!["None".to_owned()];
+        let packs = self.docks.packs.lock().unwrap_or_else(|e| e.into_inner());
+        options.extend(packs.iter().cloned());
+        // One that is not there, or not any more, is still what it has.
+        if !now.is_empty() && !packs.contains(&now) {
+            options.push(now.clone());
+        }
+        let current = options.iter().skip(1).position(|name| *name == now);
+        Some(ipc::ChoiceInfo {
+            setting: ICON_PACK.into(),
+            title: "Icon Pack".into(),
+            current: current.map_or(0, |n| n + 1) as u8,
+            options,
+        })
+    }
+
     /// Follows the windows of apps while a dock is there to be seen.
     fn watch_windows(&mut self) {
-        let mut all = self.widgets.values();
-        let wanted = all.any(|shown| shown.visible && dock::is_dock(&shown.definition));
-        self.docks.watch(wanted);
+        let docks: Vec<AutoHide> = self
+            .widgets
+            .values()
+            .filter(|shown| shown.visible && dock::is_dock(&shown.definition))
+            .map(|shown| Dock::of(&shown.placed.settings).hides.when)
+            .collect();
+        let places = docks.contains(&AutoHide::Covered);
+        self.docks.watch(!docks.is_empty(), places);
     }
 
     /// Has Windows say when an app is full screen, while a dock is above
@@ -2949,6 +3090,7 @@ impl HostApp {
                         version: crate::VERSION.into(),
                     });
                     self.send_settings_state();
+                    self.docks.look_for_packs();
                     // After the state, so the window knows the widget.
                     if let Some(id) = self.edit_pending.take() {
                         self.settings.send(Message::Edit { id });
@@ -2956,6 +3098,8 @@ impl HostApp {
                 }
                 Inbound::Message(Message::Subscribe) => {
                     self.subscribed = true;
+                    // The user may have been in their folder.
+                    self.docks.look_for_packs();
                     widget::report_presents(true);
                     let keys: Vec<WidgetKey> = self.widgets.keys().copied().collect();
                     for key in keys {
@@ -3078,6 +3222,19 @@ impl HostApp {
                     self.save_layout();
                 }
             }
+            ipc::Change::Option(setting, n) if setting == ICON_PACK => {
+                let packs = self
+                    .widgets
+                    .get(&key)
+                    .and_then(|shown| self.icon_packs(shown));
+                let name = packs.and_then(|packs| packs.options.get(usize::from(n)).cloned());
+                let name = name.map(|name| if n == 0 { String::new() } else { name });
+                if let Some(name) = name
+                    && self.set_own(key, ICON_PACK, Setting::Text(name))
+                {
+                    self.save_layout();
+                }
+            }
             ipc::Change::Option(setting, n) => {
                 let value = self.widgets.get(&key).and_then(|shown| {
                     let mut choices = shown.definition.choices.iter();
@@ -3089,6 +3246,10 @@ impl HostApp {
                 {
                     if code::is_read_with(&setting) {
                         self.play(key, code::Begin::Here, None);
+                    }
+                    // Only above all windows can it be called back.
+                    if setting == "auto_hide" && value != "never" {
+                        widget::change(key, Change::ZOrder(ZOrder::Topmost));
                     }
                     widget::change(key, Change::Option(setting, value));
                     self.save_layout();
@@ -3535,13 +3696,25 @@ impl HostApp {
                 easing: shown.placed.easing,
                 fonts: shown.placed.fonts.clone(),
                 choice: shown.definition.looks.as_ref().map(choice_info),
-                choices: shown.definition.choices.iter().map(choice_info).collect(),
+                choices: shown
+                    .definition
+                    .choices
+                    .iter()
+                    .map(choice_info)
+                    .chain(self.icon_packs(shown))
+                    .collect(),
                 code: code::plays(&shown.definition).then(|| {
                     code::told(&shown.placed.settings, &|identity| {
                         self.approvals.allows_log(identity)
                     })
                 }),
-                groups: shown.definition.groups.clone(),
+                groups: {
+                    let mut groups = shown.definition.groups.clone();
+                    if dock::is_dock(&shown.definition) {
+                        groups.push((ICON_PACK.into(), "Icons".into()));
+                    }
+                    groups
+                },
                 texts: shown
                     .definition
                     .texts
@@ -3922,7 +4095,7 @@ fn can_hold(definition: &Definition, setting: &str, value: &Setting) -> bool {
 }
 
 /// The settings a dock's window, and how its icons are made, go by.
-const DOCK_SHOWN_BY: [&str; 10] = [
+const DOCK_SHOWN_BY: [&str; 14] = [
     "edge",
     "offset",
     "icon_size",
@@ -3933,7 +4106,15 @@ const DOCK_SHOWN_BY: [&str; 10] = [
     "icon_style",
     "mono",
     "mono_color",
+    ICON_PACK,
+    "auto_hide",
+    "reserve",
+    "show_running",
 ];
+
+/// The icon pack of a dock: what there is to choose is on the disk, so no
+/// skin lists it.
+const ICON_PACK: &str = "icon_pack";
 
 /// Between a dock and its edge, in DIPs.
 const DOCK_GAP: f32 = 6.0;
@@ -3958,6 +4139,10 @@ fn separators(dock: &dock::Shared) -> Vec<bool> {
         .iter()
         .map(|item| item.kind == dock::Kind::Separator)
         .collect()
+}
+
+fn too_many() -> String {
+    format!("There can be at most {} items on a dock.", dock::MAX_ITEMS)
 }
 
 /// Where a dock of `size` pixels goes on `edge` of `work`, `offset` percent

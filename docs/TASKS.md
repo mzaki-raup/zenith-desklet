@@ -1354,19 +1354,19 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Docs: spec · DESIGN §7.2 · README · CHANGELOG · CHECKLIST (no new gotcha)
 - **Notes:** Gate 2026-12-28: 728 tests. The App box waits for the owner.
 
-### FEAT-0061 · Dock, part four: auto-hide, reserved space and custom icons
-- **State:** Pending · **Spec:** docs/specs/dock.md; docs/DESIGN.md §7.2 · **Milestone:** M3
+### FEAT-0061 · Dock, part four: auto-hide, reserved space, icon packs and running apps
+- **State:** In-Progress · **Spec:** docs/specs/dock.md §4.14 to §4.17; ADR-050, ADR-051; docs/DESIGN.md §7.2 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Depends on:** FEAT-0060
-- [ ] Auto-hide with a trigger strip, no mouse polling
-- [ ] AppBar space reserved only when that option is on
-- [ ] Icon packs, checked by magic bytes with a pixel limit (custom icons moved to FEAT-0070)
-- [ ] Running apps that are not on the dock, as an option
-- [ ] Test: icon pack matching and limits
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — auto-hide; reserve beside the Windows taskbar and FlexTaskbar on the same edge, and after an Explorer restart (with the owner's OK)
-- [ ] Docs: spec · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · GOTCHAS
-- **Notes:** None.
+- [x] Auto-hide with a trigger strip, no mouse polling
+- [x] AppBar space reserved only when that option is on
+- [x] Icon packs, checked by magic bytes with a pixel limit (custom icons moved to FEAT-0070)
+- [x] Running apps that are not on the dock, as an option
+- [x] Test: icon pack matching and limits
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — auto-hide; reserve beside the Windows taskbar and FlexTaskbar on the same edge, and after an Explorer restart (with the owner's OK) (the four options in the release: on the owner's word, 2026-12-29, "all works"; an Explorer restart is open)
+- [x] Docs: spec · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** The owner's answers, 2026-12-29: hiding always or when covered; several effects; PNG, ICO and SVG; running apps at the end, off at first. Skins may have 48 settings now. Locate… for an item that is gone is not built.
 
 ### FEAT-0054 · Safe mode after a crash loop
 - **State:** Pending · **Spec:** docs/DESIGN.md §11.3; ADR-011 · **Milestone:** M3
@@ -1688,6 +1688,22 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [ ] Docs: spec · DESIGN · README · CHANGELOG · CHECKLIST
 - **Notes:** "Later", so after the Dock's items unless the owner says otherwise.
 
+### FEAT-0077 · Console Runner: a make-believe hacker's console
+- **State:** Pending · **Spec:** docs/specs/console-runner.md (to be written first); docs/DESIGN.md §7 · **Milestone:** M3
+- **Source:** owner request, 2026-12-29, for later: a Linux console that runs fake hacking commands, scripts and programs as a scroller does, 100 to 200 commands with fake server answers, sample collections to choose from, a template for the user's own, colours for syntax, commands and code, continuous or one loop, typing speed and answer delay, and "any other brilliant idea"
+- **Depends on:** FEAT-0011
+- [ ] Spec first, with the owner's word on the ideas in Notes
+- [ ] It only plays text: nothing in a collection is ever run, sent or looked up; names and addresses are made up, from the ranges kept for examples (192.0.2.0/24, `.example`)
+- [ ] 100 to 200 commands with their answers in all, in a few built-in collections, one chosen in Settings
+- [ ] The user's own collections: files in a folder of the data folder, a commented template to copy, a guide, and a message with the line for a mistake; size limits, and no scripts
+- [ ] Colours from theme tokens for the prompt, commands, options, strings, paths, addresses, and good, warning and error answers; code in the Code Scroller's colours
+- [ ] Settings: collection, continuous, one loop or a number of loops, order or shuffled, typing speed, answer delay, pause between commands
+- [ ] Test: collections read and checked, a bad file refused with its line, the loop modes, the timing, nothing drawn while it waits
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each collection, one of the user's own, each loop mode, the slowest and fastest speed, idle cost
+- [ ] Docs: spec · guide and template · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** Ideas to choose from. Collections: network scan, breaking into a mainframe, a satellite link, decrypting a vault, a trace being beaten, building an exploit, a calm server admin's day. Answers: progress bars, spinners, hex dumps, tables, counters, matrix rain, a map trace, ASCII banners, ACCESS GRANTED or DENIED. Typing: uneven like a person's, slips that are corrected, Tab completion, a pause to think. Looks: green, amber or the accent, scanlines, screen glow, flicker, a glitch now and then, a block, bar or underline cursor, a title bar, split panes. In a template: `{ip}`, `{host}`, `{user}`, `{time}`, `{random}`, so that no loop is the same as the last. Mouse: pause under the pointer, a click for the next command.
+
 ### FEAT-0075 · Dock: six more views, for folders and an app's windows, and how they open
 - **State:** Completed · **Spec:** docs/specs/dock.md §4.6, §4.11, §4.12; ADR-048; docs/DESIGN.md §7.2 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
@@ -1719,6 +1735,15 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Docs: spec · ADR-049 · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · threads table
 - **Notes:** Both Chrome windows were minimised, and not from the Dock, so no picture of them was kept; Windows' own last picture is used now (ADR-048). Checked once with the owner's two minimised Chrome windows; no test, since one would have to open a window. Gate 2026-12-29: 750 tests. The sample pictures were looked at. That a file in the cloud is not downloaded is tested by how it is asked for, not with a real one. Tried by the owner 2026-12-29 ("All work").
 
+### BUG-0009 · A minimised window of an app run as administrator did not come back from the Dock
+- **State:** In-Progress · **Spec:** docs/specs/dock.md §4.6 · **Milestone:** M3
+- **Source:** the owner, 2026-12-29: "some of the opened apps no in the dock, not working when clicked"; the log has Terminal, Hyper-V Manager and Task Manager refused with access denied
+- [x] Where Windows refuses `ShowWindowAsync`, the window comes back by `SwitchToThisWindow` (tried by hand on a minimised Task Manager)
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — Task Manager and an administrator Terminal, minimised, clicked on the Dock
+- [x] Docs: spec · CHANGELOG · GOTCHAS
+- **Notes:** No test reproduces it: that needs a window run as administrator. Minimising one stays refused, with a notice: the owner was told why and leaves it so (2026-12-29).
+
 ### CR-0007 · Up to 15 Wireframe widgets
 - **State:** In-Progress · **Spec:** docs/DESIGN.md §4.5; docs/specs/settings-app.md (CR-0002) · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
@@ -1749,6 +1774,138 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 Milestones M1–M5 are filed with `/milestone M<n> start` when they begin; an
 item already here moves under that milestone's task version instead of being
 filed again.
+
+### FEAT-0078 · Matrix Rain widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.1 · **Milestone:** M5
+- **Source:** suggested to the owner, 2026-12-29: "File all of them for later"
+- [ ] Spec first: a section in docs/specs/widgets.md
+- [ ] Falling glyphs in the accent colour, heavier when the CPU is busy
+- [ ] Data: `cpu`
+- [ ] Test: its values and its golden images; at most five of it
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — in two accents, on each background, idle cost
+- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** It never rests while shown: held to DESIGN §14's budget, and not on a new desktop, like Wireframe.
+
+### FEAT-0079 · Radar widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.1 · **Milestone:** M5
+- **Source:** suggested to the owner, 2026-12-29: "File all of them for later"
+- [ ] Spec first: a section in docs/specs/widgets.md
+- [ ] A sweeping beam; each blip is a running app, sized by the memory it uses
+- [ ] Data: `processes` (comes with Top Processes)
+- [ ] Test: its values and its golden images; at most five of it
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — in two accents, on each background, idle cost
+- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** Names of programs are shown on the widget and never logged.
+
+### FEAT-0080 · Reactor Core widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.1 · **Milestone:** M5
+- **Source:** suggested to the owner, 2026-12-29: "File all of them for later"
+- [ ] Spec first: a section in docs/specs/widgets.md
+- [ ] A glowing core that spins faster and gets hotter with the CPU's and GPU's load
+- [ ] Data: `cpu`, `gpu`
+- [ ] Test: its values and its golden images; at most five of it
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — in two accents, on each background, idle cost
+- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** One of the three suggested first: the showpiece that still shows real values. Turns only as fast as the budget allows; still with animations off.
+
+### FEAT-0081 · Desktop Pet widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.1 · **Milestone:** M5
+- **Source:** suggested to the owner, 2026-12-29: "File all of them for later"
+- [ ] Spec first: a section in docs/specs/widgets.md
+- [ ] A small neon robot or cat that sleeps when the PC is idle, sweats under load and yawns late at night
+- [ ] Data: `cpu`, `time`, and how long there was no input
+- [ ] Test: its values and its golden images; at most five of it
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — in two accents, on each background, idle cost
+- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** How long there was no input is asked of Windows as one number; no key or movement is read. `input_activity` is a sensitive provider for skins.
+
+### FEAT-0082 · Star Map widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.1 · **Milestone:** M5
+- **Source:** suggested to the owner, 2026-12-29: "File all of them for later"
+- [ ] Spec first: a section in docs/specs/widgets.md
+- [ ] The night sky above the user's place now
+- [ ] Data: `time` and a place, worked out on the PC from a small star catalogue
+- [ ] Test: its values and its golden images; at most five of it
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — in two accents, on each background, idle cost
+- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** The place is typed or chosen, as in Prayer Times; location stays off until enabled. The catalogue's licence needs checking.
+
+### FEAT-0083 · Orrery widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.1 · **Milestone:** M5
+- **Source:** suggested to the owner, 2026-12-29: "File all of them for later"
+- [ ] Spec first: a section in docs/specs/widgets.md
+- [ ] The planets where they are today, turning slowly around the sun
+- [ ] Data: `time`, worked out on the PC
+- [ ] Test: its values and its golden images; at most five of it
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — in two accents, on each background, idle cost
+- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** Shares the astronomy with Prayer Times and Moon Phase.
+
+### FEAT-0084 · Git Pulse widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.1 · **Milestone:** M5
+- **Source:** suggested to the owner, 2026-12-29: "File all of them for later"
+- [ ] Spec first: a section in docs/specs/widgets.md
+- [ ] Branch, uncommitted files and a year of commits as a heat map, for project folders the user chose
+- [ ] Data: the folders' Git data, read only
+- [ ] Test: its values and its golden images; at most five of it
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — in two accents, on each background, idle cost
+- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** Folders are chosen in Settings, never by a skin; absolute paths leave an export. Whether to read Git's files or start `git.exe` is an ADR. Never writes to a repository.
+
+### FEAT-0085 · Build Status widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.1 · **Milestone:** M5
+- **Source:** suggested to the owner, 2026-12-29: "File all of them for later"
+- [ ] Spec first: a section in docs/specs/widgets.md
+- [ ] CI runs on Forgejo and GitHub as lights, flashing when one fails
+- [ ] Data: the forges' APIs, HTTPS only
+- [ ] Test: its values and its golden images; at most five of it
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — in two accents, on each background, idle cost
+- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** One of the three suggested first. New outbound addresses: an ADR, and a switch in Data & Privacy. A token for a private repository goes in Windows Credential Manager, typed by the user, never in a file, a log or an export.
+
+### FEAT-0086 · Service Watch widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.1 · **Milestone:** M5
+- **Source:** suggested to the owner, 2026-12-29: "File all of them for later"
+- [ ] Spec first: a section in docs/specs/widgets.md
+- [ ] Up or down lights and answer times for servers and sites the user chose
+- [ ] Data: HTTPS requests and ICMP (with Ping)
+- [ ] Test: its values and its golden images; at most five of it
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — in two accents, on each background, idle cost
+- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** New outbound addresses, each added by the user, never by a skin; an ADR, a least interval and a switch in Data & Privacy.
+
+### FEAT-0087 · Habit Grid widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.1 · **Milestone:** M5
+- **Source:** suggested to the owner, 2026-12-29: "File all of them for later"
+- [ ] Spec first: a section in docs/specs/widgets.md
+- [ ] Daily habits as a coloured year grid, with streaks; a click marks today
+- [ ] Data: local, kept in the data folder
+- [ ] Test: its values and its golden images; at most five of it
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — in two accents, on each background, idle cost
+- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** A place for a widget's own data has to be designed (with Sticky Note). Left out of an export unless ticked.
+
+### FEAT-0088 · Year Progress widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.1 · **Milestone:** M5
+- **Source:** suggested to the owner, 2026-12-29: "File all of them for later"
+- [ ] Spec first: a section in docs/specs/widgets.md
+- [ ] How much of the day, week, month and year has gone, in rings
+- [ ] Data: `time`
+- [ ] Test: its values and its golden images; at most five of it
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — in two accents, on each background, idle cost
+- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** Drawn only when a shown number changes.
 
 ### BUG-0002 · `[logging] redact` is read and never applied to the log files
 - **State:** Pending · **Spec:** docs/DESIGN.md §12.4; .claude/rules/security.md (Logs and crash reports) · **Milestone:** M4 (proposed)

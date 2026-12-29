@@ -15,6 +15,7 @@ use zenith_core::fonts::{FontId, InstanceFonts, Role, UserFonts};
 use zenith_core::format::{Format, FormatError, Locale};
 use zenith_core::value::{ImageRef, Key, Table, Value};
 
+use crate::hiding::Hides;
 use crate::text::{Face, Fonts, Line, over};
 use crate::theme::{Theme, Thresholds, Token, own_colour};
 
@@ -968,6 +969,35 @@ impl Scene {
             carried = node.pictures.off.as_mut().and_then(Option::take);
         });
         carried
+    }
+
+    /// How its dock hides, if it has one, and at which edge.
+    pub fn hides(&mut self) -> Option<(Hides, Edge)> {
+        let mut hides = None;
+        each_dock(&self.root, &mut self.node, &mut |dock, _| {
+            hides = Some((dock.hides, dock.edge));
+        });
+        hides
+    }
+
+    /// Where along its dock's edge each item begins.
+    pub fn dock_pieces(&mut self) -> Vec<f32> {
+        let mut found = Vec::new();
+        self.each_shown_dock(&mut |dock, state, items, rect, scale| {
+            let laid = dock.lay_out(&state.kinds(dock, Some(items)), rect, scale);
+            let begins = laid.cells.iter().map(|cell| dock.ends(cell).0);
+            found = begins.collect();
+        });
+        found
+    }
+
+    /// An icon of its dock is being carried.
+    pub fn carrying(&mut self) -> bool {
+        let mut carrying = false;
+        each_dock(&self.root, &mut self.node, &mut |_, node| {
+            carrying |= node.dock.carrying().is_some();
+        });
+        carrying
     }
 
     /// The place among a dock's items for something dropped at `at`.

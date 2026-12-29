@@ -111,7 +111,7 @@ The spec is [specs/settings-app.md](specs/settings-app.md).
 - [ ] `fetch` and `update` log categories with redaction.
 
 ### M5 — Polish → v1.0 (≈ 2–3 weeks)
-- [ ] Suggested extras, top-priority first: **Now Playing, Top Processes, World Clocks, Ping, Sunrise/Moon, Pomodoro**. Then the **HUD Cockpit** composite.
+- [ ] Suggested extras, top-priority first: **Now Playing, Top Processes, World Clocks, Ping, Sunrise/Moon, Pomodoro**. Then the **HUD Cockpit** composite. Then the others of DESIGN §7.1, among them the eleven of 2026-12-29 (FEAT-0078 to FEAT-0088), in the order the owner chooses.
 - [ ] Battery-saver mode, pause while a full-screen app runs, multi-monitor hot-plug handling.
 - [ ] Golden-image tests for all built-in widgets.
 - [ ] Calendar: events from a local `.ics` file (moved from M1 by the owner, 2026-12-16).

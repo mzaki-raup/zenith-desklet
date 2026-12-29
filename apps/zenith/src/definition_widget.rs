@@ -25,6 +25,7 @@ use zenith_platform_win::system;
 use zenith_platform_win::widget::{
     Choice, Clicked, Frame, LetGo, PxRect, Side, Tick, WidgetContent,
 };
+use zenith_render::hiding::{self, AutoHide, Hides, Hiding};
 use zenith_render::{
     ClockEvent, Definition, Edge, Fonts, FrameClock, Playing, Scene, Theme, Token,
 };
@@ -53,6 +54,10 @@ const APPEAR: Duration = Duration::from_millis(450);
 /// How long after the one before it each widget that comes in with others
 /// starts (docs/specs/elements.md §4.24).
 const IN_TURN: Duration = Duration::from_millis(90);
+
+/// How long a dock that hides stays after one of its settings changed, for
+/// the user to see it.
+const SHOW_CHANGE: Duration = Duration::from_millis(2500);
 
 /// A widget's own entrance and easing, where it has them.
 pub type Coming = (Option<Entrance>, Option<Easing>);
@@ -216,6 +221,17 @@ pub struct DefinitionWidget {
     /// What Random was when it last came in: it goes the same way.
     came: Option<Entrance>,
     passed: Vec<u8>,
+    /// How its dock hides, if it has one, and where it is with that.
+    hides: Option<(Hides, Edge)>,
+    hiding: Hiding,
+    /// What it last showed was not all of it, because it hides.
+    partly: bool,
+    /// It showed something at all.
+    seen: bool,
+    /// The pointer is on the strip at its edge; it has a menu open or is
+    /// being dragged.
+    touched: bool,
+    busy: bool,
     /// The scale it was last drawn at.
     scale: f32,
     /// `[appearance]` as the Appearance page sets it now; `appearance` is
@@ -265,6 +281,12 @@ impl DefinitionWidget {
             began.elapsed().as_millis()
         );
         Self {
+            hides: scene.hides(),
+            hiding: Hiding::default(),
+            partly: false,
+            seen: true,
+            touched: false,
+            busy: false,
             id: definition.widget.id.to_string(),
             keys: definition.root.keys(),
             dimmed: false,
@@ -542,6 +564,34 @@ impl DefinitionWidget {
         scene.turn_on_from(&self.scene);
         scene.point(self.pointed);
         self.scene = scene;
+        self.hides = self.scene.hides();
+    }
+
+    /// Hides its dock or lets it out, as far as it is by `now`: whether it
+    /// is on its way, and else how long until it goes. One that is
+    /// `offered` something keeps still for that.
+    fn hide(&mut self, now: Duration, offered: bool) -> (bool, Option<Duration>) {
+        let Some((hides, _)) = self.hides else {
+            return (false, None);
+        };
+        let uncovered = hides.when == AutoHide::Covered && !self.dock.covered.get();
+        let kept = hides.when == AutoHide::Never
+            || uncovered
+            || self.pointed
+            || self.touched
+            || self.busy
+            || offered
+            || self.dock.held.get()
+            || self.passing.is_some()
+            || self.scene.carrying();
+        let moves = self.appearance.animations && system::animations_enabled();
+        let length = if moves { hides.length } else { Duration::ZERO };
+        self.hiding.advance(now, kept, hides.delay, length)
+    }
+
+    /// One of its settings changed: a dock that hides is there to be seen.
+    fn show_change(&mut self) {
+        self.hiding.show_until(self.started.elapsed() + SHOW_CHANGE);
     }
 }
 
@@ -787,6 +837,35 @@ impl WidgetContent for DefinitionWidget {
         self.dimmed = dimmed;
         let offer = self.dock.offer();
         self.scene.offer(offer.as_ref().map(|(offer, _)| &**offer));
+        let (hiding, waits) = self.hide(began, offer.is_some());
+        let was_partly = self.partly;
+        self.partly = self.hiding.away() > 0.0;
+        if self.hiding.is_away() {
+            // Nothing is made of what nobody sees: only a clear window.
+            let ended = self.started.elapsed();
+            let (_, event) = self.clock.drawn(began, ended, false);
+            log_animation(&self.id, false, event, ended - began);
+            let (w, h) = self.size();
+            let (w, h) = ((w * self.scale).round(), (h * self.scale).round());
+            self.passed.clear();
+            self.passed.resize(w as usize * h as usize * 4, 0);
+            let gone = redraw || self.seen;
+            self.seen = false;
+            return Tick {
+                frame: gone.then_some(Frame {
+                    width: w as u32,
+                    height: h as u32,
+                    rgba: &self.passed,
+                }),
+                next: waits,
+            };
+        }
+        self.seen = true;
+        let pieces = if self.partly {
+            self.scene.dock_pieces()
+        } else {
+            Vec::new()
+        };
         let scale = dpi as f32 / 96.0;
         let bus = &self.bus;
         let (lines, code_lines) = (&self.lines, &self.code_lines);
@@ -858,16 +937,20 @@ impl WidgetContent for DefinitionWidget {
         let ended = self.started.elapsed();
         let turning = drawn.turning.then_some(TURNING_FRAMES_PER_SECOND);
         let rate = turning.max(drawn.rate);
-        self.clock.set_rate(if drawn.animating || coming.is_some() {
-            FRAMES_PER_SECOND
-        } else {
-            rate.unwrap_or(TURNING_FRAMES_PER_SECOND)
-        });
+        self.clock
+            .set_rate(if drawn.animating || coming.is_some() || hiding {
+                FRAMES_PER_SECOND
+            } else {
+                rate.unwrap_or(TURNING_FRAMES_PER_SECOND)
+            });
         let (mut next, event) = self.clock.drawn(
             began,
             ended,
-            drawn.animating || coming.is_some() || rate.is_some(),
+            drawn.animating || coming.is_some() || hiding || rate.is_some(),
         );
+        if let Some(wait) = waits {
+            next = Some(next.map_or(wait, |n| n.min(wait)));
+        }
         if let Some(wake) = drawn.wake {
             next = Some(next.map_or(wake, |n| n.min(wake)));
         }
@@ -912,8 +995,22 @@ impl WidgetContent for DefinitionWidget {
                 passing.draw(*t, scale, accent, rgba, (w, h), &mut self.passed);
                 &self.passed
             }
-            _ => rgba,
+            _ => match self.hides {
+                Some((hides, edge)) if self.partly => {
+                    let whole = hiding::Whole {
+                        rgba,
+                        size: (w, h),
+                        edge,
+                        pieces: &pieces,
+                    };
+                    let away = self.hiding.away();
+                    hiding::draw(hides.effect, &whole, away, &mut self.passed);
+                    &self.passed
+                }
+                _ => rgba,
+            },
         };
+        let partly = self.partly || was_partly;
         let playing = drawn.playing;
         if playing.map(|p| p.top) != self.playing.map(|p| p.top)
             && let Some(playing) = playing
@@ -922,7 +1019,13 @@ impl WidgetContent for DefinitionWidget {
         }
         self.playing = playing;
         Tick {
-            frame: (redraw || turned || changed || flash.is_some() || arrived || coming.is_some())
+            frame: (redraw
+                || turned
+                || changed
+                || flash.is_some()
+                || arrived
+                || coming.is_some()
+                || partly)
                 .then_some(Frame {
                     width: w,
                     height: h,
@@ -932,7 +1035,32 @@ impl WidgetContent for DefinitionWidget {
         }
     }
 
+    fn strip(&self) -> Option<(Side, bool)> {
+        let (hides, edge) = self.hides?;
+        let hidden = match hides.when {
+            AutoHide::Never => false,
+            AutoHide::Always => true,
+            AutoHide::Covered => self.dock.covered.get(),
+        };
+        let side = match edge {
+            Edge::Bottom => Side::Below,
+            Edge::Top => Side::Above,
+            Edge::Left => Side::Left,
+            Edge::Right => Side::Right,
+        };
+        hidden.then(|| (side, !self.hiding.is_away()))
+    }
+
+    fn touched(&mut self, on: bool) -> bool {
+        std::mem::replace(&mut self.touched, on) != on
+    }
+
+    fn busy(&mut self, on: bool) {
+        self.busy = on;
+    }
+
     fn enter(&mut self, nth: usize) {
+        self.hiding = Hiding::default();
         let now = self.started.elapsed();
         // Shown again on its way out: back in from where it is.
         if let Some(passing) = self.passing.as_mut().filter(|p| p.out) {
@@ -965,7 +1093,8 @@ impl WidgetContent for DefinitionWidget {
     }
 
     fn leave(&mut self) -> bool {
-        let Some((entrance, _)) = self.to_play() else {
+        let away = self.hiding.is_away();
+        let Some((entrance, _)) = self.to_play().filter(|_| !away) else {
             self.passing = None;
             return false;
         };
@@ -1297,6 +1426,7 @@ impl WidgetContent for DefinitionWidget {
     }
 
     fn set_switch(&mut self, setting: &str, on: bool) {
+        self.show_change();
         self.settings.insert(setting.into(), Setting::Bool(on));
         let Some(definition) = self.made() else {
             return;
@@ -1309,6 +1439,7 @@ impl WidgetContent for DefinitionWidget {
     }
 
     fn set_number(&mut self, setting: &str, n: i64) {
+        self.show_change();
         self.settings.insert(setting.into(), Setting::Integer(n));
         if let Some(definition) = self.made() {
             self.rebuild(definition);
@@ -1316,6 +1447,7 @@ impl WidgetContent for DefinitionWidget {
     }
 
     fn set_option(&mut self, setting: &str, value: &str) {
+        self.show_change();
         self.settings
             .insert(setting.into(), Setting::Text(value.into()));
         if let Some(definition) = self.made() {

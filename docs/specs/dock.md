@@ -43,7 +43,7 @@ never hides or replaces either (owner's decision, DESIGN §7.2).
 | `file` | a file | Its default app |
 | `url` | an `https://` or `http://` address, nothing else | The default browser |
 | `action` | `show-desktop`, `lock`, `sleep`, `recycle-bin`, `settings` | That action |
-| `separator` | none | Nothing |
+| `separator` | none | Nothing. A line 3 DIP thick in the secondary colour, with a soft glow, that fades at both ends |
 
 An item also has a `label`, and an `icon` once one is chosen for it. At most 60
 items. An item that can't be read is left out with a warning and stays in the
@@ -143,8 +143,9 @@ their titles, each with the item's icon, and the chosen one comes to the front. 
 with the icon. The item's menu then says **Open New Instance** for Open.
 
 Bringing a window to the front starts nothing, so an item from a pack does not
-ask for that. Windows does not let Zenith minimise, restore or close the window
-of an app run as administrator; a notice says so.
+ask for that. A minimised window of an app run as administrator comes back the
+way Alt+Tab brings it (`SwitchToThisWindow`), without an effect. Windows does not
+let Zenith minimise or close such a window; a notice says so.
 
 **Closing** (owner, 2026-12-28), from the item's menu:
 
@@ -379,6 +380,91 @@ without keeps its icon, and so does a folder and a shortcut. Icons come first,
 previews after them. Of a file that is only in the cloud, only a preview Windows
 has already is used: it is not downloaded.
 
+### 4.14 Auto-hide
+
+(Owner, 2026-12-29, FEAT-0061.) **Auto-Hide** is Never (the default), When
+Covered or Always. When Covered hides the dock only while an app's window lies
+over the bar's place; a minimised window lies over nothing.
+
+It stays, whatever the setting, while the pointer is on it, a menu of it, a
+folder or an app's windows are open, it is dragged or something on it is,
+**Undo Remove** is offered, and for 2.5 s after one of its settings changed, so
+that the change is seen. Otherwise it goes after **Hides After** (500 ms, 0 to
+3000).
+
+It comes back when the pointer touches its edge of the screen, along the length
+of the bar. A clear window lies there for that, two pixels thick on the edge of
+the screen, and 4 DIP thick beside a taskbar, where the pointer does not stop.
+While the dock is out, that window fills the gap between the bar and the edge,
+so that the dock does not go while the pointer crosses it. A taskbar that hides
+itself on the same edge keeps the edge's outermost pixels: the dock's window
+lies just inside them.
+
+| Effect | How it goes, and comes back the other way |
+|---|---|
+| `slide` | Out over its edge; the default |
+| `fade` | It fades where it is |
+| `shrink` | It becomes smaller, into the edge |
+| `one-by-one` | One icon after the other goes over the edge |
+
+**Speed** is 50 to 200 percent. With animations off it is there or gone at once.
+Hidden, it draws nothing.
+
+Behind other windows it could not be called back. So choosing When Covered or
+Always puts the dock above all windows, and choosing another layer turns
+Auto-Hide off; both are seen in the pane.
+
+Two things it does not do: a file dragged to the edge does not bring it out,
+because a drag from File Explorer tells other windows nothing of the pointer;
+and the preview in Settings shows an empty place while it is hidden.
+
+### 4.15 Reserved space
+
+**Reserve Space**, off at first and only there while Auto-Hide is Never: windows
+that fill the screen end where the dock begins, as at the taskbar (ADR-051).
+Windows gives it a strip beside the bars that are there, so it stacks with the
+taskbar and with FlexTaskbar, and with a second dock on the same edge. The strip
+is as thick as the bar at rest with its gap on both sides; an icon that is
+magnified goes over windows. It is given back when the option is switched off,
+the dock is hidden or closed, and when Zenith ends. When another bar comes, goes
+or changes, the dock asks again; after Explorer restarts it registers anew.
+
+### 4.16 Icon packs
+
+A pack is a folder in `iconpacks/` with pictures named after apps: `chrome.png`,
+`visual-studio-code.svg`. The user puts it there; **Icon Packs Folder** in the
+dock's pane opens the place, and makes it if there is none. **Icon Pack** in the
+Icons section has None and every folder there, at most 60. The list is looked at
+again when Settings connects and when its Desktop page comes to the front.
+
+- PNG, ICO and SVG files are taken, in folders up to four deep. A link is not
+  followed.
+- An item is looked for by the name it has on the dock, then by its program's
+  file name, and folders, the Recycle Bin and File Explorer by `folder`,
+  `recycle-bin` or `trash`, and `file-explorer`. Capitals, spaces and signs in
+  names do not matter.
+- Of several files for one name, an SVG goes before the others, and then the
+  largest file.
+- The user's own icon for an item goes before the pack's, and the pack's before
+  the app's. A look (§4.9) is drawn on the pack's picture too.
+- What the pack has nothing for keeps its app's icon.
+
+Change Icon… takes an SVG too, and keeps it as a PNG.
+
+### 4.17 Apps that are not on the dock
+
+**Show Apps Not on the Dock** in the Running Apps section, off at first: after
+the user's items and a separator come the apps that have a window and are not on
+the dock, in the order they were opened, each once. An app goes when its last
+window closes. The dock is as long as that makes it. Zenith's own windows are
+not among them.
+
+Such an app does what an item does, with its marks, its windows and its menu. In
+place of Remove from Dock its menu has **Keep on Dock**, which puts it at the end
+of the user's items; dragging it among those puts it there. It can't be dragged
+off, and has no Change Icon… until it is kept. Several docks with the option on
+each show the apps that are not on that dock.
+
 ## 5. Data
 
 In the instance's `[instance.settings]`:
@@ -406,14 +492,20 @@ In the instance's `[instance.settings]`:
 | `windows_view`, `windows_effect` | `list`, `grow` | `list` or a view, and an effect, of §4.12 |
 | `folder_previews`, `folder_larger` | `true` | The switches of §4.13 for folders |
 | `windows_previews`, `windows_larger` | `true` | And for an app's windows |
-| `auto_hide`, `reserve` | `false` | (part four) |
+| `auto_hide` | `never` | `never`, `covered`, `always` (§4.14) |
+| `hide_effect`, `hide_speed`, `hide_delay` | `slide`, 100, 500 | An effect of §4.14; 50–200 percent; 0–3000 ms |
+| `reserve` | `false` | §4.15; not while `auto_hide` is on |
+| `icon_pack` | none | The name of a folder in `iconpacks/` (§4.16). Not a setting of the skin's file: what there is to choose is on the disk |
+| `show_running` | `false` | §4.17. What it shows is never saved |
 
 Extracted icons go to `cache/icons/<hash>.png`: the hash is of the target, its
 modified time, the size asked for, the look and the colours it uses, so an
 updated app gets its new icon. The cache is safe to delete.
 
 The user's own icons are in `icons/<hash>.png`, the hash being of the picture; an
-item's `icon` is that name and nothing else, never a path (ADR-046). They stay
+item's `icon` is that name and nothing else, never a path (ADR-046). An icon
+pack's picture is kept in the cache like an app's, by its file and when that was
+written; an export has the pack's name, not its pictures. They stay
 when an item goes, since another may have the same one. An export has the names
 and not the pictures.
 
@@ -449,6 +541,16 @@ The larger preview is made on a thread that waits, without a poll, for the
 pointer to rest on an entry (`dock-preview`); it ends with the view, and of
 several asked for meanwhile only the last is made (ADR-049).
 
+The strip at the edge of a dock that hides is a window of the UI thread: Windows
+tells it when the pointer comes and goes, and nothing asks for the pointer's
+place (ADR-051). For When Covered, and only then, `app-windows` is told of
+windows that move too, and says where they are at most every 60 ms.
+
+The `dock` thread looks through the icon packs, a pack at most every 10 s, and
+finds the apps that are not on a dock. An SVG is drawn on a thread that ends with
+it (`svg`). One not done in 3 s is given up; it can't be stopped, so no other SVG
+is drawn until Zenith starts again (ADR-050).
+
 ## 7. Permissions and privacy
 
 - Items are chosen by the user, never by a skin: a `dock` element has no way to
@@ -458,7 +560,7 @@ several asked for meanwhile only the last is made (ADR-049).
   Outside the Data Folder**, the one switch for everything of that sort
   (packs.md). Without it the list goes out empty, not missing, so the dock does
   not fill itself with the taskbar's pins on the other PC. On import, an item
-  whose target is not there is greyed out; Locate… comes with part four.
+  whose target is not there is greyed out; Locate… is not built yet.
 - A path with a quote in it, or with signs that show text in another order,
   is not an item. The question before a pack's item opens names its target,
   its arguments and the folder it starts in (BUG-0008).
@@ -479,6 +581,15 @@ several asked for meanwhile only the last is made (ADR-049).
   makes the previews, as in File Explorer: its own code or another program's
   opens the file, and Windows keeps the preview in its own cache, not Zenith.
   A log has the number of entries, no name.
+- An icon pack is someone else's. Only regular files in `iconpacks/` are read: at
+  most 20,000 of a pack, 4 MB each, an SVG 2 MB. A PNG or ICO is known by its
+  first bytes and decoded with the pixel limit of every picture. An SVG can't
+  read a file or an address, has no texts or pictures in it, and may not define
+  entities, repeat parts of itself more than 32 times or nest more than 64 deep
+  (ADR-050). The setting is a folder's name that is looked for among those there,
+  so a pack or a layout can't lead anywhere else with it.
+- An app that is on the dock only because it runs is opened without a question:
+  it runs already. Its label is the app's name, never a window's title.
 - Nothing dropped on the Dock or dragged off it is moved, copied or deleted:
   only the list of items changes.
 
@@ -492,6 +603,8 @@ several asked for meanwhile only the last is made (ADR-049).
 | A folder can't be read | A notice with Windows' reason. Logged in `error` |
 | A file has no preview, or making it fails | Its icon |
 | A folder has nothing in it | "This folder is empty", and Open in File Explorer |
+| The icon pack is gone, or a file in it is no picture | The app's own icon. A bad file is logged in `render` |
+| The strip at the edge can't be made | Logged in `render`; the tray and Settings still show the dock |
 | Something dropped can't be an item | The rest is added; a notice says how many were not |
 | Explorer restarts | Placed and registered again on `TaskbarCreated` |
 | The monitor is unplugged | The dock is on the primary one until it is back |
@@ -503,11 +616,14 @@ several asked for meanwhile only the last is made (ADR-049).
 - `zenith-platform-win`: `icons.rs` (`IShellItemImageFactory`), `shell.rs`
   (launching, actions, shortcuts), `apps.rs` (installed apps, finding a program),
   `app_windows.rs` (the windows, their events,
-  bringing one to the front, closing an app), later `appbar.rs`.
+  bringing one to the front, closing an app), `app_bar.rs` (reserved space),
+  `widget/edge.rs` (the strip, and the space of a widget).
 - `zenith-render`: `icon_look.rs` — the looks, plain arithmetic on pixels.
 - `apps/zenith`: `dock.rs` — items read and checked, icons asked for, clicks.
 - The AppBar and re-entrancy lessons in GOTCHAS → Dock are requirements.
-- No new dependency. SVG icons would need `resvg`; that is an ADR of part four.
+- `zenith-render`: `hiding.rs` — when a dock hides and how that looks; `svg.rs` —
+  an SVG as pixels, with `resvg` (ADR-050).
+- `apps/zenith`: `icon_packs.rs` — what is in the packs.
 
 ## 10. The parts
 

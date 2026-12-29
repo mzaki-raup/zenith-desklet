@@ -34,6 +34,63 @@ default = 50
 unit    = "%"
 
 [[setting]]
+key     = "auto_hide"
+type    = "choice"
+title   = "Auto-Hide"
+group   = "Hiding"
+default = "never"
+options = [
+    { value = "never", name = "Never" },
+    { value = "covered", name = "When Covered" },
+    { value = "always", name = "Always" },
+]
+
+[[setting]]
+key     = "hide_effect"
+type    = "choice"
+title   = "Effect"
+group   = "Hiding"
+default = "slide"
+when    = { auto_hide = ["covered", "always"] }
+options = [
+    { value = "slide", name = "Slide" },
+    { value = "fade", name = "Fade" },
+    { value = "shrink", name = "Shrink" },
+    { value = "one-by-one", name = "Icons One by One" },
+]
+
+[[setting]]
+key     = "hide_speed"
+type    = "number"
+title   = "Speed"
+group   = "Hiding"
+when    = { auto_hide = ["covered", "always"] }
+min     = 50
+max     = 200
+default = 100
+unit    = "%"
+
+[[setting]]
+key     = "hide_delay"
+type    = "number"
+title   = "Hides After"
+group   = "Hiding"
+when    = { auto_hide = ["covered", "always"] }
+min     = 0
+max     = 3000
+default = 500
+unit    = " ms"
+
+# Windows that fill the screen end where the dock begins.
+[[setting]]
+key     = "reserve"
+type    = "switch"
+title   = "Reserve Space"
+group   = "Hiding"
+default = false
+when    = { auto_hide = "never" }
+
+[[setting]]
 key     = "icon_size"
 type    = "number"
 title   = "Size"
@@ -116,6 +173,14 @@ options = [
     { value = "glow", name = "Glow" },
     { value = "none", name = "None" },
 ]
+
+# After the user's items, for as long as they run.
+[[setting]]
+key     = "show_running"
+type    = "switch"
+title   = "Show Apps Not on the Dock"
+group   = "Running Apps"
+default = false
 
 [[setting]]
 key     = "hover"

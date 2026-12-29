@@ -80,6 +80,8 @@ pub enum Ask {
     EditCode(String, String, zenith_core::ipc::CodeInfo),
     /// Items… for the dock with this id, called this.
     EditDock(String, String),
+    /// The folder icon packs go in.
+    OpenIconPacks,
 }
 
 /// A text setting's field: what is typed, once it is left or Enter is
@@ -731,6 +733,12 @@ impl DesktopPage {
                 form::hint(ui, &crate::dock_items::summary(items));
                 if form::button(ui, icon::EDIT, "Items…").clicked() {
                     asks.push(Ask::EditDock(instance.id.clone(), self.name(instance)));
+                }
+                if form::button(ui, icon::FOLDER, "Icon Packs Folder")
+                    .on_hover_text("Each folder in it with pictures named after apps, such as chrome.png, is a pack")
+                    .clicked()
+                {
+                    asks.push(Ask::OpenIconPacks);
                 }
             });
         }

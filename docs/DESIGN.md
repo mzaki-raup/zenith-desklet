@@ -588,6 +588,17 @@ Every widget is a **live, multi-source, interactive card** (the idea taken from 
 | **Uptime and Session** | `GetTickCount64`, last boot time | Built in M3 as **Uptime** (FEAT-0065): rings, days, since when and the next milestone. The session's start is not shown. |
 | **Audio Visualiser** | WASAPI loopback, FFT | Neon spectrum bars, active only while audio plays. Gated by a CPU budget. |
 | **HUD "Cockpit" Composite** | several providers | A large sci-fi panel that combines CPU, RAM, network and the clock. It's the built-in skin's showpiece. |
+| **Matrix Rain** | `cpu` | Falling glyphs in the accent colour, heavier when the CPU is busy. FEAT-0078. |
+| **Radar** | `processes` (comes with Top Processes) | A sweeping beam; each blip is a running app, sized by the memory it uses. FEAT-0079. |
+| **Reactor Core** | `cpu`, `gpu` | A glowing core that spins faster and gets hotter with the CPU's and GPU's load. FEAT-0080. |
+| **Desktop Pet** | `cpu`, `time`, and how long there was no input | A small neon robot or cat that sleeps when the PC is idle, sweats under load and yawns late at night. FEAT-0081. |
+| **Star Map** | `time` and a place, worked out on the PC from a small star catalogue | The night sky above the user's place now. FEAT-0082. |
+| **Orrery** | `time`, worked out on the PC | The planets where they are today, turning slowly around the sun. FEAT-0083. |
+| **Git Pulse** | the folders' Git data, read only | Branch, uncommitted files and a year of commits as a heat map, for project folders the user chose. FEAT-0084. |
+| **Build Status** | the forges' APIs, HTTPS only | CI runs on Forgejo and GitHub as lights, flashing when one fails. FEAT-0085. |
+| **Service Watch** | HTTPS requests and ICMP (with Ping) | Up or down lights and answer times for servers and sites the user chose. FEAT-0086. |
+| **Habit Grid** | local, kept in the data folder | Daily habits as a coloured year grid, with streaks; a click marks today. FEAT-0087. |
+| **Year Progress** | `time` | How much of the day, week, month and year has gone, in rings. FEAT-0088. |
 
 ### 7.2 Dock (macOS-style app launcher)
 
@@ -618,7 +629,7 @@ A dock is a special widget: a bar of app icons on a screen edge, with hover magn
 
 - By default, the icon is extracted from the app itself: `IShellItemImageFactory::GetImage` at 256 px, which also works for `.lnk` and Store apps. It's cached in `cache/icons/`.
 - One look for the whole dock, made from each app's own icon: Monochrome, Wireframe, Shaded, Hatched, Neon, Blueprint, Hologram, Duotone, Halftone, Glass, Metal or Pixel (dock.md §4.9).
-- Right-click → **Change icon…**: choose a PNG, ICO, BMP, GIF or JPG, copied into `icons/` (ADR-046). From FEAT-0061 also an SVG, or one from an **icon pack**. Icon packs are folders of images (`ZenithDeskletData/iconpacks/<pack>/`) matched to apps by executable name, so a whole dock can be re-themed at once. SVG is rendered with `resvg`.
+- Right-click → **Change icon…**: choose a PNG, ICO, BMP, GIF or JPG, copied into `icons/` (ADR-046). Also an SVG. **Icon packs** are folders of images (`ZenithDeskletData/iconpacks/<pack>/`) matched to apps by their names, so a whole dock can be re-themed at once (dock.md §4.16). SVG is rendered with `resvg` (ADR-050).
 - Per-icon options: tint with the accent colour (for monochrome icon packs), custom label, badge.
 
 **Look and behaviour**
@@ -631,7 +642,7 @@ A dock is a special widget: a bar of app icons on a screen edge, with hover magn
 | Background | Same modes as every widget: solid, transparent, acrylic, Mica, image. Corner radius and outline in the accent colour. |
 | Indicators | Dots (one a window, up to three), a line or a glow under running apps |
 | Labels | Tooltip-style label above the hovered icon |
-| Auto-hide | Slides away; reappears when the mouse touches that screen edge (a thin invisible trigger window along the edge, so no mouse polling) |
+| Auto-hide | Never, always, or only while a window covers it; it slides away, fades, shrinks or goes icon by icon (dock.md §4.14). It reappears when the mouse touches that screen edge (a thin invisible trigger window along the edge, so no mouse polling) |
 | Reserve space | Optional: register as an AppBar (`SHAppBarMessage`) so maximised windows stop above the dock, like the taskbar. It shares the edge with the other bars; see *Alongside the taskbars* below |
 | Animations | Launch bounce, magnification, smooth reorder; all respect the global animation toggle and battery saver |
 
@@ -642,7 +653,7 @@ A dock is a special widget: a bar of app icons on a screen edge, with hover magn
 - **Drag in** an exe, shortcut, folder or file from Explorer to add it. **Drag** icons to reorder. **Drag out** of the dock to remove (with a "poof" animation and Undo; dock.md §4.10, ADR-047).
 - **Right-click:** Open, Open as administrator, Show in folder, Close window, Force close (dock.md §4.6), Change icon…, Rename, Remove from dock, Dock settings…
 - **Scroll** over an icon (optional): switch between that app's windows.
-- **Running apps not pinned** can optionally appear at the end of the dock, like macOS.
+- **Running apps not pinned** can optionally appear at the end of the dock, like macOS, with Keep on Dock in their menu (dock.md §4.17).
 
 **How it works (Windows)**
 

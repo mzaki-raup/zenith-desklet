@@ -20,6 +20,7 @@ mod definition_widget;
 mod dock;
 mod folder;
 mod host;
+mod icon_packs;
 mod logs;
 mod providers;
 mod reload;

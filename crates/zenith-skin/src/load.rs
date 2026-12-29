@@ -32,7 +32,7 @@ const MAX_DEPTH: usize = 16;
 const MAX_REPEAT: i64 = 256;
 const MAX_LIST: usize = 16;
 /// The most settings of a widget, and options of a choice.
-const MAX_SETTINGS: usize = 32;
+const MAX_SETTINGS: usize = 48;
 /// The panel's corner radius when a widget gives none.
 const RADIUS: f32 = 10.0;
 
@@ -1449,7 +1449,7 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
         settings.push(spec);
     }
     if sources.len() > MAX_LIST || settings.len() > MAX_SETTINGS {
-        return Err(cx.err(1, "more than 16 sources or 32 settings"));
+        return Err(cx.err(1, "more than 16 sources or 48 settings"));
     }
 
     let mut sizes = Vec::new();

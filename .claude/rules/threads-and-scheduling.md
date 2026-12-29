@@ -22,7 +22,8 @@ HTTP call look tidier. `deny.toml` bans `tokio` outright.
 | **`dock-windows`**, one a view | Takes the small pictures of an app's windows when the Dock shows them, and ends (ADR-048). |
 | **`dock-preview`**, one a view | Waits for the pointer to rest on an entry, makes its larger preview, and ends with the view (ADR-049). |
 | **`window-effect`**, one an effect, and `force-close` | Draws an app's window on its way into its dock icon or out of it, and ends (ADR-045); ends an app's processes once the user said yes. |
-| **`app-windows`** | While a dock is shown: waits for windows that come and go, and lists them (ADR-044). |
+| **`app-windows`** | While a dock is shown: waits for windows that come and go, and lists them (ADR-044); for one that hides When Covered also where they are (ADR-051). |
+| **`svg`**, one a drawing | Draws an icon pack's SVG and ends; given up after 3 s (ADR-050). |
 
 ## The scheduler owns provider timing
 

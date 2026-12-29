@@ -610,6 +610,12 @@ impl eframe::App for SettingsApp {
                 Ask::PickPicture(id) => self.pick(&ctx, Picking::Widget(id)),
                 Ask::EditLogs(id, name) => self.log_sources.open(id, name),
                 Ask::EditDock(id, name) => self.dock_items.open(id, name),
+                Ask::OpenIconPacks => {
+                    if let Err(why) = self.logs.open_icon_packs() {
+                        let mut shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+                        shared.refused = Some(why);
+                    }
+                }
                 Ask::EditCode(id, name, code) => self.code_source.open(id, name, &code),
             }
         }

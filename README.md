@@ -59,7 +59,11 @@ What runs today (`ZenithDesklet.exe`):
   Explorer has for them, and a larger one shows while the pointer rests on it.
   A minimised window pours out of its icon like a genie, or in nine other ways.
   The icons can be drawn again in one of twelve looks, such as Wireframe, Neon,
-  Blueprint, Glass or one flat colour, or be a picture of your own.
+  Blueprint, Glass or one flat colour, or be a picture of your own or from an
+  icon pack (a folder of PNG, ICO or SVG files named after apps). The Dock can
+  hide itself, always or while a window covers it, and come back when the pointer
+  touches the edge; or keep its space free, so that maximised windows end at it;
+  and show apps that run but are not on it.
   Add any app Start knows, Store, Chrome and Edge apps among them, or a
   command such as `shell:Downloads` or `ms-settings:display`.
 - **A supervisor** that starts them, and starts them again after a crash or a

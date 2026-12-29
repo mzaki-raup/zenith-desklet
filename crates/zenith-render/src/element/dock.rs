@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tiny_skia::{
-    FillRule, FilterQuality, Paint, Pattern, Pixmap, PixmapRef, SpreadMode, Stroke, Transform,
+    FillRule, FilterQuality, GradientStop, LinearGradient, Paint, Pattern, Pixmap, PixmapRef,
+    Point, SpreadMode, Stroke, Transform,
 };
 use zenith_core::config::Rgb;
 use zenith_core::value::{ImageRef, Key, Table, Value};
@@ -15,6 +16,7 @@ use zenith_core::widget::{Setting, Settings};
 use super::dock_live::{CARRIED, Pose, State};
 use super::spread::Spread;
 use super::{Frame, Px, rounded_rect, solid};
+use crate::hiding::{AutoHide, HideEffect, Hides};
 use crate::icon_look::{Inks, Look};
 use crate::text::{Face, Fonts};
 use crate::theme::{Theme, Token, pigment};
@@ -24,6 +26,9 @@ use crate::window_effect::WindowEffect;
 const PAD: f32 = 8.0;
 /// What a separator takes along the bar.
 const SEPARATOR: f32 = 6.0;
+/// How thick its line is, and the glow around that, and how strong each is:
+/// thicker than an icon's outline.
+const BEAM: [(f32, f32); 3] = [(9.0, 0.12), (6.0, 0.22), (3.0, 1.0)];
 /// Beside the bar, for the label: over a bar that lies, next to one that
 /// stands.
 const LABEL_OVER: f32 = 34.0;
@@ -260,6 +265,13 @@ pub struct Dock {
     /// How long an icon is held before it can be carried; `None` and it
     /// can't.
     pub hold: Option<std::time::Duration>,
+    pub hides: Hides,
+    /// Maximised windows stop at it.
+    pub reserve: bool,
+    /// The apps that are open but not on it follow its items.
+    pub running: bool,
+    /// The folder of pictures its icons come from; empty is none.
+    pub pack: String,
 }
 
 impl Default for Dock {
@@ -285,6 +297,10 @@ impl Default for Dock {
             plate: true,
             dim: false,
             hold: Some(std::time::Duration::from_millis(500)),
+            hides: Hides::default(),
+            reserve: false,
+            running: false,
+            pack: String::new(),
         }
     }
 }
@@ -376,6 +392,19 @@ impl Dock {
         if on("rearrange") == Some(false) {
             self.hold = None;
         }
+        let hides = &mut self.hides;
+        hides.when = AutoHide::parse(&word("auto_hide")).unwrap_or(hides.when);
+        hides.effect = HideEffect::parse(&word("hide_effect")).unwrap_or(hides.effect);
+        if let Some(n) = number("hide_delay", 0, 3000) {
+            hides.delay = Duration::from_millis(n as u64);
+        }
+        if let Some(n) = number("hide_speed", 50, 200) {
+            hides.at_speed(n);
+        }
+        // One that goes away needs no room.
+        self.reserve = on("reserve").unwrap_or(false) && hides.when == AutoHide::Never;
+        self.running = on("show_running").unwrap_or(false);
+        self.pack = word("icon_pack");
     }
 
     /// The same from an instance's settings alone.
@@ -426,6 +455,11 @@ impl Dock {
         } else {
             (across + LABEL_BESIDE, along)
         }
+    }
+
+    /// How thick the bar is at rest, in DIPs.
+    pub fn thickness(&self) -> f32 {
+        self.icon + 2.0 * PAD
     }
 
     /// How far the bar, or an icon on it, may grow past each end at rest, in
@@ -900,16 +934,42 @@ impl Dock {
     }
 
     fn paint_separator(&self, at: Px, frame: &Frame<'_>, pixmap: &mut Pixmap) {
-        let line = frame.scale.max(1.0);
-        let (w, h) = if self.edge.lies() {
-            (line, at.h * 0.7)
-        } else {
-            (at.w * 0.7, line)
-        };
-        let (x, y) = (at.x + (at.w - w) / 2.0, at.y + (at.h - h) / 2.0);
-        if let Some(bar) = tiny_skia::Rect::from_xywh(x.round(), y.round(), w, h) {
-            let paint = solid(frame.theme.color(Token::TextDim));
-            pixmap.fill_rect(bar, &paint, Transform::identity(), None);
+        // Not the accent: that is what the icons' outlines are in.
+        let color = frame.theme.color(Token::AccentAlt);
+        for (thick, strength) in BEAM {
+            let thick = (thick * frame.scale).round().max(1.0);
+            let (w, h) = if self.edge.lies() {
+                (thick, at.h * 0.8)
+            } else {
+                (at.w * 0.8, thick)
+            };
+            let (x, y) = (at.x + (at.w - w) / 2.0, at.y + (at.h - h) / 2.0);
+            let (x, y) = (x.round(), y.round());
+            let stop = |place, part: f32| {
+                let mut color = color;
+                color.set_alpha(color.alpha() * strength * part);
+                GradientStop::new(place, color)
+            };
+            // It fades towards its ends.
+            let stops = vec![
+                stop(0.0, 0.0),
+                stop(0.3, 1.0),
+                stop(0.7, 1.0),
+                stop(1.0, 0.0),
+            ];
+            let to = if self.edge.lies() {
+                Point::from_xy(x, y + h)
+            } else {
+                Point::from_xy(x + w, y)
+            };
+            let (from, still) = (Point::from_xy(x, y), Transform::identity());
+            let mut paint = solid(color);
+            if let Some(shader) = LinearGradient::new(from, to, stops, SpreadMode::Pad, still) {
+                paint.shader = shader;
+            }
+            if let Some(line) = rounded_rect(x, y, w, h, thick / 2.0) {
+                pixmap.fill_path(&line, &paint, FillRule::Winding, still, None);
+            }
         }
     }
 

@@ -113,8 +113,8 @@ fn show(owner: &str, what: What) -> Option<PathBuf> {
                 ),
                 What::Icon => (
                     w!("Choose an Icon"),
-                    w!("Pictures and Icons (PNG, JPEG, BMP, GIF, ICO)"),
-                    w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico"),
+                    w!("Pictures and Icons (PNG, JPEG, BMP, GIF, ICO, SVG)"),
+                    w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico;*.svg"),
                 ),
                 What::Pack => (
                     w!("Choose a Pack"),

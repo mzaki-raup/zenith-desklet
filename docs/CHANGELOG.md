@@ -10,6 +10,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: the Dock can hide itself, always or only while a window covers it, by one of four effects, and comes back when the pointer touches its edge of the screen (FEAT-0061)
+- Added: the Dock can keep its space free, so that maximised windows end at it, beside the taskbar and other bars (FEAT-0061)
+- Added: icon packs for the Dock: folders of PNG, ICO or SVG pictures named after apps; Change Icon… takes an SVG too (FEAT-0061)
+- Added: apps that run and are not on the Dock can be shown at its end, with Keep on Dock in their menu (FEAT-0061)
+- Changed: a widget in a skin may have 48 settings instead of 32 (FEAT-0061)
+- Fixed: a click on the Dock brings back the minimised window of an app that runs as administrator, such as Task Manager (BUG-0009)
+- Changed: the Dock's separator is a thicker glowing line in the secondary colour (FEAT-0061)
+- Docs: FEAT-0078 to FEAT-0088, eleven more widgets for later, as the owner asked
+- Docs: FEAT-0077, a Console Runner widget, as the owner asked
+- Docs: ADR-050, SVG icons with resvg, and ADR-051, a window on the screen's edge and a bar's reserved space
 - Added: a folder on the Dock opens as a grid or a fan of what is in it, by name, date or kind; File Explorer is a choice (FEAT-0060)
 - Added: files, folders and shortcuts dropped on the Dock from File Explorer are added where they were dropped (FEAT-0060)
 - Added: an icon dragged off the Dock is removed with a puff, and Undo Remove over the bar or in its menu puts it back, also after Remove from Dock (FEAT-0060)

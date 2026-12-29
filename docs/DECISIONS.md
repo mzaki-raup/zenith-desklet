@@ -1791,3 +1791,56 @@ program, outside Zenith's own limits, as in File Explorer. Windows keeps the
 previews in its cache in the user's profile; Zenith writes none, but this is the
 one thing it causes to be written outside its data folder. A handler that hangs
 holds up its thread and nothing else.
+
+## ADR-050 · SVG icons are drawn with resvg
+
+**Status:** Accepted 2026-12-29 · **Milestone:** M3 · **Date:** 2026-12-29
+
+**Context.** Most icon packs are SVG files, and the owner asked for PNG, ICO and
+SVG (FEAT-0061). Windows draws SVG only through Direct2D, whose support is partial.
+
+**Decision.** `resvg` 0.51 without any of its default features: no text, no
+pictures inside a drawing, no packed files. It draws with the `tiny-skia` this
+project has already. Its licence is Apache-2.0 or MIT. It is in `zenith-render`,
+with these limits, since a pack is someone else's:
+
+- 2 MB a file, 64 groups in one another, 32 parts that repeat another, no
+  entities;
+- both ways a drawing can name a file are answered with nothing;
+- a thread of its own for each, given up after 3 s. A thread can't be ended from
+  outside, so after one such drawing no other is begun until Zenith starts again.
+
+**Instead of** Direct2D's SVG, which leaves out much that icons use and would put
+drawing into `zenith-platform-win`; or a converter the user runs first.
+
+**Consequences.** Fifteen small crates more in the exe. A drawing with text in it
+is shown without the text.
+
+## ADR-051 · A window on the screen's edge, and a bar's space
+
+**Status:** Accepted 2026-12-29 · **Milestone:** M3 · **Date:** 2026-12-29
+
+**Context.** A dock that hides must know when the pointer touches the edge, and
+rules/ui.md allows no polling for it. A dock that keeps its space must be one of
+the bars Windows arranges (FEAT-0061).
+
+**Decision.**
+
+- A window of its own class (`ZenithEdge`) for each dock that hides, all but
+  clear (alpha 1 of 255, because a window that is wholly clear gets no pointer),
+  never activated, always on top, two pixels thick where the screen ends.
+  `WM_MOUSEMOVE` and `WM_MOUSELEAVE` on it bring the dock out and let it go.
+- `SHAppBarMessage` on the dock's own window only while Reserve Space is on, asked
+  for anew only when the edge, the monitor or the thickness is another, so that
+  the change of the work area that follows does not start it again.
+- `EVENT_OBJECT_LOCATIONCHANGE` on the `app-windows` thread only while a dock hides
+  When Covered. It comes for every window that moves; those that are not an app's
+  are dropped at once, and the rest is told at most every 60 ms.
+
+**Instead of** a mouse hook, which every movement of the pointer in every program
+would go through; or `ABM_SETAUTOHIDEBAREX`, which gives an edge to one bar only and
+would fail beside a taskbar that hides itself.
+
+**Consequences.** What lies under those two pixels, along the length of the bar,
+can't be clicked while the dock may hide. A file dragged to the edge does not
+bring the dock out.

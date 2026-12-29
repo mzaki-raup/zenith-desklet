@@ -10,7 +10,9 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+};
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToString};
@@ -25,17 +27,19 @@ use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
-    EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_MINIMIZEEND, EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE,
-    GetAncestor, GetClassNameW, GetForegroundWindow, GetLastActivePopup, GetMessageW, GetWindow,
-    GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostMessageW,
-    PostThreadMessageW, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow, SetTimer, ShowWindowAsync,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WM_QUIT, WM_TIMER, WS_EX_APPWINDOW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_MINIMIZEEND, EnumWindows,
+    GA_ROOT, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetForegroundWindow,
+    GetLastActivePopup, GetMessageW, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, KillTimer, MSG, OBJID_WINDOW,
+    PM_NOREMOVE, PeekMessageW, PostMessageW, PostThreadMessageW, SW_MINIMIZE, SW_RESTORE,
+    SetForegroundWindow, SetTimer, ShowWindowAsync, SwitchToThisWindow, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WM_QUIT, WM_TIMER, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PWSTR};
 
 use crate::shell::in_com;
+use crate::widget::PxRect;
 use crate::window_effect;
 
 /// How long a burst of events is waited out before the windows are listed.
@@ -56,6 +60,9 @@ pub struct AppWindow {
     pub program: String,
     /// Its AppUserModelID; empty if it has none.
     pub app_id: String,
+    /// Where it is on the screen, while that is followed; not of one that
+    /// is minimised.
+    pub area: Option<PxRect>,
 }
 
 impl std::fmt::Debug for AppWindow {
@@ -80,8 +87,12 @@ pub struct Watcher {
 
 impl Watcher {
     /// Calls `changed` with every window there is, at once and whenever one
-    /// came or went, on a thread of its own.
-    pub fn start(changed: impl Fn(Vec<AppWindow>) + Send + 'static) -> io::Result<Self> {
+    /// came or went, on a thread of its own; with `places` also when one
+    /// is somewhere else.
+    pub fn start(
+        places: bool,
+        changed: impl Fn(Vec<AppWindow>) + Send + 'static,
+    ) -> io::Result<Self> {
         let (tx, rx) = sync_channel(1);
         let handle = std::thread::Builder::new()
             .name("app-windows".into())
@@ -94,7 +105,7 @@ impl Watcher {
                     GetCurrentThreadId()
                 };
                 let _ = tx.send(id);
-                in_com(|| watch(&changed));
+                in_com(|| watch(places, &changed));
             })?;
         let thread = rx.recv().map_err(io::Error::other)?;
         Ok(Self {
@@ -119,7 +130,7 @@ thread_local! {
     static KNOWN: RefCell<Vec<isize>> = const { RefCell::new(Vec::new()) };
 }
 
-fn watch(changed: &dyn Fn(Vec<AppWindow>)) {
+fn watch(places: bool, changed: &dyn Fn(Vec<AppWindow>)) {
     let hook = |from, to| {
         // SAFETY: the callback is a function of this module; it is called on
         // this thread while it takes messages, and unhooked below.
@@ -136,16 +147,22 @@ fn watch(changed: &dyn Fn(Vec<AppWindow>)) {
         }
     };
     // Destroyed, shown and hidden are in a row.
-    let hooks = [
+    let mut hooks = vec![
         hook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
         hook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
         hook(EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZEEND),
     ];
+    if places {
+        hooks.push(hook(
+            EVENT_OBJECT_LOCATIONCHANGE,
+            EVENT_OBJECT_LOCATIONCHANGE,
+        ));
+    }
     if hooks.iter().any(HWINEVENTHOOK::is_invalid) {
         tracing::error!(target: "error", "Windows does not say which windows come and go: the dock's marks may be wrong");
     }
     let mut about = HashMap::new();
-    let mut last = list(&mut about);
+    let mut last = list(places, &mut about);
     let remember = |all: &[AppWindow]| {
         KNOWN.with_borrow_mut(|known| {
             known.clear();
@@ -160,7 +177,7 @@ fn watch(changed: &dyn Fn(Vec<AppWindow>)) {
         if msg.message == WM_TIMER && msg.wParam.0 == WAITING.get() {
             // SAFETY: this thread's own timer.
             let _ = unsafe { KillTimer(None, WAITING.replace(0)) };
-            let now = list(&mut about);
+            let now = list(places, &mut about);
             if now != last {
                 remember(&now);
                 window_effect::forget_closed();
@@ -198,7 +215,12 @@ extern "system" fn happened(
         return;
     }
     let handle = hwnd.0 as isize;
-    let matters = if event == EVENT_OBJECT_DESTROY || event == EVENT_OBJECT_HIDE {
+    let of_known = [
+        EVENT_OBJECT_DESTROY,
+        EVENT_OBJECT_HIDE,
+        EVENT_OBJECT_LOCATIONCHANGE,
+    ];
+    let matters = if of_known.contains(&event) {
         KNOWN.with_borrow(|known| known.contains(&handle))
     } else {
         // SAFETY: a lookup on whatever window it is, gone or not.
@@ -214,7 +236,7 @@ extern "system" fn happened(
 type About = HashMap<isize, (u32, String, String)>;
 
 /// Every window the taskbar would show, the longest known first.
-fn list(about: &mut About) -> Vec<AppWindow> {
+fn list(places: bool, about: &mut About) -> Vec<AppWindow> {
     extern "system" fn each(hwnd: HWND, found: LPARAM) -> BOOL {
         // SAFETY: the vector below, which outlives the enumeration.
         let found = unsafe { &mut *(found.0 as *mut Vec<HWND>) };
@@ -250,6 +272,7 @@ fn list(about: &mut About) -> Vec<AppWindow> {
                 handle,
                 program,
                 app_id,
+                area: places.then(|| area(hwnd)).flatten(),
             }
         })
         .collect();
@@ -257,6 +280,31 @@ fn list(about: &mut About) -> Vec<AppWindow> {
     let place = |handle| KNOWN.with_borrow(|known| known.iter().position(|k| *k == handle));
     windows.sort_by_key(|w| (place(w.handle).unwrap_or(usize::MAX), w.handle));
     windows
+}
+
+/// Where `hwnd` is to be seen, without the clear border it is dragged by.
+fn area(hwnd: HWND) -> Option<PxRect> {
+    let mut r = RECT::default();
+    // SAFETY: lookups on a window that may close meanwhile, which then only
+    // fail; the buffer is given with its size.
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            return None;
+        }
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&raw mut r).cast(),
+            size_of::<RECT>() as u32,
+        )
+        .ok()?;
+    }
+    Some(PxRect {
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+    })
 }
 
 fn belongs_on_taskbar(hwnd: HWND) -> bool {
@@ -402,8 +450,13 @@ pub fn show_or_minimise(handle: isize, minimise: bool) -> io::Result<Shown> {
             asked(ShowWindowAsync(hwnd, SW_MINIMIZE))?;
             return Ok(Shown::Minimised);
         }
-        if small {
-            asked(ShowWindowAsync(hwnd, SW_RESTORE))?;
+        if small && let Err(e) = asked(ShowWindowAsync(hwnd, SW_RESTORE)) {
+            // Not of an app run as administrator; as Alt+Tab does it, it may.
+            if e.kind() != io::ErrorKind::PermissionDenied {
+                return Err(e);
+            }
+            SwitchToThisWindow(hwnd, true);
+            return Ok(Shown::InFront);
         }
         // A question the app has open is what has to be answered first.
         let popup = GetLastActivePopup(hwnd);
@@ -543,7 +596,7 @@ mod tests {
     #[test]
     fn the_watcher_tells_at_once_and_ends_when_dropped() {
         let (tx, rx) = sync_channel(8);
-        let watcher = Watcher::start(move |all| {
+        let watcher = Watcher::start(true, move |all| {
             let _ = tx.try_send(all);
         })
         .unwrap();

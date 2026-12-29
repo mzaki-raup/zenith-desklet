@@ -75,7 +75,13 @@ pub fn run(data: &Path) -> ExitCode {
                 let path = data.join(match folder {
                     Folder::Logs => "logs",
                     Folder::Exports => "exports",
+                    Folder::IconPacks => crate::icon_packs::FOLDER,
                 });
+                if matches!(folder, Folder::IconPacks) {
+                    // There is none until the user wants to fill it.
+                    std::fs::create_dir_all(&path)
+                        .map_err(|e| format!("The folder could not be made: {e}."))?;
+                }
                 zenith_platform_win::shell::open(&path).map_err(|e| {
                     tracing::warn!(target: "error", "settings: a folder did not open: {e}");
                     format!("The folder could not be opened: {e}.")
