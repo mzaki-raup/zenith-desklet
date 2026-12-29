@@ -90,7 +90,7 @@
 | `--settings` | The settings window: one per data folder; a second brings the first to the front. A second launch of the exe with no flags while Zenith runs opens it too ([specs/settings-app.md](specs/settings-app.md) §4.1). |
 | `--data-dir <path>` | Use this data folder instead of `ZenithDeskletData\` beside the exe. |
 | `--autostart` | Started by Windows at logon: waits for the start delay, no window (§11.1). |
-| `--safe-mode` | Built-in skin only, scripts off, animations off (§11.3). |
+| `--safe-mode` | With `--host`: built-in widgets only, scripts off, animations off, nothing saved, and the question what to do (§11.3). |
 | `--self-test` | Headless smoke check for CI and the gate: resolve the data folder, start logging, load and validate `config.toml`, the current skin's `look.toml` and `layout.toml` and every built-in skin, run each built-in provider's `sample()` once, render each built-in widget to an off-screen buffer, then exit non-zero on any failure. No window, no tray icon. One flushed line per check, named before its verdict. |
 | `--version`, `--help` | Print and exit. |
 
@@ -1096,9 +1096,20 @@ The session is everything needed to rebuild the desktop exactly as it was:
 
 **Safe mode** stops a crash loop. If the host crashes `max_restarts` times within `crash_window` (default 3 in 2 min):
 1. The supervisor restarts the host with `--safe-mode`: built-in skin only, user skins and scripts disabled, animations off.
-2. It looks at the crash reports for the likely culprit (the skin, widget or provider active in the crashing span) and marks it.
-3. A tray notice says "Zenith is in safe mode because *<skin/widget>* kept crashing", with buttons **Disable it**, **Restore last good session** and **Try again**.
+2. The likely culprit is the widget the host was working on in more than half of those crashes.
+3. A window says "Zenith is in safe mode" and which widget kept crashing, with buttons **Disable It**, **Restore Last Good** and **Try Again**; a tray notice says it too.
 4. Safe mode ends when the user picks one of those, or after a clean restart.
+
+**Safe mode as built (FEAT-0054, ADR-052).**
+
+- **The suspect.** The host's UI thread notes the widget it is making, drawing or handling a message for in 256 bytes of memory it shares with the supervisor (`Local\ZenithDesklet.Doing.<pid>`, named in `ZENITH_DOING`). The supervisor reads the note once the host is gone, so a hard crash and a hang name a widget as a panic does. A crash on another thread, or outside any widget, names none. Each report and `supervisor.log` say what the host was working on.
+- **What is shown.** The layout of the current skin, only its built-in widgets and without the suspect; no widgets at all when none is suspected. Zenith Nova's look, no animations, no backdrop picture, no hot reload. Other skins and their scripts are not read.
+- **Nothing of the user's is written** until a button is chosen: not the layout, the look, the last values or the last good copies. Settings can't be opened: choosing it in the tray menu brings the question back. The tray's own switches (theme, Start with Windows) still save.
+- **Disable It** hides the suspect in the current skin's layout; it can be shown again on the Widgets page. One that was hidden already and crashed all the same is taken off the layout. An imported skin is not written: the user's own copy is made and becomes current, as at any change. With no suspect the button is **Disable Your Skin**: Zenith Nova becomes current and the skin is kept.
+- **Restore Last Good** puts back `session/last-good/config.toml`, and `layout.toml` if it is of the skin those settings name (`layout-of.txt`), after copying what they replace to `session/before-restore/`. A skin's look is not kept as last good, so it stays. The button is there only when a file would change.
+- **Try Again** changes nothing. Closing the window stays in safe mode.
+- A button makes the host exit with `R` on the heartbeat pipe; the supervisor then starts it as usual and counts from none.
+- Safe mode that crashes `max_restarts` times within `crash_window` stops the supervisor, with a report and one message box.
 
 **Crash reports** (`crash/<date>-<time>.txt`):
 - App version, Windows version, uptime.
@@ -1115,12 +1126,12 @@ The supervisor is deliberately tiny: no rendering, no network, no scripts, no TO
 - The supervisor starts `--host` (plus `--data-dir` when it was given) with `CREATE_NO_WINDOW`. It hands over the pipe `\\.\pipe\ZenithDesklet.Supervisor.<pid>` in `ZENITH_SUPERVISOR_PIPE`, and on a restart `ZENITH_RESTARTED=<n>`. A host with the pipe variable doesn't claim the mutex. A `--host` started by hand claims it, or hands over to the copy running.
 - The pipe is inbound only, one instance, and local only. The host's UI thread writes `H` every 5 s from a timer on its control window. It writes `X` before tray Exit, on `WM_CLOSE` (to the control window or any widget, as `taskkill` without `/F` sends it), and at `WM_ENDSESSION` for a logoff or shutdown, which also writes `clean_exit` at once.
 - The supervisor waits on the host's process handle until the next heartbeat is due, never polling. An exit after `X` is clean. Any other exit, code 0 included, is a crash. A hang is terminated. Crashes and hangs count alike toward `max_restarts` within `crash_window`.
-- A crash loop stops the supervisor: a report naming the loop, then one message box ("The widgets crashed 3 times in 2 minutes so Zenith stopped starting them. The report is in crash\\<file>."). Safe mode is M3.
+- A crash loop writes a report naming the loop and the suspect, and starts safe mode (above).
 - Reports: the supervisor writes one for a hang or a hard crash, with the host's uptime, its exit code and the last 200 lines of `error.log` and `activity.log`, redacted. A panic (exit code 101) has the host's own report. The newest 20 are kept.
 - The restarted host's notice says "Zenith restarted after a problem. The report is in the crash folder.", at most once per 10 minutes (`session/state.toml`). It has no "View report" button yet.
 - `--autostart` waits `start_delay` in the supervisor, before the first start only. `auto_restart = false` lets the supervisor end with the host.
 - The supervisor logs under `supervisor`; the host never does.
-- Not yet: minidumps (`write_minidump`), safe mode and its notice (M3).
+- Not yet: minidumps (`write_minidump`).
 
 ---
 

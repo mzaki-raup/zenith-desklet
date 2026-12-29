@@ -1,6 +1,6 @@
 //! The supervisor's decisions (DESIGN §11.3, ADR-011): when the host has
 //! crashed or hung, how long to wait before starting it again, and when a
-//! crash loop means stop. No Windows code: the host process and its
+//! crash loop means safe mode, or stop. No Windows code: the host process and its
 //! heartbeat are behind [`Host`], which `apps/zenith` supplies through
 //! `zenith-platform-win`, and tests supply with a fake.
 
@@ -26,7 +26,8 @@ pub struct Policy {
     /// Starts the host again after a crash or hang; off, the supervisor
     /// ends with the host.
     pub auto_restart: bool,
-    /// This many ends within `crash_window` is a crash loop: no more starts.
+    /// This many ends within `crash_window` is a crash loop: safe mode, and
+    /// in safe mode no more starts.
     pub max_restarts: u32,
     pub crash_window: Duration,
     /// No heartbeat for this long is a hang.
@@ -61,6 +62,9 @@ pub enum Ended {
     Crashed(u32),
     /// No heartbeat for `hang_timeout`; the supervisor ended it.
     Hung,
+    /// It asked to be started again as usual: the user chose what to do in
+    /// safe mode.
+    Again,
 }
 
 impl Ended {
@@ -72,9 +76,8 @@ impl Ended {
 
 /// The host process as the supervisor sees it.
 pub trait Host {
-    /// Starts the host; `restart` is 0 for the first start. The heartbeat
-    /// and the clean-exit flag start afresh.
-    fn spawn(&mut self, restart: u32) -> Result<(), String>;
+    /// Starts the host. The heartbeat and what it said start afresh.
+    fn spawn(&mut self, start: &Start) -> Result<(), String>;
     /// Waits up to `timeout` for the host to exit: its exit code if it did.
     fn wait(&mut self, timeout: Duration) -> Option<u32>;
     /// When the host last showed it was alive: its last heartbeat, or its
@@ -82,18 +85,39 @@ pub trait Host {
     fn last_beat(&self) -> Instant;
     /// The host said it is exiting on purpose.
     fn said_clean_exit(&self) -> bool;
+    /// The host said it is exiting to be started again as usual.
+    fn said_again(&self) -> bool;
+    /// What the host that ended was working on, if it had said.
+    fn doing(&self) -> Option<String>;
     /// Ends a hung host and waits for it to be gone.
     fn terminate(&mut self);
 }
 
+/// One start of the host.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Start {
+    /// How many restarts came before it; 0 for the first start, and for
+    /// one the user asked for.
+    pub restart: u32,
+    pub safe_mode: Option<SafeMode>,
+}
+
+/// Why the host is started in safe mode.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SafeMode {
+    /// What the host was working on in more than half of the crashes.
+    pub suspect: Option<String>,
+}
+
 /// What the supervisor does, for its log and its reports.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// The host was started; `restart` 0 is the first start.
-    Started {
-        restart: u32,
-    },
-    Ended(Ended),
+    /// The host was started.
+    Started(Start),
+    /// It ended, working on this.
+    Ended(Ended, Option<String>),
+    /// `ends` crashes or hangs within the crash window: safe mode next.
+    Loop { ends: u32, suspect: Option<String> },
     /// Waiting this long before the next start.
     Backoff(Duration),
 }
@@ -105,32 +129,42 @@ pub enum Outcome {
     Clean,
     /// `auto_restart` is off and the host ended so.
     NotRestarted(Ended),
-    /// `ends` crashes or hangs within the crash window: no more starts.
+    /// `ends` crashes or hangs within the crash window in safe mode too: no
+    /// more starts.
     CrashLoop { ends: u32 },
     /// The host could not be started.
     SpawnFailed(String),
 }
 
-/// The ends inside the crash window.
+/// The ends inside the crash window, and what the host was working on.
 #[derive(Debug, Default)]
-struct Recent(VecDeque<Instant>);
+struct Recent(VecDeque<(Instant, Option<String>)>);
 
 impl Recent {
     /// Records an end at `now` and says how many fall inside `window`.
-    fn record(&mut self, now: Instant, window: Duration) -> u32 {
-        self.0.push_back(now);
+    fn record(&mut self, now: Instant, window: Duration, doing: Option<String>) -> u32 {
+        self.0.push_back((now, doing));
         while self
             .0
             .front()
-            .is_some_and(|&t| now.duration_since(t) > window)
+            .is_some_and(|(t, _)| now.duration_since(*t) > window)
         {
             self.0.pop_front();
         }
         self.0.len() as u32
     }
+
+    /// What the host was working on in more than half of these ends.
+    fn suspect(&self) -> Option<String> {
+        let doing = || self.0.iter().filter_map(|(_, doing)| doing.as_ref());
+        doing()
+            .find(|what| doing().filter(|other| other == what).count() * 2 > self.0.len())
+            .cloned()
+    }
 }
 
-/// Starts the host and watches it until it exits on purpose, a crash loop,
+/// Starts the host and watches it until it exits on purpose, a crash loop in
+/// safe mode, which the first one starts,
 /// or (with `auto_restart` off) its first end. `sleep` waits out a backoff.
 pub fn supervise(
     host: &mut dyn Host,
@@ -139,28 +173,45 @@ pub fn supervise(
     on: &mut dyn FnMut(Event),
 ) -> Outcome {
     let mut recent = Recent::default();
-    let mut restart = 0;
+    let mut start = Start::default();
     loop {
-        if let Err(e) = host.spawn(restart) {
+        if let Err(e) = host.spawn(&start) {
             return Outcome::SpawnFailed(e);
         }
-        on(Event::Started { restart });
+        on(Event::Started(start.clone()));
         let ended = watch(host, policy.hang_timeout);
-        on(Event::Ended(ended));
-        if ended == Ended::Clean {
-            return Outcome::Clean;
+        let doing = host.doing();
+        on(Event::Ended(ended, doing.clone()));
+        match ended {
+            Ended::Clean => return Outcome::Clean,
+            Ended::Again => {
+                recent = Recent::default();
+                start = Start::default();
+                continue;
+            }
+            Ended::Crashed(_) | Ended::Hung => {}
         }
         if !policy.auto_restart {
             return Outcome::NotRestarted(ended);
         }
-        let ends = recent.record(Instant::now(), policy.crash_window);
+        let ends = recent.record(Instant::now(), policy.crash_window, doing);
+        start.restart += 1;
         if ends >= policy.max_restarts {
-            return Outcome::CrashLoop { ends };
+            if start.safe_mode.is_some() {
+                return Outcome::CrashLoop { ends };
+            }
+            let suspect = recent.suspect();
+            on(Event::Loop {
+                ends,
+                suspect: suspect.clone(),
+            });
+            recent = Recent::default();
+            start.safe_mode = Some(SafeMode { suspect });
+            continue;
         }
         let wait = backoff(&policy.backoff, ends);
         on(Event::Backoff(wait));
         sleep(wait);
-        restart += 1;
     }
 }
 
@@ -173,6 +224,8 @@ fn watch(host: &mut dyn Host, hang_timeout: Duration) -> Ended {
         if let Some(code) = host.wait(timeout) {
             return if host.said_clean_exit() {
                 Ended::Clean
+            } else if host.said_again() {
+                Ended::Again
             } else {
                 Ended::Crashed(code)
             };
@@ -200,6 +253,10 @@ mod tests {
     enum Run {
         Exit(u32),
         Clean,
+        /// Asks to be started again as usual.
+        Again,
+        /// Crashes while working on this.
+        On(&'static str),
         /// Never beats and never exits.
         Hang,
     }
@@ -211,6 +268,7 @@ mod tests {
         clean: bool,
         terminated: u32,
         spawns: u32,
+        starts: Vec<Start>,
     }
 
     impl Fake {
@@ -222,13 +280,14 @@ mod tests {
                 clean: false,
                 terminated: 0,
                 spawns: 0,
+                starts: Vec::new(),
             }
         }
     }
 
     impl Host for Fake {
-        fn spawn(&mut self, restart: u32) -> Result<(), String> {
-            assert_eq!(restart, self.spawns);
+        fn spawn(&mut self, start: &Start) -> Result<(), String> {
+            self.starts.push(start.clone());
             let i = (self.spawns as usize).min(self.runs.len() - 1);
             self.now = Some(self.runs[i]);
             self.spawns += 1;
@@ -239,7 +298,8 @@ mod tests {
         fn wait(&mut self, timeout: Duration) -> Option<u32> {
             match self.now {
                 Some(Run::Exit(code)) => Some(code),
-                Some(Run::Clean) => Some(0),
+                Some(Run::Clean | Run::Again) => Some(0),
+                Some(Run::On(_)) => Some(3),
                 _ => {
                     std::thread::sleep(timeout);
                     None
@@ -251,6 +311,15 @@ mod tests {
         }
         fn said_clean_exit(&self) -> bool {
             self.clean
+        }
+        fn said_again(&self) -> bool {
+            matches!(self.now, Some(Run::Again))
+        }
+        fn doing(&self) -> Option<String> {
+            match self.now {
+                Some(Run::On(what)) => Some(what.into()),
+                _ => None,
+            }
         }
         fn terminate(&mut self) {
             self.terminated += 1;
@@ -289,7 +358,10 @@ mod tests {
         assert_eq!(outcome, Outcome::Clean);
         assert_eq!(
             events,
-            [Event::Started { restart: 0 }, Event::Ended(Ended::Clean)]
+            [
+                Event::Started(Start::default()),
+                Event::Ended(Ended::Clean, None)
+            ]
         );
         assert!(slept.is_empty());
     }
@@ -300,7 +372,7 @@ mod tests {
         let (outcome, events, slept) = run(&mut host, &policy(5));
         assert_eq!(outcome, Outcome::Clean);
         assert_eq!(host.spawns, 3);
-        assert!(events.contains(&Event::Ended(Ended::Crashed(0xC000_0005))));
+        assert!(events.contains(&Event::Ended(Ended::Crashed(0xC000_0005), None)));
         assert_eq!(slept, [Duration::from_millis(1), Duration::from_millis(2)]);
     }
 
@@ -308,20 +380,57 @@ mod tests {
     fn exit_code_zero_without_the_message_is_a_crash() {
         let mut host = Fake::new(&[Run::Exit(0), Run::Clean]);
         let (_, events, _) = run(&mut host, &policy(3));
-        assert!(events.contains(&Event::Ended(Ended::Crashed(0))));
+        assert!(events.contains(&Event::Ended(Ended::Crashed(0), None)));
     }
 
     #[test]
-    fn the_crash_loop_stops_at_max_restarts_and_backoff_repeats_its_last_step() {
+    fn a_crash_loop_starts_safe_mode_and_one_in_safe_mode_stops() {
         let mut host = Fake::new(&[Run::Exit(3)]);
         let (outcome, _, slept) = run(&mut host, &policy(5));
         assert_eq!(outcome, Outcome::CrashLoop { ends: 5 });
-        assert_eq!(host.spawns, 5);
+        assert_eq!(host.spawns, 10);
         assert_eq!(
             slept,
-            [1, 2, 5, 5].map(Duration::from_millis),
-            "the last step repeats"
+            [1, 2, 5, 5, 1, 2, 5, 5].map(Duration::from_millis),
+            "the last step repeats, and safe mode starts at once"
         );
+        let safe = |start: &Start| start.safe_mode.is_some();
+        assert!(!host.starts[..5].iter().any(safe));
+        assert!(host.starts[5..].iter().all(safe));
+    }
+
+    #[test]
+    fn what_most_of_the_crashes_were_on_is_the_suspect() {
+        let suspect = |runs: &[Run]| {
+            let mut host = Fake::new(&[runs, &[Run::Clean]].concat());
+            let (outcome, events, _) = run(&mut host, &policy(3));
+            assert_eq!(outcome, Outcome::Clean);
+            let safe = host.starts[3].safe_mode.clone().expect("safe mode");
+            assert!(events.contains(&Event::Loop {
+                ends: 3,
+                suspect: safe.suspect.clone()
+            }));
+            safe.suspect
+        };
+        use Run::{Exit, On};
+        assert_eq!(suspect(&[On("a"), On("b"), On("a")]), Some("a".into()));
+        assert_eq!(suspect(&[On("a"), Exit(1), On("a")]), Some("a".into()));
+        assert_eq!(suspect(&[On("a"), On("b"), On("c")]), None);
+        assert_eq!(suspect(&[Exit(1), On("a"), Exit(1)]), None);
+    }
+
+    #[test]
+    fn a_choice_in_safe_mode_starts_as_usual_with_the_count_at_none() {
+        let crash = Run::Exit(3);
+        let runs = [crash, crash, crash, Run::Again, crash, crash, Run::Clean];
+        let mut host = Fake::new(&runs);
+        assert_eq!(run(&mut host, &policy(3)).0, Outcome::Clean);
+        let starts: Vec<_> = host
+            .starts
+            .iter()
+            .map(|start| (start.restart, start.safe_mode.is_some()))
+            .collect();
+        assert_eq!(starts[3..], [(3, true), (0, false), (1, false), (2, false)]);
     }
 
     #[test]
@@ -331,7 +440,7 @@ mod tests {
         let (outcome, events, _) = run(&mut host, &policy(3));
         assert_eq!(outcome, Outcome::Clean);
         assert_eq!(host.terminated, 1);
-        assert!(events.contains(&Event::Ended(Ended::Hung)));
+        assert!(events.contains(&Event::Ended(Ended::Hung, None)));
         assert!(started.elapsed() >= Duration::from_millis(40));
         let mut hangs = Fake::new(&[Run::Hang]);
         assert_eq!(
@@ -345,9 +454,9 @@ mod tests {
         let mut recent = Recent::default();
         let t = Instant::now();
         let window = Duration::from_secs(120);
-        assert_eq!(recent.record(t, window), 1);
-        assert_eq!(recent.record(t + Duration::from_secs(60), window), 2);
-        assert_eq!(recent.record(t + Duration::from_secs(181), window), 1);
+        assert_eq!(recent.record(t, window, None), 1);
+        assert_eq!(recent.record(t + Duration::from_secs(60), window, None), 2);
+        assert_eq!(recent.record(t + Duration::from_secs(181), window, None), 1);
     }
 
     #[test]
@@ -368,7 +477,7 @@ mod tests {
     fn a_failed_start_is_reported() {
         struct Broken;
         impl Host for Broken {
-            fn spawn(&mut self, _: u32) -> Result<(), String> {
+            fn spawn(&mut self, _: &Start) -> Result<(), String> {
                 Err("no exe".into())
             }
             fn wait(&mut self, _: Duration) -> Option<u32> {
@@ -379,6 +488,12 @@ mod tests {
             }
             fn said_clean_exit(&self) -> bool {
                 false
+            }
+            fn said_again(&self) -> bool {
+                false
+            }
+            fn doing(&self) -> Option<String> {
+                None
             }
             fn terminate(&mut self) {}
         }

@@ -76,16 +76,18 @@ impl Goodbye {
 impl SettingsPipe {
     /// Makes the pipe for the data folder `data` and starts its threads.
     /// If the pipe can't be made (it is logged), Settings still opens and
-    /// says it can't connect.
-    pub fn start(data: &Path) -> (Self, Goodbye) {
+    /// says it can't connect. Not made when not `serving`: in safe mode, when
+    /// nothing the window would change is saved.
+    pub fn start(data: &Path, serving: bool) -> (Self, Goodbye) {
         let (in_tx, inbox) = sync_channel(INBOX);
         let (outbox, out_rx) = sync_channel::<Out>(OUTBOX);
         let (said_tx, said_rx) = std::sync::mpsc::channel();
         let connected = Arc::new(AtomicBool::new(false));
         let pacer = Arc::new(Mutex::new(Pacer::new(Pacer::GAP)));
         let name = ipc::pipe_name(session_id(), data);
-        match Pipe::create(&name) {
-            Ok(pipe) => {
+        match serving.then(|| Pipe::create(&name)) {
+            None => {}
+            Some(Ok(pipe)) => {
                 let pipe = Arc::new(pipe);
                 let writer = Writer {
                     outbox: out_rx,
@@ -96,7 +98,7 @@ impl SettingsPipe {
                     tracing::error!(target: "error", "the settings pipe's threads could not start: {e}");
                 }
             }
-            Err(e) => tracing::error!(
+            Some(Err(e)) => tracing::error!(
                 target: "error",
                 "the settings pipe {name} could not be made: {e}; Settings can't connect"
             ),

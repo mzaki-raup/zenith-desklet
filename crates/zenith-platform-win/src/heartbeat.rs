@@ -1,5 +1,6 @@
 //! The supervisor's named pipe (DESIGN §11.3): the host writes one byte per
-//! heartbeat, and one more just before it exits on purpose. The pipe takes
+//! heartbeat, and one more just before it exits on purpose or to be started
+//! again. The pipe takes
 //! local clients only, and its default security lets only this user (and
 //! SYSTEM and administrators) write to it.
 
@@ -26,6 +27,7 @@ pub const PIPE_ENV: &str = "ZENITH_SUPERVISOR_PIPE";
 pub const BEAT_EVERY: Duration = Duration::from_secs(5);
 const BEAT: u8 = b'H';
 const CLEAN_EXIT: u8 = b'X';
+const AGAIN: u8 = b'R';
 
 /// What came down the pipe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +35,9 @@ pub enum Signal {
     Beat,
     /// The host is about to exit on purpose.
     CleanExit,
+    /// It is about to exit, to be started again as usual: the user chose
+    /// what to do in safe mode.
+    Again,
 }
 
 /// `\\.\pipe\<name>`.
@@ -108,6 +113,7 @@ impl Server {
                             match byte {
                                 BEAT => on(Signal::Beat),
                                 CLEAN_EXIT => on(Signal::CleanExit),
+                                AGAIN => on(Signal::Again),
                                 _ => {}
                             }
                         }
@@ -147,6 +153,11 @@ impl Client {
     /// it again.
     pub fn clean_exit(&mut self) -> io::Result<()> {
         self.0.write_all(&[CLEAN_EXIT])
+    }
+
+    /// Says the host is exiting to be started again as usual.
+    pub fn again(&mut self) -> io::Result<()> {
+        self.0.write_all(&[AGAIN])
     }
 }
 

@@ -24,6 +24,7 @@ mod icon_packs;
 mod logs;
 mod providers;
 mod reload;
+mod safe_mode;
 mod scripts;
 mod self_test;
 mod settings;
@@ -100,13 +101,16 @@ fn main() -> ExitCode {
                 Ok(started) => {
                     #[cfg(debug_assertions)]
                     if let Some(step) = debug_test_host::step() {
-                        let code = debug_test_host::run(&step);
+                        let code = debug_test_host::run(&step, args.safe_mode);
                         started.finish();
                         return code;
                     }
                     let launch = host::Launch {
                         autostart: args.autostart,
                         data_dir: args.data_dir.is_some().then(|| started.data.clone()),
+                        safe_mode: args
+                            .safe_mode
+                            .then(|| safe_mode::SafeMode::new(&started.data)),
                     };
                     let code = host::run(&started.data, launch, &started.log);
                     started.finish();

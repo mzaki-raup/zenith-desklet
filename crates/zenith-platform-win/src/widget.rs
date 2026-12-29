@@ -77,7 +77,8 @@ use crate::app_bar;
 use crate::appearance::{self, MenuTheme};
 use crate::carried::{self, CarriedOff};
 use crate::composition::Composed;
-use crate::heartbeat;
+use crate::heartbeat::Signal;
+use crate::{doing, heartbeat};
 
 mod edge;
 pub use edge::reserve;
@@ -320,6 +321,9 @@ pub enum ZOrder {
 pub struct WidgetOptions {
     /// What the user knows it as; a question about it names it.
     pub label: String,
+    /// What the supervisor is told the host was working on, should this
+    /// widget crash it ([`crate::doing`]).
+    pub about: String,
     /// Top-left corner, in physical pixels.
     pub x: i32,
     pub y: i32,
@@ -512,6 +516,8 @@ pub enum WidgetCommand {
     LockAll,
     UnlockAll,
     Exit,
+    /// Exit, and have the supervisor start the widgets again as usual.
+    StartAgain,
     /// Draw Zenith's menus in this theme.
     Theme(MenuTheme),
     /// Switch Start with Windows; the app decides which way.
@@ -534,14 +540,15 @@ impl WidgetCommand {
             Self::StartWithWindows => 9,
             Self::OpenSettings => 10,
             Self::Restart => 11,
+            Self::StartAgain => 12,
         }
     }
 }
 
-/// Queues `command` for the control window on this thread. `false` if there
+/// Queues `command` for the control window, from any thread. `false` if there
 /// is none (it has not been created yet, or it has closed).
 pub fn post(command: WidgetCommand) -> bool {
-    let hwnd = HWND(CONTROL.get() as *mut _);
+    let hwnd = HWND(DIRTY_TARGET.load(Ordering::Acquire) as *mut _);
     if hwnd.is_invalid() {
         return false;
     }
@@ -676,6 +683,7 @@ impl Drop for Surface {
 struct Widget {
     key: WidgetKey,
     label: RefCell<String>,
+    about: String,
     hwnd: HWND,
     z_order: Cell<ZOrder>,
     locked: Cell<bool>,
@@ -854,14 +862,15 @@ pub fn set_heartbeat(mut client: heartbeat::Client) {
 /// The control window's timer that beats.
 const HEARTBEAT_TIMER: usize = 1;
 
-/// Sends a heartbeat, or with `clean_exit` the exit-on-purpose byte, to
-/// the supervisor if there is one. A supervisor
-/// that has gone is logged once and not tried again.
-fn tell_supervisor(clean_exit: bool) {
+/// Sends `signal` to the supervisor if there is one. A supervisor that has
+/// gone is logged once and not tried again.
+fn tell_supervisor(signal: Signal) {
     let failed = HEARTBEAT.with_borrow_mut(|client| {
-        let result = client
-            .as_mut()
-            .map(|c| if clean_exit { c.clean_exit() } else { c.beat() });
+        let result = client.as_mut().map(|c| match signal {
+            Signal::Beat => c.beat(),
+            Signal::CleanExit => c.clean_exit(),
+            Signal::Again => c.again(),
+        });
         matches!(result, Some(Err(_))).then(|| client.take())
     });
     if failed.is_some() {
@@ -914,6 +923,7 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
     let widget = Rc::new(Widget {
         key,
         label: RefCell::new(options.label),
+        about: options.about,
         hwnd,
         z_order: Cell::new(options.z_order),
         locked: Cell::new(options.locked),
@@ -932,6 +942,7 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
             surface: None,
         }),
     });
+    let _doing = doing::note(&widget.about);
     WIDGETS.with_borrow_mut(|all| all.push(Rc::clone(&widget)));
     if let Some(size) = options.size {
         widget.inner.borrow_mut().content.resize(size);
@@ -1394,6 +1405,7 @@ fn redraw(widget: &Widget, redraw: bool) {
 }
 
 fn draw(widget: &Widget, redraw: bool) {
+    let _doing = doing::note(&widget.about);
     let hwnd = widget.hwnd;
     let mut presented = false;
     {
@@ -2313,7 +2325,11 @@ fn run_widget_command(control: HWND, code: usize) {
         }
         c if c == WidgetCommand::Exit.code() => {
             // The supervisor first, so it doesn't start the host again.
-            tell_supervisor(true);
+            tell_supervisor(Signal::CleanExit);
+            close_all(control);
+        }
+        c if c == WidgetCommand::StartAgain.code() => {
+            tell_supervisor(Signal::Again);
             close_all(control);
         }
         c if c == WidgetCommand::StartWithWindows.code() => emit_app(AppEvent::StartWithWindows),
@@ -2382,20 +2398,20 @@ extern "system" fn control_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             LRESULT(0)
         }
         WM_TIMER if wparam.0 == HEARTBEAT_TIMER => {
-            tell_supervisor(false);
+            tell_supervisor(Signal::Beat);
             LRESULT(0)
         }
         // Asked to close (`taskkill` without /F, which sends it to a
         // widget, passed on here): an exit on purpose, as the tray's Exit.
         WM_CLOSE => {
-            tell_supervisor(true);
+            tell_supervisor(Signal::CleanExit);
             close_all(hwnd);
             LRESULT(0)
         }
         // Logoff and shutdown are exits on purpose (DESIGN §11.3).
         WM_QUERYENDSESSION => LRESULT(1),
         WM_ENDSESSION if wparam.0 != 0 => {
-            tell_supervisor(true);
+            tell_supervisor(Signal::CleanExit);
             emit_app(AppEvent::EndSession);
             close_all(hwnd);
             LRESULT(0)
@@ -2654,6 +2670,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     };
     let widget = &*widget;
+    let _doing = doing::note(&widget.about);
     if msg != 0 && msg == TASKBAR_CREATED.get() {
         // Explorer restarted (a new Progman to belong to) or the display
         // changed; re-owning and re-pinning is right for both.

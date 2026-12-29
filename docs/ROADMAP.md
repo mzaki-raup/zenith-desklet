@@ -85,7 +85,7 @@ The spec is [specs/settings-app.md](specs/settings-app.md).
 - [ ] **Log Scroller**: `eventlog`, `zenith` and `file`/`folder` sources, merged timelines, filters, parsing, highlight rules, rate-limited redraws. (`command` source later.)
 - [ ] **Code Scroller**: `file`/`folder`/`text`/`sample` sources streamed through a bounded read-ahead buffer, Continuous and One Round, Smooth Scroll and Typewriter, speed in Settings and with Ctrl + wheel, built-in syntax colours, hex view for non-text files, and the frame clock stopped whenever it isn't visibly scrolling (DESIGN §7.5, §14).
 - [ ] Fuzzing of the importer and the loader.
-- [ ] **Safe mode**: crash-loop detection, suspect skin/widget named, Disable it / Restore last good / Try again.
+- [x] **Safe mode**: crash-loop detection, suspect skin/widget named, Disable it / Restore last good / Try again.
 - [ ] `skin` log category: validation warnings, script output and errors.
 - [ ] **Skins hold the look** (CR-0003; owner, 2026-12-23): one skin is current and changes to the look save to it; skins are made from scratch or duplicated, and deleted, except the built-in one; a Skins page. A skin holds the layout too (question 18, answered 2026-12-23). The built-in and imported skins are read-only and edited through a copy (question 19, answered 2026-12-25).
 

@@ -1369,17 +1369,17 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** The owner's answers, 2026-12-29: hiding always or when covered; several effects; PNG, ICO and SVG; running apps at the end, off at first. Skins may have 48 settings now. Locate… for an item that is gone is not built.
 
 ### FEAT-0054 · Safe mode after a crash loop
-- **State:** Pending · **Spec:** docs/DESIGN.md §11.3; ADR-011 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/DESIGN.md §11.3; ADR-011, ADR-052 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Depends on:** FEAT-0045
-- [ ] Three crashes in two minutes start the host in safe mode instead of stopping (M1's behaviour, ROADMAP question 13)
-- [ ] The suspect skin or widget named from the crash reports and the last thing loaded
-- [ ] Disable It, Restore Last Good and Try Again, each doing what it says
-- [ ] Test: with the test host — a crash loop ends in safe mode; each of the three choices; a clean run clears the count
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — a skin made to crash the host (a forced crash, with the owner's OK), safe mode's window and each choice
-- [ ] Docs: DESIGN §11.3 · README · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 9.
+- [x] Three crashes in two minutes start the host in safe mode instead of stopping (M1's behaviour, ROADMAP question 13)
+- [x] The suspect skin or widget named from the crash reports and the last thing loaded
+- [x] Disable It, Restore Last Good and Try Again, each doing what it says
+- [x] Test: with the test host — a crash loop ends in safe mode; each of the three choices; a clean run clears the count
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data/safe-mode` — a widget made to crash the host (a forced crash, with the owner's OK), safe mode's window and each choice (the owner, 2026-12-29: "Both work"; the logs and the layout file agree)
+- [x] Docs: DESIGN §11.3 · README · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 9. The suspect is what the host was working on, not the last thing loaded (ADR-052). The start into safe mode and out of it is tested with real processes, what each choice does to the files by unit tests. The forced crash is `ZENITH_DEBUG_CRASH=wireframe#1`, in debug builds only. Not tried in the app: safe mode with no suspect (Disable Your Skin), an imported skin, and Settings from the tray bringing the window back.
 
 ### FEAT-0055 · A widget's padding, set per widget in Settings
 - **State:** Pending · **Spec:** docs/specs/skin-format.md §4.4 (the panel's padding); docs/specs/settings-app.md (a widget's pane); docs/DESIGN.md §8.3 (`layout.toml`) · **Milestone:** M3

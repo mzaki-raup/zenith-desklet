@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: safe mode. After three crashes in two minutes Zenith starts with only its built-in widgets, names the widget that kept crashing, and offers Disable It, Restore Last Good and Try Again (FEAT-0054)
+- Added: crash reports from the supervisor say which widget Zenith was working on (FEAT-0054)
 - Added: the Dock can hide itself, always or only while a window covers it, by one of four effects, and comes back when the pointer touches its edge of the screen (FEAT-0061)
 - Added: the Dock can keep its space free, so that maximised windows end at it, beside the taskbar and other bars (FEAT-0061)
 - Added: icon packs for the Dock: folders of PNG, ICO or SVG pictures named after apps; Change Icon… takes an SVG too (FEAT-0061)

@@ -29,6 +29,9 @@ pub struct Args {
     /// Started by Windows at logon (DESIGN §11.1): wait the start delay
     /// first.
     pub autostart: bool,
+    /// With `--host`: only the built-in widgets, and the question what to
+    /// do (DESIGN §11.3).
+    pub safe_mode: bool,
 }
 
 /// A command line that could not be understood. The message names the
@@ -45,6 +48,8 @@ Usage: ZenithDesklet.exe [options]
                       after a crash.
   --host              The widgets and the tray alone, without a supervisor
                       (for debugging).
+  --safe-mode         With --host: only the built-in widgets, as after
+                      repeated crashes.
   --settings          Open the settings window.
   --autostart         Started by Windows at logon: wait the start delay
                       first.
@@ -61,6 +66,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, UsageErro
     let mut mode: Option<Mode> = None;
     let mut data_dir = None;
     let mut autostart = false;
+    let mut safe_mode = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let Some(text) = arg.to_str() else {
@@ -90,6 +96,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, UsageErro
                 autostart = true;
                 continue;
             }
+            "--safe-mode" => {
+                safe_mode = true;
+                continue;
+            }
             other => return Err(UsageError(format!("unknown argument {other}"))),
         };
         if let Some(previous) = &mode
@@ -107,10 +117,14 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, UsageErro
             "--autostart only goes with starting the widgets".into(),
         ));
     }
+    if safe_mode && mode != Mode::Host {
+        return Err(UsageError("--safe-mode only goes with --host".into()));
+    }
     Ok(Args {
         mode,
         data_dir,
         autostart,
+        safe_mode,
     })
 }
 
@@ -130,8 +144,17 @@ mod tests {
                 mode: Mode::Supervisor,
                 data_dir: None,
                 autostart: false,
+                safe_mode: false,
             }
         );
+    }
+
+    #[test]
+    fn safe_mode_only_goes_with_the_host() {
+        assert!(parse_strs(&["--host", "--safe-mode"]).unwrap().safe_mode);
+        assert!(!parse_strs(&["--host"]).unwrap().safe_mode);
+        assert!(parse_strs(&["--safe-mode"]).is_err());
+        assert!(parse_strs(&["--settings", "--safe-mode"]).is_err());
     }
 
     #[test]

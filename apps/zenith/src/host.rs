@@ -43,6 +43,7 @@ use crate::skins::{self, definition_of};
 use zenith_platform_win::app_windows;
 use zenith_platform_win::appearance::{self, MenuTheme};
 use zenith_platform_win::autostart::{self, RunKey};
+use zenith_platform_win::doing;
 use zenith_platform_win::heartbeat;
 use zenith_platform_win::instance;
 use zenith_platform_win::system;
@@ -54,6 +55,7 @@ use zenith_platform_win::widget::{
 
 use crate::backdrop::{self, Backdrops, DesktopPicture, Job, Source};
 use crate::definition_widget::{self, DefinitionWidget, Shared, same_shape};
+use crate::safe_mode::{self, SafeMode, Suspect};
 use crate::settings_pipe::{Inbound, SettingsPipe};
 
 /// The app icon's resource id (`zenith.rc`).
@@ -115,6 +117,17 @@ struct Shown {
 }
 
 impl Shown {
+    /// What the supervisor is told the host is working on at this widget.
+    fn about(&self) -> String {
+        let (id, type_id) = (self.placed.id.to_string(), &self.placed.type_id);
+        let title = &self.definition.widget.title;
+        Suspect::note(
+            &id,
+            type_id.as_str(),
+            self.placed.name.as_ref().unwrap_or(title),
+        )
+    }
+
     /// Notes in its settings where it is in the text it plays, when it is
     /// to go on there; whether that is another place than was noted.
     fn note_place(&mut self) -> bool {
@@ -255,6 +268,8 @@ pub struct Launch {
     pub autostart: bool,
     /// The data folder, when `--data-dir` named it.
     pub data_dir: Option<PathBuf>,
+    /// After a crash loop (`--safe-mode`).
+    pub safe_mode: Option<SafeMode>,
 }
 
 /// What the user sees when Task Manager has Zenith turned off.
@@ -412,6 +427,8 @@ fn work_area(n: usize) -> Option<PxRect> {
 /// to them.
 struct HostApp {
     bus: Arc<Bus>,
+    /// Only the built-in widgets are shown, and nothing is saved.
+    safe_mode: Option<SafeMode>,
     scheduler: Scheduler,
     tray: Option<Tray>,
     saver: LayoutSaver,
@@ -548,6 +565,9 @@ impl Drop for HostApp {
 
 impl App for HostApp {
     fn started(&mut self) {
+        if let Some(safe) = &self.safe_mode {
+            safe.ask();
+        }
         self.request_colours();
         match std::mem::replace(&mut self.start, Start::Done) {
             Start::Saved(instances) => {
@@ -613,6 +633,7 @@ impl App for HostApp {
             return;
         };
         let _span = tracing::info_span!("widget", widget = %shown.placed.id).entered();
+        let _doing = doing::note(&shown.about());
         // The provider does it at its next sample, which the poke makes
         // now, and publishes the new volume with it.
         match event {
@@ -914,6 +935,16 @@ impl HostApp {
         instance.overrides.outline = placed.outline;
         instance.settings.clone_from(&placed.settings);
         let resolved = resolve(&definition.widget, instance);
+        let about = Suspect::note(
+            &placed.id.to_string(),
+            placed.type_id.as_str(),
+            &resolved.label,
+        );
+        let _doing = doing::note(&about);
+        #[cfg(debug_assertions)]
+        if placed.visible {
+            crate::debug_fault::crash_at(&placed.id.to_string());
+        }
         tracing::info!(
             target: "activity",
             "a {} named \"{}\" at ({}, {})",
@@ -968,6 +999,7 @@ impl HostApp {
         }
         let options = WidgetOptions {
             label: resolved.label,
+            about,
             x: at.0,
             y: at.1,
             z_order: shown_z_order(placed.z_order),
@@ -2693,6 +2725,7 @@ impl HostApp {
         );
         let beside = (at.left as f32 + x, at.top as f32 + y);
         let (x, y) = content.corner(beside, work, scale);
+        let about = shown.about();
         self.next_folder += 1;
         let window = self.next_folder;
         if larger {
@@ -2700,6 +2733,7 @@ impl HostApp {
         }
         let options = WidgetOptions {
             label: item.label.clone(),
+            about,
             x,
             y,
             z_order: widget::ZOrder::Topmost,
@@ -2795,6 +2829,7 @@ impl HostApp {
         self.next_folder += 1;
         let options = WidgetOptions {
             label: open.item.label.clone(),
+            about: dock.map_or_else(String::new, Shown::about),
             x,
             y,
             z_order: widget::ZOrder::Topmost,
@@ -3066,6 +3101,11 @@ impl HostApp {
     /// Opens Settings, or brings it to the front; the user is told if it
     /// can't start.
     fn open_settings(&mut self) {
+        // Its window would change what is not saved now.
+        if let Some(safe) = &self.safe_mode {
+            safe.ask();
+            return;
+        }
         if let Err(e) = self.settings.open() {
             tracing::error!(target: "error", "{e}");
             self.notify(&format!("{e}."));
@@ -4254,6 +4294,9 @@ fn saved_z_order(z: ZOrder) -> layout::ZOrder {
 /// Shows the widgets and the tray icon until Exit in the tray menu.
 pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode {
     system::set_per_monitor_dpi_aware();
+    doing::connect();
+    let safe_mode = launch.safe_mode;
+    let safe = safe_mode.is_some();
     let record = data.join("session").join("tray.toml");
     match tray::remove_leftover(&record) {
         Leftover::None => {}
@@ -4292,9 +4335,15 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         }
     }
     let (loaded, config_read) = load_config(&config_file, &last_good, &mut notices);
-    let (loaded, skin_folder) = with_current_skin(loaded, data, &mut notices);
+    let (loaded, skin_folder) = if safe {
+        (loaded, None)
+    } else {
+        with_current_skin(loaded, data, &mut notices)
+    };
     crate::startup::apply_log_levels(log, &loaded.logging, true);
-    skins::read_others(data);
+    if !safe {
+        skins::read_others(data);
+    }
     match skins::put_back(data) {
         Ok(0) => {}
         Ok(written) => tracing::info!(
@@ -4326,7 +4375,17 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
     let state_file = session.join(session::STATE_FILE);
     let mut state = session::load_state(&state_file);
     state.clean_exit = false;
-    if let Some(n) = std::env::var_os(crate::supervise::RESTARTED_ENV) {
+    if safe {
+        tracing::warn!(
+            target: "activity",
+            "safe mode: only the built-in widgets, and nothing is saved; suspected: {}",
+            safe_mode
+                .as_ref()
+                .and_then(|safe| safe.suspect.as_ref())
+                .map_or_else(|| "no widget in particular".to_owned(), Suspect::describe)
+        );
+        notices.push("Zenith is in safe mode after repeated crashes.".into());
+    } else if let Some(n) = std::env::var_os(crate::supervise::RESTARTED_ENV) {
         tracing::info!(target: "activity", "started again by the supervisor (restart {})", n.to_string_lossy());
         let now = unix_ms();
         let shown_lately = state
@@ -4342,11 +4401,15 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
     if let Err(e) = session::save_state(&state_file, &state) {
         tracing::error!(target: "error", "{} was not written: {e}", session::STATE_FILE);
     }
-    let restore = loaded.startup.restore_session;
+    let restore = loaded.startup.restore_session && !safe;
     let layout_file = skin_folder
         .as_ref()
         .map(|skin| skin.join(layout::LAYOUT_FILE));
-    let (start, frozen) = if !restore {
+    let (start, frozen) = if let Some(safe) = &safe_mode {
+        let all = safe_mode::layout_of_current(data).unwrap_or_default();
+        let shown = safe_mode::shown(all, safe.suspect.as_ref());
+        (Start::Saved(shown), true)
+    } else if !restore {
         // The last session stays on disk as it is (DESIGN §11.2).
         tracing::info!(
             target: "config",
@@ -4374,13 +4437,16 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
     // What is copied to last-good once the host has stayed up: only a
     // file that was read as it is, never one being worked around.
     let mut keep = Vec::new();
-    if config_read {
+    if config_read && !safe {
         keep.push(config_file.clone());
     }
     if let Some(layout_file) = layout_file.filter(|_| !frozen) {
         keep.push(layout_file);
     }
     let mut appearance = loaded.appearance;
+    if safe {
+        appearance.animations = false;
+    }
     // From Backdrop starts in the colours it ended in.
     appearance.found = backdrop::colours(&bus);
     let menu_theme = menu_theme(appearance.theme);
@@ -4456,7 +4522,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
             None => crate::debug_elements::from_env(&bus, appearance, &loaded.fonts)
                 .map(|elements| (Box::new(elements) as Box<dyn WidgetContent>, false)),
         };
-    let (settings, goodbye) = SettingsPipe::start(data);
+    let (settings, goodbye) = SettingsPipe::start(data, !safe);
     let backdrops = Backdrops::start(Arc::clone(&bus));
     let docks = dock::Docks::start(Arc::clone(&bus), data);
     let logs_changed = Arc::new(AtomicBool::new(false));
@@ -4477,6 +4543,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
     };
     let app = HostApp {
         bus,
+        safe_mode,
         scheduler,
         tray,
         saver,
@@ -4516,7 +4583,11 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         widgets: BTreeMap::new(),
         start,
         unshown: Vec::new(),
-        reload: crate::reload::start(data, own_saves),
+        reload: if safe {
+            None
+        } else {
+            crate::reload::start(data, own_saves)
+        },
         from_file: false,
         skin: current_skin,
         approvals,
@@ -5390,7 +5461,13 @@ fn keep_last_good(files: &SaverFiles) {
             continue;
         }
         match session::keep_last_good(file, &files.last_good) {
-            Ok(()) => tracing::info!(target: "config", "kept {name} as last good"),
+            Ok(()) => {
+                if file != &files.config {
+                    let skin = file.parent().and_then(Path::file_name);
+                    safe_mode::note_layout_of(&files.last_good, skin);
+                }
+                tracing::info!(target: "config", "kept {name} as last good");
+            }
             Err(e) => tracing::error!(target: "error", "{name} was not kept as last good: {e}"),
         }
     }

@@ -12,6 +12,7 @@ mod clipboard;
 mod composition;
 pub mod console;
 pub mod dialog;
+pub mod doing;
 pub mod eventlog;
 pub mod fonts;
 pub mod heartbeat;

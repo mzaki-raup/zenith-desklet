@@ -2,11 +2,21 @@
 //! makes the time provider misbehave for its first N samples and then
 //! recover, to see fault isolation (DESIGN §3) in the running app. A third
 //! part names another provider: `error:5:cpu`.
+//! `ZENITH_DEBUG_CRASH=clock#1` ends the process, as a hard crash does,
+//! when that widget is put on the desktop, to see safe mode (DESIGN §11.3).
 
 use std::time::{Duration, SystemTime};
 
 use zenith_core::provider::{Provider, ProviderError, SampleCtx};
 use zenith_core::value::{Key, Value};
+
+/// Ends the process if `id` is the widget to crash at.
+pub fn crash_at(id: &str) {
+    if std::env::var("ZENITH_DEBUG_CRASH").is_ok_and(|asked| asked == id) {
+        tracing::warn!(target: "activity", "debug: crashing at {id}");
+        std::process::abort();
+    }
+}
 
 struct Faulty {
     inner: Box<dyn Provider>,

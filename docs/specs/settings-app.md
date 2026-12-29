@@ -459,7 +459,7 @@ default on the Appearance page and per instance:
   arguments); only a plain `.txt` file name inside `crash/` is ever passed.
   States: "Reading the crash reports…", "No crashes recorded.", and why the
   folder could not be read or a report not opened.
-  Safe mode's buttons arrive with safe mode (M3).
+  Safe mode's buttons are in a window of its own, not on this page (DESIGN §11.3).
 
 ### 4.8 Logs page
 

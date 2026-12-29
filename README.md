@@ -138,7 +138,8 @@ What is planned, and how far it has got, is in
   code or reach the network without your approval.
 - **Starts with Windows** (optional) and **restores your last session**.
 - **A supervisor** that restarts Zenith after a crash or hang, and switches to
-  safe mode if one skin keeps crashing it.
+  safe mode if it keeps crashing: it names the widget that did it, and can
+  disable it, restore the last good settings or try again.
 - **Logs by category** — activity, errors, data fetch, animation and more —
   with an in-app viewer. Nothing is ever uploaded.
 - **Prayer times** from JAKIM e-Solat inside Malaysia, with a cached and a

@@ -1844,3 +1844,33 @@ would fail beside a taskbar that hides itself.
 **Consequences.** What lies under those two pixels, along the length of the bar,
 can't be clicked while the dock may hide. A file dragged to the edge does not
 bring the dock out.
+
+## ADR-052 · The host's last note, and the question safe mode asks
+
+**Status:** Accepted 2026-12-29 · **Milestone:** M3 · **Date:** 2026-12-29
+
+**Context.** Safe mode names the widget that kept crashing (ADR-011). A panic has a
+report of its own, but a hard crash or a hang leaves nothing that says where the
+host was. The answers need three labelled buttons, which neither a tray notice nor
+a message box has.
+
+**Decision.**
+
+- 256 bytes of memory without a file, made by the supervisor and written by the
+  host's UI thread as it begins and ends its work on a widget. The supervisor
+  reads it only after the host has ended. A note costs a copy of 256 bytes and
+  wakes nobody.
+- The question is Windows' own task dialog (`TaskDialogIndirect`) on a thread of
+  its own. Only version 6 of `comctl32.dll` has it, so the exe's manifest asks for
+  that version, and the function is looked up instead of linked: the tests' exes
+  have no manifest and would not start.
+- One more byte on the heartbeat pipe, `R`: the host exits to be started again as
+  usual.
+
+**Instead of** a note on the heartbeat pipe, which would wake the supervisor at every
+frame; reading spans out of the crash reports, which a hard crash and a hang don't
+have; or a window of the settings app, which is more to go wrong when things already
+have.
+
+**Consequences.** Windows' message boxes and file dialogs in Zenith take the newer
+look of version 6. A crash on a worker thread names no widget.

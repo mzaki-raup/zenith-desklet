@@ -135,22 +135,79 @@ fn a_panic_has_the_hosts_report_and_no_second_one() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The debug test host's lines, which say how it was started.
+fn hosts(dir: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(dir.join("logs").join("activity.log")).unwrap_or_default();
+    text.lines()
+        .filter(|line| line.contains("test host doing"))
+        .map(str::to_owned)
+        .collect()
+}
+
 #[test]
-fn a_crash_loop_stops_the_supervisor_with_a_report_naming_it() {
-    let (status, dir) = supervise("loop", "exit:5");
-    assert!(!status.success());
-    let log = supervisor_log(&dir, "Crash loop");
-    assert_eq!(count(&log, "host started"), 3, "{log}");
+fn a_crash_loop_starts_safe_mode_with_a_report_naming_the_suspect() {
+    let clock = "exit:5@clock#1\tzenith-nova/clock\tClock";
+    let steps = format!("{clock},exit:5,{clock},exit-clean");
+    let (status, dir) = supervise("safe", &steps);
+    assert!(status.success(), "{status}");
+    let log = supervisor_log(&dir, "exits too");
+    assert_eq!(count(&log, "host started"), 4, "{log}");
     assert!(
         log.contains("starting it again in 100 ms") && log.contains("starting it again in 200 ms"),
         "{log}"
     );
+    let hosts = hosts(&dir);
+    assert_eq!(hosts.len(), 4, "{hosts:?}");
+    assert!(hosts[..3].iter().all(|h| !h.contains("in safe mode")));
+    assert!(
+        hosts[3].contains("in safe mode")
+            && hosts[3].contains("<clock#1\tzenith-nova/clock\tClock>"),
+        "{hosts:?}"
+    );
     let reports = reports(&dir);
     assert_eq!(reports.len(), 4, "three crashes and the loop");
-    assert!(
-        reports
-            .iter()
-            .any(|r| r.contains("Crash loop: the widgets ended 3 times"))
-    );
+    let suspect = "the widget Clock (clock#1, zenith-nova/clock)";
+    let said = |text: &str| reports.iter().filter(|r| r.contains(text)).count();
+    assert_eq!(said("Crash loop: the widgets ended 3 times"), 1);
+    assert_eq!(said(&format!("Suspect: {suspect}")), 1);
+    assert_eq!(said(&format!("It was working on {suspect}")), 2);
+    assert_eq!(said("It was working on no widget in particular"), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_panicking_and_a_hung_host_say_what_they_were_on() {
+    for (name, step) in [("panic-on", "panic"), ("hang-on", "hang")] {
+        let (_, dir) = supervise(name, &format!("{step}@a\tb/c\tD,exit-clean"));
+        let log = supervisor_log(&dir, "exits too");
+        assert!(
+            log.contains("it was working on the widget D (a, b/c)"),
+            "{log}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn a_choice_in_safe_mode_starts_as_usual() {
+    let (status, dir) = supervise("again", "exit:5,exit:5,exit:5,again,exit:5,exit-clean");
+    assert!(status.success(), "{status}");
+    let log = supervisor_log(&dir, "exits too");
+    assert_eq!(count(&log, "host started"), 6, "{log}");
+    let safe: Vec<bool> = hosts(&dir)
+        .iter()
+        .map(|h| h.contains("in safe mode"))
+        .collect();
+    assert_eq!(safe, [false, false, false, true, false, false]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_crash_loop_in_safe_mode_stops_the_supervisor() {
+    let (status, dir) = supervise("loop", "exit:5");
+    assert!(!status.success());
+    let log = supervisor_log(&dir, "in safe mode too");
+    assert_eq!(count(&log, "host started"), 6, "{log}");
+    assert_eq!(reports(&dir).len(), 8, "six crashes and two loops");
     let _ = std::fs::remove_dir_all(&dir);
 }
