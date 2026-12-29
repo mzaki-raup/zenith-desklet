@@ -10,27 +10,46 @@ use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetDIBits, GetObjectW, HBITMAP,
 };
 use windows::Win32::UI::Shell::{
-    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY,
+    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_ICONONLY,
+    SIIGBF_INCACHEONLY, SIIGBF_THUMBNAILONLY,
 };
 use windows::core::{Error, HSTRING, Result};
 
 use crate::image::Decoded;
 use crate::shell::in_com;
 
-/// The largest side asked for.
+/// The largest side asked for, of an icon and of a preview.
 pub const MAX_SIDE: u32 = 256;
+pub const MAX_PREVIEW: u32 = 1024;
 
 /// The icon of `target`, a path or a `shell:` name, `side` pixels square or
 /// what Windows has nearest to that.
 pub fn extract(target: &str, side: u32) -> Result<Decoded> {
-    let side = side.clamp(16, MAX_SIDE) as i32;
+    image(target, side.clamp(16, MAX_SIDE), SIIGBF_ICONONLY)
+}
+
+/// What File Explorer shows of what is in the file `path` (ADR-049), in its
+/// own shape and no more than `side` pixels a side; an error if there is no
+/// preview of it. With `kept_only` only one Windows has already: the file is
+/// not opened then, which for one in the cloud would fetch it.
+pub fn preview(path: &str, side: u32, kept_only: bool) -> Result<Decoded> {
+    let how = if kept_only {
+        SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY
+    } else {
+        SIIGBF_THUMBNAILONLY
+    };
+    image(path, side.clamp(16, MAX_PREVIEW), how)
+}
+
+fn image(target: &str, side: u32, how: SIIGBF) -> Result<Decoded> {
+    let side = side as i32;
     in_com(|| {
         // SAFETY: COM is entered on this thread; the name is NUL-terminated
         // and lives through the call.
         let factory: IShellItemImageFactory =
             unsafe { SHCreateItemFromParsingName(&HSTRING::from(target), None)? };
         // SAFETY: the bitmap is ours to delete, which `pixels` leaves to us.
-        let bitmap = unsafe { factory.GetImage(SIZE { cx: side, cy: side }, SIIGBF_ICONONLY)? };
+        let bitmap = unsafe { factory.GetImage(SIZE { cx: side, cy: side }, how)? };
         let decoded = pixels(bitmap);
         // SAFETY: made for us above and used by nothing any more.
         let _ = unsafe { DeleteObject(bitmap.into()) };
@@ -51,7 +70,7 @@ fn pixels(bitmap: HBITMAP) -> Result<Decoded> {
     };
     let (width, height) = (about.bmWidth, about.bmHeight.abs());
     // More than was asked for is refused before room is made for it.
-    let most = 4 * MAX_SIDE as i32;
+    let most = MAX_PREVIEW as i32;
     if got == 0 || !(1..=most).contains(&width) || !(1..=most).contains(&height) {
         return Err(Error::from_thread());
     }
@@ -128,6 +147,41 @@ mod tests {
             assert!(pixels.iter().any(|p| p[3] == 0), "{target}");
             assert!(pixels.iter().all(|p| p[..3].iter().all(|c| *c <= p[3])));
         }
+    }
+
+    #[test]
+    fn a_picture_has_a_preview_in_its_shape_and_a_text_without_one_has_none() {
+        let folder = std::env::temp_dir().join(format!("zenith-preview-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        // 400 x 200, all of it one blue.
+        let (w, h) = (400u32, 200u32);
+        let mut bmp = b"BM".to_vec();
+        bmp.extend((54 + w * h * 4).to_le_bytes());
+        bmp.extend([0; 4]);
+        for n in [54, 40, w, h] {
+            bmp.extend(n.to_le_bytes());
+        }
+        bmp.extend([1, 0, 32, 0]);
+        bmp.extend([0; 24]);
+        for _ in 0..w * h {
+            bmp.extend([200, 40, 20, 255]);
+        }
+        let picture = folder.join("wide.bmp");
+        std::fs::write(&picture, bmp).unwrap();
+        let seen = preview(&picture.to_string_lossy(), 100, false).unwrap();
+        assert_eq!((seen.width, seen.height), (100, 50));
+        let middle = &seen.rgba[(25 * 100 + 50) * 4..][..4];
+        assert!(
+            middle[2] > 150 && middle[0] < 60 && middle[3] == 255,
+            "{middle:?}"
+        );
+
+        let unknown = folder.join("what.zenithtest");
+        std::fs::write(&unknown, "no preview").unwrap();
+        assert!(preview(&unknown.to_string_lossy(), 100, false).is_err());
+        // Never seen by Windows, so there is none that it kept.
+        assert!(preview(&unknown.to_string_lossy(), 100, true).is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

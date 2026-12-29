@@ -202,9 +202,10 @@ fn make(job: &Job) -> Value {
                 Err(e) => Err((WALLPAPER_NOTE, e.to_string())),
             }
         }
-        Source::Picture(path) => image::decode(path)
+        Source::Picture(path) => image::read_chosen(path)
+            .and_then(|bytes| image::decode_chosen(&bytes))
             .map_err(|e| (PICTURE_NOTE, e.to_string()))
-            .and_then(|decoded| {
+            .and_then(|(decoded, _)| {
                 let picture = ImageRef::new(decoded.width, decoded.height, Arc::from(decoded.rgba))
                     .ok_or((PICTURE_NOTE, "the picture has no pixels".to_string()))?;
                 backdrop::cover(&picture, width, height, job.panel)
@@ -226,21 +227,23 @@ fn make(job: &Job) -> Value {
 
 /// Checks the picture at `source` — its size, its first bytes (never its
 /// name) and its pixels, by decoding it — and copies it into the data
-/// folder's [`WALLPAPERS`] as the backdrop, removing the one before. The
-/// path to store, relative to `data`; or what to tell the user, with
+/// folder's [`WALLPAPERS`] as the backdrop, removing the one before. One
+/// that has to be shrunk, or whose file is larger than one in the data
+/// folder may be, is kept as a smaller JPEG: it is read again for every
+/// panel. The path to store, relative to `data`; or what to tell the user, with
 /// nothing changed. Blocks: call it from a worker thread.
 pub fn import(data: &Path, source: &Path) -> Result<String, String> {
     let refused = |why: String| format!("That picture can't be used: {why}");
-    let size = std::fs::metadata(source)
-        .map_err(|e| refused(format!("it could not be read ({e})")))?
-        .len();
-    if size > image::MAX_FILE_BYTES {
-        return Err(refused(format!("it is {size} bytes; the limit is 20 MB")));
+    let mut bytes = image::read_chosen(source).map_err(|e| refused(e.to_string()))?;
+    let (picture, shrunk) = image::decode_chosen(&bytes).map_err(|e| refused(e.to_string()))?;
+    let mut called = source.to_owned();
+    if shrunk || bytes.len() as u64 > image::MAX_FILE_BYTES {
+        bytes = image::encode_jpeg(&picture).map_err(|e| refused(e.to_string()))?;
+        called.set_extension("jpg");
+        let (w, h) = (picture.width, picture.height);
+        tracing::info!(target: "config", "a large backdrop picture is kept as a JPEG of {w} x {h}");
     }
-    let bytes =
-        std::fs::read(source).map_err(|e| refused(format!("it could not be read ({e})")))?;
-    image::decode_bytes(&bytes).map_err(|e| refused(e.to_string()))?;
-    let name = source
+    let name = called
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .filter(|name| zenith_core::config::is_backdrop_picture(&format!("{WALLPAPERS}/{name}")))
@@ -397,6 +400,63 @@ mod tests {
     }
 
     #[test]
+    fn a_large_picture_is_kept_shrunk() {
+        let dir = scratch("large");
+        let data = dir.join("data");
+        // 4400 x 4000, more than is decoded, and 1 bit a pixel, all white.
+        let row = 4400 / 8 + 2;
+        let mut bmp = b"BM".to_vec();
+        bmp.extend((62u32 + row * 4000).to_le_bytes());
+        bmp.extend([0; 4]);
+        let white = 0x00FF_FFFF;
+        for word in [
+            62u32,
+            40,
+            4400,
+            4000,
+            1 | 1 << 16,
+            0,
+            0,
+            0,
+            0,
+            2,
+            0,
+            white,
+            white,
+        ] {
+            bmp.extend(word.to_le_bytes());
+        }
+        bmp.resize(bmp.len() + row as usize * 4000, 0);
+        let large = dir.join("large.bmp");
+        std::fs::write(&large, &bmp).unwrap();
+        assert_eq!(import(&data, &large).unwrap(), "wallpapers/large.jpg");
+        let kept = data.join("wallpapers/large.jpg");
+        let (picture, shrunk) = image::decode_chosen(&std::fs::read(&kept).unwrap()).unwrap();
+        assert!(!shrunk && picture.width < 4400 && picture.rgba[0] > 250);
+        // The picture itself is as it was.
+        assert_eq!(std::fs::read(&large).unwrap(), bmp);
+
+        // 3000 x 2500 needs no shrinking, but its file is over 20 MB: once
+        // refused for that.
+        let mut bmp = b"BM".to_vec();
+        bmp.extend((54u32 + 3000 * 2500 * 4).to_le_bytes());
+        bmp.extend([0; 4]);
+        for word in [54u32, 40, 3000, 2500, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] {
+            bmp.extend(word.to_le_bytes());
+        }
+        bmp.resize(bmp.len() + 3000 * 2500 * 4, 200);
+        assert!(bmp.len() as u64 > image::MAX_FILE_BYTES);
+        let heavy = dir.join("heavy.bmp");
+        std::fs::write(&heavy, &bmp).unwrap();
+        assert_eq!(import(&data, &heavy).unwrap(), "wallpapers/heavy.jpg");
+        // Within the tighter limits of a file in the data folder.
+        let picture = image::decode(&data.join("wallpapers/heavy.jpg")).unwrap();
+        assert_eq!((picture.width, picture.height), (3000, 2500));
+        assert!(picture.rgba[0].abs_diff(200) < 5);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_mislabelled_or_oversized_file_is_refused_and_changes_nothing() {
         let dir = scratch("refuse");
         let data = dir.join("data");
@@ -408,14 +468,14 @@ mod tests {
         std::fs::write(&fake, "not a picture at all").unwrap();
         let why = import(&data, &fake).unwrap_err();
         assert!(why.contains("not a PNG"), "{why}");
-        // Over 20 MB, refused before a byte is read.
+        // Over 256 MB, refused before a byte is read.
         let big = dir.join("big.png");
         std::fs::File::create(&big)
             .unwrap()
-            .set_len(image::MAX_FILE_BYTES + 1)
+            .set_len(image::MAX_CHOSEN_BYTES + 1)
             .unwrap();
         let why = import(&data, &big).unwrap_err();
-        assert!(why.contains("the limit is 20 MB"), "{why}");
+        assert!(why.contains("the limit is 256 MB"), "{why}");
         let why = import(&data, &dir.join("missing.png")).unwrap_err();
         assert!(why.contains("could not be read"), "{why}");
         // The picture before is still the one there.

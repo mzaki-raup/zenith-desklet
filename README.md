@@ -48,9 +48,15 @@ What runs today (`ZenithDesklet.exe`):
 - **A dock** on any edge of the screen, beside the Windows taskbar: apps,
   files, folders, links and actions, starting with the apps you pinned to the
   taskbar. Icons magnify, lift, bounce, spin or glow under the pointer; hold
-  one and drag it to rearrange them. A mark shows which apps are running; a
-  click brings a running one to the front, minimises it or lists its windows,
-  and its menu closes it, by force if need be, from the system tray too.
+  one and drag it to rearrange them, or off the Dock to remove it, with Undo.
+  Drop files, folders and shortcuts on it from File Explorer to add them; a
+  folder opens as a grid, a fan, a carousel, Cover Flow, an orbit, a spiral, a
+  hand of cards or a honeycomb of what is in it, bursting, dealt, unfolding or
+  drawn by a hologram's beam. A mark shows which apps are running; a click
+  brings a running one to the front, minimises it or shows its windows, as a
+  list or with a picture of each in any of those views, and its menu closes it,
+  by force if need be, from the system tray too. Files show the preview File
+  Explorer has for them, and a larger one shows while the pointer rests on it.
   A minimised window pours out of its icon like a genie, or in nine other ways.
   The icons can be drawn again in one of twelve looks, such as Wireframe, Neon,
   Blueprint, Glass or one flat colour, or be a picture of your own.

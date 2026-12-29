@@ -2,8 +2,11 @@
 //! §4.7): a crash report in the program Windows uses for `.txt`, the crash
 //! folder in File Explorer, a Code Scroller's file.
 
+use std::cmp::Ordering;
 use std::io;
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use windows::Win32::Foundation::{ERROR_CANCELLED, MAX_PATH};
 use windows::Win32::System::Com::{
@@ -15,7 +18,7 @@ use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::UI::Shell::{
     AssocIsDangerous, IShellItem, IShellLinkW, SEE_MASK_FLAG_NO_UI, SEE_MASK_IDLIST,
     SEE_MASK_NOASYNC, SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetIDListFromObject,
-    ShellExecuteExW, ShellExecuteW, ShellLink,
+    ShellExecuteExW, ShellExecuteW, ShellLink, StrCmpLogicalW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Interface, PCWSTR, w};
@@ -242,6 +245,54 @@ pub fn taskbar_pins() -> Vec<PathBuf> {
     pins
 }
 
+/// One thing in a folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderEntry {
+    /// Its file name.
+    pub name: String,
+    pub path: PathBuf,
+    pub folder: bool,
+    /// It is only in the cloud, or on something as slow: to read it fetches it.
+    pub away: bool,
+    pub modified: Option<SystemTime>,
+}
+
+/// What is in `folder` but for what File Explorer hides, in no order, and
+/// whether there was more than the first `most` that were looked at.
+pub fn list(folder: &Path, most: usize) -> io::Result<(Vec<FolderEntry>, bool)> {
+    const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4;
+    // Offline, recalled when it is opened, and when it is read.
+    const AWAY: u32 = 0x1000 | 0x4_0000 | 0x40_0000;
+    let mut names = std::fs::read_dir(folder)?;
+    let mut all = Vec::new();
+    for entry in names.by_ref().take(most) {
+        // Windows gives both with the name: no file is opened for them.
+        let entry = entry?;
+        let Ok(about) = entry.metadata() else {
+            continue;
+        };
+        if about.file_attributes() & HIDDEN_OR_SYSTEM != 0 {
+            continue;
+        }
+        all.push(FolderEntry {
+            name: entry.file_name().to_string_lossy().into_owned(),
+            path: entry.path(),
+            // A link to a folder is not one here, and opens as one.
+            folder: about.is_dir(),
+            away: about.file_attributes() & AWAY != 0,
+            modified: about.modified().ok(),
+        });
+    }
+    Ok((all, names.next().is_some()))
+}
+
+/// The order File Explorer has names in: "2" before "10".
+pub fn compare_names(a: &str, b: &str) -> Ordering {
+    let (a, b) = (HSTRING::from(a), HSTRING::from(b));
+    // SAFETY: two NUL-terminated strings that live through the call.
+    unsafe { StrCmpLogicalW(&a, &b) }.cmp(&0)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -257,6 +308,29 @@ mod tests {
         };
         assert!(launch(&what).is_err());
         assert_eq!(shortcut(Path::new(nothing)), None);
+    }
+
+    #[test]
+    fn a_folder_is_listed_without_what_is_hidden_and_up_to_a_limit() {
+        let windows = PathBuf::from(std::env::var("SystemRoot").unwrap());
+        let (all, more) = list(&windows, 10_000).unwrap();
+        assert!(!more);
+        let named = |name: &str| all.iter().find(|e| e.name.eq_ignore_ascii_case(name));
+        assert!(named("System32").is_some_and(|e| e.folder));
+        assert!(named("explorer.exe").is_some_and(|e| !e.folder && e.modified.is_some()));
+        // Windows' own folder of installers is hidden and a system one.
+        assert!(windows.join("Installer").exists());
+        assert!(named("Installer").is_none());
+        let (some, more) = list(&windows, 3).unwrap();
+        assert!(some.len() <= 3 && more);
+        assert!(list(Path::new(r"C:\no such folder"), 3).is_err());
+    }
+
+    #[test]
+    fn names_are_in_file_explorers_order() {
+        let mut names = ["b", "File 10", "file 2", "A"];
+        names.sort_by(|a, b| compare_names(a, b));
+        assert_eq!(names, ["A", "b", "file 2", "File 10"]);
     }
 
     /// Pictures are decoded on threads that enter and leave COM. When the

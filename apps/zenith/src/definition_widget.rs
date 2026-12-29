@@ -20,8 +20,11 @@ use zenith_core::snap::{Rect, SnapSettings, snap};
 use zenith_core::value::{Key, Value};
 use zenith_core::widget::{Outline, Setting, Settings};
 use zenith_platform_win::appearance;
+use zenith_platform_win::carried::CarriedOff;
 use zenith_platform_win::system;
-use zenith_platform_win::widget::{Choice, Clicked, Frame, PxRect, Side, Tick, WidgetContent};
+use zenith_platform_win::widget::{
+    Choice, Clicked, Frame, LetGo, PxRect, Side, Tick, WidgetContent,
+};
 use zenith_render::{
     ClockEvent, Definition, Edge, Fonts, FrameClock, Playing, Scene, Theme, Token,
 };
@@ -782,6 +785,8 @@ impl WidgetContent for DefinitionWidget {
         // the fresh value equal to the cached one.
         let turned = dimmed != self.dimmed;
         self.dimmed = dimmed;
+        let offer = self.dock.offer();
+        self.scene.offer(offer.as_ref().map(|(offer, _)| &**offer));
         let scale = dpi as f32 / 96.0;
         let bus = &self.bus;
         let (lines, code_lines) = (&self.lines, &self.code_lines);
@@ -865,6 +870,9 @@ impl WidgetContent for DefinitionWidget {
         );
         if let Some(wake) = drawn.wake {
             next = Some(next.map_or(wake, |n| n.min(wake)));
+        }
+        if let Some((_, left)) = offer {
+            next = Some(next.map_or(left, |n| n.min(left)));
         }
         log_animation(&self.id, self.clock.is_running(), event, ended - began);
         let (w, h) = (drawn.pixmap.width(), drawn.pixmap.height());
@@ -1029,7 +1037,11 @@ impl WidgetContent for DefinitionWidget {
 
     fn moved(&mut self, at: (i32, i32)) -> bool {
         let changed = self.scene.hover(Some((at.0 as f32, at.1 as f32)));
-        self.on_item = self.scene.hovered();
+        let on_item = self.scene.hovered();
+        if on_item.is_some() && on_item != self.on_item {
+            self.dock.beside.set(self.scene.beside_item());
+        }
+        self.on_item = on_item;
         changed
     }
 
@@ -1050,8 +1062,24 @@ impl WidgetContent for DefinitionWidget {
         self.scene.carry((at.0 as f32, at.1 as f32))
     }
 
-    fn let_go(&mut self, done: bool) -> Option<(usize, usize)> {
-        self.scene.let_go(done)
+    fn let_go(&mut self, done: bool) -> Option<LetGo> {
+        Some(match self.scene.let_go(done)? {
+            zenith_render::LetGo::Moved(from, to) => LetGo::Moved(from, to),
+            zenith_render::LetGo::Off(from) => LetGo::Off(from),
+        })
+    }
+
+    fn off(&mut self) -> bool {
+        self.scene.off()
+    }
+
+    fn carried_off(&mut self) -> Option<CarriedOff> {
+        let zenith_render::CarriedOff { side, icon, puff } = self.scene.carried_off()?;
+        Some(CarriedOff { side, icon, puff })
+    }
+
+    fn drop_place(&mut self, at: (i32, i32)) -> usize {
+        self.scene.drop_place((at.0 as f32, at.1 as f32))
     }
 
     fn wheel(&mut self, at: (i32, i32), delta: i32) -> bool {
@@ -1062,6 +1090,9 @@ impl WidgetContent for DefinitionWidget {
 
     fn click(&mut self, at: (i32, i32)) -> Option<Clicked> {
         self.moved(at);
+        if self.scene.offered() {
+            return Some(Clicked::Command(crate::dock::UNDO));
+        }
         if self.on_item.is_some() {
             self.dock.pick(self.on_item);
             let moves = self.appearance.animations && system::animations_enabled();
@@ -1074,7 +1105,12 @@ impl WidgetContent for DefinitionWidget {
                     edge,
                     accent: [accent.red(), accent.green(), accent.blue()],
                 }));
-            let Some(names) = self.dock.list() else {
+            let names = if self.scene.lists_windows() {
+                self.dock.list()
+            } else {
+                None
+            };
+            let Some(names) = names else {
                 return Some(Clicked::Command(crate::dock::CLICK));
             };
             let beside = self.scene.beside_item().map(|((x, y), edge)| {
@@ -1138,9 +1174,10 @@ impl WidgetContent for DefinitionWidget {
     }
 
     fn commands(&self) -> Vec<String> {
-        if self.on_item.is_some() {
-            self.dock.pick(self.on_item);
-            return self.dock.titles();
+        self.dock.pick(self.on_item);
+        let titles = self.dock.titles();
+        if !titles.is_empty() {
+            return titles;
         }
         let Some(playing) = self.playing else {
             return Vec::new();

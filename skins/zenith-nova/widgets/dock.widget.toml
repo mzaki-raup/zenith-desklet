@@ -226,6 +226,121 @@ default = 100
 unit    = "%"
 
 [[setting]]
+key     = "windows_view"
+type    = "choice"
+title   = "View"
+group   = "Apps with Several Windows"
+default = "list"
+options = [
+    { value = "list", name = "List" },
+    { value = "grid", name = "Grid" },
+    { value = "fan", name = "Fan" },
+    { value = "carousel", name = "Carousel" },
+    { value = "coverflow", name = "Cover Flow" },
+    { value = "orbit", name = "Orbit" },
+    { value = "spiral", name = "Spiral" },
+    { value = "cards", name = "Cards" },
+    { value = "honeycomb", name = "Honeycomb" },
+]
+
+[[setting]]
+key     = "windows_effect"
+type    = "choice"
+title   = "Opens By"
+group   = "Apps with Several Windows"
+default = "grow"
+when    = { windows_view = ["grid", "fan", "carousel", "coverflow", "orbit", "spiral", "cards", "honeycomb"] }
+options = [
+    { value = "grow", name = "Grow" },
+    { value = "burst", name = "Burst" },
+    { value = "deal", name = "Deal" },
+    { value = "swirl", name = "Swirl" },
+    { value = "unfold", name = "Unfold" },
+    { value = "domino", name = "Domino" },
+    { value = "hologram", name = "Hologram" },
+]
+
+[[setting]]
+key     = "windows_previews"
+type    = "switch"
+title   = "Previews on Cards"
+group   = "Apps with Several Windows"
+default = true
+when    = { windows_view = ["grid", "fan", "carousel", "coverflow", "orbit", "spiral", "cards", "honeycomb"] }
+
+[[setting]]
+key     = "windows_larger"
+type    = "switch"
+title   = "Larger Preview"
+group   = "Apps with Several Windows"
+default = true
+when    = { windows_view = ["grid", "fan", "carousel", "coverflow", "orbit", "spiral", "cards", "honeycomb"] }
+
+[[setting]]
+key     = "folder_view"
+type    = "choice"
+title   = "View"
+group   = "Folders"
+default = "grid"
+options = [
+    { value = "grid", name = "Grid" },
+    { value = "fan", name = "Fan" },
+    { value = "carousel", name = "Carousel" },
+    { value = "coverflow", name = "Cover Flow" },
+    { value = "orbit", name = "Orbit" },
+    { value = "spiral", name = "Spiral" },
+    { value = "cards", name = "Cards" },
+    { value = "honeycomb", name = "Honeycomb" },
+    { value = "explorer", name = "File Explorer" },
+]
+
+[[setting]]
+key     = "folder_order"
+type    = "choice"
+title   = "Order"
+group   = "Folders"
+default = "name"
+when    = { folder_view = ["grid", "fan", "carousel", "coverflow", "orbit", "spiral", "cards", "honeycomb"] }
+options = [
+    { value = "name", name = "Name" },
+    { value = "date", name = "Date" },
+    { value = "kind", name = "Kind" },
+]
+
+[[setting]]
+key     = "folder_effect"
+type    = "choice"
+title   = "Opens By"
+group   = "Folders"
+default = "grow"
+when    = { folder_view = ["grid", "fan", "carousel", "coverflow", "orbit", "spiral", "cards", "honeycomb"] }
+options = [
+    { value = "grow", name = "Grow" },
+    { value = "burst", name = "Burst" },
+    { value = "deal", name = "Deal" },
+    { value = "swirl", name = "Swirl" },
+    { value = "unfold", name = "Unfold" },
+    { value = "domino", name = "Domino" },
+    { value = "hologram", name = "Hologram" },
+]
+
+[[setting]]
+key     = "folder_previews"
+type    = "switch"
+title   = "Previews on Cards"
+group   = "Folders"
+default = true
+when    = { folder_view = ["grid", "fan", "carousel", "coverflow", "orbit", "spiral", "cards", "honeycomb"] }
+
+[[setting]]
+key     = "folder_larger"
+type    = "switch"
+title   = "Larger Preview"
+group   = "Folders"
+default = true
+when    = { folder_view = ["grid", "fan", "carousel", "coverflow", "orbit", "spiral", "cards", "honeycomb"] }
+
+[[setting]]
 key     = "rearrange"
 type    = "switch"
 title   = "Hold and Drag to Rearrange"

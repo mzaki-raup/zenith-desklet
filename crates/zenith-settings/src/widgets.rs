@@ -181,11 +181,11 @@ impl DesktopPage {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // The glyph alone, so the type's name is shown whole.
                 let tip = if full {
-                    ipc::FULL_HINT
+                    ipc::full_hint(&kind.id)
                 } else {
-                    "Put another one on the desktop"
+                    "Put another one on the desktop".to_owned()
                 };
-                if form::icon_button(ui, !full, icon::ADD, tip).clicked() {
+                if form::icon_button(ui, !full, icon::ADD, &tip).clicked() {
                     asks.push(Ask::Send(Message::Add {
                         type_id: kind.id.clone(),
                     }));
@@ -330,8 +330,12 @@ impl DesktopPage {
                     if form::icon_button(ui, true, icon::REMOVE, "Remove").clicked() {
                         self.removing = Some(instance.id.clone());
                     }
-                    let duplicate = if full { ipc::FULL_HINT } else { "Duplicate" };
-                    if form::icon_button(ui, !full, icon::DUPLICATE, duplicate).clicked() {
+                    let duplicate = if full {
+                        ipc::full_hint(type_id)
+                    } else {
+                        "Duplicate".to_owned()
+                    };
+                    if form::icon_button(ui, !full, icon::DUPLICATE, &duplicate).clicked() {
                         change(asks, Change::Duplicate);
                     }
                     if form::icon_button(ui, true, icon::EDIT, "Rename").clicked() {
@@ -434,8 +438,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_type_is_full_at_five_hidden_ones_counted_and_others_are_not() {
-        let mut all: Vec<InstanceInfo> = (1..ipc::MAX_PER_TYPE)
+    fn a_type_is_full_at_its_most_hidden_ones_counted_and_others_are_not() {
+        let mut all: Vec<InstanceInfo> = (1..5)
             .map(|n| instance(&format!("clock#{n}"), "clock"))
             .collect();
         all.push(instance("volume#1", "volume"));
@@ -446,7 +450,15 @@ pub(crate) mod tests {
         assert!(ipc::type_is_full(&all, "clock"));
         assert!(!ipc::type_is_full(&all, "volume"));
         assert!(!ipc::type_is_full(&all, "calendar"));
-        assert!(ipc::FULL_HINT.contains(&ipc::MAX_PER_TYPE.to_string()));
+        assert!(ipc::full_hint("clock").contains(" 5 "));
+
+        let mut all: Vec<InstanceInfo> = (1..15)
+            .map(|n| instance(&format!("wireframe#{n}"), "wireframe"))
+            .collect();
+        assert!(!ipc::type_is_full(&all, "wireframe"));
+        all.push(instance("wireframe#15", "wireframe"));
+        assert!(ipc::type_is_full(&all, "wireframe"));
+        assert!(ipc::full_hint("wireframe").contains(" 15 "));
     }
 
     fn ids<'a>(groups: &'a [(&'a str, Vec<&'a InstanceInfo>)]) -> Vec<(&'a str, Vec<&'a str>)> {

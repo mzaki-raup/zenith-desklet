@@ -16,7 +16,7 @@ const EASE: f32 = 0.055;
 /// Between two rounds of an effect that repeats.
 const PAUSE: f32 = 0.25;
 /// How much larger a carried icon is.
-const CARRIED: f32 = 1.12;
+pub(super) const CARRIED: f32 = 1.12;
 
 /// How one item is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,6 +45,17 @@ struct Held {
     /// took it.
     at: f32,
     grab: f32,
+    /// It is too far from the bar to be on it.
+    off: bool,
+}
+
+/// What became of an icon that was let go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LetGo {
+    /// It went from the first place to the second.
+    Moved(usize, usize),
+    /// It was let go away from the bar, from this place.
+    Off(usize),
 }
 
 #[derive(Default)]
@@ -67,6 +78,12 @@ pub(super) struct State {
     clicks: Vec<Option<Duration>>,
     shift: Vec<f32>,
     held: Option<Held>,
+    /// The place of one let go away from the bar, until the items come
+    /// without it.
+    gone: Option<usize>,
+    /// What a click on the label over the bar does, while there is that.
+    offer: Option<String>,
+    offer_lit: bool,
     pressed: Option<usize>,
     drawn: Option<Duration>,
     moving: bool,
@@ -82,6 +99,38 @@ impl State {
 
     pub fn carrying(&self) -> Option<usize> {
         self.held.map(|held| held.to)
+    }
+
+    /// The place whose icon is not on the bar: carried away from it, or gone.
+    pub fn away(&self) -> Option<usize> {
+        let off = self.held.filter(|held| held.off);
+        off.map(|held| held.to).or(self.gone)
+    }
+
+    /// An icon is being carried away from the bar.
+    pub fn off(&self) -> bool {
+        self.held.is_some_and(|held| held.off)
+    }
+
+    /// The label over the bar that can be clicked, and whether the pointer
+    /// is on it.
+    pub fn offer(&self) -> Option<(&str, bool)> {
+        Some((self.offer.as_deref()?, self.offer_lit))
+    }
+
+    pub fn set_offer(&mut self, offer: Option<&str>) {
+        if self.offer.as_deref() != offer {
+            self.offer = offer.map(str::to_owned);
+            self.changes += 1;
+        }
+    }
+
+    /// Whether to draw for the pointer being on the offer, or not.
+    pub fn light_offer(&mut self, lit: bool) -> bool {
+        let changed = self.offer_lit != lit;
+        self.offer_lit = lit;
+        self.changes += u64::from(changed);
+        changed
     }
 
     /// The kinds of what is at each place.
@@ -136,6 +185,7 @@ impl State {
             to: n,
             at: along,
             grab: along - dock.middle(cell),
+            off: false,
         });
         self.before.clone_from(&self.order);
         self.over = None;
@@ -174,7 +224,8 @@ impl State {
         while to > 0 && here < middles[to - 1] + (middles[to] - middles[to - 1]) / 2.0 {
             to -= 1;
         }
-        if !laid.near(at) {
+        held.off = !laid.near(at);
+        if held.off {
             to = held.from;
         }
         if to != held.to {
@@ -208,8 +259,8 @@ impl State {
         !std::mem::replace(&mut self.moving, true)
     }
 
-    /// It is let go, `done` where it is or else back where it was: from
-    /// which place it went to which.
+    /// It is let go, `done` where it is or else back where it was: what
+    /// became of it, if that is anything.
     pub fn drop(
         &mut self,
         dock: &Dock,
@@ -217,10 +268,14 @@ impl State {
         rect: Px,
         scale: f32,
         done: bool,
-    ) -> Option<(usize, usize)> {
+    ) -> Option<LetGo> {
         let held = self.held.take()?;
         self.moving = true;
         self.changes += 1;
+        if done && held.off {
+            self.gone = Some(held.from);
+            return Some(LetGo::Off(held.from));
+        }
         let at = held.at - held.grab;
         if !done {
             self.order = self.before.take();
@@ -231,7 +286,7 @@ impl State {
         if let (Some(shift), Some(cell)) = (self.shift.get_mut(place), laid.cells.get(place)) {
             *shift = at - dock.middle(cell);
         }
-        (done && held.from != held.to).then_some((held.from, held.to))
+        (done && held.from != held.to).then_some(LetGo::Moved(held.from, held.to))
     }
 
     /// Goes on to `now`; whether there is more to come.
@@ -262,6 +317,7 @@ impl State {
             self.order = None;
             self.before = None;
             self.held = None;
+            self.gone = None;
         }
         self.table = table.cloned();
         if self.lit.len() != count {
@@ -565,7 +621,10 @@ mod tests {
         state.carry(&dock, &table, ALL, 1.0, (middle(3).0, -200.0));
         assert_eq!(state.order(), Some(&[0, 1, 2, 3, 4][..]));
         state.carry(&dock, &table, ALL, 1.0, middle(0));
-        assert_eq!(state.drop(&dock, &table, ALL, 1.0, true), Some((1, 0)));
+        assert_eq!(
+            state.drop(&dock, &table, ALL, 1.0, true),
+            Some(LetGo::Moved(1, 0))
+        );
         settle(&mut state, &dock, &table, &mut now);
         assert_eq!(state.order(), Some(&[1, 0, 2, 3, 4][..]));
 

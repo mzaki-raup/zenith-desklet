@@ -87,11 +87,13 @@ never asks for a position, so no space is reserved.
 - Hold an icon for the hold time (half a second unless set), then drag it along
   the bar (owner, 2026-12-27): the others make room at once, so the gap is
   where it will go. Letting go writes the new order to the instance and the
-  Items dialog shows it. Esc, a right click, losing the mouse or letting go
-  further from the bar than an icon's size puts it back. A press that moves
+  Items dialog shows it. Esc, a right click, or losing the
+  mouse puts it back; further from the bar than an icon's size it comes off
+  (§4.10). A press that moves
   before the hold is up drags the dock itself, unless it is locked; a hold works
   on a locked dock too.
-- From part three: drag out to remove (with Undo), files in to add.
+- Files dropped on it are added, and an icon dragged off it is removed, with
+  Undo (§4.10). A folder shows what is in it (§4.11).
 
 **Under the pointer** (owner, 2026-12-27) an icon does one of: Magnify, Grow,
 Lift, Jump, Bounce, Wiggle, Pulse, Spin, Flip, Glow or nothing; the moving ones
@@ -135,8 +137,9 @@ has one too.
 
 A click on a running app with one window brings it to the front, restored if it
 was minimised, or minimises it if it is in front already, itself or a dialog of
-its own. With several, a menu lists their titles, each with the item's icon,
-and the chosen one comes to the front. The menu is just off the bar, in line
+its own. With several, the setting **View** under Apps with Several Windows says
+what comes: **List** (the default) or a view of §4.12. As a List, a menu has
+their titles, each with the item's icon, and the chosen one comes to the front. The menu is just off the bar, in line
 with the icon. The item's menu then says **Open New Instance** for Open.
 
 Bringing a window to the front starts nothing, so an item from a pack does not
@@ -260,11 +263,121 @@ Blueprint, Metal, Neon and Pixel don't use the accent. An icon that is a photo
 or a busy picture gets crowded.
 
 **Change Icon…** in an item's menu takes the user's own picture for that item
-(PNG, JPEG, BMP, GIF or ICO, told by its first bytes; 20 MB and 4096 × 4096 at
-most). It is made to fit 256 px and copied to `icons/`, so the picture itself may
+(PNG, JPEG, BMP, GIF or ICO, told by its first bytes; 256 MB and
+16,384 × 12,288 at most). It is made to fit 256 px and copied to `icons/`, so the picture itself may
 go. It is shown as it is, whatever the look; Greyscale, Colour on Hover and
 Accent Tint colour it like any other. **Reset Icon** takes the app's own again.
 Without its file, an item is shown as if it had none.
+
+### 4.10 Dragging on and off
+
+**On.** What is dropped on the bar from File Explorer becomes items where it was
+dropped: a program or a shortcut is an `app`, a folder a `folder`, any other file
+a `file`, as in the Items dialog. A shortcut to a folder is that folder; any other
+shortcut stays the shortcut, so its arguments and its icon do too. Dropping
+approves them (§7). Past 60 items the rest is left out, and a notice says how
+many. Only files and folders are taken: not text, a link from a browser or an app
+from the Start menu, which are added in the dialog. Windows shows no gap where
+the drop will go.
+
+**Off.** A carried icon further from the bar than an icon's size leaves it: it
+follows the pointer in a small window of its own, and the bar keeps its place
+open. Let go there, it goes in a puff and is no longer an item; carried back, or
+with Esc or a right click, it is where it was. With animations off there is no
+puff. Separators can't be held, so they come off by the dialog.
+
+**Undo.** For 8 seconds after an item is dragged off, or removed by its menu, the
+Dock shows **Undo Remove <name>** where a label goes; a click puts the item back
+in its place. The Dock's menu has the same until another item is removed or
+Zenith ends. One item is remembered for each dock, in memory only.
+
+### 4.11 Folders
+
+A click on a folder shows what is in it, by the setting **View**:
+
+- **Grid** (the default): a panel beside the icon, up to 5 across and 4 down,
+  scrolled with the wheel. Its title is the folder's name, or the whole name of
+  the entry under the pointer.
+- **Fan**: the first 9 entries in a bow from the icon, each with its name. On the
+  left and right edge there is no room for a bow, so a Grid is shown.
+- **Carousel, Cover Flow, Orbit, Spiral, Cards, Honeycomb**: §4.12.
+- **File Explorer**: the folder opens there.
+
+All but the last have **Open in File Explorer**, as the item's menu does. An entry opens as a
+double-click in File Explorer would; a folder in the folder opens in File
+Explorer. It closes when something is opened, on Esc, on a click anywhere else or
+on the folder's icon again.
+
+**Order**: by Name (folders first, numbers as File Explorer counts them), Date
+(newest first) or Kind (folders, then by extension). Hidden and system files are
+left out, and `.lnk` and `.url` are not shown in names, as File Explorer does.
+
+**Limit**: a Grid, Carousel, Cover Flow and Honeycomb show the first 200, a Fan
+9, an Orbit 18, a Spiral 16 and Cards 10; what is left out is counted
+beside Open in File Explorer. Of a folder with more than 5,000 entries only the
+first 5,000 that Windows names are looked at, and the count says "more than".
+
+### 4.12 Views, and how they open
+
+(Owner, 2026-12-29, FEAT-0075.) A folder's entries, or the windows of an app that
+has several, each chosen by a setting of its own:
+
+| View | What it is | Most windows |
+|---|---|---|
+| `grid` | A panel in rows, scrolled with the wheel | any |
+| `fan` | A bow from the icon, with the names beside | 7 |
+| `carousel` | A ring seen from a little above; the wheel turns it | any |
+| `coverflow` | One in front, the others turned away at its sides, all mirrored below; the wheel goes on | any |
+| `orbit` | Half circles around the icon, the first ones nearest | 9 |
+| `spiral` | An arm that winds out of its middle | 8 |
+| `cards` | A hand of cards; the one under the pointer comes up | 8 |
+| `honeycomb` | Six-sided cells in rows, scrolled with the wheel | any |
+
+It is a Grid instead when there are more windows than the view holds, when it
+does not fit between the dock and the other side of the screen, when the folder
+is empty, and, for Fan and Cards, on the left and right edge.
+
+A **window** is shown as a small picture of what it shows, with its app's icon
+and its title. A minimised one has the picture kept when it was minimised from
+the dock (§4.8), or else the last one Windows has of it, as on the taskbar. If
+there is none, or the window doesn't let itself be drawn, it has only the icon. The pictures are taken once, when the view opens; they are not live. A
+click brings the window to the front, as from the List. There is no Open in File
+Explorer.
+
+**How it opens**, and backwards, faster, when it closes:
+
+| Effect | |
+|---|---|
+| `grow` | It grows out of the icon; the default |
+| `burst` | Everything flies out of the icon at once and settles |
+| `deal` | One after the other is dealt from the icon, turning |
+| `swirl` | Everything winds out of the middle into its place |
+| `unfold` | It unfolds from the dock like a pleated sheet |
+| `domino` | One after the other stands up |
+| `hologram` | A beam from the icon draws it in lines, in the accent colour |
+
+With animations off (rules/ui.md) it is there at once and gone at once. Nothing
+is drawn once it is open, but when the pointer, the wheel or a picture that
+arrives changes it.
+
+### 4.13 Previews
+
+(Owner, 2026-12-29, FEAT-0076.) Two switches for folders and two for an app's
+windows, all on:
+
+- **Previews on Cards**: a file's preview in place of its icon, a window's
+  picture in place of its app's. Off, there are only icons.
+- **Larger Preview**: while the pointer rests on an entry (350 ms), its picture
+  with its name is shown larger, up to 480 × 360, beside the view. It goes to
+  the side with more room, or above or below where there is none at the sides;
+  it is smaller where it must be, and not shown where even 160 × 120 has no
+  room. It takes no click and is gone when the pointer leaves the entry.
+
+A **file's** preview is the one File Explorer shows (ADR-049): pictures, and
+what this PC has previews for, such as videos, PDFs and Office files. One
+without keeps its icon, and so does a folder and a shortcut. Icons come first,
+previews after them. Of a file that is only in the cloud, only a preview Windows
+has already is used: it is not downloaded.
 
 ## 5. Data
 
@@ -288,7 +401,11 @@ In the instance's `[instance.settings]`:
 | `window_effect`, `window_speed` | `genie`, 100 | §4.8; 50–200 percent |
 | `rearrange`, `hold_time` | `true`, 500 | 200–3000 ms |
 | `indicator` | `dot` | `dot`, `line`, `glow`, `none` |
-| `folder_view` | `grid` | `grid`, `fan`, `explorer` (part three) |
+| `folder_view`, `folder_order` | `grid`, `name` | A view of §4.12 or `explorer`; `name`, `date`, `kind` (§4.11) |
+| `folder_effect` | `grow` | An effect of §4.12 |
+| `windows_view`, `windows_effect` | `list`, `grow` | `list` or a view, and an effect, of §4.12 |
+| `folder_previews`, `folder_larger` | `true` | The switches of §4.13 for folders |
+| `windows_previews`, `windows_larger` | `true` | And for an app's windows |
 | `auto_hide`, `reserve` | `false` | (part four) |
 
 Extracted icons go to `cache/icons/<hash>.png`: the hash is of the target, its
@@ -318,6 +435,20 @@ is over (60 ms) and passes the list on only when it changed; the `dock` thread
 matches it to the items. No titles are kept: they are read when the list is
 asked for (ADR-044).
 
+What is dropped is looked at on a thread that ends with it (`dock-drop`). A
+folder is read on one too (`folder`), which then fetches its entries' icons, the
+first ones first, and stops when the folder is closed. The icons are in memory
+only. A folder that is open draws only when the pointer comes to another entry,
+it is scrolled, or icons arrived (ADR-047).
+
+The pictures of an app's windows are taken on a thread that ends with it
+(`dock-windows`), because an app may take its time to draw itself; it stops when
+the view is closed (ADR-048).
+
+The larger preview is made on a thread that waits, without a poll, for the
+pointer to rest on an entry (`dock-preview`); it ends with the view, and of
+several asked for meanwhile only the last is made (ADR-049).
+
 ## 7. Permissions and privacy
 
 - Items are chosen by the user, never by a skin: a `dock` element has no way to
@@ -339,6 +470,17 @@ asked for (ADR-044).
 - Logs name an item by its kind and label, never its path or arguments, and
   never have a window's title or program.
 - An app is closed, politely or by force, only from its item's menu.
+- The small pictures of windows are in memory only while the view is open, never
+  in a file or a log, and never leave the PC. A window that forbids being
+  recorded shows its icon.
+- A folder a pack brought asks before it is read, as before any first opening.
+  With **Previews on Cards** and **Larger Preview** off, only the names, dates and
+  icons of its entries are read, never what is in them. With either on, Windows
+  makes the previews, as in File Explorer: its own code or another program's
+  opens the file, and Windows keeps the preview in its own cache, not Zenith.
+  A log has the number of entries, no name.
+- Nothing dropped on the Dock or dragged off it is moved, copied or deleted:
+  only the list of items changes.
 
 ## 8. Failure and offline behaviour
 
@@ -347,6 +489,10 @@ asked for (ADR-044).
 | The target is gone | A greyed icon; a click says so. Logged in `error` |
 | No icon could be made | An outline of a page with the label's first letter. Logged in `render` |
 | Launch refused by Windows or cancelled at the administrator question | A notice, except for a cancel |
+| A folder can't be read | A notice with Windows' reason. Logged in `error` |
+| A file has no preview, or making it fails | Its icon |
+| A folder has nothing in it | "This folder is empty", and Open in File Explorer |
+| Something dropped can't be an item | The rest is added; a notice says how many were not |
 | Explorer restarts | Placed and registered again on `TaskbarCreated` |
 | The monitor is unplugged | The dock is on the primary one until it is back |
 
@@ -371,6 +517,8 @@ asked for (ADR-044).
 | 2 | FEAT-0059 | Magnification and the other effects (built with part one), running marks, bring to front, minimise, window list, new instance |
 | 3 | FEAT-0060 | Reorder by hold and drag (built with part one), drag in, drag out with Undo; folders as a grid or a fan |
 | 4 | FEAT-0061 | Auto-hide, reserved space, icon packs, running apps not on the dock |
+| + | FEAT-0075 | Six more views, for folders and an app's windows, and how they open |
+| + | FEAT-0076 | Previews of files, and a larger one under the pointer |
 | + | FEAT-0070 | Twelve looks for the icons, and the user's own |
 
 ## 11. Open questions

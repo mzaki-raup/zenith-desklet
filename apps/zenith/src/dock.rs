@@ -8,9 +8,9 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use zenith_core::bus::Bus;
 use zenith_core::value::{ImageRef, Key, Value};
@@ -18,11 +18,14 @@ use zenith_core::widget::{Setting, Settings};
 use zenith_platform_win::app_windows::{self, AppWindow};
 use zenith_platform_win::apps::{AppKind, InstalledApp};
 use zenith_platform_win::shell::{self, Launch, Launched};
+use zenith_platform_win::widget::WidgetKey;
 use zenith_platform_win::window_effect::{Place, Seen};
 use zenith_platform_win::{apps, dialog, icons, image, widget, window_effect};
 use zenith_render::icon_look::{self, Inks, Look};
 use zenith_render::window_effect::{Area, Moment};
-use zenith_render::{Definition, Dock, DockRow, Edge, Fonts, Theme};
+use zenith_render::{Definition, Dock, DockRow, Edge, Fonts, Spread, Theme};
+
+use crate::folder::{Arrivals, Has, Listing, Order};
 
 /// What the key of a dock's items starts with: `dock.items` in a
 /// definition, which is its instance's own.
@@ -35,6 +38,8 @@ const ICONS: &str = "icons";
 const MAX_CACHED: usize = 500;
 /// The most items on one dock.
 pub const MAX_ITEMS: usize = 60;
+/// How long the Dock offers to put back what was taken off it.
+const OFFERED: Duration = Duration::from_secs(8);
 const QUEUE: usize = 32;
 const RECYCLE_BIN: &str = "shell:RecycleBinFolder";
 /// The app that `ms-settings:` addresses open.
@@ -392,9 +397,19 @@ pub fn setting(items: &[Item]) -> Setting {
     Setting::List(items.iter().map(Item::setting).collect())
 }
 
-/// `items` of `settings` without the one shown `at`th. One that can't be
-/// read is not shown, and stays.
-pub fn without(settings: &Settings, at: usize) -> Option<Setting> {
+/// An item that was taken off a dock.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Removed {
+    /// Its place in the list, and what was there.
+    at: usize,
+    entry: Setting,
+    label: String,
+    when: Instant,
+}
+
+/// `items` of `settings` without the one shown `at`th, and that one. One
+/// that can't be read is not shown, and stays.
+pub fn without(settings: &Settings, at: usize) -> Option<(Setting, Removed)> {
     let Some(Setting::List(list)) = settings.get("items") else {
         return None;
     };
@@ -404,8 +419,60 @@ pub fn without(settings: &Settings, at: usize) -> Option<Setting> {
         .filter(|(_, i)| Item::read(i).is_ok());
     let (gone, _) = shown.nth(at)?;
     let mut list = list.clone();
-    list.remove(gone);
+    let entry = list.remove(gone);
+    let removed = Removed {
+        at: gone,
+        label: Item::read(&entry).ok()?.label,
+        entry,
+        when: Instant::now(),
+    };
+    Some((Setting::List(list), removed))
+}
+
+/// `items` of `settings` with `removed` where it was, if there is room.
+pub fn put_back(settings: &Settings, removed: &Removed) -> Option<Setting> {
+    let mut list = match settings.get("items") {
+        Some(Setting::List(list)) => list.clone(),
+        _ => Vec::new(),
+    };
+    if list.len() >= MAX_ITEMS {
+        return None;
+    }
+    list.insert(removed.at.min(list.len()), removed.entry.clone());
     Some(Setting::List(list))
+}
+
+/// `items` of `settings` with as many of `new` as there is room for before
+/// the one shown at `place`, and how many that is.
+pub fn with_dropped(settings: &Settings, place: usize, new: &[Item]) -> (Setting, usize) {
+    let mut list = match settings.get("items") {
+        Some(Setting::List(list)) => list.clone(),
+        _ => Vec::new(),
+    };
+    let mut shown = (0..list.len()).filter(|n| Item::read(&list[*n]).is_ok());
+    let at = shown.nth(place).unwrap_or(list.len());
+    let fit = new.len().min(MAX_ITEMS.saturating_sub(list.len()));
+    list.splice(at..at, new[..fit].iter().map(Item::setting));
+    (Setting::List(list), fit)
+}
+
+/// What a file or a folder dropped on a dock becomes. A shortcut stays one,
+/// with its arguments and its icon, but for one to a folder: that is the
+/// folder.
+fn item_of_file(path: &Path) -> Option<Item> {
+    let link = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("lnk"));
+    let folder = link
+        .then(|| shell::shortcut(path))
+        .flatten()
+        .filter(|opens| Path::new(&opens.target).is_dir());
+    let target = folder.map_or_else(|| path.to_str().map(str::to_owned), |f| Some(f.target))?;
+    let named = kind_of_path(&target);
+    let kind = KINDS.iter().find(|(name, _)| *name == named)?.1;
+    let label = Item::new(kind, &target, "").own_label();
+    // Held to what an item may be, like any other.
+    Item::read(&Item::new(kind, &target, &label).setting()).ok()
 }
 
 /// `items` of `settings` with `icon` on the first that is `item`, or its
@@ -668,6 +735,8 @@ type Running = Arc<Mutex<HashMap<String, Open>>>;
 /// middle click, and the windows a click on an app with several lists.
 pub const CLICK: usize = 100;
 pub const NEW: usize = 101;
+/// And a click on Undo Remove over the bar.
+pub const UNDO: usize = 102;
 pub const LISTED: usize = 200;
 /// The longest a window's name is in that list.
 const LONGEST_NAME: usize = 80;
@@ -687,6 +756,10 @@ pub enum Command {
     /// Its processes ended, with a window or without.
     ForceClose,
     Remove,
+    /// The one last taken off, back where it was.
+    Undo,
+    /// The folder in File Explorer, however it is shown otherwise.
+    OpenInExplorer,
     /// Its window to the front or away, or else open it.
     Click,
     /// This window to the front.
@@ -706,6 +779,8 @@ impl Command {
             Self::Close => "Close Window",
             Self::ForceClose => "Force Close...",
             Self::Remove => "Remove from Dock",
+            Self::Undo => "Undo Remove",
+            Self::OpenInExplorer => "Open in File Explorer",
         }
     }
 }
@@ -732,6 +807,11 @@ pub struct Shared {
     menu: RefCell<Vec<Command>>,
     /// Where the item last clicked is.
     pub spot: Cell<Option<Spot>>,
+    /// The point next to the item the pointer was last on, on the side away
+    /// from the screen's edge, in pixels of the dock's window.
+    pub beside: Cell<Option<((f32, f32), Edge)>>,
+    /// What was last taken off it.
+    pub removed: RefCell<Option<Removed>>,
     /// The thread that makes its icons.
     maker: Option<Maker>,
     id: String,
@@ -781,6 +861,19 @@ impl Shared {
         maker.show(&self.id, Show { items, side, style }, job);
     }
 
+    /// What it is drawn in.
+    pub fn theme(&self) -> Option<Theme> {
+        self.theme.get()
+    }
+
+    /// The words of the offer over its bar, and how long it still stands.
+    pub fn offer(&self) -> Option<(String, Duration)> {
+        let removed = self.removed.borrow();
+        let removed = removed.as_ref()?;
+        let left = OFFERED.checked_sub(removed.when.elapsed())?;
+        (!left.is_zero()).then(|| (undo_title(removed), left))
+    }
+
     fn app(&self) -> Option<Open> {
         let app = self.picked().filter(|(_, item)| item.kind == Kind::App);
         let identity = app?.1.identity()?;
@@ -801,6 +894,13 @@ impl Shared {
     /// The names of the picked item's windows, for the user to choose one,
     /// if there are several.
     pub fn list(&self) -> Option<Vec<String>> {
+        let (windows, names) = self.several()?;
+        self.listed.replace(windows);
+        Some(names)
+    }
+
+    /// The picked item's windows and their names, if there are several.
+    pub fn several(&self) -> Option<(Vec<isize>, Vec<String>)> {
         let windows = self.windows();
         if windows.len() < 2 {
             return None;
@@ -810,8 +910,7 @@ impl Shared {
             .iter()
             .map(|window| short_name(&app_windows::title(*window), &label))
             .collect();
-        self.listed.replace(windows);
-        Some(names)
+        Some((windows, names))
     }
 
     /// What the content's command `n` asks for.
@@ -819,6 +918,7 @@ impl Shared {
         match n {
             CLICK => Some(Command::Click),
             NEW => Some(Command::Open),
+            UNDO => Some(Command::Undo),
             LISTED.. => {
                 let listed = self.listed.borrow();
                 listed.get(n - LISTED).copied().map(Command::Show)
@@ -839,10 +939,14 @@ impl Shared {
 
     /// What can be done with the picked item, in its menu's order.
     fn commands(&self) -> Vec<Command> {
+        let undo = self.removed.borrow().is_some().then_some(Command::Undo);
         let Some((_, item)) = self.picked() else {
-            return Vec::new();
+            return undo.into_iter().collect();
         };
         let mut all = vec![Command::Open];
+        if item.kind == Kind::Folder {
+            all.push(Command::OpenInExplorer);
+        }
         if item.kind == Kind::App && item.path().is_some() {
             all.push(Command::OpenAsAdministrator);
         }
@@ -865,6 +969,7 @@ impl Shared {
             }
         }
         all.push(Command::Remove);
+        all.extend(undo);
         all
     }
 
@@ -872,10 +977,18 @@ impl Shared {
     pub fn titles(&self) -> Vec<String> {
         let windows = self.windows().len();
         let all = self.commands();
-        let titles = all.iter().map(|c| c.title(windows).to_owned()).collect();
+        let title = |command: &Command| match (command, &*self.removed.borrow()) {
+            (Command::Undo, Some(removed)) => undo_title(removed),
+            _ => command.title(windows).to_owned(),
+        };
+        let titles = all.iter().map(title).collect();
         self.menu.replace(all);
         titles
     }
+}
+
+fn undo_title(removed: &Removed) -> String {
+    format!("Undo Remove {}", removed.label)
 }
 
 /// A window's `title` on one line of a menu; one without is called `label`.
@@ -902,6 +1015,18 @@ pub enum Answer {
     Known(String, Item, Item),
     /// The user's own icon for this item of the dock with this id.
     Icon(String, Item, String),
+    /// These were dropped on the dock with this id before the item at this
+    /// place, and so many more that can't be items.
+    Dropped(String, usize, Vec<Item>, usize),
+    /// This folder on the dock with this id was read.
+    Folder(String, Item, Arc<Listing>, Spread),
+    /// Some of its icons, or of the pictures of an app's windows, are there.
+    FolderIcons,
+    /// In the view with this key, the pointer rests on this entry, there in
+    /// the window; or on none any more.
+    Rests(WidgetKey, Option<(usize, (i32, i32))>),
+    /// The larger picture of this entry of that view, if there is one.
+    Larger(WidgetKey, usize, Option<Arc<ImageRef>>),
     Notice(String),
 }
 
@@ -1047,6 +1172,107 @@ impl Docks {
                 }
             }
         });
+    }
+
+    /// Looks at `files`, dropped on the dock `id` before its item at `place`;
+    /// [`Answer::Dropped`] has what they are.
+    pub fn dropped(&self, id: &str, files: Vec<PathBuf>, place: usize) {
+        let (id, told) = (id.to_owned(), Arc::clone(&self.answers));
+        let started = std::thread::Builder::new()
+            .name("dock-drop".into())
+            .spawn(move || {
+                let items: Vec<Item> = files.iter().filter_map(|f| item_of_file(f)).collect();
+                let not = files.len() - items.len();
+                answer(&told, Answer::Dropped(id, place, items, not));
+            });
+        if let Err(e) = started {
+            tracing::error!(target: "error", "nothing is added to the dock, no thread could start: {e}");
+        }
+    }
+
+    /// Reads the folder `item` of the dock `id`, asking first if it was not
+    /// `approved`; [`Answer::Folder`] has it, and its icons follow, `side`
+    /// pixels square.
+    pub fn read_folder(
+        &self,
+        id: &str,
+        item: Item,
+        (spread, order): (Spread, Order),
+        (scale, previews): (f32, bool),
+        approved: bool,
+    ) {
+        let (id, told) = (id.to_owned(), Arc::clone(&self.answers));
+        let started = std::thread::Builder::new()
+            .name("folder".into())
+            .spawn(move || {
+                if !approved && !ask_to_open(&item, &told) {
+                    return;
+                }
+                let listing = match Listing::read(Path::new(&item.target), spread, order) {
+                    Ok(listing) => Arc::new(listing),
+                    Err(e) => {
+                        let code = e.raw_os_error();
+                        tracing::error!(target: "error", "dock: {item:?} can't be read ({code:?})");
+                        let notice = format!("{} can't be shown: {e}", item.label);
+                        answer(&told, Answer::Notice(notice));
+                        return;
+                    }
+                };
+                tracing::info!(target: "activity", "dock: {item:?} shown, {} entries", listing.names.len());
+                answer(&told, Answer::Folder(id, item, Arc::clone(&listing), spread));
+                listing.fetch(scale, previews, || answer(&told, Answer::FolderIcons));
+            });
+        if let Err(e) = started {
+            tracing::error!(target: "error", "the folder can't be shown, no thread could start: {e}");
+        }
+    }
+
+    /// Has small pictures of `windows` fetched for the view that takes them
+    /// from `arrivals`.
+    pub fn picture_windows(&self, windows: Vec<isize>, most: (u32, u32), to: Arc<Arrivals>) {
+        let told = Arc::clone(&self.answers);
+        let started = std::thread::Builder::new()
+            .name("dock-windows".into())
+            .spawn(move || {
+                to.fetch_windows(&windows, most, || answer(&told, Answer::FolderIcons));
+            });
+        // They have their app's icon then.
+        if let Err(e) = started {
+            tracing::warn!(target: "render", "windows have no pictures, no thread could start: {e}");
+        }
+    }
+
+    /// Has the view `window` say where the pointer rests.
+    pub fn rests(&self, window: WidgetKey) -> crate::folder::Told {
+        let told = Arc::clone(&self.answers);
+        Box::new(move |rests| answer(&told, Answer::Rests(window, rests)))
+    }
+
+    /// Makes the larger pictures of the entries that are sent to it, of the
+    /// view `window` that `has` them, until nothing can send any more. Of
+    /// those that wait only the last is made (ADR-049).
+    pub fn larger_pictures(
+        &self,
+        window: WidgetKey,
+        has: Has,
+        scale: f32,
+    ) -> Option<Sender<usize>> {
+        let told = Arc::clone(&self.answers);
+        let (ask, asked) = channel();
+        let started = std::thread::Builder::new()
+            .name("dock-preview".into())
+            .spawn(move || {
+                while let Ok(n) = asked.recv() {
+                    let n = asked.try_iter().last().unwrap_or(n);
+                    let picture = has.larger(n, scale).map(Arc::new);
+                    answer(&told, Answer::Larger(window, n, picture));
+                }
+            });
+        if let Err(e) = started {
+            tracing::warn!(target: "render", "no larger preview, no thread could start: {e}");
+            return None;
+        }
+        Some(ask)
     }
 
     /// Follows the windows of apps, or no longer.
@@ -1387,7 +1613,9 @@ fn value(icon: image::Decoded) -> Option<Value> {
 /// Copies the picture at `chosen` into `folder`, small enough for an icon,
 /// and gives the name it has there: the same picture has the same name.
 fn keep_icon(chosen: &Path, folder: &Path) -> Result<String, String> {
-    let picture = image::decode(chosen).map_err(|e| e.to_string())?;
+    let (picture, _) = image::read_chosen(chosen)
+        .and_then(|bytes| image::decode_chosen(&bytes))
+        .map_err(|e| e.to_string())?;
     let icon = fitted(&picture, icons::MAX_SIDE).ok_or("it is empty")?;
     let name = format!("{:016x}.png", stamp(&icon.rgba));
     store(&folder.join(&name), &icon).map_err(|e| e.to_string())?;
@@ -1450,6 +1678,38 @@ fn start_again_if_full(cache: &Path) {
     }
 }
 
+/// Asks whether `item`, which the user did not add, may open, and tells the
+/// host if so.
+fn ask_to_open(item: &Item, answers: &Answers) -> bool {
+    let Some(identity) = item.identity() else {
+        return true;
+    };
+    let yes = widget::ask(&open_question(item));
+    if yes {
+        answer(answers, Answer::Approved(identity));
+    }
+    yes
+}
+
+/// Opens the file or folder `path` of a folder the user has open, on a
+/// thread of its own.
+pub fn open_entry(path: PathBuf, answers: &Answers) {
+    let told = Arc::clone(answers);
+    let started = std::thread::Builder::new()
+        .name("launch".into())
+        .spawn(move || {
+            if let Err(e) = shell::open(&path) {
+                tracing::error!(target: "error", "dock: an entry of a folder did not open");
+                let name = path.file_name().unwrap_or(path.as_os_str());
+                let notice = format!("{} did not open: {e}", name.to_string_lossy());
+                answer(&told, Answer::Notice(notice));
+            }
+        });
+    if let Err(e) = started {
+        tracing::error!(target: "error", "the dock can't open anything, no thread could start: {e}");
+    }
+}
+
 /// Opens `item` on a thread of its own, as administrator with `admin`. One
 /// that was not `approved` asks first, once.
 pub fn open(item: Item, admin: bool, approved: bool, answers: &Answers) {
@@ -1457,11 +1717,8 @@ pub fn open(item: Item, admin: bool, approved: bool, answers: &Answers) {
     let started = std::thread::Builder::new()
         .name("launch".into())
         .spawn(move || {
-            if !approved && let Some(identity) = item.identity() {
-                if !widget::ask(&open_question(&item)) {
-                    return;
-                }
-                answer(&told, Answer::Approved(identity));
+            if !approved && !ask_to_open(&item, &told) {
+                return;
             }
             let done = match (item.kind, item.target.as_str()) {
                 (Kind::Separator, _) => return,
@@ -1702,9 +1959,49 @@ mod tests {
         let b = Item::new(Kind::App, r"C:\b.exe", "B").setting();
         let list = vec![Setting::Bool(true), a.clone(), b];
         let settings = Settings::from([("items".to_owned(), Setting::List(list))]);
-        let left = without(&settings, 1);
-        assert_eq!(left, Some(Setting::List(vec![Setting::Bool(true), a])));
+        let (left, removed) = without(&settings, 1).unwrap();
+        assert_eq!(left, Setting::List(vec![Setting::Bool(true), a.clone()]));
         assert_eq!(without(&settings, 2), None);
+
+        // Undone, it is where it was; also when others went meanwhile.
+        let after = Settings::from([("items".to_owned(), left)]);
+        assert_eq!(put_back(&after, &removed).as_ref(), settings.get("items"));
+        let empty = Settings::from([("items".to_owned(), Setting::List(Vec::new()))]);
+        assert!(matches!(put_back(&empty, &removed), Some(Setting::List(l)) if l.len() == 1));
+        let full = Settings::from([("items".to_owned(), Setting::List(vec![a; MAX_ITEMS]))]);
+        assert_eq!(put_back(&full, &removed), None);
+    }
+
+    #[test]
+    fn what_is_dropped_comes_where_it_was_dropped_and_up_to_the_most() {
+        let item = |name: &str| Item::new(Kind::App, &format!(r"C:\{name}.exe"), name);
+        let unread = Setting::Bool(true);
+        let list = vec![item("a").setting(), unread.clone(), item("b").setting()];
+        let settings = Settings::from([("items".to_owned(), Setting::List(list))]);
+        let new = [item("x"), item("y")];
+        let (x, y) = (new[0].setting(), new[1].setting());
+        let (a, b) = (item("a").setting(), item("b").setting());
+        let between = vec![a.clone(), unread.clone(), x.clone(), y.clone(), b.clone()];
+        let dropped = with_dropped(&settings, 1, &new);
+        assert_eq!(dropped, (Setting::List(between), 2));
+        let end = vec![a.clone(), unread, b, x, y];
+        let dropped = with_dropped(&settings, 2, &new);
+        assert_eq!(dropped, (Setting::List(end), 2));
+        let nearly = Setting::List(vec![a; MAX_ITEMS - 1]);
+        let nearly = Settings::from([("items".to_owned(), nearly)]);
+        assert_eq!(with_dropped(&nearly, 0, &new).1, 1);
+    }
+
+    #[test]
+    fn a_dropped_file_is_the_item_the_dialog_would_make() {
+        let windows = std::env::var("SystemRoot").unwrap();
+        let kind = |path: &str| item_of_file(Path::new(path)).map(|i| (i.kind, i.label));
+        assert_eq!(kind(&windows).map(|k| k.0), Some(Kind::Folder));
+        let program = kind(&format!(r"{windows}\explorer.exe"));
+        assert_eq!(program, Some((Kind::App, "explorer".into())));
+        let file = kind(&format!(r"{windows}\win.ini"));
+        assert_eq!(file, Some((Kind::File, "win.ini".into())));
+        assert_eq!(kind("not a whole path.txt"), None);
     }
 
     #[test]

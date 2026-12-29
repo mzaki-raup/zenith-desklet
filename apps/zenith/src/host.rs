@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
+use std::sync::mpsc::{RecvTimeoutError, Sender, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -25,14 +25,18 @@ use zenith_core::provider::{Provider, ProviderKey};
 use zenith_core::scheduler::Scheduler;
 use zenith_core::session::{self, Debounce};
 use zenith_core::snap::{Rect, SnapSettings};
-use zenith_core::value::{Key, Value};
+use zenith_core::value::{ImageRef, Key, Value};
 use zenith_core::widget::{Instances, Setting, Settings, TypeId, resolve};
 use zenith_providers::audio;
 use zenith_render::window_effect::WindowEffect;
-use zenith_render::{Action, Definition, Dock, Edge, Fonts, Number, Switch, Theme, Token};
+use zenith_render::{
+    Action, Definition, Dock, Edge, FolderEntry, FolderView, Fonts, Larger, Number, Spread, Switch,
+    Theme, Token,
+};
 
 use crate::code;
 use crate::dock;
+use crate::folder::{self, FolderWindow, Has, LargerWindow};
 use crate::skins::{self, definition_of};
 
 use zenith_platform_win::app_windows;
@@ -368,6 +372,39 @@ fn switch_start_with_windows(
     }
 }
 
+/// A folder of a dock, or the windows of an app on it, shown in a window of
+/// its own.
+struct OpenFolder {
+    window: WidgetKey,
+    /// The dock it is on, and which it is.
+    dock: WidgetKey,
+    item: dock::Item,
+    has: Has,
+    /// Its entries, with the pictures left out.
+    entries: Vec<FolderEntry>,
+    theme: Theme,
+    larger: LargerPreview,
+}
+
+/// The larger preview beside such a window.
+#[derive(Default)]
+struct LargerPreview {
+    /// What is sent here is made, once something was wanted.
+    ask: Option<Sender<usize>>,
+    /// What the pointer rests on, and where.
+    wanted: Option<(usize, (i32, i32))>,
+    window: Option<WidgetKey>,
+}
+
+/// The keys of folder windows, far from those of widgets.
+const FOLDER_WINDOWS: WidgetKey = 1 << 48;
+
+/// The work area of the monitor numbered `n`, or of the first one.
+fn work_area(n: usize) -> Option<PxRect> {
+    let monitors = widget::monitor_info();
+    Some(monitors.get(n).or(monitors.first())?.work)
+}
+
 /// What the windows report to (DESIGN §3): it puts the widgets on the
 /// desktop, hands the bus's dirty marks to them, and keeps the scheduler,
 /// the tray, `layout.toml` and the saved theme in step with what happens
@@ -414,6 +451,9 @@ struct HostApp {
     docks: dock::Docks,
     /// A setting of a dock that its place goes by was changed.
     docks_moved: bool,
+    /// The folder of a dock that is open, and the window the next one gets.
+    folder: Option<OpenFolder>,
+    next_folder: WidgetKey,
     /// The files the user just let Open File open.
     opened: Arc<Mutex<Vec<String>>>,
     /// The layout as it was last saved, to add the places to at the end.
@@ -559,6 +599,15 @@ impl App for HostApp {
     }
 
     fn widget_event(&mut self, key: WidgetKey, event: WidgetEvent) {
+        if key >= FOLDER_WINDOWS {
+            self.folder_event(key, &event);
+            return;
+        }
+        // A click on a widget leaves the keyboard where it is, so an open
+        // folder does not hear of it.
+        if matches!(event, WidgetEvent::Clicked | WidgetEvent::Moved) {
+            self.close_folder();
+        }
         let Some(shown) = self.widgets.get_mut(&key) else {
             return;
         };
@@ -596,6 +645,16 @@ impl App for HostApp {
                     tracing::info!(target: "activity", "dock: item {from} moved to {to}");
                     self.set_dock_items(key, items, &[]);
                 }
+                return;
+            }
+            WidgetEvent::TakenOff(at) => {
+                self.take_off_dock(key, at);
+                return;
+            }
+            WidgetEvent::Dropped(files, place) => {
+                tracing::info!(target: "activity", "dock: {} files dropped on it", files.len());
+                self.docks
+                    .dropped(&shown.placed.id.to_string(), files, place);
                 return;
             }
             WidgetEvent::Command(n) => {
@@ -903,6 +962,7 @@ impl HostApp {
             },
             size: placed.size,
             opacity: placed.opacity.unwrap_or(self.appearance.opacity),
+            popup: false,
         };
         if let Err(e) = widget::add(key, content, options) {
             tracing::error!(target: "error", "the widget could not be shown: {e}");
@@ -1969,7 +2029,7 @@ impl HostApp {
     }
 
     /// True when another widget of `type_id` may be made. At the limit of
-    /// [`ipc::MAX_PER_TYPE`], hidden ones counted, it says so in a notice
+    /// [`ipc::most_of`] it, hidden ones counted, it says so in a notice
     /// and to the settings window, and makes nothing.
     fn room_for(&mut self, type_id: &str) -> bool {
         let have = self
@@ -1977,13 +2037,10 @@ impl HostApp {
             .values()
             .filter(|shown| shown.placed.type_id.as_str() == type_id)
             .count();
-        if have < ipc::MAX_PER_TYPE {
+        if have < ipc::most_of(type_id) {
             return true;
         }
-        let reason = format!(
-            "There are already {} of this widget, the most there can be. Remove one to add another.",
-            ipc::MAX_PER_TYPE
-        );
+        let reason = format!("{}. Remove one to add another.", ipc::full_hint(type_id));
         tracing::info!(target: "activity", "no more {type_id} widgets: {have} is the limit");
         self.notify(&reason);
         self.settings.send(Message::Refused { reason });
@@ -2101,6 +2158,7 @@ impl HostApp {
             }
         };
         shown.dock.items.replace(items);
+        widget::accept_files(key);
         self.place_dock(key);
         let scale = widget::dpi(key).unwrap_or(96) as f32 / 96.0;
         if let Some(shown) = self.widgets.get(&key) {
@@ -2208,58 +2266,73 @@ impl HostApp {
 
     /// The user asked for command `n` of the picked item of the dock `key`.
     fn dock_command(&mut self, key: WidgetKey, n: usize) {
+        let was_open = self.close_folder();
         let Some(shown) = self.widgets.get_mut(&key) else {
             return;
         };
-        let (Some((at, item)), Some(command)) = (shown.dock.picked(), shown.dock.command(n)) else {
+        let Some(command) = shown.dock.command(n) else {
+            return;
+        };
+        if command == dock::Command::Undo {
+            self.undo_take_off(key);
+            return;
+        }
+        let Some((at, item)) = shown.dock.picked() else {
             return;
         };
         let approved = item
             .identity()
             .is_none_or(|identity| self.approvals.allows_open(&identity));
+        // The icon of what is open, clicked again, only closes it.
+        let again = was_open.is_some_and(|was| was == (key, item.clone()));
+        if item.kind == dock::Kind::Folder
+            && matches!(command, dock::Command::Click | dock::Command::Open)
+        {
+            if again {
+                return;
+            }
+            let (view, order) = folder::chosen(&shown.placed.settings);
+            if let folder::View::As(spread) = view {
+                let id = shown.placed.id.to_string();
+                let scale = widget::dpi(key).unwrap_or(96) as f32 / 96.0;
+                let (cards, _) = folder::previews(&shown.placed.settings, false);
+                let most = spread.most(false).unwrap_or(1);
+                let spread = self.fitting(key, spread, most, false);
+                self.docks
+                    .read_folder(&id, item, (spread, order), (scale, cards), approved);
+                return;
+            }
+        }
+        if command == dock::Command::Click
+            && let Some(spread) = Dock::of(&shown.placed.settings).windows_view
+            && let Some((windows, names)) = shown.dock.several()
+        {
+            if !again {
+                self.show_windows(key, (at, item), windows, names, spread);
+            }
+            return;
+        }
         let (window, minimise) = match command {
             dock::Command::Click => (shown.dock.windows().first().copied(), true),
             dock::Command::Show(window) => (Some(window), false),
             _ => (None, false),
         };
-        if let Some(window) = window {
-            // A second click while it is on its way ends that at once.
-            if self.docks.end_effect(window) {
-                return;
-            }
-            let look = Dock::of(&shown.placed.settings);
-            let plays = look.window_effect != WindowEffect::None;
-            if let (Some(mut spot), Some(at)) = (shown.dock.spot.get(), widget::rect(key))
-                && plays
-                && app_windows::will_move(window, minimise)
-            {
-                spot.icon.x += at.left as f32;
-                spot.icon.y += at.top as f32;
-                self.docks.move_window(item, window, minimise, spot, &look);
-                return;
-            }
-            match app_windows::show_or_minimise(window, minimise) {
-                Ok(how) => {
-                    tracing::info!(target: "activity", "dock: {item:?} {how:?}");
-                    return;
-                }
-                // Closed a moment ago: opened again, as the user asked.
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => {
-                    let code = e.raw_os_error();
-                    tracing::error!(target: "error", "dock: {item:?} did not come forward ({code:?})");
-                    self.notify(&dock::not_let("move", &item));
-                    return;
-                }
-            }
+        // One closed a moment ago is opened again, as the user asked.
+        if let Some(window) = window
+            && self.move_window(key, &item, window, minimise)
+        {
+            return;
         }
+        let Some(shown) = self.widgets.get_mut(&key) else {
+            return;
+        };
         match command {
             // One picked from the list is another's window by now, or none.
-            dock::Command::Show(_) => {}
+            dock::Command::Show(_) | dock::Command::Undo => {}
             dock::Command::Open | dock::Command::Click if item.target == "settings" => {
                 self.open_settings();
             }
-            dock::Command::Open | dock::Command::Click => {
+            dock::Command::Open | dock::Command::Click | dock::Command::OpenInExplorer => {
                 dock::open(item, false, approved, &self.docks.answers)
             }
             dock::Command::OpenAsAdministrator => {
@@ -2293,13 +2366,377 @@ impl HostApp {
                     dock::force_close(item, app, &self.docks.answers);
                 }
             }
-            dock::Command::Remove => {
-                tracing::info!(target: "activity", "dock: {item:?} removed");
-                if let Some(items) = dock::without(&shown.placed.settings, at) {
-                    self.set_dock_items(key, items, &[]);
-                }
+            dock::Command::Remove => self.take_off_dock(key, at),
+        }
+    }
+
+    /// Brings the window `window` of the app `item` on the dock `key` to the
+    /// front, or minimises it if it is there and may be: false if it is gone.
+    fn move_window(
+        &mut self,
+        key: WidgetKey,
+        item: &dock::Item,
+        window: isize,
+        minimise: bool,
+    ) -> bool {
+        // A second click while it is on its way ends that at once.
+        if self.docks.end_effect(window) {
+            return true;
+        }
+        let Some(shown) = self.widgets.get(&key) else {
+            return false;
+        };
+        let look = Dock::of(&shown.placed.settings);
+        let plays = look.window_effect != WindowEffect::None;
+        if let (Some(mut spot), Some(at)) = (shown.dock.spot.get(), widget::rect(key))
+            && plays
+            && app_windows::will_move(window, minimise)
+        {
+            spot.icon.x += at.left as f32;
+            spot.icon.y += at.top as f32;
+            self.docks
+                .move_window(item.clone(), window, minimise, spot, &look);
+            return true;
+        }
+        match app_windows::show_or_minimise(window, minimise) {
+            Ok(how) => tracing::info!(target: "activity", "dock: {item:?} {how:?}"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return false,
+            Err(e) => {
+                let code = e.raw_os_error();
+                tracing::error!(target: "error", "dock: {item:?} did not come forward ({code:?})");
+                self.notify(&dock::not_let("move", item));
             }
         }
+        true
+    }
+
+    /// The item shown at `at` of the dock `key` is no longer on it, and can
+    /// be put back.
+    fn take_off_dock(&mut self, key: WidgetKey, at: usize) {
+        self.close_folder();
+        let Some(shown) = self.widgets.get(&key) else {
+            return;
+        };
+        let item = shown.dock.items.borrow().get(at).cloned();
+        let left = dock::without(&shown.placed.settings, at);
+        let (Some(item), Some((items, removed))) = (item, left) else {
+            return;
+        };
+        tracing::info!(target: "activity", "dock: {item:?} removed");
+        shown.dock.removed.replace(Some(removed));
+        self.set_dock_items(key, items, &[]);
+        widget::change(key, Change::Redraw);
+    }
+
+    /// Puts back what was last taken off the dock `key`.
+    fn undo_take_off(&mut self, key: WidgetKey) {
+        let Some(shown) = self.widgets.get(&key) else {
+            return;
+        };
+        let Some(removed) = shown.dock.removed.take() else {
+            return;
+        };
+        match dock::put_back(&shown.placed.settings, &removed) {
+            Some(items) => {
+                tracing::info!(target: "activity", "dock: the item removed last is back");
+                self.set_dock_items(key, items, &[]);
+            }
+            None => self.notify(&format!(
+                "There can be at most {} items on a dock.",
+                dock::MAX_ITEMS
+            )),
+        }
+        widget::change(key, Change::Redraw);
+    }
+
+    /// Closes the folder that is open: the dock it is on and which it was.
+    fn close_folder(&mut self) -> Option<(WidgetKey, dock::Item)> {
+        let open = self.folder.take()?;
+        if let Some(larger) = open.larger.window {
+            widget::change(larger, Change::Remove);
+        }
+        // Played out first, if it opened by an animation.
+        widget::change(open.window, Change::Remove);
+        Some((open.dock, open.item))
+    }
+
+    /// Shows the folder `item` of the dock `key`, as it was read, beside its
+    /// icon.
+    fn show_folder(
+        &mut self,
+        key: WidgetKey,
+        item: dock::Item,
+        listing: Arc<folder::Listing>,
+        spread: Spread,
+    ) {
+        let view = FolderView {
+            title: item.label.clone(),
+            entries: listing.entries(),
+            left_out: listing.left_out.clone(),
+            // Reading it, how much there is was not known.
+            spread: if listing.names.is_empty() {
+                Spread::Grid
+            } else {
+                spread
+            },
+            ..FolderView::default()
+        };
+        let icons = Arc::clone(&listing.icons);
+        self.show_view(key, item, view, icons, Has::Folder(listing));
+    }
+
+    /// Shows the `windows` of the app `item`, called `names`, beside its
+    /// icon, the one at `at` on the dock `key`.
+    fn show_windows(
+        &mut self,
+        key: WidgetKey,
+        (at, item): (usize, dock::Item),
+        windows: Vec<isize>,
+        names: Vec<String>,
+        spread: Spread,
+    ) {
+        let id = self
+            .widgets
+            .get(&key)
+            .map(|shown| shown.placed.id.to_string());
+        let items = id.and_then(|id| self.bus.get(&dock::key(&id)));
+        let icon = items.and_then(|items| dock::icon_of(&items, at));
+        let entry = |name: String| FolderEntry {
+            name: name.into(),
+            icon: icon.clone(),
+            picture: None,
+        };
+        let view = FolderView {
+            title: item.label.clone(),
+            entries: names.into_iter().map(entry).collect(),
+            spread: self.fitting(key, spread, windows.len(), true),
+            windows: true,
+            ..FolderView::default()
+        };
+        tracing::info!(target: "activity", "dock: {item:?} shown, {} windows", windows.len());
+        let arrivals = Arc::<folder::Arrivals>::default();
+        let scale = widget::dpi(key).unwrap_or(96) as f32 / 96.0;
+        // As large as the largest view has them.
+        let most = ((420.0 * scale) as u32, (260.0 * scale) as u32);
+        let shown = self.widgets.get(&key);
+        if shown.is_some_and(|shown| folder::previews(&shown.placed.settings, true).0) {
+            self.docks
+                .picture_windows(windows.clone(), most, Arc::clone(&arrivals));
+        }
+        self.show_view(key, item, view, arrivals, Has::Windows(windows));
+    }
+
+    /// `spread`, or what `count` entries are shown as instead beside the
+    /// item of the dock `key` that was clicked.
+    fn fitting(&self, key: WidgetKey, spread: Spread, count: usize, windows: bool) -> Spread {
+        let place = self.widgets.get(&key).and_then(|shown| {
+            let work = work_area(shown.placed.monitor as usize)?;
+            Some((shown.dock.beside.get()?, widget::rect(key)?, work))
+        });
+        let Some((((x, y), edge), at, work)) = place else {
+            return Spread::Grid;
+        };
+        let scale = widget::dpi(key).unwrap_or(96) as f32 / 96.0;
+        let (x, y) = (at.left as f32 + x, at.top as f32 + y);
+        let (wide, high) = (work.right - work.left, work.bottom - work.top);
+        let (wide, high) = match edge {
+            Edge::Bottom => (wide as f32, y - work.top as f32),
+            Edge::Top => (wide as f32, work.bottom as f32 - y),
+            Edge::Left => (work.right as f32 - x, high as f32),
+            Edge::Right => (x - work.left as f32, high as f32),
+        };
+        spread.fitting(count, windows, edge, (wide / scale, high / scale))
+    }
+
+    /// Opens a window with `view` beside the icon of `item` on the dock `key`.
+    fn show_view(
+        &mut self,
+        key: WidgetKey,
+        item: dock::Item,
+        view: FolderView,
+        arrivals: Arc<folder::Arrivals>,
+        has: Has,
+    ) {
+        self.close_folder();
+        let Some(shown) = self.widgets.get(&key).filter(|shown| shown.visible) else {
+            arrivals.close();
+            return;
+        };
+        let place = (
+            shown.dock.beside.get(),
+            widget::rect(key),
+            shown.dock.theme(),
+            work_area(shown.placed.monitor as usize),
+        );
+        let (Some(((x, y), edge)), Some(at), Some(theme), Some(work)) = place else {
+            arrivals.close();
+            return;
+        };
+        let scale = widget::dpi(key).unwrap_or(96) as f32 / 96.0;
+        let view = FolderView {
+            edge,
+            opening: folder::opening(&shown.placed.settings, view.windows),
+            ..view
+        };
+        let role = Role::DockLabels;
+        let font = self.user_fonts.resolve(role, None, None, None);
+        let face = self.fonts.borrow_mut().face(&font, role);
+        let (_, larger) = folder::previews(&shown.placed.settings, view.windows);
+        let entries = view.entries.clone();
+        let mut content = FolderWindow::new(
+            view,
+            arrivals,
+            (face, Rc::clone(&self.fonts)),
+            theme,
+            self.appearance.animations && system::animations_enabled(),
+        );
+        let beside = (at.left as f32 + x, at.top as f32 + y);
+        let (x, y) = content.corner(beside, work, scale);
+        self.next_folder += 1;
+        let window = self.next_folder;
+        if larger {
+            content.tell_of_rest(self.docks.rests(window));
+        }
+        let options = WidgetOptions {
+            label: item.label.clone(),
+            x,
+            y,
+            z_order: widget::ZOrder::Topmost,
+            // All of it is there to be clicked, nothing to drag it by.
+            locked: true,
+            click_through: false,
+            visible: true,
+            nth: 0,
+            size: None,
+            opacity: 100,
+            popup: true,
+        };
+        if let Err(e) = widget::add(window, Box::new(content), options) {
+            tracing::error!(target: "error", "the folder could not be shown: {e}");
+            return;
+        }
+        self.folder = Some(OpenFolder {
+            window,
+            dock: key,
+            item,
+            has,
+            entries,
+            theme,
+            larger: LargerPreview::default(),
+        });
+    }
+
+    /// In the view `window` the pointer rests on this entry, or on none.
+    fn pointer_rests(&mut self, window: WidgetKey, on: Option<(usize, (i32, i32))>) {
+        let Some(open) = self.folder.as_mut().filter(|open| open.window == window) else {
+            return;
+        };
+        open.larger.wanted = on;
+        if let Some(shown) = open.larger.window.take() {
+            widget::change(shown, Change::Remove);
+        }
+        let Some((n, _)) = on else {
+            return;
+        };
+        if open.larger.ask.is_none() {
+            let scale = widget::dpi(window).unwrap_or(96) as f32 / 96.0;
+            open.larger.ask = self.docks.larger_pictures(window, open.has.clone(), scale);
+        }
+        if let Some(ask) = &open.larger.ask {
+            // Its thread ends only once this is gone.
+            let _ = ask.send(n);
+        }
+    }
+
+    /// Shows the larger `picture` of the entry `n` of the view `window`
+    /// beside it, if it is still wanted (dock.md §4.13).
+    fn show_larger(&mut self, window: WidgetKey, n: usize, picture: Arc<ImageRef>) {
+        let role = Role::DockLabels;
+        let font = self.user_fonts.resolve(role, None, None, None);
+        let face = self.fonts.borrow_mut().face(&font, role);
+        let animated = self.appearance.animations && system::animations_enabled();
+        let Some(open) = self.folder.as_mut().filter(|open| open.window == window) else {
+            return;
+        };
+        let Some((_, (_, y))) = open.larger.wanted.filter(|(wanted, _)| *wanted == n) else {
+            return;
+        };
+        let dock = self.widgets.get(&open.dock);
+        let place = (
+            widget::rect(window),
+            dock.and_then(|shown| work_area(shown.placed.monitor as usize)),
+            open.entries.get(n).cloned(),
+        );
+        let (Some(at), Some(work), Some(entry)) = place else {
+            return;
+        };
+        let scale = widget::dpi(window).unwrap_or(96) as f32 / 96.0;
+        let larger = Larger {
+            entry: FolderEntry {
+                picture: Some(picture),
+                ..entry
+            },
+        };
+        let Some(((x, y), room)) = folder::beside(&larger, (at, work), at.top + y, scale) else {
+            return;
+        };
+        let mut fonts = self.fonts.borrow_mut();
+        let drawn = larger.draw(&face, &mut fonts, &open.theme, scale, room);
+        drop(fonts);
+        let Some(drawn) = drawn else {
+            return;
+        };
+        let drawn = (drawn.width(), drawn.height(), drawn.take());
+        self.next_folder += 1;
+        let options = WidgetOptions {
+            label: open.item.label.clone(),
+            x,
+            y,
+            z_order: widget::ZOrder::Topmost,
+            locked: true,
+            click_through: true,
+            visible: true,
+            nth: 0,
+            size: None,
+            opacity: 100,
+            popup: false,
+        };
+        let content = Box::new(LargerWindow::new(drawn, animated));
+        match widget::add(self.next_folder, content, options) {
+            Ok(()) => open.larger.window = Some(self.next_folder),
+            Err(e) => tracing::warn!(target: "render", "a larger preview could not be shown: {e}"),
+        }
+    }
+
+    /// What the window `window` of a folder says; one that is closed already
+    /// may still say something.
+    fn folder_event(&mut self, window: WidgetKey, event: &WidgetEvent) {
+        let Some(open) = self.folder.as_ref().filter(|open| open.window == window) else {
+            return;
+        };
+        match (event, &open.has) {
+            (WidgetEvent::Command(folder::EXPLORER), Has::Folder(listing)) => {
+                dock::open_entry(listing.folder.clone(), &self.docks.answers);
+            }
+            (WidgetEvent::Command(n), Has::Folder(listing)) => {
+                if let Some(path) = listing.paths.get(n - folder::ENTRY) {
+                    dock::open_entry(path.clone(), &self.docks.answers);
+                }
+            }
+            (WidgetEvent::Command(n), Has::Windows(windows)) => {
+                let window = n
+                    .checked_sub(folder::ENTRY)
+                    .and_then(|n| windows.get(n).copied());
+                if let (Some(window), Some((dock, item))) = (window, self.close_folder()) {
+                    // One that is gone by now is no window to show.
+                    self.move_window(dock, &item, window, false);
+                }
+                return;
+            }
+            (WidgetEvent::Dismissed | WidgetEvent::Visible(false), _) => {}
+            _ => return,
+        }
+        self.close_folder();
     }
 
     /// The dialog changed what is on the dock `key`.
@@ -2382,6 +2819,41 @@ impl HostApp {
                     if let Some(items) = dock::with_icon(settings, &item, &name) {
                         tracing::info!(target: "activity", "dock: {item:?} has an icon of the user's");
                         self.set_dock_items(key, items, &[]);
+                    }
+                }
+                dock::Answer::Dropped(id, place, items, mut not) => {
+                    let Some(key) = self.key_of(&id) else {
+                        continue;
+                    };
+                    let settings = &self.widgets[&key].placed.settings;
+                    let (all, fit) = dock::with_dropped(settings, place, &items);
+                    not += items.len() - fit;
+                    if fit > 0 {
+                        for item in &items[..fit] {
+                            tracing::info!(target: "activity", "dock: {item:?} added");
+                        }
+                        self.set_dock_items(key, all, &items[..fit]);
+                    }
+                    if not > 0 {
+                        self.notify(&format!(
+                            "{not} of what you dropped was not added. A dock takes files and folders, {} items at most.",
+                            dock::MAX_ITEMS
+                        ));
+                    }
+                }
+                dock::Answer::Folder(id, item, listing, spread) => match self.key_of(&id) {
+                    Some(key) => self.show_folder(key, item, listing, spread),
+                    None => listing.icons.close(),
+                },
+                dock::Answer::FolderIcons => {
+                    if let Some(open) = &self.folder {
+                        widget::change(open.window, Change::Redraw);
+                    }
+                }
+                dock::Answer::Rests(window, on) => self.pointer_rests(window, on),
+                dock::Answer::Larger(window, n, picture) => {
+                    if let Some(picture) = picture {
+                        self.show_larger(window, n, picture);
                     }
                 }
                 dock::Answer::Notice(text) => self.notify(&text),
@@ -3842,6 +4314,8 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         logs_changed,
         docks,
         docks_moved: false,
+        folder: None,
+        next_folder: FOLDER_WINDOWS,
         opened: Arc::default(),
         last_saved: None,
         data: data.to_path_buf(),

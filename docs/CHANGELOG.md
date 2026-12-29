@@ -10,6 +10,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: a folder on the Dock opens as a grid or a fan of what is in it, by name, date or kind; File Explorer is a choice (FEAT-0060)
+- Added: files, folders and shortcuts dropped on the Dock from File Explorer are added where they were dropped (FEAT-0060)
+- Added: an icon dragged off the Dock is removed with a puff, and Undo Remove over the bar or in its menu puts it back, also after Remove from Dock (FEAT-0060)
+- Changed: there can be 15 Wireframe widgets; other types stay at 5 (CR-0007)
+- Changed: a picture you choose may be up to 256 MB and 16,384 × 12,288 pixels, and is shrunk to fit instead of refused above 20 MB or 4096 × 4096: backdrops, widget backgrounds and icons of your own (CR-0008)
+- Added: an app with several windows can open them from the Dock as a grid, fan, carousel, Cover Flow, orbit, spiral, hand of cards or honeycomb, with a small picture of each; the list stays the default (FEAT-0075)
+- Added: files in a folder on the Dock show the preview File Explorer has for them, and a larger one of a file or a window shows while the pointer rests on it; a switch for each (FEAT-0076)
+- Fixed: an app's windows that were minimised from the taskbar show their picture in the Dock's views, not only an icon (FEAT-0076)
+- Docs: ADR-049, previews of files come from Windows
+- Added: folders on the Dock have the same six new views beside Grid and Fan (FEAT-0075)
+- Added: seven ways for these to open, and to close backwards: Grow, Burst, Deal, Swirl, Unfold, Domino and Hologram (FEAT-0075)
+- Docs: ADR-048, an app's windows as small still pictures
+- Docs: ADR-047, files dropped on the Dock, a carried icon's window, and folders
+- Docs: FEAT-0074, more Wireframe shapes, and the World Map's blinking dot with a signal, as the owner asked
 - Added: Widget Icons on the Appearance page: nine looks for the icons on every widget, from Simple to Neon, Glass and Metal (FEAT-0071)
 - Added: From Backdrop, an accent and a secondary colour taken from your backdrop picture or Windows' wallpaper, which change with it (FEAT-0073)
 - Security: a skin replaced by an imported one no longer passes on what you allowed it; the new one asks again (BUG-0008)

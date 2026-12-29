@@ -634,8 +634,7 @@ fn settle(
             }
             if many {
                 out.notices.push(format!(
-                    "{name} had more than {} widgets of one type: the rest were left out.",
-                    zenith_core::ipc::MAX_PER_TYPE
+                    "{name} had more widgets of one type than there can be: the rest were left out."
                 ));
             }
             match clean {
@@ -1005,9 +1004,10 @@ fn keep_first_of_each_type(doc: &mut toml_edit::DocumentMut) -> bool {
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     instances.retain(|instance| {
         let of = instance.get("type").and_then(|of| of.as_str());
-        let count = seen.entry(of.unwrap_or_default().to_owned()).or_default();
+        let of = of.unwrap_or_default();
+        let count = seen.entry(of.to_owned()).or_default();
         *count += 1;
-        *count <= zenith_core::ipc::MAX_PER_TYPE
+        *count <= zenith_core::ipc::most_of(of)
     });
     instances.len() < had
 }
@@ -1826,7 +1826,7 @@ settings = { sources = { kind = "command", command = "calc" } }
     }
 
     #[test]
-    fn a_pack_brings_nothing_on_another_computer_and_five_of_a_type() {
+    fn a_pack_brings_nothing_on_another_computer_and_no_more_of_a_type_than_there_can_be() {
         let from = home("network-from");
         let file = from
             .join(SKINS_FOLDER)
@@ -1850,6 +1850,9 @@ items = [
         for n in 1..=7 {
             layout += &format!("[[instance]]\nid = \"clock#{n}\"\ntype = \"zenith-nova/clock\"\n");
         }
+        for n in 1..=16 {
+            layout += &format!("[[instance]]\nid = \"w#{n}\"\ntype = \"zenith-nova/wireframe\"\n");
+        }
         fs::write(&file, layout).expect("written");
         let pack = exported(&from, Kind::SkinLayout, false, true);
         let to = scratch("network-to");
@@ -1860,6 +1863,7 @@ items = [
         assert!(!arrived.contains("evil"), "{arrived}");
         assert!(arrived.contains("good.exe"), "{arrived}");
         assert_eq!(arrived.matches("zenith-nova/clock").count(), 5);
+        assert_eq!(arrived.matches("zenith-nova/wireframe").count(), 15);
         fs::remove_file(&pack.file).expect("removed");
         fs::remove_dir_all(&to).expect("removed");
         fs::remove_dir_all(&from).expect("removed");

@@ -222,7 +222,7 @@ Accent modes (`[appearance] accent_mode`, §8.3):
 
 ### 4.5 Widget types and instances
 
-**Every widget type can be added up to five times** (`ipc::MAX_PER_TYPE`; owner, 2026-12-23, CR-0002): hidden instances count, Add and Duplicate both stop at the limit with a notice, and a layout that already holds more is loaded as it is. A widget definition (`.widget.toml`) is a *type*, like a template. What appears on the desktop is an *instance* of that type, with its own id, position, look and settings.
+**Every widget type can be added up to five times** (`ipc::most_of`; owner, 2026-12-23, CR-0002), a Wireframe up to 15 times (owner, 2026-12-28, CR-0007): hidden instances count, Add and Duplicate both stop at the limit with a notice, and a layout that already holds more is loaded as it is. A widget definition (`.widget.toml`) is a *type*, like a template. What appears on the desktop is an *instance* of that type, with its own id, position, look and settings.
 
 Examples:
 - Three **Log Scrollers**: one for the Windows System log, one for Zenith's own error log, one tailing a game server's log file.
@@ -569,7 +569,7 @@ Every widget is a **live, multi-source, interactive card** (the idea taken from 
 | **Volume** | `audio` (Core Audio `IAudioEndpointVolume` plus `IAudioMeterInformation` for peaks) | Volume level and live VU meter | Scroll to change volume, click to mute. The VU meter animates only while audio plays. |
 | **Wireframe** | none | An outline shape that keeps turning: globe, cube, pyramid, diamond, icosahedron, torus, DNA helix | Speed per shape. Not on a new desktop: it never rests while shown (§14). |
 | **Network Monitor** | `network` (`GetIfTable2` deltas; per interface) | Up/down graphs and totals | Selectable interface or auto (default route). |
-| **World Map Location** 🔒🌐 | `geo` (Windows Location API, or IP geolocation as fallback) | Equirectangular map with a pulsing pin and day/night terminator | Map asset: **Natural Earth** (public domain), pre-rendered to a compact vector or PNG at build time. |
+| **World Map Location** 🔒🌐 | `geo` (Windows Location API, or IP geolocation as fallback) | Equirectangular map with a blinking dot in the secondary colour where you are, rings going out from it like a signal (owner, 2026-12-28), and the day/night terminator | Map asset: **Natural Earth** (public domain), pre-rendered to a compact vector or PNG at build time. |
 | **Local and Public IP** 🌐(public) | `ip.local` (`GetAdaptersAddresses`) and `ip.public` 🔒 (an `ipify`-style endpoint, user-configurable) | Table: interface, IPv4, IPv6, public IP | Public IP is off until enabled. Refreshes on network change. |
 
 ### 7.1 Suggested extra widgets (Claude's suggestions)
@@ -609,7 +609,7 @@ A dock is a special widget: a bar of app icons on a screen edge, with hover magn
 |---|---|
 | **App** | A `.exe`, a `.lnk` shortcut, or a Store/UWP app (launched as `shell:AppsFolder\<AppUserModelID>`). Optional arguments and working folder. Option: *Run as administrator*. Picked from the list of installed apps, which has web apps from Chrome and Edge too (dock.md §4.7), or as a file. |
 | **Command** | What Windows' Run box takes: a `shell:` name, `ms-settings:display` or another program's own address (dock.md §4.7). |
-| **Folder / Stack** | Click opens a fan or grid of the folder's contents, like macOS stacks (sorted by name, date or kind). Or opens it in Explorer. |
+| **Folder / Stack** | Click opens a fan or grid of the folder's contents, like macOS stacks (sorted by name, date or kind; 200 entries in a grid, 9 in a fan), or one of six more views: carousel, Cover Flow, orbit, spiral, cards, honeycomb. An app's windows can be shown the same way, and there are seven ways to open (dock.md §4.12, ADR-048). Files have the preview File Explorer shows, and a larger one shows beside the view while the pointer rests on an entry; both can be switched off (dock.md §4.13, ADR-049). Or opens it in Explorer (dock.md §4.11). |
 | **File / URL** | Opens with its default app. URLs show the site's favicon if one is cached, otherwise a globe icon. |
 | **Action** | Built-in actions: Show desktop, Lock PC, Sleep, Recycle Bin (shows full/empty), Zenith Settings, Run a script from the skin (sandboxed). |
 | **Separator** | Splits groups. |
@@ -637,9 +637,9 @@ A dock is a special widget: a bar of app icons on a screen edge, with hover magn
 
 **Interaction**
 
-- **Click** an app: launch it, or bring its window to the front if it is already running. Click again: minimise it. A minimised window pours out of its icon and back in, by one of ten effects (dock.md §4.8, ADR-045). Several windows: show a small window list.
+- **Click** an app: launch it, or bring its window to the front if it is already running. Click again: minimise it. A minimised window pours out of its icon and back in, by one of ten effects (dock.md §4.8, ADR-045). Several windows: show a small window list, or a picture of each in one of eight views (dock.md §4.12).
 - **Middle-click or Ctrl+click:** start a new instance.
-- **Drag in** an exe, shortcut, folder or file from Explorer to add it. **Drag** icons to reorder. **Drag out** of the dock to remove (with a "poof" animation and Undo).
+- **Drag in** an exe, shortcut, folder or file from Explorer to add it. **Drag** icons to reorder. **Drag out** of the dock to remove (with a "poof" animation and Undo; dock.md §4.10, ADR-047).
 - **Right-click:** Open, Open as administrator, Show in folder, Close window, Force close (dock.md §4.6), Change icon…, Rename, Remove from dock, Dock settings…
 - **Scroll** over an icon (optional): switch between that app's windows.
 - **Running apps not pinned** can optionally appear at the end of the dock, like macOS.

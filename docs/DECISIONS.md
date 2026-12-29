@@ -873,6 +873,11 @@ string is `{key:spec}` with the specs `.0`–`.6`, `bytes`, `rate`, `duration`,
 
 **Consequences.**
 
+- Since 2026-12-28 (CR-0008) a picture may have 8192 × 8192 pixels in its
+  file — one the user chose, 16,384 × 12,288 and 256 MB, while 20 MB stays
+  the limit of a file in the data folder, which a pack may have brought — and WIC shrinks it to 4096 × 4096 as it decodes. A backdrop that was
+  shrunk is kept as a JPEG that WIC writes: as a PNG a photo that size can be
+  over the 20 MB a file may have, and every panel would decode the original.
 - No new crate and no new `windows` feature. `apps/zenith` names `tiny-skia`
   directly (already in the tree) for the debug widget's pixmap.
 - An SVG is not an image here; nor is WebP, though WIC may have a codec for
@@ -1703,3 +1708,86 @@ open a file, or a network share, of the pack's choosing.
 **Consequences.** An exported dock has the names without the pictures, so its items
 arrive with their apps' own icons. A copy stays when its item goes: at most
 256 × 256 pixels each, and another item may use it.
+
+## ADR-047 · Files dropped on the Dock, a carried icon's window, and folders
+
+**Status:** Accepted 2026-12-28 · **Milestone:** M3 · **Date:** 2026-12-28
+
+**Context.** The Dock takes files from File Explorer, lets an icon be dragged off
+it, and shows what is in a folder. All three need something a widget's window
+does not have: it takes no drops, draws nothing outside itself, and never has the
+keyboard.
+
+**Decision.**
+
+- Drops come as `WM_DROPFILES`, which a dock's window alone asks for.
+- An icon that left the bar is drawn in one small window that lets every click
+  through, made when it leaves and gone when it is let go. The puff is a dozen
+  pictures made beforehand, shown by that window's timer.
+- An open folder is a widget window like the others, under a key of its own that
+  no layout has. It differs in one thing: it may have the keyboard, so Esc and a
+  click elsewhere close it as they do a menu.
+- Two threads that end by themselves: `dock-drop` looks at what was dropped,
+  `folder` reads a folder and fetches its icons.
+
+**Instead of**
+
+- an OLE drop target, which would also take links and show a gap where the drop
+  goes. It needs OLE on the UI thread and calls back into it while another
+  program waits. Nothing asked for needs it, and it can replace the message
+  later;
+- a larger window for the Dock, for an icon to be carried in: clear or not, it
+  would be drawn whole at every move;
+- a system menu for a folder: it can't be a grid or a fan.
+
+**Consequences.** Windows sends no drop from a program without administrator
+rights to one with them, so a Zenith started as administrator takes none. Hide
+All, Restart Widgets and the like reach an open folder too, and close it.
+
+## ADR-048 · An app's windows are shown as small still pictures
+
+**Status:** Accepted 2026-12-29 · **Milestone:** M3 · **Date:** 2026-12-29
+
+**Context.** The owner wants the windows of an app that has several shown as a
+folder's entries are, with a picture of each, in views that turn, tilt and fold
+them (FEAT-0075).
+
+**Decision.** Each picture is taken once with `PrintWindow` when the view opens,
+shrunk at once and drawn by `zenith-render` like an icon. A thread of its own
+(`dock-windows`) takes them, since an app is asked to draw itself and may be
+slow; one that doesn't answer within 0.1 s has its app's icon, as has one that
+forbids being recorded. A minimised window can't draw itself: it has the picture
+kept when it was minimised from the dock (ADR-045), or else the last one Windows
+has: a DWM thumbnail of it is drawn in a window of ours off the screen and taken
+from there with `PrintWindow` (about 0.1 s; found 2026-12-29, when an app whose
+windows were minimised from the taskbar had only icons).
+
+**Instead of** DWM thumbnails, which are live: they are upright rectangles over
+our own drawing, so they can't be tilted, turned or cut to a hexagon, nor have a
+title over them, and they would lie beside every opening effect.
+
+**Consequences.** The pictures don't change while the view is open. They are in
+memory only and gone when it closes, never in a file or a log. Tilted cards are
+drawn pixel by pixel in our own code: `tiny-skia` has no perspective.
+
+## ADR-049 · Previews of files come from Windows
+
+**Status:** Accepted 2026-12-29 · **Milestone:** M3 · **Date:** 2026-12-29
+
+**Context.** The owner wants a preview of the files in a folder on the Dock, for
+the kinds File Explorer has one for (FEAT-0076). Until now no file in such a
+folder was opened.
+
+**Decision.** `IShellItemImageFactory` with `SIIGBF_THUMBNAILONLY`, on the
+`folder` thread after the icons and on `dock-preview` for the larger one. A file
+that is only in the cloud is asked for with `SIIGBF_INCACHEONLY` too, so that
+looking into a folder downloads nothing. Both are switches the user has.
+
+**Instead of** decoding pictures ourselves, which is no help for videos, PDFs
+and Office files, and would mean a second set of limits for the same thing.
+
+**Consequences.** What opens a file is Windows or the preview handler of another
+program, outside Zenith's own limits, as in File Explorer. Windows keeps the
+previews in its cache in the user's profile; Zenith writes none, but this is the
+one thing it causes to be written outside its data folder. A handler that hangs
+holds up its thread and nothing else.

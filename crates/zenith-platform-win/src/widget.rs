@@ -17,6 +17,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -41,7 +42,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_ESCAPE, VK_MENU,
 };
 use windows::Win32::UI::Shell::{
-    ABM_NEW, ABM_REMOVE, ABN_FULLSCREENAPP, APPBARDATA, SHAppBarMessage,
+    ABM_NEW, ABM_REMOVE, ABN_FULLSCREENAPP, APPBARDATA, DragAcceptFiles, DragFinish,
+    DragQueryFileW, DragQueryPoint, HDROP, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE,
@@ -58,13 +60,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SendMessageTimeoutW, SetForegroundWindow, SetMenuItemInfoW, SetTimer, SetWindowLongPtrW,
     SetWindowPos, SetWindowsHookExW, ShowWindow, TPM_BOTTOMALIGN, TPM_CENTERALIGN, TPM_LEFTALIGN,
     TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TPM_TOPALIGN, TPM_VCENTERALIGN, TrackPopupMenu,
-    TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow, WH_MOUSE_LL, WINDOWPOS,
-    WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_ENDSESSION, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_MOVING, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCMBUTTONUP, WM_NCMOUSELEAVE,
-    WM_NCMOUSEMOVE, WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_RBUTTONUP,
-    WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW,
-    WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow, WA_INACTIVE,
+    WH_MOUSE_LL, WINDOWPOS, WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_DROPFILES, WM_ENDSESSION, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVING, WM_NCHITTEST,
+    WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCMBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+    WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CHILD,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
     WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, Result, w};
@@ -72,6 +75,7 @@ use windows::core::{BOOL, GUID, HSTRING, PCWSTR, Result, w};
 use zenith_core::value::ImageRef;
 
 use crate::appearance::{self, MenuTheme};
+use crate::carried::{self, CarriedOff};
 use crate::composition::Composed;
 use crate::heartbeat;
 
@@ -146,10 +150,22 @@ pub trait WidgetContent {
     fn carry(&mut self, _at: (i32, i32)) -> bool {
         false
     }
-    /// It is let go where it is, or back where it was if not `done`: from
-    /// which place it went to which.
-    fn let_go(&mut self, _done: bool) -> Option<(usize, usize)> {
+    /// It is let go where it is, or back where it was if not `done`: what
+    /// became of it.
+    fn let_go(&mut self, _done: bool) -> Option<LetGo> {
         None
+    }
+    /// It is being carried where the widget can't draw it.
+    fn off(&mut self) -> bool {
+        false
+    }
+    /// The pictures of it there, given once.
+    fn carried_off(&mut self) -> Option<CarriedOff> {
+        None
+    }
+    /// Files were dropped at `at`: the place of the first among its things.
+    fn drop_place(&mut self, _at: (i32, i32)) -> usize {
+        0
     }
     /// Windows' region settings changed.
     fn locale_changed(&mut self);
@@ -227,6 +243,15 @@ pub trait WidgetContent {
     }
 }
 
+/// What became of something that was carried and let go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LetGo {
+    /// It went from the first place to the second.
+    Moved(usize, usize),
+    /// The one at this place was let go off the widget.
+    Off(usize),
+}
+
 /// What a click on a widget's content asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Clicked {
@@ -295,6 +320,9 @@ pub struct WidgetOptions {
     /// How opaque the whole widget is, in percent: applied when it is
     /// shown, so changing it draws nothing again.
     pub opacity: u8,
+    /// It opens for a moment, as a menu does: it has the keyboard, and
+    /// [`WidgetEvent::Dismissed`] says when it is to go.
+    pub popup: bool,
 }
 
 /// One monitor: its work area (the monitor minus the taskbar and app
@@ -395,6 +423,13 @@ pub enum WidgetEvent {
     Command(usize),
     /// The thing at the first place was carried to the second.
     Rearranged(usize, usize),
+    /// The thing at this place was carried off the widget.
+    TakenOff(usize),
+    /// These files were dropped on it, before the thing at this place; told
+    /// after [`accept_files`].
+    Dropped(Vec<PathBuf>, usize),
+    /// Esc, or another window came to the front: a popup is to be closed.
+    Dismissed,
     /// A new frame was presented; reported only while
     /// [`report_presents`] is on.
     Presented,
@@ -643,6 +678,8 @@ struct Widget {
     pointed: Cell<bool>,
     /// The constant alpha it is shown with, 0–255.
     alpha: Cell<u8>,
+    /// [`WidgetOptions::popup`].
+    popup: bool,
     inner: RefCell<Inner>,
 }
 
@@ -833,11 +870,17 @@ fn close_all(control: HWND) {
 /// Puts one more widget on the desktop, named `key` in everything it
 /// reports. Drawn, placed and shown before this returns.
 pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptions) -> Result<()> {
-    // SAFETY: the window is created on the thread that called `start`,
-    // which drives and destroys it.
+    // The window is created on the thread that called `start`, which drives
+    // and destroys it.
+    let style = if options.popup {
+        WS_EX_LAYERED | WS_EX_TOOLWINDOW
+    } else {
+        WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+    };
+    // SAFETY: as said above.
     let hwnd = unsafe {
         CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            style,
             w!("ZenithWidget"),
             w!("Zenith Desklet widget"),
             WS_POPUP,
@@ -865,6 +908,7 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
         press: Cell::new(None),
         pointed: Cell::new(false),
         alpha: Cell::new(alpha_of(options.opacity)),
+        popup: options.popup,
         inner: RefCell::new(Inner {
             content,
             surface: None,
@@ -885,7 +929,48 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
         // SAFETY: shows our own window without activating it.
         let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
     }
+    if options.popup {
+        // SAFETY: our own window; Windows allows it after the user's click.
+        let _ = unsafe { SetForegroundWindow(hwnd) };
+    }
     Ok(())
+}
+
+/// Closes the widget `key` at once and reports nothing.
+pub fn close(key: WidgetKey) {
+    if let Some(widget) = by_key(key) {
+        destroy(&widget);
+    }
+}
+
+/// Has the widget `key` take files dropped on it.
+pub fn accept_files(key: WidgetKey) {
+    if let Some(widget) = by_key(key) {
+        // SAFETY: a flag of our own window.
+        unsafe { DragAcceptFiles(widget.hwnd, true) };
+    }
+}
+
+/// The most files one drop is read for.
+const MOST_DROPPED: u32 = 200;
+
+/// The files of a drop, and where on the widget that was.
+fn dropped(drop: HDROP) -> (Vec<PathBuf>, (i32, i32)) {
+    // SAFETY: the handle came with the message and is let go here, once;
+    // every buffer has room for the name and its end.
+    unsafe {
+        let mut at = POINT::default();
+        let _ = DragQueryPoint(drop, &mut at);
+        let count = DragQueryFileW(drop, u32::MAX, None).min(MOST_DROPPED);
+        let files = (0..count).map(|n| {
+            let mut name = vec![0u16; DragQueryFileW(drop, n, None) as usize + 1];
+            let length = DragQueryFileW(drop, n, Some(&mut name)) as usize;
+            PathBuf::from(String::from_utf16_lossy(&name[..length]))
+        });
+        let files = files.collect();
+        DragFinish(drop);
+        (files, (at.x, at.y))
+    }
 }
 
 /// The open widget `key`.
@@ -1645,7 +1730,7 @@ pub fn set_desktop_backdrop(picture: Option<(PxRect, &[u8])>, behind_icons: bool
 }
 
 /// Shows premultiplied RGBA pixels in a layered window.
-fn show_layered(hwnd: HWND, width: u32, height: u32, rgba: &[u8]) -> Result<()> {
+pub(crate) fn show_layered(hwnd: HWND, width: u32, height: u32, rgba: &[u8]) -> Result<()> {
     let surface = Surface::new(width, height)
         .ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_OUTOFMEMORY))?;
     let frame = Frame {
@@ -2426,12 +2511,28 @@ fn end_press(widget: &Widget, done: bool) -> Option<Press> {
     }
     if press.carrying {
         let went = widget.inner.borrow_mut().content.let_go(done);
+        carried::end(matches!(went, Some(LetGo::Off(_))));
         redraw(widget, false);
-        if let Some((from, to)) = went {
-            emit(widget, WidgetEvent::Rearranged(from, to));
+        match went {
+            Some(LetGo::Moved(from, to)) => emit(widget, WidgetEvent::Rearranged(from, to)),
+            Some(LetGo::Off(from)) => emit(widget, WidgetEvent::TakenOff(from)),
+            None => {}
         }
     }
     Some(press)
+}
+
+/// What is carried off the widget goes on under the pointer.
+fn follow(widget: &Widget) {
+    let mut inner = widget.inner.borrow_mut();
+    if !inner.content.off() {
+        drop(inner);
+        carried::end(false);
+        return;
+    }
+    let pictures = inner.content.carried_off();
+    drop(inner);
+    carried::follow(pictures);
 }
 
 /// The pointer is at `at` with the button down since `press`: whether that
@@ -2442,6 +2543,7 @@ fn press_moved(widget: &Widget, mut press: Press, at: (i32, i32)) -> bool {
         if draw {
             redraw(widget, false);
         }
+        follow(widget);
         return true;
     }
     // SAFETY: the DPI of our own window.
@@ -2476,6 +2578,8 @@ fn held(widget: &Widget) {
         Some(press) if press.carrying => {
             if escape {
                 end_press(widget, false);
+            } else {
+                follow(widget);
             }
         }
         Some(mut press) if widget.inner.borrow_mut().content.take(press.at) => {
@@ -2523,6 +2627,22 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         return LRESULT(0);
     }
     match msg {
+        WM_ACTIVATE if widget.popup && (wparam.0 & 0xFFFF) as u32 == WA_INACTIVE => {
+            emit(widget, WidgetEvent::Dismissed);
+            LRESULT(0)
+        }
+        WM_KEYDOWN if widget.popup && wparam.0 == usize::from(VK_ESCAPE.0) => {
+            emit(widget, WidgetEvent::Dismissed);
+            LRESULT(0)
+        }
+        // It has no menu.
+        WM_RBUTTONUP if widget.popup => LRESULT(0),
+        WM_DROPFILES => {
+            let (files, at) = dropped(HDROP(wparam.0 as *mut _));
+            let place = widget.inner.borrow_mut().content.drop_place(at);
+            emit(widget, WidgetEvent::Dropped(files, place));
+            LRESULT(0)
+        }
         WM_TIMER if wparam.0 == HOLD => {
             held(widget);
             LRESULT(0)

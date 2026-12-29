@@ -30,7 +30,9 @@ use windows::Win32::Storage::Compression::{
 };
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+use windows::Win32::UI::HiDpi::{
+    GetDpiForMonitor, GetDpiForWindow, GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_STYLE, GWLP_USERDATA,
     GetClientRect, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, HWND_TOPMOST, IsIconic,
@@ -45,6 +47,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCWSTR, w};
 
 use crate::app_windows::{self, Shown};
+use crate::image::Decoded;
 
 const CLASS: PCWSTR = w!("ZenithWindowEffect");
 /// How long a window that comes back is waited for before its picture goes.
@@ -244,6 +247,132 @@ fn take_picture(window: isize, size: (i32, i32)) -> Option<Bitmap> {
         .picture
         .take()?;
     (picture.size == size).then(|| picture.unpacked())?
+}
+
+/// What the window `window` shows now, or showed when it was minimised here,
+/// no larger than `most` pixels; `None` if it doesn't let itself be drawn.
+/// Kept nowhere. May wait for the app: call it from a worker thread.
+pub fn small_picture(window: isize, most: (u32, u32)) -> Option<Decoded> {
+    let hwnd = HWND(window as *mut _);
+    // SAFETY: a lookup on a window that may be gone, which then only fails.
+    let mut picture = if unsafe { IsIconic(hwnd) }.as_bool() {
+        let were = were();
+        let was = were.iter().find(|was| was.window == window);
+        let kept = was.and_then(|was| was.picture.as_ref()?.unpacked());
+        drop(were);
+        match kept {
+            Some(kept) => kept,
+            None => as_windows_has_it(hwnd, most)?,
+        }
+    } else {
+        let place = place_of(hwnd, false)?;
+        let (across, down) = unseen(hwnd, false, &place, Place::default());
+        // A window that does not know of scaling draws itself smaller.
+        let own = own_scale(hwnd, &place);
+        let scaled = |n: i32| (n as f32 * own).round() as i32;
+        let size = (place.right - place.left, place.bottom - place.top);
+        let size = (scaled(size.0), scaled(size.1));
+        Bitmap::of_window(hwnd, (scaled(across), scaled(down)), size)?
+    };
+    let (w, h) = (picture.size.0 as u32, picture.size.1 as u32);
+    Some(shrunk(picture.pixels(), (w, h), most))
+}
+
+/// The last picture Windows has of the window `hwnd`, which is minimised and
+/// can't draw itself: the one the taskbar shows. It is drawn in a window of
+/// ours off the screen, and taken from there. `None` if Windows has none.
+fn as_windows_has_it(hwnd: HWND, most: (u32, u32)) -> Option<Bitmap> {
+    let place = place_of(hwnd, true)?;
+    let at = RECT {
+        left: AWAY,
+        top: AWAY,
+        right: AWAY + most.0 as i32,
+        bottom: AWAY + most.1 as i32,
+    };
+    let on = window(WINDOW_EX_STYLE(0), &at)?;
+    // SAFETY: a window and a thumbnail of our own, both gone at the end, on
+    // the thread that made them. The window shown may be gone, which fails.
+    unsafe {
+        let mut taken = None;
+        if let Ok(thumbnail) = DwmRegisterThumbnail(on, hwnd) {
+            let size = DwmQueryThumbnailSourceSize(thumbnail).unwrap_or_default();
+            // Not the small stand-in for one that was never drawn.
+            if pictured(&place, (size.cx, size.cy)).is_some() {
+                let by = (most.0 as f32 / size.cx as f32).min(most.1 as f32 / size.cy as f32);
+                let side = |n: i32| ((n as f32 * by.min(1.0)) as i32).max(1);
+                let (w, h) = (side(size.cx), side(size.cy));
+                let shown = DWM_THUMBNAIL_PROPERTIES {
+                    dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY,
+                    rcDestination: RECT {
+                        left: 0,
+                        top: 0,
+                        right: w,
+                        bottom: h,
+                    },
+                    opacity: 255,
+                    fVisible: true.into(),
+                    ..Default::default()
+                };
+                let _ = SetWindowPos(on, None, AWAY, AWAY, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                if DwmUpdateThumbnailProperties(thumbnail, &shown).is_ok() {
+                    next_frame();
+                    next_frame();
+                    taken = Bitmap::of_window(on, (0, 0), (w, h));
+                }
+            }
+            let _ = DwmUnregisterThumbnail(thumbnail);
+        }
+        let _ = DestroyWindow(on);
+        taken
+    }
+}
+
+/// How large the window draws itself, against what is seen of it.
+fn own_scale(hwnd: HWND, place: &RECT) -> f32 {
+    let (mut dpi, mut same) = (0, 0);
+    // SAFETY: lookups; both numbers live through the call.
+    let (window, known) = unsafe {
+        let on = MonitorFromRect(place, MONITOR_DEFAULTTONEAREST);
+        let known = GetDpiForMonitor(on, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
+        (GetDpiForWindow(hwnd), known.is_ok())
+    };
+    if !known || window == 0 || dpi == 0 {
+        return 1.0;
+    }
+    (window as f32 / dpi as f32).min(1.0)
+}
+
+/// The blue, green, red `pixels` as a solid picture that goes into `most`:
+/// each of its pixels is the middle of those it stands for.
+fn shrunk(pixels: &[u8], (w, h): (u32, u32), most: (u32, u32)) -> Decoded {
+    let by = (most.0 as f32 / w as f32).min(most.1 as f32 / h as f32);
+    let side = |n: u32| ((n as f32 * by.min(1.0)) as u32).clamp(1, n);
+    let (width, height) = (side(w), side(h));
+    let (pixels, _) = pixels.as_chunks::<4>();
+    let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        let rows = y * h / height..(y + 1) * h / height;
+        for x in 0..width {
+            let columns = x * w / width..(x + 1) * w / width;
+            let mut sum = [0u32; 3];
+            for row in rows.clone() {
+                let from = (row * w) as usize;
+                for pixel in &pixels[from + columns.start as usize..from + columns.end as usize] {
+                    for (sum, c) in sum.iter_mut().zip(pixel) {
+                        *sum += u32::from(*c);
+                    }
+                }
+            }
+            let count = (rows.len() * columns.len()) as u32;
+            let [b, g, r] = sum.map(|c| (c / count) as u8);
+            rgba.extend([r, g, b, 255]);
+        }
+    }
+    Decoded {
+        width,
+        height,
+        rgba,
+    }
 }
 
 /// Lets go of the picture of the window `window`, which came back.
@@ -970,6 +1099,28 @@ mod tests {
         right: 1000,
         bottom: 750,
     };
+
+    #[test]
+    fn a_small_picture_has_the_shape_and_colours_of_the_window() {
+        // 40 x 20, the left half red and the right blue, as Windows has them.
+        let row = [[0u8, 0, 200, 0]; 20]
+            .into_iter()
+            .chain([[200, 0, 0, 0]; 20]);
+        let pixels: Vec<u8> = row.cycle().take(800).flatten().collect();
+        let small = shrunk(&pixels, (40, 20), (10, 10));
+        assert_eq!((small.width, small.height), (10, 5));
+        assert_eq!(small.rgba.len(), 200);
+        assert_eq!(small.rgba[..4], [200, 0, 0, 255]);
+        assert_eq!(small.rgba[36..40], [0, 0, 200, 255]);
+        // One that fits stays as large as it is.
+        let same = shrunk(&pixels, (40, 20), (400, 400));
+        assert_eq!((same.width, same.height), (40, 20));
+    }
+
+    #[test]
+    fn a_window_that_is_gone_has_no_picture() {
+        assert!(small_picture(0, (100, 100)).is_none());
+    }
 
     #[test]
     fn a_picture_leaves_out_the_borders_nobody_sees() {

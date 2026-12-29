@@ -18,6 +18,7 @@ mod debug_providers;
 mod debug_test_host;
 mod definition_widget;
 mod dock;
+mod folder;
 mod host;
 mod logs;
 mod providers;

@@ -22,9 +22,10 @@ use zenith_core::value::{ImageRef, Key, Table, Value};
 use zenith_core::widget::{Setting, Settings};
 use zenith_render::{
     Align, Anim, ArcMeter, Area, Bar, Chart, ChartStyle, Column, Console, DataTable, Definition,
-    Direction, Dock, Edge, Effect, Element, Fit, Fonts, Frame, Glyph, Graph, GraphStyle, Group,
-    Histogram, Icon, Image, Kind, Layout, Length, Scene, Shape, Slice, Text, Theme, Thresholds,
-    Token, Wireframe, widgets,
+    Direction, Dock, Edge, Effect, Element, Fit, FolderCards, FolderEntry, FolderHit, FolderView,
+    Fonts, Frame, Glyph, Graph, GraphStyle, Group, Histogram, Icon, Image, Kind, Layout, Length,
+    LetGo, Opening, Scene, Shape, Slice, Spread, Text, Theme, Thresholds, Token, Wireframe,
+    widgets,
 };
 
 /// The canvas, in DIPs.
@@ -875,6 +876,281 @@ fn icon_looks() {
             );
         }
         sheet
+    });
+}
+
+/// Draws `all` below each other.
+fn sheet(all: &[Pixmap]) -> Pixmap {
+    let wide = all.iter().map(Pixmap::width).max().unwrap_or(1);
+    let high = all.iter().map(Pixmap::height).sum();
+    let mut sheet = Pixmap::new(wide, high).expect("a size");
+    let mut y = 0;
+    for one in all {
+        let paint = tiny_skia::PixmapPaint::default();
+        let none = tiny_skia::Transform::identity();
+        sheet.draw_pixmap(0, y, one.as_ref(), &paint, none, None);
+        y += one.height() as i32;
+    }
+    sheet
+}
+
+/// A folder of a dock as a grid, empty, half open and as a fan each way.
+#[test]
+fn a_docks_folder() {
+    use zenith_core::fonts::FontId;
+    // A green disc: what is not covered is not the plate of an icon that
+    // has not come yet.
+    let disc = (0..64 * 64).flat_map(|n| {
+        let (x, y) = (n % 64 - 32, n / 64 - 32);
+        let on = x * x + y * y < 900;
+        if on { [40u8, 160, 90, 255] } else { [0; 4] }
+    });
+    let icon = ImageRef::new(64, 64, disc.collect()).map(Arc::new);
+    let entry = |n: usize| FolderEntry {
+        name: match n {
+            0 => "Pictures".into(),
+            4 => "A very long name of a file.txt".into(),
+            _ => format!("File {n}.txt").into(),
+        },
+        icon: icon.clone().filter(|_| n != 3),
+        picture: None,
+    };
+    let folder = |count: usize, spread: Spread, edge: Edge| FolderView {
+        title: "Downloads".into(),
+        entries: (0..count).map(entry).collect(),
+        left_out: "12 more".into(),
+        spread,
+        edge,
+        ..FolderView::default()
+    };
+    let mut grid = folder(23, Spread::Grid, Edge::Bottom);
+    grid.over = Some(FolderHit::Entry(9));
+    assert!(grid.scroll(1));
+    let empty = FolderView {
+        over: Some(FolderHit::Explorer),
+        left_out: String::new(),
+        ..folder(0, Spread::Grid, Edge::Bottom)
+    };
+    let mut fan = folder(5, Spread::Fan, Edge::Bottom);
+    fan.over = Some(FolderHit::Entry(1));
+    let views = [
+        (grid.clone(), 1.0),
+        (grid, 0.4),
+        (empty, 1.0),
+        (fan, 1.0),
+        (folder(4, Spread::Fan, Edge::Top), 0.7),
+    ];
+    check_with("dock-folder", &|scale| {
+        let mut fonts = Fonts::bundled();
+        let face = fonts.face(&FontId::Default, Role::DockLabels);
+        let theme = Theme::nova();
+        let mut draw = |(view, through): &(FolderView, f32)| {
+            let mut cards = FolderCards::default();
+            let drawn = view.draw(&face, &mut fonts, &theme, scale, *through, &mut cards);
+            drawn.expect("a size")
+        };
+        sheet(&views.iter().map(&mut draw).collect::<Vec<_>>())
+    });
+}
+
+/// `count` entries of a folder, or windows of an app with a picture each but
+/// the fourth.
+fn spread_out(spread: Spread, windows: bool, count: usize) -> FolderView {
+    let disc = (0..64 * 64).flat_map(|n| {
+        let (x, y) = (n % 64 - 32, n / 64 - 32);
+        let on = x * x + y * y < 900;
+        if on { [40u8, 160, 90, 255] } else { [0; 4] }
+    });
+    let icon = ImageRef::new(64, 64, disc.collect()).map(Arc::new);
+    // A window: a bar over lines of text.
+    let window = |n: usize| {
+        let pixels = (0..320 * 200).flat_map(|at| {
+            let (x, y) = (at % 320, at / 320);
+            let bar = [60 + 20 * n as u8, 90, 200 - 20 * n as u8, 255];
+            let line = y % 16 < 5 && x > 16 && x < 120 + (y / 16 * 37 + n * 50) % 180;
+            match y {
+                0..24 => bar,
+                _ if line => [90, 90, 90, 255],
+                _ => [235, 235, 235, 255],
+            }
+        });
+        ImageRef::new(320, 200, pixels.collect()).map(Arc::new)
+    };
+    let entry = |n: usize| FolderEntry {
+        name: match n {
+            1 => "A very long name of a file.txt".into(),
+            _ => format!("File {n}.txt").into(),
+        },
+        icon: icon.clone(),
+        picture: window(n).filter(|_| windows && n != 3),
+    };
+    FolderView {
+        title: "Downloads".into(),
+        entries: (0..count).map(entry).collect(),
+        left_out: if windows { "" } else { "12 more" }.into(),
+        spread,
+        windows,
+        over: Some(FolderHit::Entry(2)),
+        front: 2.0,
+        ..FolderView::default()
+    }
+}
+
+fn draw_spreads(name: &str, views: &[(FolderView, f32)]) {
+    use zenith_core::fonts::FontId;
+    check_with(name, &|scale| {
+        let mut fonts = Fonts::bundled();
+        let face = fonts.face(&FontId::Default, Role::DockLabels);
+        let theme = Theme::nova();
+        let mut draw = |(view, through): &(FolderView, f32)| {
+            let mut cards = FolderCards::default();
+            let through = view.opening.at(*through);
+            let drawn = view.draw(&face, &mut fonts, &theme, scale, through, &mut cards);
+            drawn.expect("a size")
+        };
+        sheet(&views.iter().map(&mut draw).collect::<Vec<_>>())
+    });
+}
+
+const CARDS: [Spread; 6] = [
+    Spread::Carousel,
+    Spread::CoverFlow,
+    Spread::Orbit,
+    Spread::Spiral,
+    Spread::Cards,
+    Spread::Honeycomb,
+];
+
+/// What is in a folder in each view that has cards.
+#[test]
+fn a_folder_in_every_view() {
+    draw_spreads(
+        "dock-views",
+        &CARDS.map(|spread| (spread_out(spread, false, 10), 1.0)),
+    );
+}
+
+/// The windows of an app in every view.
+#[test]
+fn an_apps_windows_in_every_view() {
+    let all = [Spread::Grid, Spread::Fan].into_iter().chain(CARDS);
+    let views = all.map(|spread| (spread_out(spread, true, 5), 1.0));
+    draw_spreads("dock-windows", &views.collect::<Vec<_>>());
+}
+
+/// Files with a preview in every view, one without; and the larger one of a
+/// file and of a window.
+#[test]
+fn files_with_previews() {
+    let all = [Spread::Grid, Spread::Fan].into_iter().chain(CARDS);
+    let views = all.map(|spread| {
+        let mut view = spread_out(spread, true, 9);
+        view.windows = false;
+        (view, 1.0)
+    });
+    draw_spreads("dock-previews", &views.collect::<Vec<_>>());
+}
+
+#[test]
+fn the_larger_preview() {
+    use zenith_core::fonts::FontId;
+    use zenith_render::Larger;
+    check_with("dock-larger", &|scale| {
+        let mut fonts = Fonts::bundled();
+        let face = fonts.face(&FontId::Default, Role::DockLabels);
+        let theme = Theme::nova();
+        let entries = spread_out(Spread::Grid, true, 2).entries;
+        let rooms = [(900.0, 900.0), (260.0, 900.0)];
+        let mut draw = |(entry, room)| {
+            let drawn = Larger { entry }.draw(&face, &mut fonts, &theme, scale, room);
+            drawn.expect("room for it")
+        };
+        sheet(
+            &entries
+                .into_iter()
+                .zip(rooms)
+                .map(&mut draw)
+                .collect::<Vec<_>>(),
+        )
+    });
+}
+
+/// Every way to open, a third and two thirds of its time in.
+#[test]
+fn a_view_on_its_way() {
+    let mut views = Vec::new();
+    for opening in Opening::ALL {
+        for through in [0.35, 0.7] {
+            let mut view = spread_out(Spread::Honeycomb, false, 8);
+            view.opening = opening;
+            views.push((view, through));
+        }
+    }
+    draw_spreads("dock-opening", &views);
+}
+
+/// An icon carried off the dock: the bar without it, the icon by itself, its
+/// puff, and the bar with the offer to put it back.
+#[test]
+fn an_icon_off_the_dock() {
+    check_with("dock-off", &|scale| {
+        let theme = Theme::nova();
+        let locale = Locale::fallback();
+        let values = |key: &str| widgets::sample("normal", key);
+        let frame = Frame {
+            theme: &theme,
+            locale: &locale,
+            values: &values,
+            scale,
+            background: theme.color(Token::Bg),
+            radius: 8.0,
+            now: Duration::ZERO,
+            animations: true,
+            picture: None,
+            halo: false,
+            effects: false,
+            turning: false,
+            scrolling: false,
+        };
+        let dock = Dock {
+            bind: Some(Key::from("dock.items")),
+            ..Dock::default()
+        };
+        let (w, h) = dock.size([false, false, false, true, false, false].into_iter());
+        let (w, h) = ((w * scale).round() as u32, (h * scale).round() as u32);
+        let mut fonts = Fonts::bundled();
+        let root = Element::new(Kind::Dock(dock));
+        let mut scene = Scene::new(root, &mut fonts, &UserFonts::default());
+        scene.render(&mut fonts, &frame, w, h).expect("drawn");
+        let bar = (5.0 * 48.0 + 5.0 * 8.0 + 6.0) * scale;
+        let second = (
+            w as f32 / 2.0 - bar / 2.0 + 80.0 * scale,
+            h as f32 - 32.0 * scale,
+        );
+        assert_eq!(scene.drop_place(second), 1);
+        assert!(scene.take(second) && !scene.off());
+        scene.carry((second.0, second.1 - 300.0 * scale));
+        assert!(scene.off() && scene.carried_off().is_none());
+        let drawn = scene.render(&mut fonts, &frame, w, h).expect("drawn");
+        let without = drawn.pixmap.clone();
+        let off = scene.carried_off().expect("its pictures");
+        assert!(scene.carried_off().is_none(), "given once");
+        assert_eq!(scene.let_go(true), Some(LetGo::Off(1)));
+        scene.offer(Some("Undo Remove Firefox"));
+        let drawn = scene.render(&mut fonts, &frame, w, h).expect("drawn");
+        let offered = drawn.pixmap.clone();
+        // Over the middle of the bar.
+        assert!(!scene.offered());
+        assert!(scene.hover(Some((w as f32 / 2.0, h as f32 - 79.0 * scale))));
+        assert!(scene.offered());
+        let of = |rgba: &Vec<u8>| {
+            let size = tiny_skia::IntSize::from_wh(off.side, off.side).expect("a size");
+            Pixmap::from_vec(rgba.clone(), size).expect("a picture")
+        };
+        let puffs = [0, 3, 6, 10].map(|n| of(&off.puff[n]));
+        let mut all = vec![without, offered, of(&off.icon)];
+        all.extend(puffs);
+        sheet(&all)
     });
 }
 

@@ -641,7 +641,7 @@ impl DesktopPage {
                     !zenith_core::ipc::type_is_full(&state.instances, &instance.type_id),
                     form::button_of(ui, icon::DUPLICATE, "Duplicate"),
                 )
-                .on_disabled_hover_text(zenith_core::ipc::FULL_HINT)
+                .on_disabled_hover_text(zenith_core::ipc::full_hint(&instance.type_id))
                 .clicked()
             {
                 change(asks, Change::Duplicate);

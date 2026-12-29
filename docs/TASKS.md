@@ -1342,17 +1342,17 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** The owner tried part two (2026-12-27): "All works", and asked for icons in the window list and the list off the bar; both built and tried ("All work"). Gate green 2026-12-27, 655 tests. A dock at rest with the windows followed: 1 ms of CPU in 15 s (release). The CPU while icons magnify is not measured. GOTCHAS: no new mistake to record.
 
 ### FEAT-0060 · Dock, part three: dragging and folders
-- **State:** Pending · **Spec:** docs/specs/dock.md; docs/DESIGN.md §7.2 · **Milestone:** M3
+- **State:** In-Progress · **Spec:** docs/specs/dock.md; docs/DESIGN.md §7.2 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Depends on:** FEAT-0059
 - [x] Reorder by hold and drag (built with FEAT-0053)
-- [ ] Drag in from File Explorer, drag out with Undo
-- [ ] Folders as a grid or a fan
-- [ ] Test: the order after a drag; what a folder shows and its limit
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Drag in from File Explorer, drag out with Undo
+- [x] Folders as a grid or a fan
+- [x] Test: the order after a drag; what a folder shows and its limit
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — drag in, reorder, out and undo; a folder both ways
-- [ ] Docs: spec · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · GOTCHAS
-- **Notes:** None.
+- [x] Docs: spec · DESIGN §7.2 · README · CHANGELOG · CHECKLIST (no new gotcha)
+- **Notes:** Gate 2026-12-28: 728 tests. The App box waits for the owner.
 
 ### FEAT-0061 · Dock, part four: auto-hide, reserved space and custom icons
 - **State:** Pending · **Spec:** docs/specs/dock.md; docs/DESIGN.md §7.2 · **Milestone:** M3
@@ -1672,6 +1672,77 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] App: drag the dock to each edge; it stays, and after a restart (on the owner's word, 2026-12-28: "All work")
 - [x] Docs: CHANGELOG · GOTCHAS
 - **Notes:** None.
+
+### FEAT-0074 · More Wireframe shapes, up to spaceships and buildings
+- **State:** Pending · **Spec:** docs/specs/elements.md §4.22; docs/specs/widgets.md; docs/DESIGN.md §7.1 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-28: "Later, can you add more wireframe shape? And maybe more complex object like spaceship, exoskeleton, planet with terrain, alien, etc", then "and also a modern building, modern infrastructure, etc" and "add also human head man and woman"; "And for planet, if possible add a blinking dot using secondary color to show location, maybe can add signal wave"
+- **Depends on:** FEAT-0056
+- [ ] Spec first: the list of shapes, for the owner to choose from; how a shape of many lines is held (points and lines in the code, no model files); the most lines one may have within DESIGN §14's budget
+- [ ] The shapes: at least a spaceship, an exoskeleton, a planet with terrain, an alien, a man's and a woman's head, a modern building and a piece of infrastructure such as a bridge
+- [ ] On the planet a blinking dot in the secondary colour, a place on it, with rings going out like a signal; hidden while it is on the far side, still with animations off
+- [ ] In the widget's Shape setting and open to skins as a `wireframe` shape
+- [ ] Test: every shape's lines join points it has; golden images; the cost of the largest while turning
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each shape turning, small and large, in two accents; CPU of the largest
+- [ ] Docs: spec · DESIGN · README · CHANGELOG · CHECKLIST
+- **Notes:** "Later", so after the Dock's items unless the owner says otherwise.
+
+### FEAT-0075 · Dock: six more views, for folders and an app's windows, and how they open
+- **State:** Completed · **Spec:** docs/specs/dock.md §4.6, §4.11, §4.12; ADR-048; docs/DESIGN.md §7.2 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-29: "add option for user also to show when click multi instance apps in the dock, with effect like folder; fan, grid, etc. Add more brilliant and unique effect for both folder and multi instance too." Answers: all six views, all six effects, a picture of each window
+- **Depends on:** FEAT-0060, FEAT-0069
+- [x] Views: Carousel, Cover Flow, Orbit, Spiral, Cards and Honeycomb beside Grid and Fan; what doesn't fit on the screen is a Grid
+- [x] Opening effects: Burst, Deal, Swirl, Unfold, Domino and Hologram beside Grow; backwards when it closes
+- [x] An app with several windows: List (as before, the default) or any view, with a small picture, icon and title of each
+- [x] Settings: view and effect for folders, and for windows, each its own
+- [x] Test: every entry of every view can be clicked and is on the picture; every effect starts at nothing and ends at the view; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — each view with a folder and with an app of several windows, one minimised; each effect in and out; every edge
+- [x] Docs: spec · ADR-048 · DESIGN §7.2 · README · CHANGELOG · CHECKLIST
+- **Notes:** Gate 2026-12-29: 741 tests. The sample pictures of every view and effect were looked at. Tried by the owner 2026-12-29 ("Both works"), with a folder and Chrome's two windows; the Dock was on one edge, and the others were seen in tests only.
+
+### FEAT-0076 · Dock: previews of files, and a larger one under the pointer
+- **State:** Completed · **Spec:** docs/specs/dock.md §4.13, §5–§8; ADR-049 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-29: "can you add to some of the apps view and folder view to display preview of the apps and also preview of the files in folder? And user can have option to enable/disable it". Answers: files as File Explorer does it; on the card and larger beside the view. An app's windows showed only its icon
+- **Depends on:** FEAT-0075
+- [x] Why Chrome's windows had no picture: found and fixed, or said why it can't be
+- [x] A file's preview on its card, as Windows makes it; its icon until it is there or if there is none
+- [x] A larger preview of a file or a window beside the view while the pointer rests on it
+- [x] Settings: Previews on Cards and Larger Preview, for folders and for an app's windows, each its own
+- [x] A file that is only in the cloud is not fetched for a preview
+- [x] Test: where the larger one goes on every edge and in no room; a picture's preview has its shape; what is only in the cloud is not opened; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — a folder of pictures, videos and PDFs in each view; Chrome with two windows; each switch off
+- [x] Docs: spec · ADR-049 · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · threads table
+- **Notes:** Both Chrome windows were minimised, and not from the Dock, so no picture of them was kept; Windows' own last picture is used now (ADR-048). Checked once with the owner's two minimised Chrome windows; no test, since one would have to open a window. Gate 2026-12-29: 750 tests. The sample pictures were looked at. That a file in the cloud is not downloaded is tested by how it is asked for, not with a real one. Tried by the owner 2026-12-29 ("All work").
+
+### CR-0007 · Up to 15 Wireframe widgets
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §4.5; docs/specs/settings-app.md (CR-0002) · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-28: "for wireframe, increase the limit of widget instance to 10 to 15"
+- [x] `ipc::most_of(type)`: 15 for Wireframe, 5 for every other type; Add, Duplicate, the notice and an imported pack go by it
+- [x] Test: Wireframe is full at 15 and another type still at 5; a pack with 16 of each keeps 15 and 5
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a sixth Wireframe added and duplicated; the 16th refused with the reason
+- [x] Docs: DESIGN · spec · CHANGELOG
+- **Notes:** "10 to 15" is read as 15. A turning one costs 0.4 to 0.6 % of a 4-core PC (elements.md §4.22), so 15 cost about 6 to 9 %.
+
+### CR-0008 · Large pictures are shrunk, not refused
+- **State:** In-Progress · **Spec:** docs/specs/elements.md §8; docs/specs/settings-app.md (Backdrop); docs/specs/dock.md; ADR-026 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-28: "shrink large pictures instead", after five pictures of 6000 × 4000 to 9000 × 6000 were refused
+- [x] `image::decode` shrinks what has more than 4096 × 4096 pixels, in its shape; more than 8192 × 8192 or 16,384 a side is still refused
+- [x] A picture the user chose may be 256 MB and 16,384 × 12,288; a file in the data folder stays at 20 MB
+- [x] Test: a backdrop file over 20 MB is kept as a smaller JPEG; both sets of limits
+- [x] A backdrop is kept shrunk, as a JPEG; the user's file is untouched
+- [x] Test: the sizes the owner's pictures get; a large picture's colours; the shrunk backdrop and where it lands
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a refused picture chosen again as the backdrop and as a widget's background
+- [x] Docs: specs · ADR-026 · CHANGELOG
+- **Notes:** The 20 MB limit first stayed, and the owner's 34,595,745-byte picture was refused by it on 2026-12-29. A picture in a pack's `wallpapers/` larger than 4096 × 4096 is still refused where it is drawn (BUG-0008); Zenith itself exports none. The owner said "Both works" on 2026-12-29, but the log and `wallpapers/` have no picture brought in since the refusal, so the App box is open.
 
 ## Backlog
 

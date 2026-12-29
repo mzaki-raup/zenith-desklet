@@ -21,20 +21,27 @@ use crate::theme::{Theme, Thresholds, Token, own_colour};
 mod code;
 mod dock;
 mod dock_live;
+mod folder;
 mod icon;
 mod icon_art;
+mod larger;
 mod lists;
 mod shapes;
+mod spread;
 mod wireframe;
 
 pub use code::{Code, Motion, Playing};
 pub use dock::{
-    Click as DockClick, Dock, DockRow, Edge, Hover as DockHover, Mark as DockMark,
+    CarriedOff, Click as DockClick, Dock, DockRow, Edge, Hover as DockHover, Mark as DockMark,
     Tint as DockTint, dock_rows,
 };
+pub use dock_live::LetGo;
+pub use folder::{FolderEntry, FolderHit, FolderView};
 pub use icon::{Glyph, Icon};
+pub use larger::{LARGEST, Larger};
 pub use lists::{Clicked, Column, Console, DataTable};
 pub use shapes::{Anim, Brackets, Chart, ChartStyle, Effect, Slice};
+pub use spread::{FolderCards, Opening, Spread};
 pub use wireframe::{Shape, Wireframe};
 
 /// A distance: device-independent pixels, or a part of the parent's width
@@ -170,7 +177,7 @@ pub enum Ease {
 }
 
 impl Ease {
-    fn at(self, t: f32) -> f32 {
+    pub fn at(self, t: f32) -> f32 {
         match self {
             Self::Linear => t,
             Self::OutCubic => 1.0 - (1.0 - t).powi(3),
@@ -896,7 +903,7 @@ impl Scene {
     /// The pointer is at `at` in the picture, or gone from it: whether a
     /// dock is to be drawn for that.
     pub fn hover(&mut self, at: Option<(f32, f32)>) -> bool {
-        let mut changed = false;
+        let mut changed = self.on_offer(at);
         self.each_shown_dock(&mut |dock, state, items, rect, scale| {
             let kinds = state.kinds(dock, Some(items));
             let laid = dock.lay_out(&kinds, rect, scale);
@@ -913,6 +920,64 @@ impl Scene {
             changed |= state.point(dock, on.map(|at| dock.along(at)), over);
         });
         changed
+    }
+
+    /// Shows `offer` over every dock's bar as a label that can be clicked,
+    /// or none.
+    pub fn offer(&mut self, offer: Option<&str>) {
+        each_dock(&self.root, &mut self.node, &mut |_, node| {
+            node.dock.set_offer(offer);
+        });
+    }
+
+    /// The pointer is at `at`, or gone: whether the offer is to be drawn in
+    /// another way.
+    fn on_offer(&mut self, at: Option<(f32, f32)>) -> bool {
+        let mut changed = false;
+        each_dock(&self.root, &mut self.node, &mut |_, node| {
+            let there = node.pictures.offer.zip(at);
+            changed |= node
+                .dock
+                .light_offer(there.is_some_and(|(there, at)| there.holds(at.0, at.1)));
+        });
+        changed
+    }
+
+    /// The pointer is on the offer.
+    pub fn offered(&mut self) -> bool {
+        let mut lit = false;
+        each_dock(&self.root, &mut self.node, &mut |_, node| {
+            lit |= node.dock.offer().is_some_and(|(_, lit)| lit);
+        });
+        lit
+    }
+
+    /// Whether an icon is being carried away from its bar.
+    pub fn off(&mut self) -> bool {
+        let mut off = false;
+        each_dock(&self.root, &mut self.node, &mut |_, node| {
+            off |= node.dock.off();
+        });
+        off
+    }
+
+    /// The pictures of that icon, once it has been drawn, and only once.
+    pub fn carried_off(&mut self) -> Option<CarriedOff> {
+        let mut carried = None;
+        each_dock(&self.root, &mut self.node, &mut |_, node| {
+            carried = node.pictures.off.as_mut().and_then(Option::take);
+        });
+        carried
+    }
+
+    /// The place among a dock's items for something dropped at `at`.
+    pub fn drop_place(&mut self, at: (f32, f32)) -> usize {
+        let mut place = 0;
+        self.each_shown_dock(&mut |dock, state, items, rect, scale| {
+            let laid = dock.lay_out(&state.kinds(dock, Some(items)), rect, scale);
+            place = dock.drop_place(&laid, at);
+        });
+        place
     }
 
     /// The item of a dock the pointer is on, by its place on the bar.
@@ -935,6 +1000,13 @@ impl Scene {
             }
         });
         found
+    }
+
+    /// Whether the dock lists the windows of an app with several as a menu.
+    pub fn lists_windows(&mut self) -> bool {
+        let mut lists = true;
+        self.each_shown_dock(&mut |dock, _, _, _, _| lists = dock.windows_view.is_none());
+        lists
     }
 
     /// Where the icon under the pointer is on the widget, and its dock's edge.
@@ -961,7 +1033,7 @@ impl Scene {
         self.each_shown_dock(&mut |dock, state, items, rect, scale| {
             let kinds = state.kinds(dock, Some(items));
             let on = dock.hit(&kinds, &dock.lay_out(&kinds, rect, scale), at);
-            hold = dock.hold.filter(|_| on.is_some() && kinds.len() > 1);
+            hold = dock.hold.filter(|_| on.is_some());
         });
         hold
     }
@@ -998,9 +1070,9 @@ impl Scene {
         can
     }
 
-    /// Lets it go where it is, or without `done` where it was: from which
-    /// place it went to which.
-    pub fn let_go(&mut self, done: bool) -> Option<(usize, usize)> {
+    /// Lets it go where it is, or without `done` where it was: what became
+    /// of it.
+    pub fn let_go(&mut self, done: bool) -> Option<LetGo> {
         let mut went = None;
         self.each_shown_dock(&mut |dock, state, items, rect, scale| {
             went = state.drop(dock, items, rect, scale, done);

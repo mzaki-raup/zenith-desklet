@@ -625,10 +625,12 @@ this area does not choose files. Nothing is sent anywhere.
 
 - A row or column that is too small for its children lets the last ones run
   past its edge, where the widget's own edge cuts them. Nothing shrinks.
-- Image decode (`zenith-platform-win::image::decode`): the file must be at
-  most 20 MB, start with the magic bytes of PNG, JPEG, BMP, GIF or ICO
-  whatever its extension, and decode to at most 16,777,216 pixels (4096²) and
-  16,384 on a side. Each refusal is a typed error naming the reason; the
+- Image decode (`zenith-platform-win::image`): the file must be at most
+  20 MB, or 256 MB when the user chose it (a backdrop, a widget's background,
+  an icon of their own), start with the magic bytes of PNG, JPEG, BMP, GIF or ICO
+  whatever its extension, and have at most 67,108,864 pixels (8192²),
+  or 201,326,592 (16,384 × 12,288) when the user chose it, and 16,384 on a side. One of more than 16,777,216 pixels (4096²) is shrunk to
+  that, in its shape, as it is decoded (CR-0008). Each refusal is a typed error naming the reason; the
   caller publishes `Unavailable` with it and logs it once in `render`.
 - A value of the wrong kind for an element (a text bound to a bar) draws the
   element's no-value form; the definition is checked when it is loaded (M3),

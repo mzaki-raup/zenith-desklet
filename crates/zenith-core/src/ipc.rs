@@ -502,17 +502,25 @@ pub struct TypeInfo {
     pub description: String,
 }
 
-/// The most widgets of one type there can be, hidden ones included
-/// (owner, 2026-12-23): Add and Duplicate stop here.
-pub const MAX_PER_TYPE: usize = 5;
+/// The most widgets of the type `type_id` there can be, hidden ones included
+/// (owner, 2026-12-23, and 2026-12-28 for Wireframe): Add and Duplicate stop
+/// here.
+pub fn most_of(type_id: &str) -> usize {
+    // A file has its skin before it.
+    let name = type_id.rsplit('/').next();
+    if name == Some("wireframe") { 15 } else { 5 }
+}
 
 /// True when no more widgets of `type_id` can be added or duplicated.
 pub fn type_is_full(instances: &[InstanceInfo], type_id: &str) -> bool {
-    instances.iter().filter(|i| i.type_id == type_id).count() >= MAX_PER_TYPE
+    instances.iter().filter(|i| i.type_id == type_id).count() >= most_of(type_id)
 }
 
-/// What a control that can't add another widget says.
-pub const FULL_HINT: &str = "There are already 5 of this widget, the most there can be";
+/// What a control that can't add another widget of `type_id` says.
+pub fn full_hint(type_id: &str) -> String {
+    let most = most_of(type_id);
+    format!("There are already {most} of this widget, the most there can be")
+}
 
 /// The id a type's gallery picture is sent under.
 pub fn gallery_id(type_id: &str) -> String {

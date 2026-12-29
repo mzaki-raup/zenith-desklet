@@ -314,9 +314,12 @@ default on the Appearance page and per instance:
   **Windows' Wallpaper** or **My Picture** — with **Choose Picture…**
   (Windows' Open dialog) and the picture's name. Choosing My Picture with no
   picture yet opens the dialog first. The window sends `ImportBackdrop` with
-  the chosen file's path; the host checks it on a thread of its own (20 MB,
-  its first bytes, at most 4096 × 4096 pixels by decoding it) and copies it
-  into `wallpapers/`, replacing the one before, then sets `[appearance]
+  the chosen file's path; the host checks it on a thread of its own (256 MB,
+  its first bytes, at most 16,384 × 12,288 pixels by decoding it) and copies it
+  into `wallpapers/`, replacing the one before. One of more than 4096 × 4096
+  pixels in all is kept shrunk to that, as a JPEG, and one whose file is over
+  20 MB is kept as a JPEG too (CR-0008); the user's file
+  is left as it is. It then sets `[appearance]
   backdrop = "picture"` and `backdrop_picture` (relative to the data folder)
   and makes every acrylic and Mica panel again. A refused file says why
   under the row (`backdrop_note` in `State`) and changes nothing. The
@@ -630,7 +633,7 @@ are built in M2; the M2 exit criteria in ROADMAP.md.
 
 ## What is implemented (2026-12-21)
 
-- CR-0002: at most `ipc::MAX_PER_TYPE` (5) widgets of one type, hidden
+- CR-0002: at most `ipc::most_of` widgets of one type (5; 15 Wireframes, CR-0007), hidden
   ones counted. The gallery's **Add** and every **Duplicate** are disabled
   at the limit, with a hint saying why; the host checks again
   (`room_for`), and answers a request past the limit — the widget menu's

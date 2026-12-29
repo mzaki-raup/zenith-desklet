@@ -12,7 +12,8 @@ use zenith_core::config::Rgb;
 use zenith_core::value::{ImageRef, Key, Table, Value};
 use zenith_core::widget::{Setting, Settings};
 
-use super::dock_live::{Pose, State};
+use super::dock_live::{CARRIED, Pose, State};
+use super::spread::Spread;
 use super::{Frame, Px, rounded_rect, solid};
 use crate::icon_look::{Inks, Look};
 use crate::text::{Face, Fonts};
@@ -36,6 +37,11 @@ const GONE: f32 = 0.35;
 const MENU_AWAY: f32 = 8.0;
 /// The most windows a dot each is drawn for.
 const MOST_DOTS: usize = 3;
+/// The side of the picture of an icon away from the bar, over the icon's:
+/// room for its puff.
+const OFF_ROOM: f32 = 1.8;
+/// How many pictures its puff has.
+const PUFFS: usize = 14;
 /// How long a window's way takes at a speed of 100 percent.
 const WINDOW_TIME: Duration = Duration::from_millis(450);
 /// The columns that say what an item is; the ones after them say what goes on
@@ -232,6 +238,9 @@ pub struct Dock {
     pub window_effect: WindowEffect,
     /// How long that takes.
     pub window_time: Duration,
+    /// How the windows of an app that has several are shown; `None` is a
+    /// menu of their titles.
+    pub windows_view: Option<Spread>,
     /// How large an effect that grows makes an icon, over its own size.
     pub hover_size: f32,
     /// How many icons to each side Magnify reaches.
@@ -265,6 +274,7 @@ impl Default for Dock {
             hover_size: 1.5,
             window_effect: WindowEffect::default(),
             window_time: WINDOW_TIME,
+            windows_view: None,
             spread: 3.0,
             repeat: false,
             click: Click::default(),
@@ -337,6 +347,7 @@ impl Dock {
         if let Some(n) = number("window_speed", 50, 200) {
             self.window_time = WINDOW_TIME.mul_f32(100.0 / n as f32);
         }
+        self.windows_view = Spread::parse(&word("windows_view"));
         self.click = Click::parse(&word("click")).unwrap_or(self.click);
         self.tint = Tint::parse(&word("icon_style")).unwrap_or(self.tint);
         self.look = Look::parse(&word("icon_style"));
@@ -594,6 +605,13 @@ impl Dock {
         }
     }
 
+    /// The place something dropped at `at` gets: after every item whose
+    /// middle is before that.
+    pub(super) fn drop_place(&self, laid: &Laid, at: (f32, f32)) -> usize {
+        let before = |cell: &&Px| self.middle(cell) < self.along(at);
+        laid.cells.iter().filter(before).count()
+    }
+
     /// The place of the item at `at` on the bar at rest, the gap around it
     /// shared with its neighbours, so the pointer going along the bar is
     /// always on one. Magnify keeps the point under the pointer where it is,
@@ -657,48 +675,94 @@ impl Dock {
                 1.0
             };
             self.paint_behind(pose, frame, pixmap);
+            if state.away() == Some(place) {
+                if state.off() && pictures.off.is_none() {
+                    let icon = cell(row, icon);
+                    let first = text(cell(row, label)).chars().next();
+                    let side = laid.icon * CARRIED;
+                    let mut paint = |at: Px, shown: f32, pixmap: &mut Pixmap| {
+                        let pose = Pose { at, ..*pose };
+                        let shown = here * shown;
+                        let to = (face, &mut *fonts, frame);
+                        self.paint_icon(n, icon, first, &pose, shown, pictures, to, pixmap);
+                    };
+                    let off = carried_off(side, frame, &mut paint);
+                    pictures.off = Some(off);
+                }
+                continue;
+            }
             if let Some(Value::Number(open)) = cell(row, windows)
                 && *open >= 1.0
             {
                 self.paint_mark(*open as usize, pose.at, panel, &laid, frame, pixmap);
             }
-            match cell(row, icon) {
-                Some(Value::Image(picture)) => {
-                    let tinted = match self.tint {
-                        Tint::Own => None,
-                        Tint::Grey => Some((None, 1.0)),
-                        Tint::GreyUntilHover => Some((None, 1.0 - pose.lit)),
-                        Tint::Accent => Some((Some(frame.theme.color(Token::Accent)), 1.0)),
-                    };
-                    let shown = here * pose.dim;
-                    match tinted {
-                        Some((color, much)) if much > 0.0 => {
-                            if much < 1.0 {
-                                paint_picture(picture.rgba(), picture, pose, shown, pixmap);
-                            }
-                            let grey = pictures.tinted(n, picture, color);
-                            paint_picture(grey, picture, pose, shown * much, pixmap);
-                        }
-                        _ => paint_picture(picture.rgba(), picture, pose, shown, pixmap),
-                    }
-                }
-                _ => {
-                    let first = text(cell(row, label)).chars().next();
-                    paint_letter(first, pose.at, here * pose.dim, face, fonts, frame, pixmap);
-                }
-            }
+            let first = text(cell(row, label)).chars().next();
+            let (icon, shown) = (cell(row, icon), here * pose.dim);
+            let to = (face, &mut *fonts, frame);
+            self.paint_icon(n, icon, first, pose, shown, pictures, to, pixmap);
             if pose.flash > 0.0 {
                 let mut color = frame.theme.color(Token::Text);
                 color.apply_opacity(0.55 * pose.flash);
                 fill_plate(pose.at, 0.0, color, pixmap);
             }
         }
-        let named = state.over.filter(|_| self.labels && carried.is_none());
+        if !state.off() {
+            pictures.off = None;
+        }
+        pictures.offer = state.offer().map(|(offer, lit)| {
+            let side = laid.icon;
+            let middle = Px {
+                x: laid.panel.x + (laid.panel.w - side) / 2.0,
+                y: laid.panel.y + (laid.panel.h - side) / 2.0,
+                w: side,
+                h: side,
+            };
+            self.paint_label(offer, lit, middle, panel, rect, face, fonts, frame, pixmap)
+        });
+        let free = self.labels && carried.is_none() && pictures.offer.is_none();
+        let named = state.over.filter(|_| free);
         if let Some((row, pose)) = named.and_then(|n| row_at(n).1.zip(poses.get(n))) {
             let name = text(cell(row, label));
             if !name.is_empty() {
-                self.paint_label(name, pose.at, panel, rect, face, fonts, frame, pixmap);
+                self.paint_label(
+                    name, false, pose.at, panel, rect, face, fonts, frame, pixmap,
+                );
             }
+        }
+    }
+
+    /// The picture of row `n`, or `first` where there is none, in `pose`.
+    #[allow(clippy::too_many_arguments, reason = "each is one place or tool")]
+    fn paint_icon(
+        &self,
+        n: usize,
+        icon: Option<&Value>,
+        first: Option<char>,
+        pose: &Pose,
+        shown: f32,
+        pictures: &mut Pictures,
+        (face, fonts, frame): (&Face, &mut Fonts, &Frame<'_>),
+        pixmap: &mut Pixmap,
+    ) {
+        let Some(Value::Image(picture)) = icon else {
+            paint_letter(first, pose.at, shown, face, fonts, frame, pixmap);
+            return;
+        };
+        let tinted = match self.tint {
+            Tint::Own => None,
+            Tint::Grey => Some((None, 1.0)),
+            Tint::GreyUntilHover => Some((None, 1.0 - pose.lit)),
+            Tint::Accent => Some((Some(frame.theme.color(Token::Accent)), 1.0)),
+        };
+        match tinted {
+            Some((color, much)) if much > 0.0 => {
+                if much < 1.0 {
+                    paint_picture(picture.rgba(), picture, pose, shown, pixmap);
+                }
+                let grey = pictures.tinted(n, picture, color);
+                paint_picture(grey, picture, pose, shown * much, pixmap);
+            }
+            _ => paint_picture(picture.rgba(), picture, pose, shown, pixmap),
         }
     }
 
@@ -850,11 +914,13 @@ impl Dock {
     }
 
     /// The name of the item at `at` in a small panel of its own, on the
-    /// side of the bar away from the screen's edge.
+    /// side of the bar away from the screen's edge; `lit` as something that
+    /// can be clicked. Where that is.
     #[allow(clippy::too_many_arguments, reason = "each is one place or tool")]
     fn paint_label(
         &self,
         name: &str,
+        lit: bool,
         at: Px,
         panel: Px,
         rect: Px,
@@ -862,7 +928,7 @@ impl Dock {
         fonts: &mut Fonts,
         frame: &Frame<'_>,
         pixmap: &mut Pixmap,
-    ) {
+    ) -> Px {
         let scale = frame.scale;
         let (pad, away) = (8.0 * scale, 5.0 * scale);
         let room = if self.edge.lies() {
@@ -891,41 +957,119 @@ impl Dock {
         // An end's label stays in the picture.
         let x = x.min(rect.x + rect.w - bw).max(rect.x).round();
         let y = y.min(rect.y + rect.h - bh).max(rect.y).round();
-        let edge = scale.max(1.0);
-        if let Some(bubble) = rounded_rect(
-            x + edge / 2.0,
-            y + edge / 2.0,
-            bw - edge,
-            bh - edge,
-            5.0 * scale,
-        ) {
-            let mut fill = frame.theme.color(Token::Bg);
-            fill.set_alpha(0.94);
-            let none = Transform::identity();
-            pixmap.fill_path(&bubble, &solid(fill), FillRule::Winding, none, None);
-            let stroke = Stroke {
-                width: edge,
-                ..Stroke::default()
-            };
-            let edge = solid(frame.theme.color(Token::PanelLine));
-            pixmap.stroke_path(&bubble, &edge, &stroke, none, None);
-        }
+        let there = Px { x, y, w: bw, h: bh };
+        let (line_in, text_in) = if lit {
+            (Token::Accent, Token::Accent)
+        } else {
+            (Token::PanelLine, Token::Text)
+        };
+        paint_bubble(there, 5.0 * scale, line_in, frame.theme, scale, pixmap);
         let clip = (x as i32, y as i32, (x + bw) as i32, (y + bh) as i32);
         fonts.draw_within(
             &mut line,
             pixmap,
             (x + (bw - w) / 2.0).round() as i32,
             (y + (bh - h) / 2.0).round() as i32,
-            &frame.theme.color(Token::Text).into(),
+            &frame.theme.color(text_in).into(),
             clip,
         );
+        there
     }
 }
 
-/// Icons in another colouring, kept so a moving dock does not make them
-/// again at every frame.
+/// A small panel over whatever is there, its line in `line`.
+pub(super) fn paint_bubble(
+    at: Px,
+    round: f32,
+    line: Token,
+    theme: &Theme,
+    scale: f32,
+    pixmap: &mut Pixmap,
+) {
+    let edge = scale.max(1.0);
+    let half = edge / 2.0;
+    let Some(bubble) = rounded_rect(at.x + half, at.y + half, at.w - edge, at.h - edge, round)
+    else {
+        return;
+    };
+    let mut fill = theme.color(Token::Bg);
+    fill.set_alpha(0.94);
+    let none = Transform::identity();
+    pixmap.fill_path(&bubble, &solid(fill), FillRule::Winding, none, None);
+    let stroke = Stroke {
+        width: edge,
+        ..Stroke::default()
+    };
+    pixmap.stroke_path(&bubble, &solid(theme.color(line)), &stroke, none, None);
+}
+
+/// An icon away from its bar: premultiplied RGBA pictures, each `side`
+/// pixels square with the icon in the middle.
+pub struct CarriedOff {
+    pub side: u32,
+    pub icon: Vec<u8>,
+    /// How it goes when it is let go; none with animations off.
+    pub puff: Vec<Vec<u8>>,
+}
+
+/// The icon that `paint` draws, `icon` pixels large, away from its bar.
+fn carried_off(
+    icon: f32,
+    frame: &Frame<'_>,
+    paint: &mut dyn FnMut(Px, f32, &mut Pixmap),
+) -> Option<CarriedOff> {
+    let side = (icon * OFF_ROOM).ceil();
+    let middle = side / 2.0;
+    let square = |size: f32| Px {
+        x: middle - size / 2.0,
+        y: middle - size / 2.0,
+        w: size,
+        h: size,
+    };
+    let mut still = Pixmap::new(side as u32, side as u32)?;
+    paint(square(icon), 1.0, &mut still);
+    let mut puff = Vec::new();
+    for n in 1..=if frame.animations { PUFFS } else { 0 } {
+        let t = n as f32 / (PUFFS + 1) as f32;
+        let mut pixmap = Pixmap::new(side as u32, side as u32)?;
+        let left = 1.0 - 2.2 * t;
+        if left > 0.0 {
+            paint(square(icon * (1.0 - 0.8 * t)), left, &mut pixmap);
+        }
+        // Small clouds go out from the middle and thin away.
+        let mut cloud = frame.theme.color(Token::Text);
+        cloud.set_alpha(0.42 * (1.0 - t).powf(1.4));
+        let paint = solid(cloud);
+        for k in 0..9 {
+            let turn = k as f32 * std::f32::consts::TAU / 9.0 + 0.3;
+            let reach = icon * (0.12 + (0.5 + 0.12 * (k % 3) as f32) * t.sqrt());
+            let size = icon * (0.2 - 0.09 * t + 0.03 * (k % 2) as f32);
+            let (x, y) = (middle + reach * turn.cos(), middle + reach * turn.sin());
+            if let Some(puff) = tiny_skia::PathBuilder::from_circle(x, y, size) {
+                let none = Transform::identity();
+                pixmap.fill_path(&puff, &paint, FillRule::Winding, none, None);
+            }
+        }
+        puff.push(pixmap.take());
+    }
+    Some(CarriedOff {
+        side: side as u32,
+        icon: still.take(),
+        puff,
+    })
+}
+
+/// What a dock keeps of what it drew.
 #[derive(Default)]
-pub(super) struct Pictures(Vec<Option<Tinted>>);
+pub(super) struct Pictures {
+    /// Icons in another colouring, so a moving dock does not make them again
+    /// at every frame.
+    tinted: Vec<Option<Tinted>>,
+    /// The icon being carried away from the bar, until it is asked for.
+    pub off: Option<Option<CarriedOff>>,
+    /// Where the label that can be clicked is.
+    pub offer: Option<Px>,
+}
 
 struct Tinted {
     of: Arc<ImageRef>,
@@ -941,11 +1085,11 @@ impl Pictures {
         picture: &Arc<ImageRef>,
         color: Option<tiny_skia::Color>,
     ) -> &[u8] {
-        if self.0.len() <= n {
-            self.0.resize_with(n + 1, || None);
+        if self.tinted.len() <= n {
+            self.tinted.resize_with(n + 1, || None);
         }
         let wanted = color.map(|c| c.to_color_u8());
-        let kept = self.0[n]
+        let kept = self.tinted[n]
             .take()
             .filter(|t| Arc::ptr_eq(&t.of, picture) && t.color == wanted);
         let tinted = kept.unwrap_or_else(|| Tinted {
@@ -953,7 +1097,7 @@ impl Pictures {
             color: wanted,
             rgba: tint(picture.rgba(), wanted),
         });
-        &self.0[n].insert(tinted).rgba
+        &self.tinted[n].insert(tinted).rgba
     }
 }
 
