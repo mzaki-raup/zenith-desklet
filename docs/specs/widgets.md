@@ -57,7 +57,7 @@ anything else, so a skin never reaches a Windows call of its own.
 | Battery | 160 × 160 | `battery` (event-driven) | Charge as an arc and a figure, the state, the time left | falling: warn 0.2, crit 0.1 |
 | System Monitor | 320 × 200 | `cpu`, `memory`, `gpu` 1 s | Three segmented rings, the CPU history, RAM and GPU memory used and total | warn 0.75, crit 0.9 |
 | Disk Space | 300 × (76 + 34 per volume) | `disks` 30 s, `diskio` 1 s | Per volume: letter, label, free of total, a bar; read and write rates with their histories | bar: warn 0.85, crit 0.95 |
-| Wireframe | 200 × 200 | none | A shape's outline, turning: Globe, Cube, Pyramid, Diamond, Icosahedron, Torus or DNA Helix | none |
+| Wireframe | 200 × 200 | none | A shape's outline, turning: one of 45 (§5) | none |
 | Log Scroller | 420 × 220 | `log`, as lines arrive | The lines of the logs the user chose, in time order, a colour bar for each source | by level: warn, crit |
 | Network | 300 × 160 | `network` 1 s | Down and up rates with their histories, totals, the adapters counted | none |
 
@@ -146,8 +146,23 @@ anything else, so a skin never reaches a Windows call of its own.
   right-click menu, and its **Speed** by a slider in turns a minute, one
   setting a shape so each has bounds that suit it: Globe 1 to 12 (4), Cube,
   Pyramid and Diamond 1 to 20 (5), Icosahedron 1 to 15 (4), Torus 1 to 12
-  (3), DNA Helix 1 to 20 (6). All shapes are one size, so another shape
-  keeps the size the user gave; a clock's faces are not, and start at their
+  (3), DNA Helix 1 to 20 (6). FEAT-0074 (owner, 2026-12-29) added 21 more:
+  Planet, Earth, Rocket, Spaceship, Satellite, UFO, Jet Fighter, Modern
+  Building, City Skyline, Bridge, Radio Tower, Wind Turbine, Stadium, Man's
+  Head, Woman's Head, Alien, Robot Head, Skull, Exoskeleton, Heart and Sports
+  Car. FEAT-0091 (owner, same day) added twelve: KLCC Twin Towers, Penang
+  Bridge, A Famosa, Mount Kinabalu, Palace of Justice, Istana Negara, Shah
+  Alam Mosque, Federal Territory Mosque, Al-Azim Mosque, Eagle, Space Ground
+  Station and Satellite Dish; and FEAT-0094 five: Malayan Tiger, Malaysian
+  Flag and the Emblems of Malaysia, Malacca and Selangor. Planet and Earth have a **Location Dot**: a
+  switch (on), and its **Coordinates**, a place as a map writes it
+  ([skin-format.md](skin-format.md) §4.5), Greenwich until the user sets
+  them; no location is looked up (M4: FEAT-0093). Every shape can have a
+  **Title** under it (FEAT-0092; off at first), the user's own words
+  (**Title Text**, up to 60 characters; empty is Wireframe) on one line, in
+  the accent colour and cut with an ellipsis where they are too long; the
+  shape is drawn in the room above it. All shapes are one size, so another
+  shape keeps the size the user gave; a clock's faces are not, and start at their
   own. It never rests while it is shown, so a new desktop does not have
   one: the user adds it.
 - **Log Scroller** (FEAT-0052) is a `console`; what it follows is chosen in

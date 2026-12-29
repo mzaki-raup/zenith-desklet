@@ -944,6 +944,25 @@ fn drop_code_paths(doc: &mut toml_edit::DocumentMut) {
     });
 }
 
+/// Leaves out of a layout every place on the earth, which may be where the
+/// user lives, whatever a skin calls the setting that holds it.
+fn drop_places(doc: &mut toml_edit::DocumentMut) {
+    each_settings(doc, &mut |settings| {
+        let is_place = |item: &toml_edit::Item| {
+            item.as_str()
+                .is_some_and(|text| zenith_core::place::parse(text).is_some())
+        };
+        let places: Vec<String> = settings
+            .iter()
+            .filter(|(_, item)| is_place(item))
+            .map(|(key, _)| key.to_owned())
+            .collect();
+        for key in places {
+            settings.remove(&key);
+        }
+    });
+}
+
 /// Whether `path` is on another computer, or a device: Windows signs in
 /// there with the user's name as soon as it looks.
 fn is_network(path: &str) -> bool {
@@ -1166,6 +1185,7 @@ fn write_pack(part: &Path, from: &ExportFrom<'_>, ids: &[String]) -> io::Result<
                             settings.insert("items", toml_edit::value(toml_edit::Array::new()));
                         }
                     });
+                    drop_places(doc);
                 }
                 texts.append(&mut texts_of(doc));
             });
@@ -1867,6 +1887,27 @@ items = [
         fs::remove_file(&pack.file).expect("removed");
         fs::remove_dir_all(&to).expect("removed");
         fs::remove_dir_all(&from).expect("removed");
+    }
+
+    #[test]
+    fn a_place_goes_into_a_pack_only_when_asked() {
+        let from = home("place-from");
+        let file = from.join("skins/mine/layout.toml");
+        let mut layout = fs::read_to_string(&file).expect("reads");
+        layout.push_str(
+            "[instance.settings]\ncoordinates = \"2.9228° N, 101.6572° E\"\ntitle = \"Home\"\n",
+        );
+        fs::write(&file, layout).expect("written");
+        for paths in [false, true] {
+            let pack = exported(&from, Kind::SkinLayout, false, paths);
+            let mut zip =
+                zip::ZipArchive::new(File::open(&pack.file).expect("there")).expect("zip");
+            let mut entry = zip.by_name("skins/mine/layout.toml").expect("a layout");
+            let mut packed = String::new();
+            entry.read_to_string(&mut packed).expect("reads");
+            assert_eq!(packed.contains("2.9228"), paths);
+            assert!(packed.contains("Home"));
+        }
     }
 
     #[test]

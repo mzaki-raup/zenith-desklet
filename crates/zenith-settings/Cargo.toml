@@ -12,7 +12,7 @@ publish.workspace = true
 [dependencies]
 # default-features = false keeps out wgpu, the bundled default fonts and
 # the Linux backends (ADR-009); glow draws through OpenGL.
-eframe = { version = "0.38.1", default-features = false, features = ["glow"] }
+eframe = { version = "0.38.1", default-features = false, features = ["clipboard", "glow"] }
 tiny-skia = "0.12.0"
 tracing = "0.1.44"
 zenith-core = { path = "../zenith-core" }

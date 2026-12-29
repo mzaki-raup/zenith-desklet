@@ -1874,3 +1874,23 @@ have.
 
 **Consequences.** Windows' message boxes and file dialogs in Zenith take the newer
 look of version 6. A crash on a worker thread names no widget.
+
+## ADR-053 · Windows' clipboard in Settings through the toolkit
+
+**Status:** Accepted 2026-12-29 · **Milestone:** M3 · **Date:** 2026-12-29
+
+**Context.** eframe is built without its default features, and the clipboard is one
+of them. Without it a window has a clipboard of its own: copying from one field to
+another worked, and nothing copied in another program could be pasted (BUG-0010).
+
+**Decision.** eframe's `clipboard` feature, which brings `arboard` and, on Windows,
+`clipboard-win`. Everything pasted passes `App::raw_input_hook` first, where signs
+nobody sees are taken out.
+
+**Instead of** reading the clipboard in `zenith-platform-win` and handing the text
+to the toolkit: more code of ours for what the toolkit does, and copying out would
+need the same again.
+
+**Consequences.** Only the settings process touches the clipboard, and only when
+the user presses the keys for it. The desktop's process and skins don't: reading it
+there stays a sensitive provider that has to be approved (DESIGN §6.5).

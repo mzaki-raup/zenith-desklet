@@ -93,6 +93,8 @@ pub struct TextChoice {
     pub title: String,
     /// What an instance that doesn't set it, or set it to nothing, shows.
     pub default: String,
+    /// It is a place on the earth (`zenith_core::place`), not any words.
+    pub place: bool,
 }
 
 /// One instance's widget, ready to be drawn.

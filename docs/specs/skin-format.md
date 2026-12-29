@@ -197,10 +197,21 @@ A `[[setting]]` is something each instance of the widget can set, kept in
 | `number` | `min`, `max`, `default` (whole numbers, `min` below `max`), `unit` (written after it; optional) | A slider in the pane. A value outside the bounds is the default |
 | `color` | `default`, a theme token by name | **Own Colour** and a swatch in the pane's Colours. An instance holds `#RRGGBB` or a token; anything else is the default |
 | `text` | `default` | A line of text, at most 60 characters. Left empty it is the default. Shown by a text element with `text = { setting = "…" }`, braces and all |
+| `place` | `default`, a place | A box for a place on the earth, for a planet's dot ([elements.md](elements.md) §4.22). Left empty it is the default |
 
 `title` is the control's label, in Title Case. A setting may carry a `when`
 (§4.6) saying when it applies; the pane hides it otherwise. `group` (optional)
 is the section of the pane it stands in; without one it is under **Options**.
+
+A **place** (FEAT-0092; owner, 2026-12-29) is a latitude and a longitude in
+degrees, with as many decimals as wanted, written as a map or a person writes
+it: `2.9228° N, 101.6572° E`, `2.9228, 101.6572`, `N 2.9228 E 101.6572` or
+`2°55'22"N 101°39'26"E`. Without letters the latitude is first, and south and
+west are below 0. What is not a place, or is not on the earth, is refused: in
+Settings the text stays in the box with a line under it that says how to
+write one, and the widget keeps the place it had; in a skin it is an error;
+in `layout.toml` it is the default. A place is left out of a pack unless the
+user ticks it ([packs.md](packs.md) §4.2), and is never in a log.
 
 A `bind` or a `format` may name a `choice` setting: `${setting.system}` is the
 value chosen, so one element can show any of several keys. The widget
@@ -289,7 +300,7 @@ size that `[[resize]]` takes below it is raised to it.
 | Skins under `skins/` | 32 (the first 32 folders by name) |
 | Elements in a widget, after `repeat` | 1,024 |
 | Depth of groups | 16 |
-| Sources | 16 · Settings 48 · Options in a choice 48 |
+| Sources | 16 · Settings 64 · Options in a choice 64 |
 
 Past a limit is an error for that file, but for the two counts of files
 and folders, which are a warning. A file is size-checked before it is read,

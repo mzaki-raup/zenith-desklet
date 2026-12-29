@@ -356,11 +356,14 @@ impl PacksPage {
                     ui.checkbox(&mut self.picture, "Include the Backdrop Picture");
                 });
                 form::control_row(ui, |ui| {
-                    ui.checkbox(&mut self.paths, "Include Paths Outside the Data Folder");
+                    ui.checkbox(
+                        &mut self.paths,
+                        "Include Paths Outside the Data Folder and Coordinates",
+                    );
                 });
                 form::row_hint(
                     ui,
-                    "A widget's own background picture and what is on a dock are such paths. Only the path's text goes into the pack, never the file it names.",
+                    "A widget's own background picture and what is on a dock are such paths. Only the path's text goes into the pack, never the file it names. Coordinates are the place a widget is set to, which may be your home.",
                 );
             });
             ui.add_space(form::ROW_GAP);

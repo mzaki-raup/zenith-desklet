@@ -682,6 +682,8 @@ pub struct TextInfo {
     pub now: String,
     /// What is shown while `now` is nothing.
     pub default: String,
+    /// It is a place on the earth ([`crate::place`]), not any words.
+    pub place: bool,
 }
 
 /// A colour of a widget's type: its icons'.
@@ -1214,6 +1216,9 @@ fn encode(message: &Message) -> String {
                         one.insert("title", text.title.as_str().into());
                         one.insert("now", text.now.as_str().into());
                         one.insert("default", text.default.as_str().into());
+                        if text.place {
+                            one.insert("place", true.into());
+                        }
                         one
                     });
                     table["texts"] = value(Array::from_iter(texts));
@@ -1649,6 +1654,7 @@ fn texts(table: &Table) -> Result<Vec<TextInfo>, IpcError> {
             title: text("title")?,
             now: text("now")?,
             default: text("default")?,
+            place: one.get("place").and_then(Value::as_bool) == Some(true),
         })
     };
     let read = |one| read(one).ok_or_else(|| missing("texts"));
@@ -2943,12 +2949,22 @@ pub fn samples() -> Vec<Message> {
                     choices: Vec::new(),
                     code: None,
                     dock: Some(12),
-                    texts: vec![TextInfo {
-                        setting: "title".into(),
-                        title: "Title Text".into(),
-                        now: String::new(),
-                        default: "Logs \"all\"".into(),
-                    }],
+                    texts: vec![
+                        TextInfo {
+                            setting: "title".into(),
+                            title: "Title Text".into(),
+                            now: String::new(),
+                            default: "Logs \"all\"".into(),
+                            place: false,
+                        },
+                        TextInfo {
+                            setting: "coordinates".into(),
+                            title: "Coordinates".into(),
+                            now: "2°55'22\" N, 101.6572° E".into(),
+                            default: "0, 0".into(),
+                            place: true,
+                        },
+                    ],
                     groups: vec![
                         ("edge".into(), "Place".into()),
                         ("size".into(), "Icons".into()),

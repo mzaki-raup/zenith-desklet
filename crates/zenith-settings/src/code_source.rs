@@ -77,10 +77,10 @@ impl Open {
                 out.insert("text".into(), Setting::Text(self.text.clone()));
             }
             "file" | "folder" => {
-                if self.path.trim().is_empty() {
+                if form::path_of(&self.path).is_empty() {
                     return Err(format!("no {} is chosen", self.kind));
                 }
-                out.insert("path".into(), text(&self.path));
+                out.insert("path".into(), text(form::path_of(&self.path)));
             }
             _ => {}
         }

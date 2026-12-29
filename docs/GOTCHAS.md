@@ -121,6 +121,7 @@ OmniToaster file or id, that is where it was learned.
 - **A Transparent widget is drawn with radius 0, which also drops the frame line.** Anything drawn with the panel's frame (an own outline) has to keep the radius there, or it silently draws nothing (FEAT-0042).
 
 ## Settings App (egui)
+- **eframe without its default features has no clipboard.** The toolkit falls back to one inside the window, silently: copy and paste between its own fields work, so it looks right until something from another program is pasted. Keep `clipboard` in eframe's features, and check a field by pasting from a browser (BUG-0010).
 - **A message for a window that isn't open was still put together.** `send` checked for the window, `send_settings_state` built everything first, with a question to every drive, on the UI thread. Check before building, not before sending (CR-0006).
 - **A pipe message's fields share one table with its `kind`.** `ipc.rs` writes each message as flat TOML whose `kind` key names the message, so a field also called `kind` is a duplicate key and the message does not decode. Only the round-trip test caught it (`Pack`'s kind is written as `pack`). Add every new message to `sample_messages`.
 - **A pipe message is at most 64 KiB.** A pack's review (up to 2,000 file names) does not fit, so the settings process reads the pack itself for the review instead of being sent it. Size a new message against `MAX_MESSAGE` before designing it as one.

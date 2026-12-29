@@ -10,6 +10,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Fixed: text copied in another program can be pasted into every field in Settings, and text copied there can be pasted elsewhere (BUG-0010)
+- Fixed: invisible signs that web pages add are taken out of what is pasted in Settings, and a path may be in quotes, as Copy as Path has it (BUG-0010)
+- Added: 21 more Wireframe shapes: a planet, the Earth, a rocket, a spaceship, a satellite, a UFO, a jet fighter, a modern building, a city skyline, a bridge, a radio tower, a wind turbine, a stadium, a man's and a woman's head, an alien, a robot head, a skull, an exoskeleton, a heart and a sports car (FEAT-0074)
+- Added: a blinking dot with signal rings on the Wireframe's planet and Earth, in the secondary colour, at a place the user sets (FEAT-0074)
+- Added: twelve more Wireframe shapes: the KLCC Twin Towers, the first Penang Bridge, A Famosa, Mount Kinabalu, the Palace of Justice, Istana Negara, the Shah Alam, Federal Territory and Al-Azim mosques, an eagle, a space ground station and a satellite dish (FEAT-0091)
+- Added: five more Wireframe shapes: a Malayan tiger, the Malaysian flag and the emblems of Malaysia, Malacca and Selangor (FEAT-0094)
+- Changed: a skin's widget may have 64 settings and a choice 64 options, up from 48 (FEAT-0094)
+- Added: exact coordinates for the dot in one box, as a map writes them (`2.9228° N, 101.6572° E`), and `place` settings for skins (FEAT-0092)
+- Added: a title under every Wireframe shape, in the user's own words, off at first (FEAT-0092)
+- Changed: an export leaves coordinates out unless the box for outside paths, now also for coordinates, is ticked (FEAT-0092)
+- Changed: a wireframe's lines are made once and kept, not again for every frame (FEAT-0074)
 - Added: the Settings pages, panes and lists scroll when their content is held and dragged with the mouse (FEAT-0089)
 - Added: a Padding slider for every widget but the Dock, with a way back to the skin's own (FEAT-0055)
 - Added: the mouse wheel over a slider or a number field in Settings changes its value (FEAT-0090)

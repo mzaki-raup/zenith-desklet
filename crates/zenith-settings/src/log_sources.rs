@@ -190,8 +190,12 @@ impl Draft {
         let keys = fields(&kind).iter().map(|(key, _)| *key);
         for key in keys.chain(["kind", "label", "color", "min_level"]) {
             let text = text_of(&self.fields, key);
-            if !text.trim().is_empty() {
-                out.insert(key.into(), Setting::Text(text.trim().into()));
+            let text = match key {
+                "path" => form::path_of(&text),
+                _ => text.trim(),
+            };
+            if !text.is_empty() {
+                out.insert(key.into(), Setting::Text(text.into()));
             }
         }
         match self.format.as_str() {

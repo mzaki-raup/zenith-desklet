@@ -85,8 +85,13 @@ pub enum Ask {
     OpenIconPacks,
 }
 
+/// Whether `words` can be what `text` holds.
+fn fits(text: &TextInfo, words: &str) -> bool {
+    !text.place || words.is_empty() || zenith_core::place::parse(words).is_some()
+}
+
 /// A text setting's field: what is typed, once it is left or Enter is
-/// pressed, if that is another text.
+/// pressed, if that is another text. What does not fit stays in the field.
 fn words_edit(ui: &mut egui::Ui, text: &TextInfo, instance: &str) -> Option<String> {
     let id = egui::Id::unique(("words", &text.setting, instance));
     let typed = ui.data(|d| d.get_temp::<String>(id));
@@ -97,13 +102,20 @@ fn words_edit(ui: &mut egui::Ui, text: &TextInfo, instance: &str) -> Option<Stri
         .char_limit(LINE_CHARS)
         .desired_width(CONTROL_WIDTH);
     let response = ui.add(edit);
-    if response.lost_focus() {
+    if response.lost_focus() && fits(text, words.trim()) {
         ui.data_mut(|d| d.remove::<String>(id));
         let words = words.trim();
         return (words != text.now).then(|| words.to_owned());
     }
-    if response.has_focus() {
+    let wrong = !response.has_focus() && !fits(text, words.trim());
+    if response.has_focus() || response.lost_focus() {
         ui.data_mut(|d| d.insert_temp(id, words));
+    }
+    if wrong {
+        ui.end_row();
+        ui.allocate_exact_size(egui::Vec2::ZERO, egui::Sense::hover());
+        let example = zenith_core::place::EXAMPLE;
+        form::warning(ui, &format!("That is not a place. Write it as {example}"));
     }
     None
 }

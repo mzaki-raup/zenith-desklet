@@ -33,7 +33,7 @@ const MAX_DEPTH: usize = 16;
 const MAX_REPEAT: i64 = 256;
 const MAX_LIST: usize = 16;
 /// The most settings of a widget, and options of a choice.
-const MAX_SETTINGS: usize = 48;
+const MAX_SETTINGS: usize = 64;
 /// The panel's corner radius when a widget gives none.
 const RADIUS: f32 = 10.0;
 
@@ -499,16 +499,6 @@ struct Raw {
     node: Node,
 }
 
-const SHAPES: &[(&str, Shape)] = &[
-    ("globe", Shape::Globe),
-    ("cube", Shape::Cube),
-    ("pyramid", Shape::Pyramid),
-    ("diamond", Shape::Diamond),
-    ("icosahedron", Shape::Icosahedron),
-    ("torus", Shape::Torus),
-    ("helix", Shape::Helix),
-];
-
 const GLYPHS: &[(&str, Glyph)] = &[
     ("cpu", Glyph::Cpu),
     ("memory", Glyph::Memory),
@@ -579,6 +569,36 @@ fn speed(
     Ok(())
 }
 
+/// Where a planet's dot is: a place written out or `{ setting = "name" }`.
+fn place(
+    cx: &mut Cx,
+    reader: &mut Reader,
+    wireframe: &mut Wireframe,
+    follows: &mut Option<String>,
+) -> Result<(), SkinError> {
+    let Some(item) = reader.item("place") else {
+        return Ok(());
+    };
+    let line = cx.line(item);
+    let wrong = || {
+        let example = zenith_core::place::EXAMPLE;
+        cx.err(
+            line,
+            format!("place must be a latitude and a longitude such as \"{example}\", or {{ setting = \"name\" }}"),
+        )
+    };
+    if let Some(text) = item.as_str() {
+        let (latitude, longitude) = zenith_core::place::parse(text).ok_or_else(wrong)?;
+        wireframe.latitude = latitude as f32;
+        wireframe.longitude = longitude as f32;
+        return Ok(());
+    }
+    let mut table = Reader::new(item.as_table_like().ok_or_else(wrong)?, line);
+    *follows = Some(table.text(cx, "setting")?.ok_or_else(wrong)?.into());
+    table.finish(cx);
+    Ok(())
+}
+
 /// A dial's on/off field: `true`, `false` or `{ setting = "name" }`.
 fn switchable(
     cx: &mut Cx,
@@ -630,6 +650,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
         flags: Vec::new(),
         prefix: Vec::new(),
         speed: None,
+        place: None,
         color: None,
         text: None,
     });
@@ -884,14 +905,20 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             if leaf.bind.is_some() {
                 return Err(cx.err(line, "a wireframe shows no value: it has no bind"));
             }
-            let shape = reader.word(cx, "shape", SHAPES)?.ok_or_else(|| {
-                cx.err(
-                    line,
-                    "shape is missing: globe, cube, pyramid, diamond, icosahedron, torus or helix",
-                )
+            let shape = reader.word(cx, "shape", &Shape::ALL)?.ok_or_else(|| {
+                let names = Shape::ALL.map(|(name, _)| name).join(", ");
+                cx.err(line, format!("shape is missing, one of {names}"))
             })?;
             let mut wireframe = Wireframe::new(shape);
             speed(cx, &mut reader, &mut wireframe.speed, &mut leaf.speed)?;
+            place(cx, &mut reader, &mut wireframe, &mut leaf.place)?;
+            switchable(cx, &mut reader, "dot", &mut wireframe.dot, &mut leaf.flags)?;
+            if (wireframe.dot || !leaf.flags.is_empty()) && !shape.is_planet() {
+                return Err(cx.err(line, "only a planet or the earth has a dot"));
+            }
+            wireframe.dot_color = reader
+                .token(cx, "dot_color")?
+                .unwrap_or(wireframe.dot_color);
             wireframe.angle = reader
                 .number(cx, "angle")?
                 .map_or(wireframe.angle, |n| n as f32);
@@ -1212,6 +1239,17 @@ impl Checker<'_> {
                 ));
             }
         }
+        if let Some(setting) = &leaf.place {
+            let fits = |spec: &SettingSpec| {
+                &spec.key == setting && matches!(spec.kind, SettingKind::Place { .. })
+            };
+            if !self.settings.iter().any(fits) {
+                return Err(self.cx.err(
+                    line,
+                    format!("place names {setting}, which is not a place [[setting]]"),
+                ));
+            }
+        }
         if let Some(setting) = &leaf.text {
             let fits = |spec: &SettingSpec| {
                 &spec.key == setting && matches!(spec.kind, SettingKind::Text { .. })
@@ -1340,10 +1378,25 @@ fn setting(cx: &mut Cx, mut reader: Reader) -> Result<SettingSpec, SkinError> {
                 default: default.to_owned(),
             }
         }
+        "place" => {
+            let default = reader.need(cx, "default")?;
+            if zenith_core::place::parse(default).is_none() {
+                let example = zenith_core::place::EXAMPLE;
+                return Err(cx.err(
+                    line,
+                    format!("default is {default}, which is not a place such as {example}"),
+                ));
+            }
+            SettingKind::Place {
+                default: default.to_owned(),
+            }
+        }
         other => {
             return Err(cx.err(
                 line,
-                format!("{other} is not a setting type: switch, choice, number, color or text"),
+                format!(
+                    "{other} is not a setting type: switch, choice, number, color, text or place"
+                ),
             ));
         }
     };
@@ -1450,7 +1503,7 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
         settings.push(spec);
     }
     if sources.len() > MAX_LIST || settings.len() > MAX_SETTINGS {
-        return Err(cx.err(1, "more than 16 sources or 48 settings"));
+        return Err(cx.err(1, "more than 16 sources or 64 settings"));
     }
 
     let mut sizes = Vec::new();
@@ -2213,6 +2266,14 @@ mod tests {
         };
         assert_eq!((own.speed, own.angle), (2.5, 90.0));
         assert_eq!((own.thickness, own.color), (3.0, Token::AccentAlt));
+        let Kind::Wireframe(earth) = only(
+            "type = \"wireframe\"\nshape = \"earth\"\ndot = true\nplace = \"33.9° S, 151.2° E\"\ndot_color = \"warn\"\n",
+        ) else {
+            panic!("not a wireframe");
+        };
+        assert!(earth.dot);
+        assert_eq!((earth.latitude, earth.longitude), (-33.9, 151.2));
+        assert_eq!(earth.dot_color, Token::Warn);
         for (written, wanted) in [
             ("", "shape is missing"),
             ("shape = \"ball\"\n", "shape"),
@@ -2224,6 +2285,13 @@ mod tests {
                 "shape = \"cube\"\nspeed = { setting = \"pace\" }\n",
                 "speed names pace",
             ),
+            ("shape = \"earth\"\nplace = \"91, 0\"\n", "place must be"),
+            ("shape = \"earth\"\nplace = 5\n", "place must be"),
+            (
+                "shape = \"earth\"\nplace = { setting = \"home\" }\n",
+                "place names home",
+            ),
+            ("shape = \"cube\"\ndot = true\n", "only a planet"),
         ] {
             let e = error(&format!("[[element]]\ntype = \"wireframe\"\n{written}"));
             assert!(e.message.contains(wanted), "{written}: {}", e.message);

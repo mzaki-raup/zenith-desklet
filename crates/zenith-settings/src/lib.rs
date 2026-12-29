@@ -343,6 +343,11 @@ fn first_page() -> Page {
 }
 
 impl eframe::App for SettingsApp {
+    /// Everything pasted, into whatever field, passes here first.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        form::clean_pasted(&mut input.events);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let (status, state, states, connection, snapshots, refused) = {
             let mut shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());

@@ -2150,7 +2150,7 @@ impl HostApp {
         if !known {
             tracing::warn!(
                 target: "activity",
-                "settings: {} has no setting {setting} that can be {value:?}",
+                "settings: {} has no setting {setting} that can be what was asked",
                 shown.placed.type_id
             );
             return false;
@@ -3767,6 +3767,7 @@ impl HostApp {
                             _ => String::new(),
                         },
                         default: text.default.clone(),
+                        place: text.place,
                     })
                     .collect(),
                 switches: shown
@@ -4123,7 +4124,9 @@ fn can_hold(definition: &Definition, setting: &str, value: &Setting) -> bool {
                 s.setting == setting && (*text == s.default || Rgb::parse(text).is_some())
             };
             let words = |s: &zenith_render::TextChoice| {
-                s.setting == setting && zenith_core::widget::is_line(text)
+                s.setting == setting
+                    && zenith_core::widget::is_line(text)
+                    && (!s.place || text.is_empty() || zenith_core::place::parse(text).is_some())
             };
             // Its first choice is its look, which its menu has too.
             definition.looks.iter().any(option)

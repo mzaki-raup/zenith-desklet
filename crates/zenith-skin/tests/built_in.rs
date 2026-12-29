@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use zenith_core::config::Rgb;
 use zenith_core::format::Locale;
 use zenith_core::widget::{Setting, Settings};
-use zenith_render::{Action, ArcMeter, Definition, Element, Icon, Kind, Token, Wireframe};
+use zenith_render::{Action, ArcMeter, Definition, Element, Icon, Kind, Shape, Token, Wireframe};
 use zenith_skin::{BUILT_IN_ID, Widget, built_in, built_in_files};
 
 fn widgets() -> Vec<Widget> {
@@ -560,15 +560,19 @@ fn a_wireframe_is_the_shape_it_is_set_to_at_that_shapes_own_speed() {
     };
     let first = plain("wireframe");
     let options = first.looks.clone().expect("it has shapes").options;
-    assert_eq!(options.len(), 7);
+    assert_eq!(options.len(), Shape::ALL.len());
     for (value, _) in &options {
         let chosen = Setting::Text(value.clone());
         let definition = at(&[("shape", chosen.clone())]);
         // Its own speed is the only number it offers beside the padding,
         // within its bounds.
-        let [speed, _] = &definition.numbers[..] else {
-            panic!("{value}: {:?}", definition.numbers);
-        };
+        let planet = matches!(value.as_str(), "planet" | "earth");
+        assert_eq!(definition.numbers.len(), 2, "{value}");
+        assert_eq!(definition.texts.len(), usize::from(planet), "{value}");
+        let speed = &definition.numbers[0];
+        let drawn = shape(&definition.root).expect("a shape");
+        assert!(Shape::ALL.contains(&(value.as_str(), drawn.shape)));
+        assert_eq!(drawn.dot, planet);
         assert_eq!(speed.setting, format!("{value}_speed"));
         let turning = |n: i64| {
             let key = speed.setting.as_str();
@@ -585,4 +589,26 @@ fn a_wireframe_is_the_shape_it_is_set_to_at_that_shapes_own_speed() {
         assert_eq!(definition.size, first.size);
         assert_eq!(definition.min_size, first.min_size);
     }
+    // The dot is where the user puts it, and goes with its switch.
+    let earth = ("shape", Setting::Text("earth".into()));
+    let placed = at(&[
+        earth.clone(),
+        (
+            "coordinates",
+            Setting::Text("2.9228° N, 101.6572° E".into()),
+        ),
+    ]);
+    let drawn = shape(&placed.root).expect("the earth");
+    assert_eq!((drawn.latitude, drawn.longitude), (2.9228, 101.6572));
+    // What is not a place is the default's.
+    let wrong = at(&[
+        earth.clone(),
+        ("coordinates", Setting::Text("Cyberjaya".into())),
+    ]);
+    let drawn = shape(&wrong.root).expect("the earth");
+    assert_eq!((drawn.latitude, drawn.longitude), (51.4779, 0.0));
+    let without = at(&[earth, ("place", Setting::Bool(false))]);
+    assert!(!shape(&without.root).expect("the earth").dot);
+    assert_eq!(without.numbers.len(), 2);
+    assert!(without.texts.is_empty());
 }

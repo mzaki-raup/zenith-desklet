@@ -650,24 +650,19 @@ fn anims() {
     check_with("anim", &|scale| render_after(anim_scene(), scale, 333));
 }
 
-/// The seven shapes, each `angle` degrees round.
-fn wireframe_scene(angle: f32) -> Element {
-    let shapes = [
-        Shape::Globe,
-        Shape::Cube,
-        Shape::Pyramid,
-        Shape::Diamond,
-        Shape::Icosahedron,
-        Shape::Torus,
-        Shape::Helix,
-    ];
+/// Up to eight of the shapes, each `angle` degrees round.
+fn wireframe_scene(shapes: std::ops::Range<usize>, angle: f32) -> Element {
+    let shapes = Shape::ALL[shapes].iter().map(|(_, shape)| *shape);
     let cell = 50.0;
     let children = shapes
-        .into_iter()
         .enumerate()
         .map(|(n, shape)| {
             let mut wireframe = Wireframe::new(shape);
             wireframe.angle = angle;
+            // In sight, on the two that have one.
+            wireframe.dot = true;
+            wireframe.latitude = 20.0;
+            wireframe.longitude = 10.0 - angle;
             Element::new(Kind::Wireframe(wireframe)).at(Area {
                 x: Length::Dip(2.0 + (n % 4) as f32 * cell),
                 y: Length::Dip(2.0 + (n / 4) as f32 * cell),
@@ -684,8 +679,31 @@ fn wireframe_scene(angle: f32) -> Element {
 
 #[test]
 fn wireframes() {
-    check("wireframe", wireframe_scene(30.0));
-    check("wireframe-turned", wireframe_scene(170.0));
+    check("wireframe", wireframe_scene(0..7, 30.0));
+    check("wireframe-turned", wireframe_scene(0..7, 170.0));
+    check("wireframe-sky", wireframe_scene(7..14, 30.0));
+    check("wireframe-city", wireframe_scene(14..20, 30.0));
+    check("wireframe-figures", wireframe_scene(20..28, 30.0));
+    check("wireframe-landmarks", wireframe_scene(28..36, 30.0));
+    check("wireframe-aerials", wireframe_scene(36..40, 30.0));
+    check("wireframe-emblems", wireframe_scene(40..45, 30.0));
+}
+
+/// A title under a shape: a short one, and one too long for the widget.
+#[test]
+fn a_wireframe_with_a_title() {
+    for (name, title) in [
+        ("title", "Cyberjaya"),
+        ("title-long", "The Federal Territory Mosque off Jalan Duta"),
+    ] {
+        let settings = Settings::from([
+            ("shape".to_owned(), Setting::Text("earth".into())),
+            ("show_title".to_owned(), Setting::Bool(true)),
+            ("title".to_owned(), Setting::Text(title.into())),
+        ]);
+        let definition = made("wireframe", &settings);
+        check_definition(&format!("wireframe-{name}"), &definition, "normal");
+    }
 }
 
 #[test]

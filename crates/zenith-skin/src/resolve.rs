@@ -173,6 +173,15 @@ pub(crate) fn build_leaf(
             if let Some(Setting::Integer(n)) = leaf.speed.as_deref().and_then(value) {
                 wireframe.speed = n as f32;
             }
+            if let Some(Setting::Text(text)) = leaf.place.as_deref().and_then(value)
+                && let Some((latitude, longitude)) = zenith_core::place::parse(&text)
+            {
+                wireframe.latitude = latitude as f32;
+                wireframe.longitude = longitude as f32;
+            }
+            for (_, setting) in &leaf.flags {
+                wireframe.dot = value(setting) == Some(Setting::Bool(true));
+            }
         }
         Kind::Icon(icon) => {
             if let Some(Setting::Text(text)) = leaf.color.as_deref().and_then(value) {
@@ -233,6 +242,9 @@ impl Widget {
             (SettingKind::Color { .. }, Setting::Text(text)) => Picked::parse(text).is_some(),
             (SettingKind::Text { .. }, Setting::Text(text)) => {
                 !text.trim().is_empty() && zenith_core::widget::is_line(text)
+            }
+            (SettingKind::Place { .. }, Setting::Text(text)) => {
+                zenith_core::place::parse(text).is_some()
             }
             _ => false,
         });
@@ -391,13 +403,16 @@ impl Widget {
             })
             .collect();
         let texts = self.settings.iter().filter(applies).filter_map(|spec| {
-            let SettingKind::Text { default } = &spec.kind else {
-                return None;
+            let (default, place) = match &spec.kind {
+                SettingKind::Text { default } => (default, false),
+                SettingKind::Place { default } => (default, true),
+                _ => return None,
             };
             Some(TextChoice {
                 setting: spec.key.clone(),
                 title: spec.title.clone(),
                 default: default.clone(),
+                place,
             })
         });
         let groups = self.settings.iter().filter(applies).filter_map(|spec| {

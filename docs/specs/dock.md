@@ -557,7 +557,7 @@ is drawn until Zenith starts again (ADR-050).
   name one, and a skin's own `layout.toml` may not carry them unless the user
   put them there.
 - An export carries the look always and the items only with **Include Paths
-  Outside the Data Folder**, the one switch for everything of that sort
+  Outside the Data Folder and Coordinates**, the one switch for everything of that sort
   (packs.md). Without it the list goes out empty, not missing, so the dock does
   not fill itself with the taskbar's pins on the other PC. On import, an item
   whose target is not there is greyed out; Locate… is not built yet.

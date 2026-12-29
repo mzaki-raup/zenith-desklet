@@ -121,6 +121,11 @@ pub enum SettingKind {
     Text {
         default: String,
     },
+    /// A place on the earth as `zenith_core::place` reads one; none is the
+    /// default's.
+    Place {
+        default: String,
+    },
 }
 
 impl SettingSpec {
@@ -130,9 +135,9 @@ impl SettingSpec {
             SettingKind::Switch { default } => Setting::Bool(*default),
             SettingKind::Choice { default, .. } => Setting::Text(default.clone()),
             SettingKind::Number { default, .. } => Setting::Integer(*default),
-            SettingKind::Color { default } | SettingKind::Text { default } => {
-                Setting::Text(default.clone())
-            }
+            SettingKind::Color { default }
+            | SettingKind::Text { default }
+            | SettingKind::Place { default } => Setting::Text(default.clone()),
         }
     }
 }
@@ -235,14 +240,16 @@ pub(crate) struct Leaf {
     pub kind: Kind,
     pub bind: Option<String>,
     pub format: Option<String>,
-    /// A dial's on/off fields that follow a switch: the field, the
-    /// setting.
+    /// A dial's or a wireframe's on/off fields that follow a switch: the
+    /// field, the setting.
     pub flags: Vec<(&'static str, String)>,
     /// What a console writes before its line, each with the switch that
     /// shows it, if it has one.
     pub prefix: Vec<(String, Option<String>)>,
     /// The number setting a wireframe's speed follows, if it follows one.
     pub speed: Option<String>,
+    /// The place setting a planet's dot follows, if it follows one.
+    pub place: Option<String>,
     /// The colour setting an icon's or an arc's colour follows, if it
     /// follows one.
     pub color: Option<String>,

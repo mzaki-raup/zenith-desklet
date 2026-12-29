@@ -1,6 +1,6 @@
 [widget]
 name        = "Wireframe"
-description = "A globe, a cube or another outline shape, turning"
+description = "A globe, a spaceship, a skyline or another outline shape, turning"
 size        = [200, 200]
 min_size    = [80, 80]
 
@@ -17,6 +17,44 @@ options = [
     { value = "icosahedron", name = "Icosahedron" },
     { value = "torus", name = "Torus" },
     { value = "helix", name = "DNA Helix" },
+    { value = "planet", name = "Planet" },
+    { value = "earth", name = "Earth" },
+    { value = "rocket", name = "Rocket" },
+    { value = "spaceship", name = "Spaceship" },
+    { value = "satellite", name = "Satellite" },
+    { value = "ufo", name = "UFO" },
+    { value = "jet", name = "Jet Fighter" },
+    { value = "building", name = "Modern Building" },
+    { value = "skyline", name = "City Skyline" },
+    { value = "bridge", name = "Bridge" },
+    { value = "radio_tower", name = "Radio Tower" },
+    { value = "wind_turbine", name = "Wind Turbine" },
+    { value = "stadium", name = "Stadium" },
+    { value = "man", name = "Man's Head" },
+    { value = "woman", name = "Woman's Head" },
+    { value = "alien", name = "Alien" },
+    { value = "robot", name = "Robot Head" },
+    { value = "skull", name = "Skull" },
+    { value = "exoskeleton", name = "Exoskeleton" },
+    { value = "heart", name = "Heart" },
+    { value = "car", name = "Sports Car" },
+    { value = "twin_towers", name = "KLCC Twin Towers" },
+    { value = "penang_bridge", name = "Penang Bridge" },
+    { value = "a_famosa", name = "A Famosa" },
+    { value = "kinabalu", name = "Mount Kinabalu" },
+    { value = "palace_of_justice", name = "Palace of Justice" },
+    { value = "istana_negara", name = "Istana Negara" },
+    { value = "shah_alam_mosque", name = "Shah Alam Mosque" },
+    { value = "federal_mosque", name = "Federal Territory Mosque" },
+    { value = "al_azim_mosque", name = "Al-Azim Mosque" },
+    { value = "eagle", name = "Eagle" },
+    { value = "ground_station", name = "Space Ground Station" },
+    { value = "satellite_dish", name = "Satellite Dish" },
+    { value = "tiger", name = "Malayan Tiger" },
+    { value = "flag", name = "Malaysian Flag" },
+    { value = "malaysia_emblem", name = "Emblem of Malaysia" },
+    { value = "malacca_emblem", name = "Emblem of Malacca" },
+    { value = "selangor_emblem", name = "Emblem of Selangor" },
 ]
 
 # How fast each shape turns: one setting a shape, each with the least and
@@ -92,6 +130,416 @@ unit    = " turns/min"
 when    = { shape = "helix" }
 
 [[setting]]
+key     = "planet_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 12
+default = 3
+unit    = " turns/min"
+when    = { shape = "planet" }
+
+[[setting]]
+key     = "earth_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 12
+default = 3
+unit    = " turns/min"
+when    = { shape = "earth" }
+
+[[setting]]
+key     = "rocket_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 20
+default = 5
+unit    = " turns/min"
+when    = { shape = "rocket" }
+
+[[setting]]
+key     = "spaceship_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 20
+default = 4
+unit    = " turns/min"
+when    = { shape = "spaceship" }
+
+[[setting]]
+key     = "satellite_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 20
+default = 4
+unit    = " turns/min"
+when    = { shape = "satellite" }
+
+[[setting]]
+key     = "ufo_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 30
+default = 8
+unit    = " turns/min"
+when    = { shape = "ufo" }
+
+[[setting]]
+key     = "jet_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 20
+default = 4
+unit    = " turns/min"
+when    = { shape = "jet" }
+
+[[setting]]
+key     = "building_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 15
+default = 3
+unit    = " turns/min"
+when    = { shape = "building" }
+
+[[setting]]
+key     = "skyline_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 12
+default = 2
+unit    = " turns/min"
+when    = { shape = "skyline" }
+
+[[setting]]
+key     = "bridge_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 15
+default = 3
+unit    = " turns/min"
+when    = { shape = "bridge" }
+
+[[setting]]
+key     = "radio_tower_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 15
+default = 3
+unit    = " turns/min"
+when    = { shape = "radio_tower" }
+
+[[setting]]
+key     = "wind_turbine_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 15
+default = 3
+unit    = " turns/min"
+when    = { shape = "wind_turbine" }
+
+[[setting]]
+key     = "stadium_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 12
+default = 2
+unit    = " turns/min"
+when    = { shape = "stadium" }
+
+[[setting]]
+key     = "man_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 15
+default = 4
+unit    = " turns/min"
+when    = { shape = "man" }
+
+[[setting]]
+key     = "woman_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 15
+default = 4
+unit    = " turns/min"
+when    = { shape = "woman" }
+
+[[setting]]
+key     = "alien_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 15
+default = 4
+unit    = " turns/min"
+when    = { shape = "alien" }
+
+[[setting]]
+key     = "robot_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 15
+default = 4
+unit    = " turns/min"
+when    = { shape = "robot" }
+
+[[setting]]
+key     = "skull_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 15
+default = 4
+unit    = " turns/min"
+when    = { shape = "skull" }
+
+[[setting]]
+key     = "exoskeleton_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 15
+default = 4
+unit    = " turns/min"
+when    = { shape = "exoskeleton" }
+
+[[setting]]
+key     = "heart_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 20
+default = 6
+unit    = " turns/min"
+when    = { shape = "heart" }
+
+[[setting]]
+key     = "car_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 20
+default = 4
+unit    = " turns/min"
+when    = { shape = "car" }
+
+# The dot on a planet: a place the user chooses, sending out a signal. The
+# first one is Greenwich; nothing looks up where the user is.
+[[setting]]
+key     = "twin_towers_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 8
+default = 3
+unit    = " turns/min"
+when    = { shape = "twin_towers" }
+
+[[setting]]
+key     = "penang_bridge_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 8
+default = 3
+unit    = " turns/min"
+when    = { shape = "penang_bridge" }
+
+[[setting]]
+key     = "a_famosa_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 10
+default = 3
+unit    = " turns/min"
+when    = { shape = "a_famosa" }
+
+[[setting]]
+key     = "kinabalu_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 8
+default = 2
+unit    = " turns/min"
+when    = { shape = "kinabalu" }
+
+[[setting]]
+key     = "palace_of_justice_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 8
+default = 3
+unit    = " turns/min"
+when    = { shape = "palace_of_justice" }
+
+[[setting]]
+key     = "istana_negara_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 8
+default = 3
+unit    = " turns/min"
+when    = { shape = "istana_negara" }
+
+[[setting]]
+key     = "shah_alam_mosque_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 8
+default = 3
+unit    = " turns/min"
+when    = { shape = "shah_alam_mosque" }
+
+[[setting]]
+key     = "federal_mosque_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 8
+default = 3
+unit    = " turns/min"
+when    = { shape = "federal_mosque" }
+
+[[setting]]
+key     = "al_azim_mosque_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 8
+default = 3
+unit    = " turns/min"
+when    = { shape = "al_azim_mosque" }
+
+[[setting]]
+key     = "eagle_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 12
+default = 4
+unit    = " turns/min"
+when    = { shape = "eagle" }
+
+[[setting]]
+key     = "ground_station_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 8
+default = 3
+unit    = " turns/min"
+when    = { shape = "ground_station" }
+
+[[setting]]
+key     = "satellite_dish_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 10
+default = 3
+unit    = " turns/min"
+when    = { shape = "satellite_dish" }
+
+[[setting]]
+key     = "tiger_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 10
+default = 3
+unit    = " turns/min"
+when    = { shape = "tiger" }
+
+[[setting]]
+key     = "flag_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 10
+default = 3
+unit    = " turns/min"
+when    = { shape = "flag" }
+
+[[setting]]
+key     = "malaysia_emblem_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 10
+default = 3
+unit    = " turns/min"
+when    = { shape = "malaysia_emblem" }
+
+[[setting]]
+key     = "malacca_emblem_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 10
+default = 3
+unit    = " turns/min"
+when    = { shape = "malacca_emblem" }
+
+[[setting]]
+key     = "selangor_emblem_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 10
+default = 3
+unit    = " turns/min"
+when    = { shape = "selangor_emblem" }
+
+[[setting]]
+key     = "place"
+type    = "switch"
+title   = "Location Dot"
+default = true
+when    = { shape = ["planet", "earth"] }
+
+# Pasted from a map: 2.9228° N, 101.6572° E and the like.
+[[setting]]
+key     = "coordinates"
+type    = "place"
+title   = "Coordinates"
+default = "51.4779° N, 0° E"
+when    = { shape = ["planet", "earth"], place = true }
+
+[[setting]]
+key     = "show_title"
+type    = "switch"
+title   = "Title"
+default = false
+
+[[setting]]
+key     = "title"
+type    = "text"
+title   = "Title Text"
+default = "Wireframe"
+when    = { show_title = true }
+
+[[setting]]
 key     = "brackets"
 type    = "switch"
 title   = "Corner Brackets"
@@ -118,10 +566,16 @@ when = { brackets = true }
 type = "brackets"
 
 [[element]]
-id      = "shape"
+id      = "body"
 in      = "frame"
-type    = "layers"
+type    = "column"
 padding = 16
+gap     = 6
+
+[[element]]
+id   = "shape"
+in   = "body"
+type = "layers"
 
 [[element]]
 in    = "shape"
@@ -171,3 +625,283 @@ when  = { shape = "helix" }
 type  = "wireframe"
 shape = "helix"
 speed = { setting = "helix_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "planet" }
+type  = "wireframe"
+shape = "planet"
+speed = { setting = "planet_speed" }
+dot   = { setting = "place" }
+place = { setting = "coordinates" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "earth" }
+type  = "wireframe"
+shape = "earth"
+speed = { setting = "earth_speed" }
+dot   = { setting = "place" }
+place = { setting = "coordinates" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "rocket" }
+type  = "wireframe"
+shape = "rocket"
+speed = { setting = "rocket_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "spaceship" }
+type  = "wireframe"
+shape = "spaceship"
+speed = { setting = "spaceship_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "satellite" }
+type  = "wireframe"
+shape = "satellite"
+speed = { setting = "satellite_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "ufo" }
+type  = "wireframe"
+shape = "ufo"
+speed = { setting = "ufo_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "jet" }
+type  = "wireframe"
+shape = "jet"
+speed = { setting = "jet_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "building" }
+type  = "wireframe"
+shape = "building"
+speed = { setting = "building_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "skyline" }
+type  = "wireframe"
+shape = "skyline"
+speed = { setting = "skyline_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "bridge" }
+type  = "wireframe"
+shape = "bridge"
+speed = { setting = "bridge_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "radio_tower" }
+type  = "wireframe"
+shape = "radio_tower"
+speed = { setting = "radio_tower_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "wind_turbine" }
+type  = "wireframe"
+shape = "wind_turbine"
+speed = { setting = "wind_turbine_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "stadium" }
+type  = "wireframe"
+shape = "stadium"
+speed = { setting = "stadium_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "man" }
+type  = "wireframe"
+shape = "man"
+speed = { setting = "man_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "woman" }
+type  = "wireframe"
+shape = "woman"
+speed = { setting = "woman_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "alien" }
+type  = "wireframe"
+shape = "alien"
+speed = { setting = "alien_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "robot" }
+type  = "wireframe"
+shape = "robot"
+speed = { setting = "robot_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "skull" }
+type  = "wireframe"
+shape = "skull"
+speed = { setting = "skull_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "exoskeleton" }
+type  = "wireframe"
+shape = "exoskeleton"
+speed = { setting = "exoskeleton_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "heart" }
+type  = "wireframe"
+shape = "heart"
+speed = { setting = "heart_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "car" }
+type  = "wireframe"
+shape = "car"
+speed = { setting = "car_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "twin_towers" }
+type  = "wireframe"
+shape = "twin_towers"
+speed = { setting = "twin_towers_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "penang_bridge" }
+type  = "wireframe"
+shape = "penang_bridge"
+speed = { setting = "penang_bridge_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "a_famosa" }
+type  = "wireframe"
+shape = "a_famosa"
+speed = { setting = "a_famosa_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "kinabalu" }
+type  = "wireframe"
+shape = "kinabalu"
+speed = { setting = "kinabalu_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "palace_of_justice" }
+type  = "wireframe"
+shape = "palace_of_justice"
+speed = { setting = "palace_of_justice_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "istana_negara" }
+type  = "wireframe"
+shape = "istana_negara"
+speed = { setting = "istana_negara_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "shah_alam_mosque" }
+type  = "wireframe"
+shape = "shah_alam_mosque"
+speed = { setting = "shah_alam_mosque_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "federal_mosque" }
+type  = "wireframe"
+shape = "federal_mosque"
+speed = { setting = "federal_mosque_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "al_azim_mosque" }
+type  = "wireframe"
+shape = "al_azim_mosque"
+speed = { setting = "al_azim_mosque_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "eagle" }
+type  = "wireframe"
+shape = "eagle"
+speed = { setting = "eagle_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "ground_station" }
+type  = "wireframe"
+shape = "ground_station"
+speed = { setting = "ground_station_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "satellite_dish" }
+type  = "wireframe"
+shape = "satellite_dish"
+speed = { setting = "satellite_dish_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "tiger" }
+type  = "wireframe"
+shape = "tiger"
+speed = { setting = "tiger_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "flag" }
+type  = "wireframe"
+shape = "flag"
+speed = { setting = "flag_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "malaysia_emblem" }
+type  = "wireframe"
+shape = "malaysia_emblem"
+speed = { setting = "malaysia_emblem_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "malacca_emblem" }
+type  = "wireframe"
+shape = "malacca_emblem"
+speed = { setting = "malacca_emblem_speed" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "selangor_emblem" }
+type  = "wireframe"
+shape = "selangor_emblem"
+speed = { setting = "selangor_emblem_speed" }
+
+[[element]]
+in    = "body"
+when  = { show_title = true }
+type  = "text"
+h     = 18
+text  = { setting = "title" }
+size  = 13
+align = "center"
+color = "accent"

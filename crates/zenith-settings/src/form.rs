@@ -327,6 +327,31 @@ pub(crate) fn options<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R
     })
 }
 
+/// Takes out of pasted text the signs nobody sees, which web pages and
+/// Windows' dialogs put into what is copied and which make a path, a colour
+/// or a place not what it looks like. Those that join letters and emoji stay.
+pub(crate) fn clean_pasted(events: &mut [egui::Event]) {
+    for event in events {
+        if let egui::Event::Paste(text) = event {
+            text.retain(|c| {
+                !matches!(c, '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
+            });
+            if text.contains('\u{A0}') {
+                *text = text.replace('\u{A0}', " ");
+            }
+        }
+    }
+}
+
+/// A path as it was typed or pasted: File Explorer's Copy as Path has it in
+/// quotes.
+pub(crate) fn path_of(text: &str) -> &str {
+    let text = text.trim();
+    let inside = text.strip_prefix('"').and_then(|t| t.strip_suffix('"'));
+    inside.unwrap_or(text).trim()
+}
+
 /// A single-line text field as tall as a dropdown or a button beside it.
 pub(crate) fn line_edit(value: &mut String) -> egui::TextEdit<'_> {
     egui::TextEdit::singleline(value)
@@ -660,6 +685,64 @@ pub(crate) fn table(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without it the toolkit has a clipboard of its own, which nothing
+    /// copied in another program ever reaches (BUG-0010).
+    #[test]
+    fn the_window_is_built_with_windows_clipboard() {
+        let manifest = include_str!("../Cargo.toml");
+        let eframe = manifest.lines().find(|line| line.starts_with("eframe"));
+        assert!(eframe.is_some_and(|line| line.contains("\"clipboard\"")));
+    }
+
+    #[test]
+    fn pasted_text_loses_what_nobody_sees() {
+        for (pasted, wanted) in [
+            (
+                "\u{FEFF}2.9228°\u{A0}N, 101.6572°\u{A0}E\u{200B}",
+                "2.9228° N, 101.6572° E",
+            ),
+            ("\u{202A}C:\\Logs\\app.log\u{202C}", "C:\\Logs\\app.log"),
+            ("#00E5FF\u{200E}", "#00E5FF"),
+            ("fn main() {\n\tgo();\n}\n", "fn main() {\n\tgo();\n}\n"),
+            // What joins an emoji's parts is part of it.
+            ("👩\u{200D}💻", "👩\u{200D}💻"),
+        ] {
+            let mut events = [egui::Event::Paste(pasted.into())];
+            clean_pasted(&mut events);
+            assert_eq!(events, [egui::Event::Paste(wanted.into())]);
+        }
+    }
+
+    #[test]
+    fn a_path_may_be_in_quotes() {
+        for text in [r"C:\My Logs", r#""C:\My Logs""#, " \"C:\\My Logs\" "] {
+            assert_eq!(path_of(text), r"C:\My Logs", "{text}");
+        }
+        assert_eq!(path_of("\""), "\"");
+        assert_eq!(path_of(""), "");
+    }
+
+    #[test]
+    fn a_single_line_field_takes_a_pasted_text_on_one_line() {
+        let ctx = egui::Context::default();
+        let id = egui::Id::unique("field");
+        let mut text = String::new();
+        for paste in [None, Some("First\r\nSecond\n")] {
+            let input = egui::RawInput {
+                events: paste
+                    .map(|t| egui::Event::Paste(t.into()))
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| {
+                ui.add(line_edit(&mut text).id(id)).request_focus();
+            })
+            .drop_without_applying_deltas();
+        }
+        assert_eq!(text.trim(), "First  Second");
+    }
 
     /// Lays a long page out in a small window after `events`, and says how far
     /// it is scrolled. A word fills its left half, a button its right.

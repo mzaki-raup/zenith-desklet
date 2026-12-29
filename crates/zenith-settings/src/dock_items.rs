@@ -278,7 +278,11 @@ impl Draft {
             match value {
                 Setting::Text(text) if text.trim().is_empty() => {}
                 Setting::Text(text) => {
-                    table.insert(key.clone(), Setting::Text(text.trim().to_owned()));
+                    let text = match key.as_str() {
+                        "folder" => form::path_of(text),
+                        _ => text.trim(),
+                    };
+                    table.insert(key.clone(), Setting::Text(text.to_owned()));
                 }
                 other => {
                     table.insert(key.clone(), other.clone());

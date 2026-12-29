@@ -13,6 +13,7 @@ pub mod ipc;
 pub mod layout;
 pub mod loglevel;
 pub mod palette;
+pub mod place;
 pub mod provider;
 pub mod scheduler;
 pub mod session;

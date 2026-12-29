@@ -29,7 +29,7 @@ code, fonts from Windows, or approvals.
   Layout, All Settings); Skin (a dropdown of the skins, disabled for All
   Settings; Zenith Nova is not offered, having nothing of the user's);
   Include the Backdrop Picture (checkbox; off, and on for All Settings);
-  Include Paths Outside the Data Folder (checkbox, off); **Export**. The
+  Include Paths Outside the Data Folder and Coordinates (checkbox, off); **Export**. The
   status line says where the file went, and `exports/` opens in Explorer.
 - **Import** card: **Choose Pack…** opens Windows' file dialog (the host's,
   as for a picture). While the pack is checked the card says so and offers
@@ -99,6 +99,9 @@ What is left out unless ticked:
   today; a dock item and a tailed log file). Unticked, the
   key is removed from the pack's `layout.toml`. Ticked, the path's text
   stays; the file it names is never copied.
+- **Coordinates** (FEAT-0092). With the same box: unticked, every setting of
+  an instance whose text is a place on the earth is removed, whatever its
+  name, since it may be where the user lives.
 
 A skin written into a pack has `imported` removed from its `skin.toml`: the
 importer decides that, not the pack.

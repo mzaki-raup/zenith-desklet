@@ -433,12 +433,43 @@ FEAT-0056).
 
 | Field | Meaning | Default |
 |---|---|---|
-| `shape` | `globe`, `cube`, `pyramid`, `diamond`, `icosahedron`, `torus` or `helix` | — (needed) |
+| `shape` | One of the 45 below | — (needed) |
 | `speed` | Turns a minute, 0 to 60, or `{ setting = "name" }` for one of the widget's `number` settings (skin-format.md §4.5) | 5 |
 | `angle` | Where it starts, in degrees | 30 |
 | `thickness` | The lines' thickness in DIPs | 1.5 |
 | `color` | | `accent` |
+| `dot` | `planet` and `earth` only: a dot at a place on it, sending a signal. `true`, `false` or `{ setting = "name" }` for a switch | `false` |
+| `place` | Where the dot is: a latitude and a longitude as [skin-format.md](skin-format.md) §4.5 has them (`"2.9228° N, 101.6572° E"`), or `{ setting = "name" }` for a `place` setting | 0, 0 |
+| `dot_color` | | `accent_alt` |
 
+The shapes (the first seven FEAT-0056; the rest FEAT-0074, 0091 and 0094,
+chosen by the owner on 2026-12-29):
+
+| Kind | `shape` |
+|---|---|
+| Solids | `globe`, `cube`, `pyramid`, `diamond`, `icosahedron`, `torus`, `helix` |
+| Space and sky | `planet` (made up, with mountains and craters), `earth`, `rocket`, `spaceship`, `satellite`, `ufo`, `jet`, `ground_station`, `satellite_dish` |
+| City | `building`, `skyline`, `bridge`, `radio_tower`, `wind_turbine`, `stadium` |
+| Landmarks of Malaysia | `twin_towers` (KLCC), `penang_bridge` (the first), `a_famosa`, `kinabalu`, `palace_of_justice`, `istana_negara`, `shah_alam_mosque`, `federal_mosque`, `al_azim_mosque` |
+| Malaysia | `tiger` (Malayan, the whole body), `flag`, `malaysia_emblem`, `malacca_emblem`, `selangor_emblem` |
+| Figures and objects | `man`, `woman` (heads), `alien`, `robot`, `skull`, `exoskeleton` (a powered suit), `heart`, `car`, `eagle` |
+
+- **How a shape is held:** points and lines made in the code
+  (`element/wireframe/models.rs`), never a model file, made the first time
+  the shape is drawn and kept. `earth` is the one with data: Natural
+  Earth's 1:110m coastline (public domain), thinned by
+  `scripts/generate-coastline.ps1` to `element/wireframe/coast.rs`.
+- **The landmarks** are simplified until they can be known at 200 pixels:
+  their plan, their number of towers and domes and their outline are the
+  real ones' as far as that allows; they are not models to scale. The
+  emblems are cut out of a board, with the shield before it; their parts
+  stand where the real ones' do, without the words.
+- **At most 2,000 pieces of line a shape**, which a test holds: what a
+  frame costs goes by them and by the area.
+- **The dot** blinks, and rings go out from it over the ground. It is not
+  drawn while it is on the far side. Where the shape stands still the dot is
+  lit and has one ring, and asks for no frame. The place is only what the
+  setting says: nothing looks up where the user is.
 - No bind. It is drawn as large as fits the element, centred, seen from a
   little above and with a slight perspective. Every shape fits in the same
   ball, so none reaches outside the element at any angle.

@@ -1,9 +1,15 @@
 //! The `wireframe` element: a solid shape drawn as its outline only, seen
 //! turning (docs/specs/elements.md §4.22).
 
-use std::f32::consts::{PI, TAU};
+mod coast;
+mod emblems;
+mod landmarks;
+mod models;
 
-use tiny_skia::{LineCap, LineJoin, PathBuilder, Pixmap, Stroke, Transform};
+use std::f32::consts::{PI, TAU};
+use std::sync::OnceLock;
+
+use tiny_skia::{FillRule, LineCap, LineJoin, PathBuilder, Pixmap, Stroke, Transform};
 
 use super::{Frame, Px, solid};
 use crate::theme::Token;
@@ -19,6 +25,114 @@ pub enum Shape {
     Torus,
     /// Two strands twisted round each other, with rungs between them.
     Helix,
+    /// A made-up planet with mountains and craters.
+    Planet,
+    Earth,
+    Rocket,
+    Spaceship,
+    Satellite,
+    Ufo,
+    Jet,
+    Building,
+    Skyline,
+    Bridge,
+    RadioTower,
+    WindTurbine,
+    Stadium,
+    Man,
+    Woman,
+    Alien,
+    Robot,
+    Skull,
+    /// A powered suit.
+    Exoskeleton,
+    Heart,
+    Car,
+    /// The KLCC towers.
+    TwinTowers,
+    PenangBridge,
+    AFamosa,
+    Kinabalu,
+    PalaceOfJustice,
+    IstanaNegara,
+    ShahAlamMosque,
+    FederalMosque,
+    AlAzimMosque,
+    Eagle,
+    /// A site with several aerials.
+    GroundStation,
+    /// One large dish.
+    SatelliteDish,
+    /// A Malayan tiger, the whole of it.
+    Tiger,
+    /// Malaysia's, waving on its pole.
+    Flag,
+    MalaysiaEmblem,
+    MalaccaEmblem,
+    SelangorEmblem,
+}
+
+impl Shape {
+    /// Every shape by the name a skin writes, in the order of the enum.
+    pub const ALL: [(&'static str, Self); 45] = [
+        ("globe", Self::Globe),
+        ("cube", Self::Cube),
+        ("pyramid", Self::Pyramid),
+        ("diamond", Self::Diamond),
+        ("icosahedron", Self::Icosahedron),
+        ("torus", Self::Torus),
+        ("helix", Self::Helix),
+        ("planet", Self::Planet),
+        ("earth", Self::Earth),
+        ("rocket", Self::Rocket),
+        ("spaceship", Self::Spaceship),
+        ("satellite", Self::Satellite),
+        ("ufo", Self::Ufo),
+        ("jet", Self::Jet),
+        ("building", Self::Building),
+        ("skyline", Self::Skyline),
+        ("bridge", Self::Bridge),
+        ("radio_tower", Self::RadioTower),
+        ("wind_turbine", Self::WindTurbine),
+        ("stadium", Self::Stadium),
+        ("man", Self::Man),
+        ("woman", Self::Woman),
+        ("alien", Self::Alien),
+        ("robot", Self::Robot),
+        ("skull", Self::Skull),
+        ("exoskeleton", Self::Exoskeleton),
+        ("heart", Self::Heart),
+        ("car", Self::Car),
+        ("twin_towers", Self::TwinTowers),
+        ("penang_bridge", Self::PenangBridge),
+        ("a_famosa", Self::AFamosa),
+        ("kinabalu", Self::Kinabalu),
+        ("palace_of_justice", Self::PalaceOfJustice),
+        ("istana_negara", Self::IstanaNegara),
+        ("shah_alam_mosque", Self::ShahAlamMosque),
+        ("federal_mosque", Self::FederalMosque),
+        ("al_azim_mosque", Self::AlAzimMosque),
+        ("eagle", Self::Eagle),
+        ("ground_station", Self::GroundStation),
+        ("satellite_dish", Self::SatelliteDish),
+        ("tiger", Self::Tiger),
+        ("flag", Self::Flag),
+        ("malaysia_emblem", Self::MalaysiaEmblem),
+        ("malacca_emblem", Self::MalaccaEmblem),
+        ("selangor_emblem", Self::SelangorEmblem),
+    ];
+
+    /// Whether it has ground a dot can be on.
+    pub fn is_planet(self) -> bool {
+        matches!(self, Self::Planet | Self::Earth)
+    }
+
+    /// Its lines, made the first time they are asked for.
+    fn lines(self) -> &'static Lines {
+        static MADE: [OnceLock<Lines>; Shape::ALL.len()] =
+            [const { OnceLock::new() }; Shape::ALL.len()];
+        MADE[self as usize].get_or_init(|| lines(self))
+    }
 }
 
 /// A shape turning on its upright axis.
@@ -32,9 +146,16 @@ pub struct Wireframe {
     /// The lines' thickness in DIPs.
     pub thickness: f32,
     pub color: Token,
+    /// A dot on a planet that sends out a signal, and where it is, in
+    /// degrees.
+    pub dot: bool,
+    pub latitude: f32,
+    pub longitude: f32,
+    pub dot_color: Token,
 }
 
 type Point = [f32; 3];
+type Lines = Vec<Vec<Point>>;
 
 /// Seen from this far above the middle, in degrees.
 const ABOVE: f32 = 20.0;
@@ -48,6 +169,14 @@ const BACK: f32 = 0.22;
 /// Into how many pieces a straight edge is cut, so its strength follows
 /// its depth.
 const PIECES: usize = 8;
+/// How large a planet's dot is, in thicknesses of a line.
+const DOT: f32 = 3.0;
+/// How far a ring goes from the dot, in radians, and how many are on their
+/// way at once.
+const REACH: f32 = 0.42;
+const RINGS: usize = 2;
+/// How long a ring is on its way.
+const SIGNAL: std::time::Duration = std::time::Duration::from_millis(2400);
 
 impl Wireframe {
     /// The turns a minute it may be given.
@@ -60,13 +189,35 @@ impl Wireframe {
             angle: 30.0,
             thickness: 1.5,
             color: Token::Accent,
+            dot: false,
+            latitude: 0.0,
+            longitude: 0.0,
+            dot_color: Token::AccentAlt,
         }
     }
 
-    /// The shape `round` of a turn round (0–1).
-    pub(super) fn paint(&self, round: f32, rect: Px, frame: &Frame<'_>, pixmap: &mut Pixmap) {
+    /// How far the dot's signal is at `now` (0–255); `None` without a dot.
+    pub(super) fn signal(&self, now: std::time::Duration) -> Option<u8> {
+        let part = (now.as_millis() % SIGNAL.as_millis()) * 256 / SIGNAL.as_millis();
+        (self.dot && self.shape.is_planet()).then_some(part as u8)
+    }
+
+    /// The shape `round` of a turn round (0–1), its dot's signal as far as
+    /// `signal` says, or still.
+    pub(super) fn paint(
+        &self,
+        round: f32,
+        signal: Option<u8>,
+        rect: Px,
+        frame: &Frame<'_>,
+        pixmap: &mut Pixmap,
+    ) {
         let thickness = (self.thickness * frame.scale).max(1.0);
-        let reach = rect.w.min(rect.h) / 2.0 - thickness / 2.0;
+        let mut reach = rect.w.min(rect.h) / 2.0 - thickness / 2.0;
+        if self.shape.is_planet() {
+            // Room for a dot at the very edge.
+            reach -= thickness * DOT;
+        }
         if reach <= 0.0 {
             return;
         }
@@ -84,7 +235,7 @@ impl Wireframe {
             (cx + x * near, cy - y * near, z)
         };
         let mut steps: [PathBuilder; STEPS] = std::array::from_fn(|_| PathBuilder::new());
-        for line in lines(self.shape) {
+        for line in self.shape.lines() {
             // A line goes on in its step's path for as long as it stays in
             // that step.
             let mut drawing = None;
@@ -115,12 +266,58 @@ impl Wireframe {
             color.set_alpha(whole.alpha() * (BACK + (1.0 - BACK) * near));
             pixmap.stroke_path(&path, &solid(color), &stroke, Transform::identity(), None);
         }
+        if !(self.dot && self.shape.is_planet()) {
+            return;
+        }
+        let place = models::on_ball(self.latitude, self.longitude);
+        let out = models::ground(self.shape, place);
+        // Beyond this the ground itself is in the way.
+        let shown = |p: (f32, f32, f32)| p.2 > out * out / AWAY;
+        let whole = frame.theme.color(self.dot_color);
+        let faded = |part: f32| {
+            let mut color = whole;
+            color.set_alpha(whole.alpha() * part);
+            solid(color)
+        };
+        // Still, one ring stands half-way.
+        let (rings, along) = match signal {
+            Some(part) => (RINGS, f32::from(part) / 256.0),
+            None => (1, 0.5),
+        };
+        for n in 0..rings {
+            let gone = (along + n as f32 / RINGS as f32) % 1.0;
+            let mut ring = PathBuilder::new();
+            let mut drawing = false;
+            for t in 0..=32 {
+                let p = models::around(place, gone * REACH, t as f32 / 32.0);
+                let p = seen(p.map(|c| c * out));
+                match (shown(p), drawing) {
+                    (true, true) => ring.line_to(p.0, p.1),
+                    (true, false) => ring.move_to(p.0, p.1),
+                    (false, _) => {}
+                }
+                drawing = shown(p);
+            }
+            if let Some(ring) = ring.finish() {
+                let paint = faded(1.0 - gone);
+                pixmap.stroke_path(&ring, &paint, &stroke, Transform::identity(), None);
+            }
+        }
+        let at = seen(place.map(|c| c * out));
+        if let Some(dot) = PathBuilder::from_circle(at.0, at.1, thickness * DOT)
+            && shown(at)
+        {
+            // Bright as each ring leaves it.
+            let part = signal.map_or(1.0, |_| 1.0 - 0.7 * (along * RINGS as f32 % 1.0));
+            let paint = faded(part);
+            pixmap.fill_path(&dot, &paint, FillRule::Winding, Transform::identity(), None);
+        }
     }
 }
 
 /// The lines of `shape`, none of them farther than 1 from the middle; y is
 /// up and is the axis it turns on.
-fn lines(shape: Shape) -> Vec<Vec<Point>> {
+fn lines(shape: Shape) -> Lines {
     match shape {
         Shape::Globe => {
             // Twelve half circles from pole to pole and five across.
@@ -214,6 +411,7 @@ fn lines(shape: Shape) -> Vec<Vec<Point>> {
             }));
             lines
         }
+        _ => models::lines(shape),
     }
 }
 
@@ -260,6 +458,33 @@ mod tests {
                 .fold(0.0, f32::max);
             assert!((0.97..1.0001).contains(&far), "{shape:?} reaches {far}");
         }
+    }
+
+    /// What a frame costs goes by the pieces (docs/specs/elements.md §4.22).
+    #[test]
+    fn every_shape_is_in_its_place_fits_and_has_few_enough_pieces() {
+        for (n, (name, shape)) in Shape::ALL.into_iter().enumerate() {
+            assert_eq!(shape as usize, n, "{name}");
+            let lines = shape.lines();
+            let far = lines
+                .iter()
+                .flatten()
+                .map(|p| p.iter().map(|c| c * c).sum::<f32>().sqrt())
+                .fold(0.0, f32::max);
+            assert!((0.95..1.0001).contains(&far), "{name} reaches {far}");
+            let pieces: usize = lines.iter().map(|line| line.len() - 1).sum();
+            assert!((1..=2000).contains(&pieces), "{name} has {pieces} pieces");
+            assert!(lines.iter().all(|line| line.len() > 1), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_place_on_a_planet_is_where_a_map_has_it() {
+        let near = |a: Point, b: Point| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-5);
+        assert!(near(models::on_ball(0.0, 0.0), [0.0, 0.0, 1.0]));
+        assert!(near(models::on_ball(90.0, 0.0), [0.0, 1.0, 0.0]));
+        // East is to the right.
+        assert!(near(models::on_ball(0.0, 90.0), [1.0, 0.0, 0.0]));
     }
 
     #[test]

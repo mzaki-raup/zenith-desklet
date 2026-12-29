@@ -1674,19 +1674,61 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** None.
 
 ### FEAT-0074 · More Wireframe shapes, up to spaceships and buildings
-- **State:** Pending · **Spec:** docs/specs/elements.md §4.22; docs/specs/widgets.md; docs/DESIGN.md §7.1 · **Milestone:** M3
+- **State:** In-Progress · **Spec:** docs/specs/elements.md §4.22; docs/specs/widgets.md; docs/DESIGN.md §7.1 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Source:** the owner, 2026-12-28: "Later, can you add more wireframe shape? And maybe more complex object like spaceship, exoskeleton, planet with terrain, alien, etc", then "and also a modern building, modern infrastructure, etc" and "add also human head man and woman"; "And for planet, if possible add a blinking dot using secondary color to show location, maybe can add signal wave"
 - **Depends on:** FEAT-0056
-- [ ] Spec first: the list of shapes, for the owner to choose from; how a shape of many lines is held (points and lines in the code, no model files); the most lines one may have within DESIGN §14's budget
-- [ ] The shapes: at least a spaceship, an exoskeleton, a planet with terrain, an alien, a man's and a woman's head, a modern building and a piece of infrastructure such as a bridge
-- [ ] On the planet a blinking dot in the secondary colour, a place on it, with rings going out like a signal; hidden while it is on the far side, still with animations off
-- [ ] In the widget's Shape setting and open to skins as a `wireframe` shape
-- [ ] Test: every shape's lines join points it has; golden images; the cost of the largest while turning
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Spec first: the list of shapes, for the owner to choose from; how a shape of many lines is held (points and lines in the code, no model files); the most lines one may have within DESIGN §14's budget
+- [x] The shapes: at least a spaceship, an exoskeleton, a planet with terrain, an alien, a man's and a woman's head, a modern building and a piece of infrastructure such as a bridge
+- [x] On the planet a blinking dot in the secondary colour, a place on it, with rings going out like a signal; hidden while it is on the far side, still with animations off
+- [x] In the widget's Shape setting and open to skins as a `wireframe` shape
+- [x] Test: every shape's lines join points it has; golden images; the cost of the largest while turning
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — each shape turning, small and large, in two accents; CPU of the largest
-- [ ] Docs: spec · DESIGN · README · CHANGELOG · CHECKLIST
-- **Notes:** "Later", so after the Dock's items unless the owner says otherwise.
+- [x] Docs: spec · DESIGN · README · CHANGELOG · CHECKLIST
+- **Notes:** The owner saw them in the release on 2026-12-29: "all look right"; which accents and sizes they tried is not known, and the CPU is not measured, so the App box stays open. The owner's answers (2026-12-29): the eight named, all twelve offered beside them ("all of the 3 you suggest also", of four space shapes, taken as all), and both a made-up planet and the Earth. The Earth's coastline is Natural Earth's `ne_110m_coastline.geojson` (public domain, 140 KB), thinned to 856 points by a script. A shape's lines are made once and kept. Drawing alone, 200 × 200, 60 frames, release: planet 2.00 ms, Earth 1.88 ms, skyline 1.48 ms, woman 1.40 ms, against 1.48 ms for the torus; the CPU in the app is not measured yet. "Exoskeleton" is read as a powered suit.
+
+### FEAT-0091 · Malaysian landmarks and more as Wireframe shapes
+- **State:** Completed · **Spec:** docs/specs/elements.md §4.22; docs/specs/widgets.md · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-29: "can you add a few such as klcc twintower, jambatan pulau pinang 1, a famosa melaka, mount kinabalu, eagle, space ground station, ground satellite, palace of justice malaysia, istana negara malaysia", then "Add also masjid negeri shah alam, masjid duta kuala lumpur, masjid al azhim melaka"
+- **Depends on:** FEAT-0074
+- [x] Spec: the twelve shapes in elements.md §4.22 and the widget's list
+- [x] The shapes: KLCC Twin Towers, Penang Bridge, A Famosa, Mount Kinabalu, Palace of Justice, Istana Negara, Shah Alam Mosque, Federal Territory Mosque, Al-Azim Mosque, Eagle, Space Ground Station, Satellite Dish
+- [x] In the widget's Shape setting, each with its own speed
+- [x] Test: the tests every shape has; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — each shape turning
+- [x] Docs: spec · README · CHANGELOG · CHECKLIST
+- **Notes:** The owner tried it in the release on 2026-12-29: "All work". "Masjid Duta" is read as the Federal Territory Mosque off Jalan Duta, "jambatan pulau pinang 1" as the first Penang Bridge, "space ground station" as a site with several aerials and "ground satellite" as one large dish. Outlines simplified to be known at 200 pixels, not models to scale. Gate 2026-12-29 (795 tests); every shape looked at in pictures. With 40 shapes and the title (FEAT-0092) the widget had 47 of the 48 settings a widget could have (64 since FEAT-0094): the next shape needs shapes to share a speed setting, or a higher limit.
+
+### FEAT-0092 · A precise place for the planet's dot, and a title under a Wireframe
+- **State:** Completed · **Spec:** docs/specs/elements.md §4.22; docs/specs/widgets.md §5; docs/specs/skin-format.md §4.5; docs/specs/settings-app.md · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-29: "allow longitude and latitude to use precise value like 2.9228° N, 101.6572° E. And User can custom put tile of the location, below the earth wireframe. Apply also to other wireframe to for user add title, and option to show/hide the title"
+- **Depends on:** FEAT-0074
+- [x] Spec: a text setting that is a place, how it may be written, and what a wrong one does; the title and its switch
+- [x] One **Coordinates** box instead of the two sliders: `2.9228° N, 101.6572° E`, `2.9228, 101.6572` and the like; what is not a place is told under the box and changes nothing
+- [x] **Show Title** (off at first) and **Title**, under every shape; the shape keeps the room that is left; a long title ends in an ellipsis
+- [x] Test: places read and refused; the title shown, hidden and cut; the widget without a title drawn as before
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — a place pasted, a wrong one typed; a title on the Earth and on another shape, hidden again; kept over a restart
+- [x] Docs: spec · README · CHANGELOG · CHECKLIST
+- **Notes:** The owner tried it in the release on 2026-12-29: "All work". Gate 2026-12-29 (795 tests). The box for a place goes by the new `place` setting type, which any skin can use. An export leaves places out unless asked, since one may be the user's home. The two slider settings were never committed; a dot placed with them starts at Greenwich again.
+
+### FEAT-0094 · A tiger, the flag and three emblems as Wireframe shapes
+- **State:** Completed · **Spec:** docs/specs/elements.md §4.22; docs/specs/widgets.md §5; docs/specs/skin-format.md · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-29: "add also another wireframe object, full body Malayan tiger, malaysia flag, Malaysia emblem, malacca emblem and selangor emblem"
+- **Depends on:** FEAT-0091
+- [x] Spec: the five shapes; a higher limit of settings a widget may have, which 45 speeds need
+- [x] The shapes: Malayan Tiger (whole body), Malaysian Flag, Emblem of Malaysia, Emblem of Malacca, Emblem of Selangor
+- [x] In the widget's Shape setting, each with its own speed
+- [x] Test: the tests every shape has; golden images; the new limit
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — each shape turning
+- [x] Docs: spec · README · CHANGELOG · CHECKLIST
+- **Notes:** The owner tried it in the release on 2026-12-29: "All work". Gate 2026-12-29 (799 tests). The emblems are simplified outlines without their words, drawn after the pictures on Wikimedia Commons. The Emblems and Names (Prevention of Improper Use) Act 1963, as Wikipedia has it, forbids the flag for commercial purposes without a minister's permission. Whether an app that is given away or sold may show the flag and the emblems is the owner's to check before a release.
 
 ### FEAT-0077 · Console Runner: a make-believe hacker's console
 - **State:** Pending · **Spec:** docs/specs/console-runner.md (to be written first); docs/DESIGN.md §7 · **Milestone:** M3
@@ -1734,6 +1776,17 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] App: `--data-dir ./tmp-data` — a folder of pictures, videos and PDFs in each view; Chrome with two windows; each switch off
 - [x] Docs: spec · ADR-049 · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · threads table
 - **Notes:** Both Chrome windows were minimised, and not from the Dock, so no picture of them was kept; Windows' own last picture is used now (ADR-048). Checked once with the owner's two minimised Chrome windows; no test, since one would have to open a window. Gate 2026-12-29: 750 tests. The sample pictures were looked at. That a file in the cloud is not downloaded is tested by how it is asked for, not with a real one. Tried by the owner 2026-12-29 ("All work").
+
+### BUG-0010 · Nothing copied in another program could be pasted in Settings
+- **State:** Completed · **Spec:** docs/specs/settings-app.md · **Milestone:** M3
+- **Source:** the owner, 2026-12-29: "why i cannot paste the coordinate i copy from web? Please fix it and also check other input text in all settings also"
+- [x] The window is built with Windows' clipboard (the toolkit's `clipboard` feature), both ways: paste into every field, copy out of one
+- [x] Every text field in Settings gone through: signs nobody sees are taken out of what is pasted, a path may be in quotes, a line break becomes a space in a one-line field
+- [x] Test: the feature is on; pasted text is cleaned; quoted paths; a one-line field
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — coordinates from a web page, a path by Copy as Path, a text into the Code Scroller, a text copied out of Settings
+- [x] Docs: spec · ADR-053 · CHANGELOG · GOTCHAS
+- **Notes:** The owner tried it in the release on 2026-12-29: "All work". Gate 2026-12-29 (799 tests). The clipboard itself has no test: one would read or overwrite the user's.
 
 ### BUG-0009 · A minimised window of an app run as administrator did not come back from the Dock
 - **State:** In-Progress · **Spec:** docs/specs/dock.md §4.6 · **Milestone:** M3
@@ -1798,6 +1851,18 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 Milestones M1–M5 are filed with `/milestone M<n> start` when they begin; an
 item already here moves under that milestone's task version instead of being
 filed again.
+
+### FEAT-0093 · Follow My Location for the Wireframe's dot
+- **State:** Pending · **Spec:** docs/specs/elements.md §4.22; docs/DESIGN.md §6.5, §7.4 · **Milestone:** M4
+- **Source:** the owner, 2026-12-29: "Yes, file it for M4", and "if location detection enable, please change the title to location detected, and still user can custom put it"
+- **Depends on:** FEAT-0092; M4's shared location setting, which Weather, Prayer Times and World Map use too
+- [ ] Spec: the switch, where the name of the place comes from, and what is shown while it is not known
+- [ ] **Follow My Location** on Planet and Earth, off at first; the dot goes where the shared location is; with location off, or not known, the Coordinates box counts
+- [ ] The title is the name of the place that was found while Title Text is empty; the user's own words always win
+- [ ] World Map (M4) has the same title and the same rule
+- [ ] Nothing is asked of Windows or a service until the user turned location on in Data & Privacy; the place never reaches a log or, unless ticked, a pack
+- [ ] Test · Gate · App · Docs
+- **Notes:** The Windows Location API gives a place, not its name. Proposed: the nearest town from a small list that comes with Zenith, so no other service is told where the user is; the list needs the owner's word (a download, Natural Earth's populated places or GeoNames).
 
 ### FEAT-0078 · Matrix Rain widget
 - **State:** Pending · **Spec:** docs/DESIGN.md §7.1 · **Milestone:** M5

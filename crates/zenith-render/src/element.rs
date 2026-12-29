@@ -598,8 +598,9 @@ enum Shown {
     Shares(Option<Vec<u16>>),
     /// How far through its effect an `anim` is, in ten-thousandths.
     Anim(Option<u16>),
-    /// How far round a wireframe is, in 65,536ths of a turn.
-    Turn(u16),
+    /// How far round a wireframe is, in 65,536ths of a turn, and how far
+    /// its dot's signal is while it moves.
+    Turn(u16, Option<u8>),
     /// How often a `code` has looked different.
     Code(u32),
     /// A dock's items, and how often what is seen of them changed.
@@ -2083,7 +2084,9 @@ fn update(
             node.turned_at = turning.then_some(frame.now);
             moving.turning |= turning;
             let round = f64::from(wireframe.angle) / 360.0 + node.turned;
-            (Shown::Turn((round.rem_euclid(1.0) * 65_536.0) as u16), 0)
+            let signal = wireframe.signal(frame.now).filter(|_| turning);
+            let round = (round.rem_euclid(1.0) * 65_536.0) as u16;
+            (Shown::Turn(round, signal), 0)
         }
     };
     moving.animating |= node.tween.is_some() || node.play.is_some();
@@ -2331,8 +2334,8 @@ fn paint_dynamic(
         (Kind::Brackets(brackets), Shown::Anim(Some(grown))) => {
             brackets.paint(f32::from(grown) / 10_000.0, rect, frame, pixmap);
         }
-        (Kind::Wireframe(wireframe), Shown::Turn(round)) => {
-            wireframe.paint(f32::from(round) / 65_536.0, rect, frame, pixmap);
+        (Kind::Wireframe(wireframe), Shown::Turn(round, signal)) => {
+            wireframe.paint(f32::from(round) / 65_536.0, signal, rect, frame, pixmap);
         }
         (Kind::Code(code), Shown::Code(_)) => {
             if let Some(state) = &mut node.code {
@@ -4959,19 +4962,44 @@ mod tests {
     }
 
     #[test]
+    fn a_planets_dot_signals_while_it_turns_and_is_hidden_on_the_far_side() {
+        let mut fonts = Fonts::bundled();
+        let mut look = |speed: f32, angle: f32, ms: &[u64]| {
+            let mut wireframe = Wireframe::new(Shape::Earth);
+            wireframe.speed = speed;
+            wireframe.angle = angle;
+            wireframe.dot = true;
+            let root = Element::new(Kind::Wireframe(wireframe));
+            let mut scene = Scene::new(root, &mut fonts, &UserFonts::default());
+            let frames: Vec<(usize, bool)> = ms
+                .iter()
+                .map(|&ms| {
+                    let (pixmap, changed, _) = show(&mut scene, &mut fonts, &[], ms, true);
+                    // The secondary colour is the one with red in it.
+                    let red = pixmap.pixels().iter().filter(|p| p.red() > 40).count();
+                    (red, changed.is_some())
+                })
+                .collect();
+            frames
+        };
+        // Facing the viewer, and from behind.
+        assert!(look(0.0, 0.0, &[0])[0].0 > 10);
+        assert_eq!(look(0.0, 180.0, &[0])[0].0, 0);
+        // Standing still it is drawn once.
+        assert!(!look(0.0, 0.0, &[0, 500])[1].1);
+        // Too slow to be seen turning, its signal still moves.
+        let moving = look(0.001, 0.0, &[0, 100, 500]);
+        assert!(moving[2].1 && moving[1].0 != moving[2].0, "{moving:?}");
+    }
+
+    #[test]
     fn every_wireframe_stays_inside_its_element_at_every_angle() {
-        for shape in [
-            Shape::Globe,
-            Shape::Cube,
-            Shape::Pyramid,
-            Shape::Diamond,
-            Shape::Icosahedron,
-            Shape::Torus,
-            Shape::Helix,
-        ] {
+        for (_, shape) in Shape::ALL {
             for angle in (0..360).step_by(15) {
                 let mut wireframe = Wireframe::new(shape);
                 wireframe.angle = angle as f32;
+                // On a planet only, and in sight at some of the angles.
+                wireframe.dot = true;
                 let root = Element::new(Kind::Group(Group {
                     children: vec![
                         Element::new(Kind::Wireframe(wireframe)).at(dip(30.0, 10.0, 40.0, 40.0)),

@@ -113,6 +113,12 @@ piece, and a page uses them instead of laying a row out by hand
   text box, the colour wheel and the desktop's preview keep their own drag. Text
   in these places can't be selected, except on the Logs page, where dragging
   over a line selects it and dragging beside it scrolls.
+- **Pasting works in every text field, from any program** (BUG-0010, ADR-053),
+  and so does copying out of one. Signs nobody sees, which web pages and
+  Windows' dialogs put into what is copied, are taken out on the way in
+  (`form::clean_pasted`); a line break is a space in a field of one line. A
+  path may be in quotes (`form::path_of`). What a field can't hold is told
+  beside it, not dropped in silence.
 
 ## 4. Pages and the pieces under them
 
