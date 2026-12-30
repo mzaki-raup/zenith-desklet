@@ -1,6 +1,6 @@
 # Hot reload of skins and `config.toml`
 
-> **Status:** being built (FEAT-0046, M3) · **Design:** [DESIGN §6](../DESIGN.md#6-skins-plugins-and-packs), [§8.2](../DESIGN.md#82-the-data-folder) · **Format:** [skin-format.md](skin-format.md) · **Exit criterion:** ROADMAP M3, 2
+> **Status:** built (FEAT-0046, M3) · **Design:** [DESIGN §6](../DESIGN.md#6-skins-plugins-and-packs), [§8.2](../DESIGN.md#82-the-data-folder) · **Format:** [skin-format.md](skin-format.md) · **Exit criterion:** ROADMAP M3, 2
 
 ## 1. Purpose
 
@@ -42,6 +42,11 @@ that worked stays drawn, and Zenith says what is wrong.
 | `ZenithDeskletData/skins/`, with everything under it | one change notification on the folder tree | every skin folder but the built-in one |
 | `ZenithDeskletData/consoles/` | a change notification on the folder, which is made if it is not there | the list of collections; a widget reads its own at its next round ([console-runner.md](console-runner.md) §4.2) |
 | `ZenithDeskletData/config.toml` | a change notification on the data folder itself, not its subfolders, with every other file name ignored | the whole file |
+
+A skin's folder that comes, goes or changes its name counts by itself: an
+import moves a finished folder into `skins/`, and Windows then names only the
+folder. A folder that Windows reports as written in does not; what changed in
+it is named too (BUG-0015).
 
 `layout.toml` is **not** hot-reloaded: Zenith writes it constantly (every
 drag), and DESIGN §8.2's rule for a hand edit made while Zenith runs stays as

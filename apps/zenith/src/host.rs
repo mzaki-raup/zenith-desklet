@@ -1957,13 +1957,13 @@ impl HostApp {
         }
     }
 
-    /// Asks every acrylic and Mica widget for a new panel: what they blur
-    /// changed.
+    /// Asks every acrylic, Mica and solid widget for a new panel: what is
+    /// behind them changed.
     fn request_wallpaper_backdrops(&self) {
         for &key in self.widgets.keys() {
             if self
                 .background_of(key)
-                .is_some_and(Background::is_wallpaper)
+                .is_some_and(Background::follows_wallpaper)
             {
                 self.request_backdrop(key);
             }
@@ -2075,7 +2075,8 @@ impl HostApp {
     }
 
     /// Asks the backdrop thread for the widget `key`'s panel picture, for
-    /// where it is now; a solid or transparent panel lets the last one go.
+    /// where it is now, or for a solid one how bright it is there; a
+    /// transparent panel lets the last one go.
     fn request_backdrop(&self, key: WidgetKey) {
         let Some(shown) = self.widgets.get(&key) else {
             return;
@@ -2100,7 +2101,8 @@ impl HostApp {
                     return;
                 }
             },
-            Background::Solid | Background::Transparent => {
+            Background::Solid => Source::Brightness(self.backdrop_source()),
+            Background::Transparent => {
                 if self.bus.get(&backdrop::key(&id)).is_some() {
                     self.bus
                         .publish(vec![(backdrop::key(&id), Value::Unavailable("".into()))]);

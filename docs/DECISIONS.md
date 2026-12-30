@@ -1949,3 +1949,35 @@ what the owner asked for.
 **Consequences.** A new shape needs a new Zenith; an older one warns and draws the
 rounded rectangle. A shape is another size, so choosing one resets a size the user
 gave the widget.
+
+## ADR-056 · The Wireframe's lines are our own drawing
+
+**Status:** Accepted 2026-12-30 · **Milestone:** M3 · **Date:** 2026-12-30
+
+**Context.** The Earth and the planet took 1.7 % of a 4-core PC where DESIGN §14
+allows 1.5 % (BUG-0013). Nearly all of it was `tiny-skia` making an outline of
+each thin line and filling it, four times a pixel's height. The owner: "Write
+your own line drawing for wireframe but don't compromise quality."
+
+**Decision.**
+
+- `element/wireframe/lines.rs` works out, for each piece of a line, exactly how
+  much of each pixel it covers, and adds that up.
+- 64 points in each pixel tell which part was covered already: lines that cross
+  count once there, lines side by side each count.
+- Quality is a test, not a word: both ways are compared with 256 points a
+  pixel, each tried against the pieces and joints as they should be. Ours must
+  be the nearer one.
+- Only the Wireframe uses it. Everything else stays with `tiny-skia`, as do the
+  Wireframe's dot and every filled shape.
+
+**Tried first.** Only the largest part a pixel had of any piece, and parts taken
+as independent of each other. Both were quicker still, and worse than
+`tiny-skia` where many lines meet (the tiger, the eagle).
+
+**Consequences.** No new dependency. At 200 × 200 and 1.5 pixels wide the
+47 shapes are off by 2 to 5 of 255 where `tiny-skia` was by 6 to 12, in a third
+to nine tenths of its time. In the app the Earth went from 1.72 % of a 4-core
+PC to 0.82 %, the planet from 1.70 % to 0.85 %. Every Wireframe picture changes
+a little at its edges, also the one behind Uptime's dial; the golden images were
+made again.

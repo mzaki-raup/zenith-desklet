@@ -301,6 +301,7 @@ default on the Appearance page and per instance:
   their own opacity that not effect foreground text"). It is
   `background_opacity` in `layout.toml`, per instance only; the row is
   under Background while that is Solid, and shows the theme's strength
+  (over a light wallpaper the panel is stronger than that, CR-0014)
   until the widget has its own. It is drawn in the static layer, so a
   change draws the widget once. The other modes are pictures and ignore it.
 

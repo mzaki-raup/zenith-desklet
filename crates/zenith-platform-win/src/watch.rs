@@ -11,10 +11,10 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::{ERROR_IO_PENDING, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
-    FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
-    FILE_NOTIFY_CHANGE_SIZE, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
-    ReadDirectoryChangesW,
+    CreateFileW, FILE_ACTION_MODIFIED, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED,
+    FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME,
+    FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FILE_SHARE_DELETE, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, OPEN_EXISTING, ReadDirectoryChangesW,
 };
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Threading::{
@@ -62,16 +62,27 @@ impl Stopper {
     }
 }
 
+/// Something that changed in a watched folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    /// Its path, relative to that folder.
+    pub path: PathBuf,
+    /// It was there before and still is: written to, or for a folder,
+    /// something in it changed. `false` for one that came, went or was
+    /// given its name.
+    pub modified: bool,
+}
+
 /// What a [`Watch::wait`] ended with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Seen {
     /// Something changed in the folder numbered `folder` (its place in
-    /// what [`Watch::open`] was given). `names` are the paths that
-    /// changed, relative to that folder; `all` says there were more than
+    /// what [`Watch::open`] was given). `names` are what
+    /// changed in it; `all` says there were more than
     /// could be told, so anything in it may have changed.
     Changed {
         folder: usize,
-        names: Vec<PathBuf>,
+        names: Vec<Change>,
         all: bool,
     },
     /// The time passed with no change.
@@ -133,7 +144,7 @@ impl Folder {
     }
 
     /// What the read that just ended said, and asks for the next.
-    fn take(&mut self) -> io::Result<(Vec<PathBuf>, bool)> {
+    fn take(&mut self) -> io::Result<(Vec<Change>, bool)> {
         let mut bytes = 0;
         // SAFETY: the OVERLAPPED of the read whose event is set.
         let ended = unsafe { GetOverlappedResult(self.raw(), &self.overlapped, &mut bytes, false) };
@@ -168,16 +179,17 @@ impl Drop for Folder {
     }
 }
 
-/// The names in the first `bytes` of a notification buffer: a chain of
+/// The changes in the first `bytes` of a notification buffer: a chain of
 /// `FILE_NOTIFY_INFORMATION` (next entry's offset, action, name's length
 /// in bytes, then the name in UTF-16). `None` if it is not one.
-fn names(buffer: &[u32], bytes: usize) -> Option<Vec<PathBuf>> {
+fn names(buffer: &[u32], bytes: usize) -> Option<Vec<Change>> {
     let words = bytes.div_ceil(4).min(buffer.len());
     let mut found = Vec::new();
     let mut at = 0;
     loop {
         // Entries are aligned to 32 bits.
         let next = *buffer.get(at)? as usize;
+        let action = *buffer.get(at + 1)?;
         let length = *buffer.get(at + 2)? as usize;
         if next % 4 != 0 || length % 2 != 0 {
             return None;
@@ -191,7 +203,10 @@ fn names(buffer: &[u32], bytes: usize) -> Option<Vec<PathBuf>> {
         if units.len() != length / 2 {
             return None;
         }
-        found.push(PathBuf::from(String::from_utf16_lossy(&units)));
+        found.push(Change {
+            path: PathBuf::from(String::from_utf16_lossy(&units)),
+            modified: action == FILE_ACTION_MODIFIED.0,
+        });
         if next == 0 {
             return Some(found);
         }
@@ -301,7 +316,7 @@ mod tests {
             match watch.wait(Some(Duration::from_millis(300))).expect("waits") {
                 Seen::Changed { folder, names, all } => {
                     assert!(!all);
-                    seen.extend(names.into_iter().map(|name| (folder, name)));
+                    seen.extend(names.into_iter().map(|name| (folder, name.path)));
                 }
                 Seen::Quiet => return seen,
                 Seen::Stopped => panic!("nobody stopped it"),
@@ -371,9 +386,13 @@ mod tests {
         // "ab" then "c": next offset, action, length in bytes, UTF-16.
         let a = u32::from(b'a') | (u32::from(b'b') << 16);
         let buffer = [16, 1, 4, a, 0, 3, 2, u32::from(b'c')];
+        let change = |path: &str, modified| Change {
+            path: PathBuf::from(path),
+            modified,
+        };
         assert_eq!(
             names(&buffer, 32),
-            Some(vec![PathBuf::from("ab"), PathBuf::from("c")])
+            Some(vec![change("ab", false), change("c", true)])
         );
         // A name longer than what was written, and an offset off the end.
         assert_eq!(names(&[0, 1, 400, a], 16), None);

@@ -5,14 +5,16 @@ mod coast;
 mod emblems;
 mod flower;
 mod landmarks;
+mod lines;
 mod models;
 mod racer;
 
 use std::f32::consts::{PI, TAU};
 use std::sync::OnceLock;
 
-use tiny_skia::{Color, FillRule, LineCap, LineJoin, PathBuilder, Pixmap, Stroke, Transform};
+use tiny_skia::{Color, FillRule, PathBuilder, Pixmap, Transform};
 
+use self::lines::Trace;
 use super::{Frame, Px, solid};
 use crate::theme::{Ink, Token};
 
@@ -247,26 +249,8 @@ impl Wireframe {
         pixmap: &mut Pixmap,
     ) {
         let thickness = (self.thickness * frame.scale).max(1.0);
-        let mut reach = rect.w.min(rect.h) / 2.0 - thickness / 2.0;
-        if self.shape.is_planet() {
-            // Room for a dot at the very edge.
-            reach -= thickness * DOT;
-        }
-        if reach <= 0.0 {
+        let Some(view) = View::new(self.shape, round, rect, thickness) else {
             return;
-        }
-        // A ball of radius 1 looks this much larger with the perspective.
-        let reach = reach * (1.0 - 1.0 / (AWAY * AWAY)).sqrt();
-        let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-        let (sin, cos) = (round * TAU).sin_cos();
-        let (up, along) = ABOVE.to_radians().sin_cos();
-        // Turned, tipped towards the viewer, and how deep it is: 1 is the
-        // nearest a point can be and -1 the farthest.
-        let seen = |[x, y, z]: Point| {
-            let (x, z) = (x * cos + z * sin, z * cos - x * sin);
-            let (y, z) = (y * along - z * up, y * up + z * along);
-            let near = reach * AWAY / (AWAY - z);
-            (cx + x * near, cy - y * near, z)
         };
         let drawing = self.shape.drawing();
         let real = self.real && !drawing.used.is_empty();
@@ -281,42 +265,13 @@ impl Wireframe {
         } else {
             vec![frame.theme.color(self.color)]
         };
-        // A path for each step and, in it, each colour.
-        let mut paths: Vec<PathBuilder> = Vec::new();
-        paths.resize_with(STEPS * colors.len(), PathBuilder::new);
-        for (n, line) in drawing.lines.iter().enumerate() {
-            let inks = drawing.inks.get(n).filter(|_| real);
-            // A line goes on in its path for as long as it stays in that
-            // step and that colour.
-            let mut going = None;
-            for (piece, pair) in line.windows(2).enumerate() {
-                let (a, b) = (seen(pair[0]), seen(pair[1]));
-                let depth = ((a.2 + b.2) / 4.0 + 0.5).clamp(0.0, 1.0);
-                let step = ((depth * STEPS as f32) as usize).min(STEPS - 1);
-                let ink = inks.and_then(|inks| inks.get(piece).or(inks.last()));
-                let path = step * colors.len() + ink.map_or(0, |&ink| usize::from(ink));
-                if going != Some(path) {
-                    paths[path].move_to(a.0, a.1);
-                    going = Some(path);
-                }
-                paths[path].line_to(b.0, b.1);
-            }
-        }
-        let stroke = Stroke {
-            width: thickness,
-            line_cap: LineCap::Butt,
-            line_join: LineJoin::Round,
-            ..Stroke::default()
-        };
-        for (n, path) in paths.into_iter().enumerate() {
-            let Some(path) = path.finish() else {
-                continue;
-            };
+        let traces = self.traces(&view, colors.len(), real);
+        for (n, trace) in traces.iter().enumerate() {
             let near = (n / colors.len()) as f32 / (STEPS - 1) as f32;
             let whole = colors[n % colors.len()];
             let mut color = whole;
             color.set_alpha(whole.alpha() * (BACK + (1.0 - BACK) * near));
-            pixmap.stroke_path(&path, &solid(color), &stroke, Transform::identity(), None);
+            lines::stroke(pixmap, trace, thickness, color);
         }
         if !(self.dot && self.shape.is_planet()) {
             return;
@@ -329,7 +284,7 @@ impl Wireframe {
         let faded = |part: f32| {
             let mut color = whole;
             color.set_alpha(whole.alpha() * part);
-            solid(color)
+            color
         };
         // Still, one ring stands half-way.
         let (rings, along) = match signal {
@@ -338,11 +293,11 @@ impl Wireframe {
         };
         for n in 0..rings {
             let gone = (along + n as f32 / RINGS as f32) % 1.0;
-            let mut ring = PathBuilder::new();
+            let mut ring = Trace::default();
             let mut drawing = false;
             for t in 0..=32 {
                 let p = models::around(place, gone * REACH, t as f32 / 32.0);
-                let p = seen(p.map(|c| c * out));
+                let p = view.seen(p.map(|c| c * out));
                 match (shown(p), drawing) {
                     (true, true) => ring.line_to(p.0, p.1),
                     (true, false) => ring.move_to(p.0, p.1),
@@ -350,20 +305,85 @@ impl Wireframe {
                 }
                 drawing = shown(p);
             }
-            if let Some(ring) = ring.finish() {
-                let paint = faded(1.0 - gone);
-                pixmap.stroke_path(&ring, &paint, &stroke, Transform::identity(), None);
-            }
+            lines::stroke(pixmap, &ring, thickness, faded(1.0 - gone));
         }
-        let at = seen(place.map(|c| c * out));
+        let at = view.seen(place.map(|c| c * out));
         if let Some(dot) = PathBuilder::from_circle(at.0, at.1, thickness * DOT)
             && shown(at)
         {
             // Bright as each ring leaves it.
             let part = signal.map_or(1.0, |_| 1.0 - 0.7 * (along * RINGS as f32 % 1.0));
-            let paint = faded(part);
+            let paint = solid(faded(part));
             pixmap.fill_path(&dot, &paint, FillRule::Winding, Transform::identity(), None);
         }
+    }
+
+    /// Its lines as `view` has them: a trace for each step from the back to
+    /// the front and, in it, each of `colors` colours.
+    fn traces(&self, view: &View, colors: usize, real: bool) -> Vec<Trace> {
+        let drawing = self.shape.drawing();
+        let mut traces: Vec<Trace> = Vec::new();
+        traces.resize_with(STEPS * colors, Trace::default);
+        for (n, line) in drawing.lines.iter().enumerate() {
+            let inks = drawing.inks.get(n).filter(|_| real);
+            // A line goes on in its trace for as long as it stays in that
+            // step and that colour.
+            let mut going = None;
+            for (piece, pair) in line.windows(2).enumerate() {
+                let (a, b) = (view.seen(pair[0]), view.seen(pair[1]));
+                let depth = ((a.2 + b.2) / 4.0 + 0.5).clamp(0.0, 1.0);
+                let step = ((depth * STEPS as f32) as usize).min(STEPS - 1);
+                let ink = inks.and_then(|inks| inks.get(piece).or(inks.last()));
+                let trace = step * colors + ink.map_or(0, |&ink| usize::from(ink));
+                if going != Some(trace) {
+                    traces[trace].move_to(a.0, a.1);
+                    going = Some(trace);
+                }
+                traces[trace].line_to(b.0, b.1);
+            }
+        }
+        traces
+    }
+}
+
+/// Where a shape is seen from, and how large.
+struct View {
+    middle: (f32, f32),
+    reach: f32,
+    /// The sine and cosine of its turn, and of how far above it is seen
+    /// from.
+    turn: (f32, f32),
+    tip: (f32, f32),
+}
+
+impl View {
+    /// `shape`, `round` of a turn round, in `rect` with lines `thickness`
+    /// wide; `None` if there is no room for it.
+    fn new(shape: Shape, round: f32, rect: Px, thickness: f32) -> Option<Self> {
+        let mut reach = rect.w.min(rect.h) / 2.0 - thickness / 2.0;
+        if shape.is_planet() {
+            // Room for a dot at the very edge.
+            reach -= thickness * DOT;
+        }
+        (reach > 0.0).then(|| Self {
+            middle: (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0),
+            // A ball of radius 1 looks this much larger with the
+            // perspective.
+            reach: reach * (1.0 - 1.0 / (AWAY * AWAY)).sqrt(),
+            turn: (round * TAU).sin_cos(),
+            tip: ABOVE.to_radians().sin_cos(),
+        })
+    }
+
+    /// Where a point is on the picture, turned and tipped towards the
+    /// viewer, and how deep it is: 1 is the nearest a point can be and -1
+    /// the farthest.
+    fn seen(&self, [x, y, z]: Point) -> (f32, f32, f32) {
+        let ((sin, cos), (up, along)) = (self.turn, self.tip);
+        let (x, z) = (x * cos + z * sin, z * cos - x * sin);
+        let (y, z) = (y * along - z * up, y * up + z * along);
+        let near = self.reach * AWAY / (AWAY - z);
+        (self.middle.0 + x * near, self.middle.1 - y * near, z)
     }
 }
 

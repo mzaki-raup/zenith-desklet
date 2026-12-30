@@ -4,14 +4,14 @@
 //! once the saves have stopped, and wakes the UI thread to take it. It
 //! never polls and uses no CPU while nothing changes.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use zenith_core::config;
-use zenith_platform_win::watch::{Seen, Stopper, Watch};
+use zenith_platform_win::watch::{Change, Seen, Stopper, Watch};
 use zenith_platform_win::widget;
 
 use crate::skins;
@@ -102,7 +102,7 @@ impl Touched {
     /// Notes the changes to `names` in the folder numbered `folder`: the
     /// skins (0), with everything under them, the data folder itself
     /// (1), where only `config.toml` counts, or `consoles/` (2).
-    fn mark(&mut self, skins: &Path, folder: usize, names: &[PathBuf], all: bool) {
+    fn mark(&mut self, folder: usize, names: &[Change], all: bool) {
         if folder == 2 {
             self.consoles = true;
             return;
@@ -110,7 +110,8 @@ impl Touched {
         if folder == 1 {
             self.config |= all
                 || names.iter().any(|name| {
-                    name.to_str()
+                    name.path
+                        .to_str()
                         .is_some_and(|name| name.eq_ignore_ascii_case(config::CONFIG_FILE))
                 });
             return;
@@ -119,17 +120,22 @@ impl Touched {
             self.built_in = true;
             self.others = true;
         }
-        for name in names {
+        for Change {
+            path: name,
+            modified,
+        } in names
+        {
             // Zenith writes a skin's look and layout at every change;
             // they are read when the skin is made current.
             let written_by_zenith = name.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
                 n.starts_with(config::LOOK_FILE) || n.starts_with(zenith_core::layout::LAYOUT_FILE)
             });
-            // Windows also names the folder a file was written in. A
-            // skin's folder that is still there says nothing by itself:
-            // what changed in it is named too.
-            let a_skins_folder = name.components().count() == 1 && skins.join(name).is_dir();
-            if written_by_zenith || a_skins_folder {
+            // Windows also names the folder a file was written in. That
+            // says nothing by itself: what changed in it is named too. A
+            // folder that came or went is named alone, as when an import
+            // moves a finished skin into place.
+            let written_in = *modified && name.components().count() == 1;
+            if written_by_zenith || written_in {
                 continue;
             }
             if name.starts_with(zenith_skin::BUILT_IN_ID) {
@@ -159,7 +165,7 @@ fn watch(data: &Path, stop: &Stopper, mut changed: impl FnMut(Touched)) -> std::
         match watch.wait(None)? {
             Seen::Stopped => return Ok(()),
             Seen::Quiet => continue,
-            Seen::Changed { folder, names, all } => touched.mark(&skins, folder, &names, all),
+            Seen::Changed { folder, names, all } => touched.mark(folder, &names, all),
         }
         // Another file of the data folder (the layout, saved at every
         // drag): nothing to wait for.
@@ -170,7 +176,7 @@ fn watch(data: &Path, stop: &Stopper, mut changed: impl FnMut(Touched)) -> std::
             match watch.wait(Some(QUIET))? {
                 Seen::Stopped => return Ok(()),
                 Seen::Quiet => break,
-                Seen::Changed { folder, names, all } => touched.mark(&skins, folder, &names, all),
+                Seen::Changed { folder, names, all } => touched.mark(folder, &names, all),
             }
         }
         changed(touched);
@@ -316,6 +322,20 @@ mod tests {
         std::fs::write(skins.join("mine").join("layout.toml"), "x").expect("written");
         std::fs::write(skins.join("mine").join("look.toml.tmp"), "x").expect("written");
         assert!(seen.recv_timeout(Duration::from_millis(600)).is_err());
+        // A skin moved in whole, as an import does it, is one, and so is
+        // another moved into its place.
+        for round in ["first", "second"] {
+            let staged = data.join("staged");
+            std::fs::create_dir_all(&staged).expect("made");
+            std::fs::write(staged.join("skin.toml"), round).expect("written");
+            let there = skins.join("moved-in");
+            if there.exists() {
+                std::fs::rename(&there, data.join("kept")).expect("moved out");
+            }
+            std::fs::rename(&staged, &there).expect("moved in");
+            let moved = seen.recv_timeout(Duration::from_secs(5)).expect(round);
+            assert_eq!(moved, only(false, true, false));
+        }
         // The layout, which Zenith writes at every drag, is nothing.
         std::fs::write(data.join("layout.toml"), "x").expect("written");
         assert!(seen.recv_timeout(Duration::from_millis(600)).is_err());

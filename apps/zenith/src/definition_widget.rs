@@ -918,14 +918,19 @@ impl WidgetContent for DefinitionWidget {
         let (width, height) = self.size();
         let mode = self.background.get();
         let made = match mode {
-            Background::Solid | Background::Transparent => None,
+            Background::Transparent => None,
             _ => bus.get(&self.backdrop),
         };
         let picture = match &made {
-            Some(Value::Image(picture)) => Some(picture),
+            Some(Value::Image(picture)) if mode != Background::Solid => Some(picture),
             _ => None,
         };
-        let mut panel = solid_panel(self.theme.color(Token::Bg), mode, self.panel_opacity.get());
+        let behind = match &made {
+            Some(Value::Number(behind)) => *behind as f32,
+            _ => 0.0,
+        };
+        let bg = self.theme.color(Token::Bg);
+        let mut panel = solid_panel(bg, mode, self.panel_opacity.get(), behind);
         let mut radius = self.definition.radius;
         match (mode, &made) {
             (Background::Transparent, _) => {
@@ -936,6 +941,7 @@ impl WidgetContent for DefinitionWidget {
                     radius = 0.0;
                 }
             }
+            (Background::Solid, _) => {}
             (_, Some(Value::Unavailable(note))) if !note.is_empty() => {
                 panel.apply_opacity(FALLBACK_ALPHA);
             }
@@ -1575,16 +1581,24 @@ impl WidgetContent for DefinitionWidget {
 }
 
 /// The colour a panel is filled with: `bg`, and for a solid one with its
-/// own opacity that much of it in place of the token's strength. The other
+/// own opacity that much of it in place of the token's strength; without
+/// one it shows less of a wallpaper that is as light as `behind`. The other
 /// modes are pictures, or nothing, and keep `bg` as it is.
-fn solid_panel(bg: tiny_skia::Color, mode: Background, own: Option<u8>) -> tiny_skia::Color {
-    let mut panel = bg;
-    if mode == Background::Solid
-        && let Some(percent) = own
-    {
-        panel.set_alpha(f32::from(percent.min(100)) / 100.0);
+fn solid_panel(
+    bg: tiny_skia::Color,
+    mode: Background,
+    own: Option<u8>,
+    behind: f32,
+) -> tiny_skia::Color {
+    match (mode, own) {
+        (Background::Solid, Some(percent)) => {
+            let mut panel = bg;
+            panel.set_alpha(f32::from(percent.min(100)) / 100.0);
+            panel
+        }
+        (Background::Solid, None) => zenith_render::backdrop::solid(bg, behind),
+        _ => bg,
     }
-    panel
 }
 
 #[cfg(test)]
@@ -1605,7 +1619,7 @@ mod tests {
     #[test]
     fn a_solid_panel_shows_as_much_as_its_own_opacity_says() {
         let bg = tiny_skia::Color::from_rgba8(0x0A, 0x0E, 0x1A, 140);
-        let alpha = |mode, own| super::solid_panel(bg, mode, own).alpha();
+        let alpha = |mode, own| super::solid_panel(bg, mode, own, 0.0).alpha();
         assert_eq!(alpha(Background::Solid, Some(100)), 1.0);
         assert_eq!(alpha(Background::Solid, Some(0)), 0.0);
         assert_eq!(alpha(Background::Solid, Some(50)), 0.5);
@@ -1622,8 +1636,14 @@ mod tests {
         ] {
             assert_eq!(alpha(mode, Some(100)), bg.alpha());
         }
+        // Over a light wallpaper it hides more, but never against the
+        // user's own word, and no other mode does (CR-0014).
+        let light = |mode, own| super::solid_panel(bg, mode, own, 250.0).alpha();
+        assert!(light(Background::Solid, None) > 0.7);
+        assert_eq!(light(Background::Solid, Some(50)), 0.5);
+        assert_eq!(light(Background::Acrylic, None), bg.alpha());
         // Only the alpha moves: the colour is the token's.
-        let full = super::solid_panel(bg, Background::Solid, Some(100));
+        let full = super::solid_panel(bg, Background::Solid, Some(100), 0.0);
         assert_eq!(
             (full.red(), full.green(), full.blue()),
             (bg.red(), bg.green(), bg.blue())

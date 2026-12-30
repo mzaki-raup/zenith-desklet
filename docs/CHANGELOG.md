@@ -10,6 +10,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Changed: the Wireframe's lines are drawn by Zenith itself, finer and in less time (BUG-0013)
+- Changed: a Solid panel over a light wallpaper lets less of it through, so labels stay readable; a widget with its own Background Opacity keeps that (CR-0014)
+- Fixed: an imported skin is on the Skins page at once, and not only after a restart (BUG-0015)
+- Fixed: a drive that does not answer no longer stops every widget while Settings is open (BUG-0014)
 - Added: the hibiscus, Malaysia's Bunga Raya, among the Wireframe's shapes (FEAT-0100)
 - Fixed: the check of the performance budget counts processor cycles, because Windows' CPU time missed or doubled short work (BUG-0012)
 - Added: a Wireframe can be drawn in its object's real colours: the flag, the tiger, the emblems, the landmarks and 25 other shapes, under Colours in its settings (FEAT-0099)

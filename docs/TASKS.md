@@ -1132,31 +1132,51 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** The red one, the national flower's own colour, with a darker throat, a pink column and yellow anthers. Gate 2026-12-30 (843 tests; the picture tests once more after three older pictures the update had rewritten were put back). CPU on the desktop at 200 × 200, by processor cycles: 0.92 % in the accent, 0.95 % in Real Colours; 6 to 8 MB. Looked at on a sheet at five angles on dark and light; the owner tried it in the release on 2026-12-30: "Looks right".
 
 ### CR-0014 · Labels on a Solid panel over a light wallpaper
-- **State:** Pending · **Spec:** docs/DESIGN.md §4.4, §5.1 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/DESIGN.md §4.4, §5.1 · **Milestone:** M3
 - **Source:** found in the M3 checks, 2026-12-30
-- [ ] The owner chooses: a stronger Solid panel to start with, or one that darkens over a light wallpaper as Acrylic does, or as it is
-- [ ] Test: label text on Solid keeps a contrast of 3:1 over white
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — every widget on Solid over a light wallpaper
-- [ ] Docs: DESIGN · CHANGELOG · CHECKLIST
-- **Notes:** The theme's `bg` is 55 % strong, and a Solid panel shows it so unless the widget has its own Background Opacity. Acrylic, Mica and Picture are held dark enough by `backdrop::dim`; Solid is not.
+- [x] The owner chooses: a stronger Solid panel to start with, or one that darkens over a light wallpaper as Acrylic does, or as it is (2026-12-30: "Darken the panel only over light wallpaper")
+- [x] Test: label text on Solid keeps a contrast of 3:1 over white
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App (the owner, 2026-12-30: "All Ok"; seven widget types by Claude, not every one): `--data-dir ./tmp-data` — every widget on Solid over a light wallpaper
+- [x] Docs: DESIGN · CHANGELOG · CHECKLIST
+- **Notes:** Built 2026-12-30: the lightest tenth of the wallpaper behind the widget decides, and the panel is made just strong enough. Checked in the release over a plain light and a plain dark backdrop picture of our own, seven widget types: 0.80 strong over the light one, 0.55 as before over the dark one, and a widget with its own Background Opacity of 20 % kept it. Not every widget, and not over a real photo or a light Windows wallpaper, which was left to the owner. Before: The theme's `bg` is 55 % strong, and a Solid panel shows it so unless the widget has its own Background Opacity. Acrylic, Mica and Picture are held dark enough by `backdrop::dim`; Solid is not.
+
+### BUG-0015 · An imported skin is missing from the Skins page
+- **State:** In-Progress · **Spec:** docs/specs/hot-reload.md §4.1; docs/specs/packs.md · **Milestone:** M3
+- **Source:** found in the M3 checks, 2026-12-30
+- [x] A skin's folder that comes, goes or is replaced in one move is read again; one that is only written in still counts by what changed in it
+- [x] Test: a folder moved into `skins/`, and another into its place, is each a reload; it failed before the fix
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — import a pack; its skin is on the Skins page at once
+- [x] Docs: hot-reload.md · CHANGELOG · GOTCHAS
+- **Notes:** Import moves the finished folder into place, so Windows names the folder and nothing in it, and the watcher passed over a folder that was still there. Gate green 2026-12-30, 845 tests. In the release a folder moved into `skins/` was read again within a second (log); the Skins page itself was not looked at after the fix. The page showed the skin only after another file under `skins/` changed or a restart.
+
+### BUG-0014 · A disk that does not answer freezes every widget while Settings is open
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §3; docs/specs/settings-app.md · **Milestone:** M3
+- **Source:** found in the M3 checks, 2026-12-30
+- [x] The UI thread never asks a drive: it uses the letters found last, which a thread `drives` finds anew. Only the first question waits, 250 ms at most; without an answer, every drive Windows knows of counts
+- [x] Test: with a drive that does not answer, the letters are still there at once, and it is not asked twice
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — widgets, Settings and Disk Space as before
+- [x] Docs: DESIGN §3 · threads-and-scheduling.md · CHANGELOG · GOTCHAS
+- **Notes:** `send_settings_state` makes every widget type's definition, and Disk Space's asks `metrics::volumes()`, which asks every drive, on the UI thread. While the scale was changed at 17:21:06 the widgets stood still for 16.6 s; Windows logged a reset of the USB disk E: at 17:21:22 (UASPStor 129, disk 153). The same change with a disk that answers takes 0.1 s. Gate green 2026-12-30, 845 tests. A disk that hangs cannot be made here, so that case rests on the test.
 
 ### BUG-0013 · The Earth and the planet cost more than a turning shape may
-- **State:** Pending · **Spec:** docs/DESIGN.md §14; docs/specs/elements.md §4.22 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/DESIGN.md §14; docs/specs/elements.md §4.22 · **Milestone:** M3
 - **Source:** measured in the M3 checks, 2026-12-30
-- [ ] Both at 200 × 200 and 30 fps under 1.5 % of a 4-core PC, by processor cycles, in the accent and in Real Colours; the tiger too (1.51 %)
-- [ ] The pictures stay as they are
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — both turning, with the dot
-- [ ] Docs: DESIGN §14 · elements.md · CHANGELOG · CHECKLIST
-- **Notes:** 1.70 to 1.73 %. The earlier figures, 0.36 to 0.65 % for the first seven shapes, were read from Windows' CPU time (BUG-0012) and are to be measured again. Timed in a release build, a frame of 200 × 200 (2026-12-30): Earth 1.56 to 1.65 ms, planet 1.67, skyline 1.32 to 1.51, tiger 1.27, torus 1.17 to 1.30, hibiscus 0.93 to 1.00, cube 0.15. Of the Earth's, 0.21 ms makes the outlines of the lines and the rest fills them; simpler joints would save 0.3 ms on the Earth but only 0.1 ms on the planet. What would help is a rasteriser of our own for thin lines, which changes the smoothing of every Wireframe picture a little: the owner decides.
+- [x] Both at 200 × 200 and 30 fps under 1.5 % of a 4-core PC, by processor cycles, in the accent and in Real Colours; the tiger too (1.51 %)
+- [x] The pictures are nearer to the true lines than before, tested at three widths (was: stay as they are; the owner chose our own drawing, 2026-12-30: "don't compromise quality")
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App (the owner, 2026-12-30: "All Ok"): `--data-dir ./tmp-data` — both turning, with the dot
+- [x] Docs: DESIGN §14 not needed · elements.md · ADR-056 · CHANGELOG · CHECKLIST
+- **Notes:** Built 2026-12-30: our own line drawing (ADR-056). By cycles, 200 × 200 at 30 fps: Earth 0.82 % (Real Colours 0.77), planet 0.85 (0.87), tiger 0.84 (0.73), Federal Mosque 1.16, Istana Negara 0.89, globe 0.55, torus 0.65. Before: 1.70 to 1.73 %. The earlier figures, 0.36 to 0.65 % for the first seven shapes, were read from Windows' CPU time (BUG-0012) and are to be measured again. Timed in a release build, a frame of 200 × 200 (2026-12-30): Earth 1.56 to 1.65 ms, planet 1.67, skyline 1.32 to 1.51, tiger 1.27, torus 1.17 to 1.30, hibiscus 0.93 to 1.00, cube 0.15. Of the Earth's, 0.21 ms makes the outlines of the lines and the rest fills them; simpler joints would save 0.3 ms on the Earth but only 0.1 ms on the planet. What would help is a rasteriser of our own for thin lines, which changes the smoothing of every Wireframe picture a little: the owner decides.
 
 ### BUG-0012 · The CPU check counts in steps too coarse for short frames
 - **State:** In-Progress · **Spec:** docs/DESIGN.md §14 · **Milestone:** M3
 - **Source:** found in the M3 checks, 2026-12-30
 - [x] `scripts/perf-smoke.ps1` counts with `QueryProcessCycleTime`, and how many cycles a second of work is from a loop of its own
 - [ ] Test: a load of a known size reads within a tenth of a percent of a 4-core PC
-- [ ] The figures in the specs taken from CPU time measured again
+- [x] The figures in the specs taken from CPU time measured again
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [x] Docs: DESIGN §14 · CHANGELOG
 - **Notes:** Windows adds CPU time in steps of 15.6 ms, to whoever runs at that moment. A Code Scroller read 0.000 % that takes 0.27 %, the Earth 0.47 % that takes 1.72 %. Against a loop busy for 0.22 s in 5 s, cycles read 0.30 s and CPU time 0.52 s. The fixed six-widget layout is inside its budget by cycles too: 0.20 % of 0.5 %; the script itself reads 0.35 % ten seconds after the start. The test needs Pester 5, which is not on this machine: its steps were run by hand five times (within 0.01 %), and CI runs it.
@@ -1194,9 +1214,9 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Zenith's own saves do not trigger a reload of what it just wrote
 - [x] Test: a debounced burst reloads once; a broken file keeps the last good definition; a self-written save is ignored
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — edit a widget file and `config.toml` in a text editor and watch the desktop follow within a second; break one and mend it; idle CPU still ~0 %
-- [ ] Docs: spec · DESIGN · CHANGELOG · CHECKLIST · GOTCHAS
-- **Notes:** Exit criterion 2.
+- [x] App (by script on the release, 2026-12-30; the `!` mark and the notification seen by the owner, 2026-12-25): `--data-dir ./tmp-data` — edit a widget file and `config.toml` in a text editor and watch the desktop follow within a second; break one and mend it; idle CPU still ~0 %
+- [x] Docs: spec · DESIGN · CHANGELOG · CHECKLIST · GOTCHAS
+- **Notes:** Exit criterion 2. Checked again on the release, 2026-12-30: three edits of a widget's size were on the desktop after 219, 228 and 234 ms, measured at its window; a missing quote named `skins/probe/widgets/uptime.widget.toml:2` and the widget stayed; mended, it was drawn from its file; an unknown field warned; `config.toml` was taken 206 ms after the save, and a broken one named its line and changed nothing. The six-widget layout, with the watcher running, idles at 0.21 % of a 4-core PC.
   - Spec written 2026-12-25, before any code: `docs/specs/hot-reload.md`. My choices in it, for the owner to change: the whole `skins/` tree is watched (there is no current skin until CR-0003); `layout.toml` is not hot-reloaded; a 200 ms quiet wait makes one reload of a burst; a type that stops loading keeps its last good definition with a `!` mark and a tray notification, in memory only; Zenith's own save of `config.toml` is told apart by a hash of the bytes it wrote, not by a clock; no fallback to polling if the notification cannot be set up.
   - Skins, 2026-12-25 (the first of two steps; `config.toml` is the second, so the boxes above stay open): the watcher in `zenith-platform-win` (`watch.rs`, overlapped `ReadDirectoryChangesW`, no poll), the `watch` thread with the 200 ms quiet wait, the registry that keeps and marks a type's last good definition, the host redrawing and resubscribing only what changed. Gate: fmt, clippy `-D warnings`, 445 tests passed and none failed, deny and the self-test clean. App, release build on `tmp-data/skin-check`, read from `skin.log` with the files edited by a script: an edit to `hello.widget.toml` redrew `hello#1` (the reload's lines are within 1 ms of each other, about 200 ms after the save); mending `broken.widget.toml` turned its Missing Widget panel into the widget; breaking `hello.widget.toml` logged `skins/example/widgets/hello.widget.toml:4: size must be two numbers: [w, h]` and kept the widget; mending it with another size redrew it and `layout.toml` was saved; an edit to `skins/zenith-nova/skin.toml` logged "1 files put back" and the file was as shipped again. Idle afterwards: the host had used 0.125 s of CPU in its first 25 s, edits included. Not seen by me: the screen (the `!` mark, the redraws), the tray notification for the broken file.
   - `config.toml`, 2026-12-25 (the second step): the watcher also watches the data folder, where only `config.toml` counts; the save thread records a hash of the file after each of its own writes and the watcher skips a file that matches it; the host applies each setting that differs through the setters Settings uses, without saving. `[snap]` from a hand edit is read at the next start, and Start with Windows writes its value again, both said in the spec. Gate: fmt, clippy `-D warnings`, 446 tests passed and none failed, deny and the self-test clean. App, release build on `tmp-data/skin-check`, `config.toml` written by a script, read from `config.log` and `error.log`: a new file with a red accent and 70 % opacity logged "2 setting(s) taken from it"; adding a log level, 1; a broken file logged `config.toml, line 1: unclosed table` and "the settings stay as they are"; mended with a blue accent and no log level, 3; the same text saved again, nothing; the file was as the script left it, so nothing was written back. Not exercised in the app: a Settings change not coming back as a reload (a unit test covers the watcher's side); fonts, startup, recovery and the backdrop from a hand edit; idle CPU measured over a minute. Not seen by me: the colours changing on screen, the notification for the broken file. No new GOTCHAS entry: nothing went wrong that the file should warn of.
@@ -1407,7 +1427,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Running apps that are not on the dock, as an option
 - [x] Test: icon pack matching and limits
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — auto-hide; reserve beside the Windows taskbar and FlexTaskbar on the same edge, and after an Explorer restart (with the owner's OK) (the four options in the release: on the owner's word, 2026-12-29, "all works"; an Explorer restart is open)
+- [x] App: `--data-dir ./tmp-data` — auto-hide; reserve beside the Windows taskbar and FlexTaskbar on the same edge, and after an Explorer restart (with the owner's OK) (the four options in the release: on the owner's word, 2026-12-29, "all works"; the Explorer restart by Claude with the owner's OK, 2026-12-30: the free area was 908 high with the taskbar, FlexTaskbar and the dock, 1032 while Explorer came back, and 908 again 9.5 s after it was ended, with every widget back in its place)
 - [x] Docs: spec · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · GOTCHAS
 - **Notes:** The owner's answers, 2026-12-29: hiding always or when covered; several effects; PNG, ICO and SVG; running apps at the end, off at first. Skins may have 48 settings now. Locate… for an item that is gone is not built.
 
@@ -1605,7 +1625,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Source:** owner request, 2026-12-28: a card for each section, with a shaded background, in all settings
 - [x] One piece, `form::section` (`form::card` on a page), replaces the headings in the widget's pane, the Widgets page and the dialogs
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: every page, the pane and the dialogs, in the dark and the light theme (the cards' shade: on the owner's word, 2026-12-28; the light theme and every dialog are open)
+- [ ] App: every page, the pane and the dialogs, in the dark and the light theme (the cards' shade: on the owner's word, 2026-12-28; the light theme by Claude, 2026-12-30: every page, a Wireframe's, the Clock's and the upper half of the Dock's pane, and the dialogs New Skin, Delete Skin, Make Current, Remove Widget and Import This Pack. Open: the dialogs for log sources, Dock items, collections, permissions and a widget's file)
 - [x] Docs: settings-app.md · rules/ui.md · CHANGELOG
 
 ### FEAT-0072 · Restart Widgets in the tray menu
@@ -1649,7 +1669,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] The backdrop picture's pixels are counted before it is decoded
 - [x] Replacing a skin takes back what the old one was allowed, before the new one's files are there (owner, 2026-12-28: "Yes, clear it")
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: import a pack with a Dock; its items are there
+- [x] App: import a pack with a Dock; its items are there (Claude, 2026-12-30, on the owner's OK: an app, a folder and the Recycle Bin all came; the app and the folder each asked before opening, with No as the default; the new skin was not listed at first, BUG-0015)
 - [x] Docs: specs above · CHANGELOG · GOTCHAS
 - **Notes:** The wallpaper check has no test: it needs Windows' desktop. A skin folder copied into `skins/` by hand does not pass through import and keeps its network paths. Memory inside one sample stays bounded and not capped (owner, 2026-12-25).
 
@@ -1729,7 +1749,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — each shape turning, small and large, in two accents; CPU of the largest
 - [x] Docs: spec · DESIGN · README · CHANGELOG · CHECKLIST
-- **Notes:** Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC, 200 × 200, accent: Earth 1.72 %, planet 1.70 %, skyline 1.37 %, Malaysia Emblem 1.28 %, tiger 1.13 %, Selangor Emblem 0.61 %. Earth and planet are over the 1.5 % of DESIGN §14 (BUG-0013). The owner saw them in the release on 2026-12-29: "all look right"; which accents and sizes they tried is not known, and the CPU is not measured, so the App box stays open. The owner's answers (2026-12-29): the eight named, all twelve offered beside them ("all of the 3 you suggest also", of four space shapes, taken as all), and both a made-up planet and the Earth. The Earth's coastline is Natural Earth's `ne_110m_coastline.geojson` (public domain, 140 KB), thinned to 856 points by a script. A shape's lines are made once and kept. Drawing alone, 200 × 200, 60 frames, release: planet 2.00 ms, Earth 1.88 ms, skyline 1.48 ms, woman 1.40 ms, against 1.48 ms for the torus; the CPU in the app is not measured yet. "Exoskeleton" is read as a powered suit.
+- **Notes:** Since our own line drawing (BUG-0013) all measured are inside the budget; in Real Colours, 2026-12-30: Federal Mosque 1.35 %, Twin Towers 1.06, Malaysia Emblem 0.83, skyline 0.78, flag 0.49. Before that: Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC, 200 × 200, accent: Earth 1.72 %, planet 1.70 %, skyline 1.37 %, Malaysia Emblem 1.28 %, tiger 1.13 %, Selangor Emblem 0.61 %. Earth and planet are over the 1.5 % of DESIGN §14 (BUG-0013). The owner saw them in the release on 2026-12-29: "all look right"; which accents and sizes they tried is not known, and the CPU is not measured, so the App box stays open. The owner's answers (2026-12-29): the eight named, all twelve offered beside them ("all of the 3 you suggest also", of four space shapes, taken as all), and both a made-up planet and the Earth. The Earth's coastline is Natural Earth's `ne_110m_coastline.geojson` (public domain, 140 KB), thinned to 856 points by a script. A shape's lines are made once and kept. Drawing alone, 200 × 200, 60 frames, release: planet 2.00 ms, Earth 1.88 ms, skyline 1.48 ms, woman 1.40 ms, against 1.48 ms for the torus; the CPU in the app is not measured yet. "Exoskeleton" is read as a powered suit.
 
 ### FEAT-0091 · Malaysian landmarks and more as Wireframe shapes
 - **State:** Completed · **Spec:** docs/specs/elements.md §4.22; docs/specs/widgets.md · **Milestone:** M3
@@ -1872,7 +1892,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — the flag, the tiger, the Earth, the Twin Towers and the cube in Real Colours, on a dark and a light panel; CPU as before
 - [x] Docs: spec · skin-format · CHANGELOG · CHECKLIST · README
-- **Notes:** Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC, in Real Colours: Earth 1.73 %, planet 1.70 %, tiger 1.51 %, skyline 1.43 %, Malaysia Emblem 1.38 %, Selangor Emblem 0.64 %: up to 0.4 points more than in the accent. The owner looked in the running app on 2026-12-30: "Works". Not measured: the CPU of a turning shape in Real Colours, so the App box stays open.
+- **Notes:** Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC, in Real Colours: Earth 1.73 %, planet 1.70 %, tiger 1.51 %, skyline 1.43 %, Malaysia Emblem 1.38 %, Selangor Emblem 0.64 %: up to 0.4 points more than in the accent. The owner looked in the running app on 2026-12-30: "Works". CPU since BUG-0013, 2026-12-30: Federal Mosque 1.35 %, Twin Towers 1.06, planet 0.87, Earth 0.77, tiger 0.73, flag 0.49. Not looked at in the running app: a light panel, so the App box stays open.
 
 ### CR-0013 · Without its icon and title a widget's content takes their place
 - **State:** In-Progress · **Spec:** docs/specs/panel-shapes.md §4; widgets.md §5 · **Milestone:** M3
@@ -2001,7 +2021,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — a sixth Wireframe added and duplicated; the 16th refused with the reason
 - [x] Docs: DESIGN · spec · CHANGELOG
-- **Notes:** Checked by Claude in the release, 2026-12-30: sixteen written into `layout.toml` by hand all load; only Add and Duplicate stop at 15 (a test has it), and that was not clicked. "10 to 15" is read as 15. A turning one costs 0.4 to 0.6 % of a 4-core PC (elements.md §4.22), so 15 cost about 6 to 9 %.
+- **Notes:** Checked by Claude in the release, 2026-12-30: sixteen written into `layout.toml` by hand all load; only Add and Duplicate stop at 15 (a test has it), and that was not clicked. Clicked later that day: at 15 the + is grey and says "There are already 15 of this widget, the most there can be", and Duplicate is grey; with one removed, Duplicate made the 15th. Adding with + past five was not clicked. "10 to 15" is read as 15. A turning one costs 0.4 to 0.6 % of a 4-core PC (elements.md §4.22), so 15 cost about 6 to 9 %.
 
 ### FEAT-0089 · Settings scrolls when its content is dragged
 - **State:** Completed · **Spec:** docs/specs/settings-app.md (the pieces) · **Milestone:** M3
@@ -2214,7 +2234,7 @@ filed again.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — each shape on a clock, Volume and a System Monitor over every background, at 100 % and 150 %; drag by the shape and click through its empty corners; restart and see it kept
 - [x] Docs: spec · DESIGN §4.5, §5.1, §13 · README · CHANGELOG · CHECKLIST
-- **Notes:** Checked by Claude in the release, 2026-12-30: shapes and flips came back after a restart, and `layout.toml` was the same after the next one. The preview in Settings was not checked. Gate 2026-12-30: 829 tests, and 834 with FEAT-0096. Waiting for the owner: everything in the running app. Possible because each widget is a window with per-pixel transparency. The hard part is content fit. The owner's rule (2026-12-22): on choosing a shape the content follows it, rearranged to what the shape allows, not merely shrunk into a rectangle inside it. Layout today is rectangular, so this needs a shape-aware pass in `zenith-render`'s layout, done on a shape or size change only, never per frame. A triangle still leaves under half its box, so text-heavy widgets need a larger size there; that is why triangles come second. The owner placed it in M3 and answered on 2026-12-30: all the shapes proposed, set app-wide and per widget, a skin may start with one that the user can change, and lines of text follow the outline row by row while the calendar keeps one grid.
+- **Notes:** Checked by Claude in the release, 2026-12-30: shapes and flips came back after a restart, and `layout.toml` was the same after the next one. 150 % by Claude with the owner's OK, 2026-12-30: Circle, Notched, Hexagon, Leaf and Shield on Clock, Volume, System Monitor and Calendar, sharp and nothing cut off, and each back at its size and place at 100 %. The preview in Settings was not checked. Gate 2026-12-30: 829 tests, and 834 with FEAT-0096. Waiting for the owner: everything in the running app. Possible because each widget is a window with per-pixel transparency. The hard part is content fit. The owner's rule (2026-12-22): on choosing a shape the content follows it, rearranged to what the shape allows, not merely shrunk into a rectangle inside it. Layout today is rectangular, so this needs a shape-aware pass in `zenith-render`'s layout, done on a shape or size change only, never per frame. A triangle still leaves under half its box, so text-heavy widgets need a larger size there; that is why triangles come second. The owner placed it in M3 and answered on 2026-12-30: all the shapes proposed, set app-wide and per widget, a skin may start with one that the user can change, and lines of text follow the outline row by row while the calendar keeps one grid.
 
 ### FEAT-0014 · Forgejo's release secrets work on the first release run
 - **State:** Pending · **Spec:** docs/specs/ci-cd-and-releases.md §8–§9 · **Milestone:** M4

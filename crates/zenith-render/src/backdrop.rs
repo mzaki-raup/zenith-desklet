@@ -54,6 +54,42 @@ impl Material {
 const PICTURE_TINT: f32 = 0.5;
 const PICTURE_CEILING: f32 = 48.0;
 
+/// The brightest a Solid panel may be with the wallpaper showing through
+/// it: label text still has a contrast of 3 to 1 there.
+const SOLID_CEILING: f32 = 60.0;
+
+/// How bright the light parts of `rgba` are (luma, 0–255): a tenth of its
+/// pixels are at least this bright. Not the average, as a Solid panel
+/// doesn't blur what is behind it, and text may stand on the light part.
+pub fn light_parts(rgba: &[u8]) -> f32 {
+    let mut counts = [0usize; 256];
+    let pixels = rgba.as_chunks::<4>().0;
+    for p in pixels {
+        counts[luma(p) as usize] += 1;
+    }
+    let mut brighter = 0;
+    for (level, count) in counts.iter().enumerate().rev() {
+        brighter += count;
+        if brighter > 0 && brighter * 10 >= pixels.len() {
+            return level as f32;
+        }
+    }
+    0.0
+}
+
+/// A Solid panel's colour over a wallpaper whose light parts are `behind`
+/// bright: as it is, or less see-through where those would shine through
+/// too much for its text. A light panel stays as it is: its text is dark.
+pub fn solid(panel: Color, behind: f32) -> Color {
+    let own = luma(&[0, 1, 2, 3].map(|c| (panel_channel(panel, c) * 255.0) as u8));
+    let mut panel = panel;
+    if own < SOLID_CEILING && behind > SOLID_CEILING {
+        let least = (behind - SOLID_CEILING) / (behind - own);
+        panel.set_alpha(panel.alpha().max(least));
+    }
+    panel
+}
+
 /// Turns `rgba`, the wallpaper behind a `width` × `height` widget
 /// (premultiplied, four bytes a pixel), into `material` at `scale`, tinted
 /// with `panel`; `own`: it is the user's backdrop picture, not Windows'
@@ -131,14 +167,15 @@ fn panel_channel(panel: Color, c: usize) -> f32 {
     }
 }
 
+fn luma(p: &[u8; 4]) -> f32 {
+    0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])
+}
+
 /// Darkens `rgba` until its average brightness (luma) is at most
 /// `ceiling`, by scaling every pixel toward black: its colour is kept, so a
 /// light wallpaper doesn't turn the panel's colour (Windows' acrylic has a
 /// luminosity layer for the same reason).
 fn dim(rgba: &mut [u8], ceiling: f32) {
-    let luma = |p: &[u8; 4]| {
-        0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])
-    };
     let pixels = rgba.as_chunks_mut::<4>().0;
     if pixels.is_empty() {
         return;
@@ -309,6 +346,49 @@ mod tests {
             .map(|p| 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]))
             .sum::<f32>()
             / all.len() as f32
+    }
+
+    /// CR-0014: labels keep a contrast of 3 to 1 on Solid over anything.
+    #[test]
+    fn a_solid_panel_over_a_light_wallpaper_shows_less_of_it() {
+        let theme = crate::Theme::nova();
+        let (bg, label) = (
+            theme.color(crate::theme::Token::Bg),
+            theme.color(crate::theme::Token::TextDim),
+        );
+        let bright = |c: [f32; 3]| {
+            let [r, g, b] = c.map(|c| (c * 255.0).round() as u8);
+            zenith_core::palette::luminance(zenith_core::config::Rgb(r, g, b))
+        };
+        let label = bright([label.red(), label.green(), label.blue()]);
+        for behind in 0..=255u8 {
+            let panel = solid(bg, f32::from(behind));
+            let through = f32::from(behind) / 255.0 * (1.0 - panel.alpha());
+            let seen = [0, 1, 2].map(|c| panel_channel(panel, c) * panel.alpha() + through);
+            let contrast = (label + 0.05) / (bright(seen) + 0.05);
+            assert!(contrast >= 3.0, "{contrast} over {behind}");
+            // Over a dark one it is as see-through as ever.
+            assert!(behind > 100 || panel == bg, "changed over {behind}");
+        }
+        assert!(solid(bg, 255.0).alpha() < 0.9);
+        // More opaque than that already, or light itself: left alone.
+        let mut full = bg;
+        full.set_alpha(1.0);
+        assert_eq!(solid(full, 255.0), full);
+        let light = Color::from_rgba8(243, 246, 251, 100);
+        assert_eq!(solid(light, 255.0), light);
+    }
+
+    #[test]
+    fn the_light_parts_count_and_a_few_specks_do_not() {
+        let picture = |light: usize| {
+            let mut rgba = [0, 0, 0, 255].repeat(100 - light);
+            rgba.extend([255, 255, 255, 255].repeat(light));
+            light_parts(&rgba)
+        };
+        assert_eq!((picture(0), picture(5)), (0.0, 0.0));
+        assert!(picture(10) > 253.0 && picture(100) > 253.0);
+        assert_eq!(light_parts(&[]), 0.0);
     }
 
     #[test]

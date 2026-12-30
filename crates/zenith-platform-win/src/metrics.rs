@@ -184,25 +184,35 @@ pub fn memory() -> Option<(u64, u64)> {
     Some((status.ullTotalPhys, status.ullAvailPhys))
 }
 
-/// Every fixed or removable volume with a drive letter that answers: its
-/// letter, label, total and free bytes. A card reader with no card, a CD
-/// drive and a network drive are left out.
-pub fn volumes() -> Vec<(char, String, u64, u64)> {
+/// The letters of the fixed and removable drives, whether or not they
+/// answer: Windows knows them without asking a drive, so this never waits
+/// for one.
+pub fn drive_letters() -> Vec<char> {
     // SAFETY: a bit per drive letter.
     let drives = unsafe { GetLogicalDrives() };
+    ('A'..='Z')
+        .enumerate()
+        .filter(|(n, letter)| {
+            let root = HSTRING::from(format!("{letter}:\\"));
+            // SAFETY: a NUL-terminated root path, only read.
+            drives & (1 << n) != 0
+                && [DRIVE_FIXED, DRIVE_REMOVABLE].contains(&unsafe { GetDriveTypeW(&root) })
+        })
+        .map(|(_, letter)| letter)
+        .collect()
+}
+
+/// Every fixed or removable volume with a drive letter that answers: its
+/// letter, label, total and free bytes. A card reader with no card, a CD
+/// drive and a network drive are left out. Asks every drive, which can
+/// take many seconds: never on the UI thread.
+pub fn volumes() -> Vec<(char, String, u64, u64)> {
     let mut found = Vec::new();
-    for n in 0..26u8 {
-        if drives & (1 << n) == 0 {
-            continue;
-        }
-        let letter = char::from(b'A' + n);
+    for letter in drive_letters() {
         let root = HSTRING::from(format!("{letter}:\\"));
         // SAFETY: calls that take the root path and write into the
         // variables and the buffer given.
         unsafe {
-            if ![DRIVE_FIXED, DRIVE_REMOVABLE].contains(&GetDriveTypeW(&root)) {
-                continue;
-            }
             let (mut total, mut free) = (0u64, 0u64);
             if GetDiskFreeSpaceExW(&root, None, Some(&mut total), Some(&mut free)).is_err() {
                 continue;

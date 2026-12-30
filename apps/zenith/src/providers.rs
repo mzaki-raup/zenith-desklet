@@ -1,6 +1,7 @@
 //! The built-in providers joined to the Windows calls they read
 //! (DESIGN §7, docs/specs/providers.md): the one place that knows both.
 
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::Duration;
 
 use zenith_core::provider::{Provider, ProviderKey};
@@ -51,14 +52,75 @@ pub fn has_battery() -> bool {
     metrics::power().is_some_and(|power| power.has_battery)
 }
 
+/// How long the first question may hold up the thread that asks for the
+/// letters: far more than drives that answer take.
+const FIRST_ANSWER: Duration = Duration::from_millis(250);
+
+/// The drives' letters as they were last found, asked for on a thread of
+/// their own: a drive that does not answer can take many seconds, and the
+/// UI thread never waits for one (DESIGN §3).
+#[derive(Default)]
+struct Letters {
+    state: Mutex<LettersNow>,
+    answered: Condvar,
+}
+
+#[derive(Default)]
+struct LettersNow {
+    found: Option<String>,
+    asking: bool,
+}
+
+impl Letters {
+    /// The letters found last, while `ask` finds them anew for the next
+    /// call. Only the first call waits, for at most `wait`; `None` if
+    /// there is no answer by then.
+    fn get(
+        self: &Arc<Self>,
+        ask: impl FnOnce() -> String + Send + 'static,
+        wait: Duration,
+    ) -> Option<String> {
+        let mut now = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if !now.asking {
+            let letters = Arc::clone(self);
+            now.asking = std::thread::Builder::new()
+                .name("drives".into())
+                .spawn(move || {
+                    let found = ask();
+                    let mut now = letters.state.lock().unwrap_or_else(|e| e.into_inner());
+                    now.found = Some(found);
+                    now.asking = false;
+                    letters.answered.notify_all();
+                })
+                .is_ok();
+            if now.asking && now.found.is_none() {
+                now = self
+                    .answered
+                    .wait_timeout_while(now, wait, |now| now.found.is_none())
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
+            }
+        }
+        now.found.clone()
+    }
+}
+
 /// The letters of the volumes present now, as `disks.letters` gives them,
-/// so Disk Space starts at the size it will have.
+/// so Disk Space starts at the size it will have. Never waits for a drive
+/// that does not answer: until the drives have, every drive Windows knows
+/// of counts.
 pub fn volume_letters() -> String {
-    let letters: Vec<String> = metrics::volumes()
-        .iter()
-        .map(|(letter, ..)| letter.to_ascii_uppercase().to_string())
-        .collect();
-    letters.join(" ")
+    static LETTERS: LazyLock<Arc<Letters>> = LazyLock::new(Arc::default);
+    let text = |letters: Vec<char>| {
+        let letters: Vec<String> = letters.iter().map(char::to_string).collect();
+        letters.join(" ")
+    };
+    LETTERS
+        .get(
+            move || text(metrics::volumes().iter().map(|(l, ..)| *l).collect()),
+            FIRST_ANSWER,
+        )
+        .unwrap_or_else(|| text(metrics::drive_letters()))
 }
 
 /// The volume Windows is on, for the keys a first look shows.
@@ -192,4 +254,48 @@ pub fn system(volume_control: &audio::Control) -> Vec<Source> {
             interval: SECOND,
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Instant;
+
+    #[test]
+    fn a_drive_that_does_not_answer_holds_nobody_up() {
+        let letters = Arc::new(Letters::default());
+        let wait = Duration::from_millis(50);
+        let (answer, answers) = mpsc::channel::<String>();
+        let silent = move || answers.recv().unwrap_or_default();
+        // The first call gives up after its wait; while the drive is still
+        // being asked, the next ones don't wait or ask again.
+        assert_eq!(letters.get(silent, wait), None);
+        let began = Instant::now();
+        for _ in 0..100 {
+            let again = || panic!("asked twice at once");
+            assert_eq!(letters.get(again, Duration::from_secs(60)), None);
+        }
+        assert!(began.elapsed() < Duration::from_secs(10));
+        // It answers after all: known from then on.
+        answer.send("C E".into()).expect("still asking");
+        let until = Instant::now() + Duration::from_secs(10);
+        while letters.state.lock().expect("unpoisoned").asking && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // It goes quiet again: what was found last, at once.
+        let (_hold, never) = mpsc::channel::<String>();
+        let quiet = move || never.recv().unwrap_or_default();
+        let began = Instant::now();
+        let known = letters.get(quiet, Duration::from_secs(60));
+        assert_eq!(known.as_deref(), Some("C E"));
+        assert!(began.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn drives_that_answer_are_known_at_the_first_call() {
+        let letters = Arc::new(Letters::default());
+        let found = letters.get(|| "C".into(), Duration::from_secs(10));
+        assert_eq!(found.as_deref(), Some("C"));
+    }
 }

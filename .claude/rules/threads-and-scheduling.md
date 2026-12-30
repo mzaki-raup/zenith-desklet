@@ -20,6 +20,7 @@ HTTP call look tidier. `deny.toml` bans `tokio` outright.
 | **`code-<id>`**, one a Code Scroller | Reads its text ahead of the page (ADR-041). Asleep until the page has moved on. |
 | **`consoles`** | Reads the collections of every Console Runner and makes their rounds (ADR-054). Asleep until the next round. |
 | **`dock`**, and one `launch` a click | Every dock's icons, fetched and cached; a launch ends its thread (ADR-042). |
+| **`drives`**, one a question | Asks every drive for its letter, for Disk Space's starting size, and ends; never two at once (BUG-0014). |
 | **`dock-windows`**, one a view | Takes the small pictures of an app's windows when the Dock shows them, and ends (ADR-048). |
 | **`dock-preview`**, one a view | Waits for the pointer to rest on an entry, makes its larger preview, and ends with the view (ADR-049). |
 | **`window-effect`**, one an effect, and `force-close` | Draws an app's window on its way into its dock icon or out of it, and ends (ADR-045); ends an app's processes once the user said yes. |

@@ -498,6 +498,11 @@ The shapes (the first seven FEAT-0056; the rest FEAT-0074, 0091, 0094,
   itself. How far it has turned is counted from frame to frame, so it goes
   on from where it was after standing still, and a change of its speed or
   its shape does not make it jump.
+- **Its lines are Zenith's own drawing** (`element/wireframe/lines.rs`,
+  ADR-056), not `tiny-skia`'s: how much of a pixel each piece covers is
+  worked out, and 64 points a pixel tell lines that lie over each other from
+  ones side by side. A test tries 256 points a pixel against the lines as
+  they should be: ours are nearer to that than `tiny-skia`'s, at every width.
 - **What it costs** is bounded by the rate: with nothing else moving it is
   drawn 30 times a second, whatever its speed (`Drawn.turning`); a meter
   that moves beside it brings the rate back to 60 for that long. It has its
@@ -506,11 +511,12 @@ The shapes (the first seven FEAT-0056; the rest FEAT-0074, 0091, 0094,
   when animations are off or the user's Spinning Shapes switch is (§4.21),
   at speed 0, and in every picture of a widget (the gallery, a golden
   image, the self-test). It is then drawn at the angle it has.
-- Measured 2026-12-26 (release, 100 % scale, 12 s a case, one Wireframe on
-  the desktop): globe on Solid 0.36 % of a 4-core PC, torus on Solid
-  0.62 %, torus on Transparent with its halo 0.65 %, standing still 0.00 %;
-  the torus on Transparent stretched to 400 × 400, 3.48 %. The cost grows
-  with the area.
+- Measured 2026-12-30 (release, 100 % scale, processor cycles over 8 s, one
+  Wireframe of 200 × 200 on the desktop, of a 4-core PC): globe on Solid
+  0.55 %, torus 0.65 %, planet 0.85 %, Earth 0.82 %, tiger 0.84 %, the
+  Federal Mosque, the most costly to draw, 1.16 %; Real Colours cost about
+  the same; torus on Transparent with its halo 0.88 %, and stretched to
+  400 × 400, 2.45 %. The cost grows with the area.
 - The pause behind a full-screen app and battery saver's lower rate are
   M5's (ROADMAP) and have to cover this element.
 

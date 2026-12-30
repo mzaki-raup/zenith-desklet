@@ -445,9 +445,10 @@ impl Background {
         Self::ALL.into_iter().find(|b| b.as_str() == text)
     }
 
-    /// Drawn from the wallpaper behind the widget.
-    pub fn is_wallpaper(self) -> bool {
-        matches!(self, Self::Acrylic | Self::Mica)
+    /// Goes by the wallpaper behind the widget: made from it, or as
+    /// see-through as it allows.
+    pub fn follows_wallpaper(self) -> bool {
+        matches!(self, Self::Acrylic | Self::Mica | Self::Solid)
     }
 }
 

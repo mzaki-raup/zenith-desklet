@@ -31,6 +31,9 @@ pub enum Source {
     /// backdrop picture (FEAT-0038) when there is one.
     Wallpaper(Material, Option<(PathBuf, BackdropArea)>),
     Picture(PathBuf),
+    /// No picture, only how bright that wallpaper is behind a Solid panel
+    /// (CR-0014), published as a number.
+    Brightness(Option<(PathBuf, BackdropArea)>),
 }
 
 #[derive(Clone, Debug)]
@@ -163,7 +166,7 @@ fn serve(jobs: &Receiver<Ask>, bus: &Bus, notes_changed: &AtomicBool) {
         for (id, job) in newest {
             let started = std::time::Instant::now();
             let value = make(&job);
-            let now_failed = matches!(value, Value::Unavailable(_));
+            let now_failed = matches!(&value, Value::Unavailable(note) if !note.is_empty());
             if failed.insert(id.clone(), now_failed).unwrap_or(false) != now_failed {
                 notes_changed.store(true, Ordering::Release);
                 widget::notify_settings();
@@ -179,6 +182,17 @@ fn serve(jobs: &Receiver<Ask>, bus: &Bus, notes_changed: &AtomicBool) {
 
 /// The panel picture for `job`, or why there is none.
 fn make(job: &Job) -> Value {
+    if let Source::Brightness(picture) = &job.source {
+        let picture = picture.as_ref().map(|(p, a)| (p.as_path(), *a));
+        return match wallpaper::behind(job.rect, picture) {
+            Ok(crop) => Value::Number(backdrop::light_parts(&crop.rgba).into()),
+            Err(e) => {
+                // The panel is as the theme has it, which is no failure.
+                tracing::debug!(target: "render", "wallpaper behind {}: {e}", job.id);
+                Value::Unavailable("".into())
+            }
+        };
+    }
     let (width, height) = (
         (job.rect.right - job.rect.left).max(0) as u32,
         (job.rect.bottom - job.rect.top).max(0) as u32,
@@ -202,6 +216,8 @@ fn make(job: &Job) -> Value {
                 Err(e) => Err((WALLPAPER_NOTE, e.to_string())),
             }
         }
+        // Answered above.
+        Source::Brightness(_) => return Value::Unavailable("".into()),
         Source::Picture(path) => image::read_chosen(path)
             .and_then(|bytes| image::decode_chosen(&bytes))
             .map_err(|e| (PICTURE_NOTE, e.to_string()))
