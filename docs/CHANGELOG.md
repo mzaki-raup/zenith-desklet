@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Docs: milestone M3 is closed; the checks not made are named in the ledger
 - Changed: the Wireframe's lines are drawn by Zenith itself, finer and in less time (BUG-0013)
 - Changed: a Solid panel over a light wallpaper lets less of it through, so labels stay readable; a widget with its own Background Opacity keeps that (CR-0014)
 - Fixed: an imported skin is on the Skins page at once, and not only after a restart (BUG-0015)

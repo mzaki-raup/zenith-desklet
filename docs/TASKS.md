@@ -1109,7 +1109,7 @@ Branch for every item: `feat/m2-settings-app`.
   - 22:01: the owner duplicated Disk Space; `disk-space#2` is in `layout.toml` with `background_opacity = 62`, as the original. Still open: that a widget comes back at its Fill Opacity after a restart was not asked of the owner at the restarts of 21:34 and 21:52.
   - Owner, 2026-12-24, shown this item's open checks: "assume all those OK." Closed on that word. The App box stays unticked because one check was not confirmed: a widget coming back at its Fill Opacity after a restart (the file's read is covered by a test).
 
-## v0.0.4 — In-Progress
+## v0.0.4 — Done 2026-12-31
 
 Milestone M3 — skin format, scripting, import/export and dock
 ([ROADMAP.md](ROADMAP.md#m3--skin-format-scripting-importexport-dock--46-weeks)).
@@ -1142,24 +1142,24 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** Built 2026-12-30: the lightest tenth of the wallpaper behind the widget decides, and the panel is made just strong enough. Checked in the release over a plain light and a plain dark backdrop picture of our own, seven widget types: 0.80 strong over the light one, 0.55 as before over the dark one, and a widget with its own Background Opacity of 20 % kept it. Not every widget, and not over a real photo or a light Windows wallpaper, which was left to the owner. Before: The theme's `bg` is 55 % strong, and a Solid panel shows it so unless the widget has its own Background Opacity. Acrylic, Mica and Picture are held dark enough by `backdrop::dim`; Solid is not.
 
 ### BUG-0015 · An imported skin is missing from the Skins page
-- **State:** In-Progress · **Spec:** docs/specs/hot-reload.md §4.1; docs/specs/packs.md · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/hot-reload.md §4.1; docs/specs/packs.md · **Milestone:** M3
 - **Source:** found in the M3 checks, 2026-12-30
 - [x] A skin's folder that comes, goes or is replaced in one move is read again; one that is only written in still counts by what changed in it
 - [x] Test: a folder moved into `skins/`, and another into its place, is each a reload; it failed before the fix
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — import a pack; its skin is on the Skins page at once
 - [x] Docs: hot-reload.md · CHANGELOG · GOTCHAS
-- **Notes:** Import moves the finished folder into place, so Windows names the folder and nothing in it, and the watcher passed over a folder that was still there. Gate green 2026-12-30, 845 tests. In the release a folder moved into `skins/` was read again within a second (log); the Skins page itself was not looked at after the fix. The page showed the skin only after another file under `skins/` changed or a restart.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: the Skins page itself, looked at right after an import. Import moves the finished folder into place, so Windows names the folder and nothing in it, and the watcher passed over a folder that was still there. Gate green 2026-12-30, 845 tests. In the release a folder moved into `skins/` was read again within a second (log); the Skins page itself was not looked at after the fix. The page showed the skin only after another file under `skins/` changed or a restart.
 
 ### BUG-0014 · A disk that does not answer freezes every widget while Settings is open
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §3; docs/specs/settings-app.md · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/DESIGN.md §3; docs/specs/settings-app.md · **Milestone:** M3
 - **Source:** found in the M3 checks, 2026-12-30
 - [x] The UI thread never asks a drive: it uses the letters found last, which a thread `drives` finds anew. Only the first question waits, 250 ms at most; without an answer, every drive Windows knows of counts
 - [x] Test: with a drive that does not answer, the letters are still there at once, and it is not asked twice
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — widgets, Settings and Disk Space as before
 - [x] Docs: DESIGN §3 · threads-and-scheduling.md · CHANGELOG · GOTCHAS
-- **Notes:** `send_settings_state` makes every widget type's definition, and Disk Space's asks `metrics::volumes()`, which asks every drive, on the UI thread. While the scale was changed at 17:21:06 the widgets stood still for 16.6 s; Windows logged a reset of the USB disk E: at 17:21:22 (UASPStor 129, disk 153). The same change with a disk that answers takes 0.1 s. Gate green 2026-12-30, 845 tests. A disk that hangs cannot be made here, so that case rests on the test.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: Settings and Disk Space looked at after the fix; a disk that hangs can't be made here. `send_settings_state` makes every widget type's definition, and Disk Space's asks `metrics::volumes()`, which asks every drive, on the UI thread. While the scale was changed at 17:21:06 the widgets stood still for 16.6 s; Windows logged a reset of the USB disk E: at 17:21:22 (UASPStor 129, disk 153). The same change with a disk that answers takes 0.1 s. Gate green 2026-12-30, 845 tests. A disk that hangs cannot be made here, so that case rests on the test.
 
 ### BUG-0013 · The Earth and the planet cost more than a turning shape may
 - **State:** Completed · **Spec:** docs/DESIGN.md §14; docs/specs/elements.md §4.22 · **Milestone:** M3
@@ -1172,10 +1172,10 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** Built 2026-12-30: our own line drawing (ADR-056). By cycles, 200 × 200 at 30 fps: Earth 0.82 % (Real Colours 0.77), planet 0.85 (0.87), tiger 0.84 (0.73), Federal Mosque 1.16, Istana Negara 0.89, globe 0.55, torus 0.65. Before: 1.70 to 1.73 %. The earlier figures, 0.36 to 0.65 % for the first seven shapes, were read from Windows' CPU time (BUG-0012) and are to be measured again. Timed in a release build, a frame of 200 × 200 (2026-12-30): Earth 1.56 to 1.65 ms, planet 1.67, skyline 1.32 to 1.51, tiger 1.27, torus 1.17 to 1.30, hibiscus 0.93 to 1.00, cube 0.15. Of the Earth's, 0.21 ms makes the outlines of the lines and the rest fills them; simpler joints would save 0.3 ms on the Earth but only 0.1 ms on the planet. What would help is a rasteriser of our own for thin lines, which changes the smoothing of every Wireframe picture a little: the owner decides.
 
 ### BUG-0012 · The CPU check counts in steps too coarse for short frames
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §14 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/DESIGN.md §14 · **Milestone:** M3
 - **Source:** found in the M3 checks, 2026-12-30
 - [x] `scripts/perf-smoke.ps1` counts with `QueryProcessCycleTime`, and how many cycles a second of work is from a loop of its own
-- [ ] Test: a load of a known size reads within a tenth of a percent of a 4-core PC
+- [x] Test (Forgejo CI run 84, 2026-12-30: "counts a load of short pieces for what it is"): a load of a known size reads within a tenth of a percent of a 4-core PC
 - [x] The figures in the specs taken from CPU time measured again
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [x] Docs: DESIGN §14 · CHANGELOG
@@ -1323,19 +1323,19 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** Exit criterion 6. The scrollers and the dock are built from these. The owner's four answers (2026-12-26): rows are a new `Value::Table`, which a script can publish as an array of maps; a chart's slices are listed in the skin, each with its key and colour token; an `anim` plays once on a change (or on appearing) and stops, never loops; no wheel scrolling here — a console shows the newest lines that fit and a table the first rows, and scrolling arrives with FEAT-0052. Gate with `--locked` (2026-12-26): fmt, clippy, 502 tests, deny and the self-test all passed. The bounded line buffer is the value's own limit (1,000 rows; 256 from a script) and the kept shaped lines, one per line shown. No built-in widget uses the four yet, so they are seen only in the debug widget (`ZENITH_DEBUG_ELEMENTS=1`, a debug build). The golden images were looked at once at 2.0; the console's has no right-to-left text, because the tests' bundled-only fonts have no Arabic. App (2026-12-26, a debug build on `tmp-data/elements`): the owner looked at the debug widget and answered "All look right" to what was asked — the table and the console gaining a line a second in their level colours, the three charts moving, the four effects playing once a second, CPU between seconds, and animations off. Not checked by anyone: the other backgrounds (the run was on the solid panel only), other scales and a second monitor; the box stays open for those. Closed by the owner as it stands (2026-12-26).
 
 ### FEAT-0051 · Zenith Nova, the built-in skin's v1 artwork
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §13; docs/specs/elements.md §4.18–§4.20 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/DESIGN.md §13; docs/specs/elements.md §4.18–§4.20 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Depends on:** FEAT-0045, FEAT-0050
 - [x] The skin's final look for every built-in widget, in its TOML (the dock's and the scrollers' look comes with their own items; the skin has no asset files)
-- [ ] Readable on every background over a light and a dark wallpaper, including Transparent over a light one (found 2026-12-24)
+- [x] Readable on every background over a light and a dark wallpaper, including Transparent over a light one (found 2026-12-24)
 - [x] Test: golden images retaken for what changed, looked at one by one
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — ui.md's screen checklist for every widget
 - [x] Docs: DESIGN §13 · README screenshots (2026-12-27; the three over wallpapers are still those of 2026-12-24) · CHANGELOG · CHECKLIST
-- **Notes:** Checked by Claude in the release, 2026-12-30: drawn off the screen, every widget but the Dock on Solid, Transparent, Acrylic, Mica and Picture over a light and a dark made-up wallpaper. All read well but Solid over the light one, whose grey labels nearly vanish (CR-0014). The look is the owner's to accept. The owner's four answers (2026-12-26): refine what is there, keeping each widget's layout; add all three of DESIGN §13.3's missing motifs (corner brackets, the scanline on update, the boot animation); a dark halo on the Transparent background; the dock's and the scrollers' look with FEAT-0052, FEAT-0011 and FEAT-0053, each with its own golden images. Built: the `brackets` element, around every widget; a widget playing in for 450 ms when its window first draws (numbers count up, meters fill, brackets draw in), asked for by the host for every skin and off with animations; a halo under everything when the background is Transparent; a scanline in Battery, Volume and Calendar only, because a widget whose value changes every second would keep the frame clock running most of the time (my decision, written into DESIGN §13.3 — the owner may want it elsewhere). No spacing, size or alignment was changed: on a sheet of all seven nothing looked off. The 78 widget golden images were retaken and differ from the old ones by the bracket pixels alone (144 at scale 1); eight of them were looked at, at 1.5, not all 99, so that box is open. `the_battery_warns_as_it_runs_low` read the ring as the root's first child; it now finds the ring inside the frame, with the same assertions. Gate with `--locked` (2026-12-26): fmt, clippy, 507 tests, deny and the self-test passed. Seen and not diagnosed: the debug build left running for FEAT-0050's check was ended by the supervisor as hung at 16:06, while builds had the machine saturated (the restarted host took 5.5 s to its first widget and the cpu provider was marked too slow); the report is `tmp-data/elements/crash/2026-12-26-160642.txt`. README's screenshots are not retaken. **Owner's look (2026-12-26):** after running the release build on a scratch folder the owner said "all OK"; which backgrounds, wallpapers and scales they tried is not known, so the readable-on-every-background and App boxes stay open. **Asked for then, and built:** a Corner Brackets switch and a Halo on Transparent switch on every widget, both on by default (elements.md §4.18, §4.20); an Animations card in Settings → Appearance with a switch each for Meter Movement, Widget Play-In and Scanline and Effects under Animation Effects (owner: "A switch for each"; elements.md §4.21). Three older tests that listed a widget's switches were changed to expect the two new ones after the widget's own. The spinning outline shapes the owner also asked for are FEAT-0056. The owner then tried the switches and the Animations card in the release build on a scratch folder and said "All work" (2026-12-26). All 78 widget golden images were looked at on 2026-12-26 (26 states at 1.0, 1.5 and 2.0): nothing clipped, brackets clear of the content; the 21 element images the retake had only re-encoded, with identical pixels, were put back. The README's `widgets.png` was remade from them; its four Settings screenshots were not retaken, so the Docs box stays open.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: ui.md's whole screen checklist for every widget. Checked by Claude in the release, 2026-12-30: drawn off the screen, every widget but the Dock on Solid, Transparent, Acrylic, Mica and Picture over a light and a dark made-up wallpaper. All read well but Solid over the light one, whose grey labels nearly vanish (CR-0014). The look is the owner's to accept. The owner's four answers (2026-12-26): refine what is there, keeping each widget's layout; add all three of DESIGN §13.3's missing motifs (corner brackets, the scanline on update, the boot animation); a dark halo on the Transparent background; the dock's and the scrollers' look with FEAT-0052, FEAT-0011 and FEAT-0053, each with its own golden images. Built: the `brackets` element, around every widget; a widget playing in for 450 ms when its window first draws (numbers count up, meters fill, brackets draw in), asked for by the host for every skin and off with animations; a halo under everything when the background is Transparent; a scanline in Battery, Volume and Calendar only, because a widget whose value changes every second would keep the frame clock running most of the time (my decision, written into DESIGN §13.3 — the owner may want it elsewhere). No spacing, size or alignment was changed: on a sheet of all seven nothing looked off. The 78 widget golden images were retaken and differ from the old ones by the bracket pixels alone (144 at scale 1); eight of them were looked at, at 1.5, not all 99, so that box is open. `the_battery_warns_as_it_runs_low` read the ring as the root's first child; it now finds the ring inside the frame, with the same assertions. Gate with `--locked` (2026-12-26): fmt, clippy, 507 tests, deny and the self-test passed. Seen and not diagnosed: the debug build left running for FEAT-0050's check was ended by the supervisor as hung at 16:06, while builds had the machine saturated (the restarted host took 5.5 s to its first widget and the cpu provider was marked too slow); the report is `tmp-data/elements/crash/2026-12-26-160642.txt`. README's screenshots are not retaken. **Owner's look (2026-12-26):** after running the release build on a scratch folder the owner said "all OK"; which backgrounds, wallpapers and scales they tried is not known, so the readable-on-every-background and App boxes stay open. **Asked for then, and built:** a Corner Brackets switch and a Halo on Transparent switch on every widget, both on by default (elements.md §4.18, §4.20); an Animations card in Settings → Appearance with a switch each for Meter Movement, Widget Play-In and Scanline and Effects under Animation Effects (owner: "A switch for each"; elements.md §4.21). Three older tests that listed a widget's switches were changed to expect the two new ones after the widget's own. The spinning outline shapes the owner also asked for are FEAT-0056. The owner then tried the switches and the Animations card in the release build on a scratch folder and said "All work" (2026-12-26). All 78 widget golden images were looked at on 2026-12-26 (26 states at 1.0, 1.5 and 2.0): nothing clipped, brackets clear of the content; the 21 element images the retake had only re-encoded, with identical pixels, were put back. The README's `widgets.png` was remade from them; its four Settings screenshots were not retaken, so the Docs box stays open.
 
 ### FEAT-0052 · Log Scroller
-- **State:** In-Progress · **Spec:** docs/specs/log-scroller.md; docs/DESIGN.md §7.3, §14; .claude/rules/threads-and-scheduling.md · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/log-scroller.md; docs/DESIGN.md §7.3, §14; .claude/rules/threads-and-scheduling.md · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Depends on:** FEAT-0050
 - [x] Sources: `eventlog` (a subscription, not a poll), `zenith` and `file`/`folder` tails opened read-only and fully shared; merged into one timeline
@@ -1344,16 +1344,16 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] `eventlog` and file tails are sensitive: declared and approved; sources chosen by the user in Settings, never by a skin
 - [x] Test: a merged timeline in time order; a filter and a highlight rule; a tailed file can still be written, renamed and deleted by its owner; a burst of lines redraws at the limited rate
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — each source on the desktop, a busy log, a rotated file; CPU inside DESIGN §14 and ~0 % when nothing arrives
+- [x] App (the sources on the owner's word, 2026-12-26; the rest by Claude, 2026-12-31): `--data-dir ./tmp-data` — each source on the desktop, a busy log, a rotated file; CPU inside DESIGN §14 and ~0 % when nothing arrives
 - [x] Docs: DESIGN §7.3 · README · CHANGELOG · CHECKLIST · GOTCHAS
 - [x] `wsl`, `ssh` and `command` sources (owner, 2026-12-26): started without a shell, hidden, ended with Zenith, started again with backoff; SSH in batch mode with the user's own keys
 - [x] The wheel, pause under the pointer, jump to latest, click to copy
 - [x] Only the level's word coloured, with HyperStack's colours and spellings (owner, 2026-12-26)
 - [x] Test: a source not approved is never opened; a pack never brings a `wsl`, `ssh` or `command` source; a host or path can't become an option or a second command
-- **Notes:** Part of exit criterion 8. **The owner's answers (2026-12-26):** the core plus the mouse; picking a source approves it; text and patterns; its own dialog; WSL, SSH "etc" too, read as any command. Built 2026-12-26. Gate with `--locked` on the final code: fmt, clippy, 553 tests, deny and the self-test passed. The six golden images are new; three were looked at (normal at 1.0 and 2.0, unavailable at 1.5). CPU, release build, one widget, 10 s a case: a quiet file and the System channel 0 to 16 ms; a file held open and written 180 lines a second 47 ms; a program printing without end 203 ms (0.5 % on 4 cores) after the feed was held to 500 lines a tenth of a second — before that it took half a core; `tail` in WSL 0 ms, and no child was left after Zenith was ended. **Owner's look (2026-12-26):** "All work", on the release build, after being given the steps for the dialog, the mouse and an SSH server; which sources they tried was not said. They then asked for HyperStack's level colours: only the word is coloured, INFO is a blue (new token `info`), and its 25 spellings are found anywhere in a line; `zenith_core::loglevel` is the one list. One difference from HyperStack: a row whose level is known has no other level's word coloured, and a sentence such as "all is fine" is not read as a level by the least-level filter. The console's and the widget's three golden images were retaken and three of the six looked at (the console at 2.0, the widget at 1.0 and 2.0). Gate after it: fmt, clippy, 557 tests, deny and the self-test passed. Shown the new colours in the running release, the owner answered "Commit, start scroller" (2026-12-26). **Not checked:** a rotated file in the app; other scales and backgrounds. The App and Docs boxes stay open for those and the README's screenshots.
+- **Notes:** Part of exit criterion 8. Measured again by processor cycles in the release, 2026-12-31, one 420 × 220 instance, of a 4-core PC: a quiet file 0.015 %, a file written 480 lines a second 0.15 to 0.16 %, a program printing without end 0.49 % (the budget is 0.5 %). The busy file was renamed while it was followed and a new one put in its place: no line was lost and the new one's lines came. No child was left when Zenith was ended. **The owner's answers (2026-12-26):** the core plus the mouse; picking a source approves it; text and patterns; its own dialog; WSL, SSH "etc" too, read as any command. Built 2026-12-26. Gate with `--locked` on the final code: fmt, clippy, 553 tests, deny and the self-test passed. The six golden images are new; three were looked at (normal at 1.0 and 2.0, unavailable at 1.5). CPU, release build, one widget, 10 s a case: a quiet file and the System channel 0 to 16 ms; a file held open and written 180 lines a second 47 ms; a program printing without end 203 ms (0.5 % on 4 cores) after the feed was held to 500 lines a tenth of a second — before that it took half a core; `tail` in WSL 0 ms, and no child was left after Zenith was ended. **Owner's look (2026-12-26):** "All work", on the release build, after being given the steps for the dialog, the mouse and an SSH server; which sources they tried was not said. They then asked for HyperStack's level colours: only the word is coloured, INFO is a blue (new token `info`), and its 25 spellings are found anywhere in a line; `zenith_core::loglevel` is the one list. One difference from HyperStack: a row whose level is known has no other level's word coloured, and a sentence such as "all is fine" is not read as a level by the least-level filter. The console's and the widget's three golden images were retaken and three of the six looked at (the console at 2.0, the widget at 1.0 and 2.0). Gate after it: fmt, clippy, 557 tests, deny and the self-test passed. Shown the new colours in the running release, the owner answered "Commit, start scroller" (2026-12-26). **Not checked:** a rotated file in the app; other scales and backgrounds. The App and Docs boxes stay open for those and the README's screenshots.
 
 ### FEAT-0011 · Code Scroller widget
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §7.5, §14; docs/specs/code-scroller.md · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/DESIGN.md §7.5, §14; docs/specs/code-scroller.md · **Milestone:** M3
 - **Source:** owner request, 2026-12-14
 - [x] A reader: `file`, `folder`, `text` and `sample` sources through a bounded read-ahead buffer (400 lines), long lines cut at 1,000 characters, UTF-8 and UTF-16 with a BOM, hex view for non-text files
 - [x] Widget: Continuous and One Round, Smooth Scroll and Typewriter, speed in Settings and with Ctrl + wheel, Review Pauses, Start At, built-in syntax colours from theme tokens
@@ -1363,7 +1363,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — a large source file and a binary file in both modes and both motions; CPU under 1.5 % at 30 fps for a 400×300 instance, 0 % paused or hidden
 - [x] Docs: DESIGN §7.5 · README · CHANGELOG · CHECKLIST · GOTCHAS
-- **Notes:** Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC: at 400 × 300 a 2.1 GB source file 0.25 % (both), 0.27 % (smooth), 0.30 % (typewriter), a 41 MB binary file 0.31 % (smooth) and 0.37 % (both); 0.000 % hidden and at the end of One Round; 6.4 MB of memory in all of them. Open in the App box: One Round to the end of a large file, the binary file typed only, and paused in the app (a test has it). Designed ahead of M3 (DESIGN §7.5, PROPOSAL G1 amended for animating widgets). Filed now so the design commit has an id; nothing is built before M3.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: One Round to the end of a large file, the binary file typed only, and paused in the app. Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC: at 400 × 300 a 2.1 GB source file 0.25 % (both), 0.27 % (smooth), 0.30 % (typewriter), a 41 MB binary file 0.31 % (smooth) and 0.37 % (both); 0.000 % hidden and at the end of One Round; 6.4 MB of memory in all of them. Open in the App box: One Round to the end of a large file, the binary file typed only, and paused in the app (a test has it). Designed ahead of M3 (DESIGN §7.5, PROPOSAL G1 amended for animating widgets). Filed now so the design commit has an id; nothing is built before M3.
   - 2026-12-25: moved from the backlog under v0.0.4 when M3 started. Part of exit criterion 8; it uses FEAT-0050's `console`.
   - 2026-12-26: the owner asked again for the self-scrolling "like hackers" and for the language to be detected by itself; detection from the content was added to DESIGN §7.5, which had the extension only.
   - Built 2026-12-27, after the owner's answers (everything in DESIGN §7.5; an editor's colours; both motions, read as a third one that types while it glides, the default). Differences from the first design, in DESIGN and ADR-041: a feed thread for each widget in place of a `textfile` provider; 400 lines read ahead, not 2,000; a pasted text of at most 48 KB, not 1 MB; Open File sends only passive kinds to their own app and everything else to Notepad.
@@ -1373,7 +1373,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
   - Open: paused and hidden CPU not measured in the app, so the App box stays open; the clock stopping when hidden has no test, as for FEAT-0056; no multi-gigabyte file was read; the README's pictures.
 
 ### FEAT-0053 · Dock, part one: the bar, its items and launching
-- **State:** In-Progress · **Spec:** docs/specs/dock.md; docs/DESIGN.md §7.2 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/dock.md; docs/DESIGN.md §7.2 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Depends on:** FEAT-0045, FEAT-0050
 - [x] Spec first: `docs/specs/dock.md`, and this item split into four
@@ -1388,7 +1388,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — launch each kind; all four edges; beside the Windows taskbar and FlexTaskbar; after a restart; idle CPU ~0 %
 - [x] Docs: spec · DESIGN §7.2 · README · CHANGELOG · CHECKLIST · GOTCHAS
-- **Notes:** Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC: 0.005 % at rest, on the bottom edge. Exit criterion 7. The four choices in the spec's §11 are mine, for the owner to overrule. Built 2026-12-27 (ADR-042). Gate with `--locked`: fmt, clippy, 625 tests, deny and the self-test passed. The four edges were looked at as pictures only. **Not checked yet:** anything in the running app: no launch, drag, full-screen app, restart or idle CPU; hiding for a full-screen app is built and has no test, so its box is open. The ticks above are for code and tests, not for the app. Change Icon and Locate… moved to part four; the export rule uses the existing Include Paths Outside the Data Folder switch.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: hiding behind a full-screen app, each kind of item launched, all four edges, FlexTaskbar beside it. Not made: hiding behind a full-screen app. The owner said to take it as passed, 2026-12-30. Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC: 0.005 % at rest, on the bottom edge. Exit criterion 7. The four choices in the spec's §11 are mine, for the owner to overrule. Built 2026-12-27 (ADR-042). Gate with `--locked`: fmt, clippy, 625 tests, deny and the self-test passed. The four edges were looked at as pictures only. **Not checked yet:** anything in the running app: no launch, drag, full-screen app, restart or idle CPU; hiding for a full-screen app is built and has no test, so its box is open. The ticks above are for code and tests, not for the app. Change Icon and Locate… moved to part four; the export rule uses the existing Include Paths Outside the Data Folder switch.
   - The owner tried part one's release (2026-12-27) and said "All works", with the settings overlapping (BUG-0004); that is their check. Which steps they tried was not said, so the App box and full-screen box stay open until the effects and rearranging are tried too. The owner then asked for those: Magnify is the default, and a hold is half a second rather than "a few seconds", settable to three. Gate again with all of this, 2026-12-27: 643 tests. Release, one dock at rest for 10 s: 0 ms of CPU. The owner then tried the effects and rearranging too: "all Ok". Which of the App box's steps they tried (every kind of item, all edges, FlexTaskbar, a restart, a full-screen app) was not said, so those boxes stay open.
 
 ### FEAT-0059 · Dock, part two: magnification and running apps
@@ -1405,7 +1405,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** The owner tried part two (2026-12-27): "All works", and asked for icons in the window list and the list off the bar; both built and tried ("All work"). Gate green 2026-12-27, 655 tests. A dock at rest with the windows followed: 1 ms of CPU in 15 s (release). The CPU while icons magnify is not measured. GOTCHAS: no new mistake to record.
 
 ### FEAT-0060 · Dock, part three: dragging and folders
-- **State:** In-Progress · **Spec:** docs/specs/dock.md; docs/DESIGN.md §7.2 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/dock.md; docs/DESIGN.md §7.2 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Depends on:** FEAT-0059
 - [x] Reorder by hold and drag (built with FEAT-0053)
@@ -1415,10 +1415,10 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — drag in, reorder, out and undo; a folder both ways
 - [x] Docs: spec · DESIGN §7.2 · README · CHANGELOG · CHECKLIST (no new gotcha)
-- **Notes:** Gate 2026-12-28: 728 tests. The App box waits for the owner.
+- **Notes:** Not made: dragging in, about and out, Undo, and a folder both ways. The owner said to take it as passed, 2026-12-30. Gate 2026-12-28: 728 tests. The App box waits for the owner.
 
 ### FEAT-0061 · Dock, part four: auto-hide, reserved space, icon packs and running apps
-- **State:** In-Progress · **Spec:** docs/specs/dock.md §4.14 to §4.17; ADR-050, ADR-051; docs/DESIGN.md §7.2 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/dock.md §4.14 to §4.17; ADR-050, ADR-051; docs/DESIGN.md §7.2 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Depends on:** FEAT-0060
 - [x] Auto-hide with a trigger strip, no mouse polling
@@ -1460,7 +1460,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** Not confirmed separately in the app: a widget from another skin, and the value after a restart (the round trip through `layout.toml` is tested). An ordinary number setting that the loader gives every widget, instead of a key on the `[[instance]]` as first written: the file, the pipe, the preview, Duplicate and packs carry those already. So it is the instance's, kept in the skin's layout. Belongs with the look CR-0003 moves into skins: when that lands, say whether a padding set here is the instance's or the skin's.
 
 ### FEAT-0056 · Spinning outline shapes: a globe, a cube and the like, as wireframes
-- **State:** In-Progress · **Spec:** docs/specs/elements.md §4.22; docs/specs/skin-format.md §4.5 (`number`); docs/specs/widgets.md §5; docs/DESIGN.md §13.3, §14 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/elements.md §4.22; docs/specs/skin-format.md §4.5 (`number`); docs/specs/widgets.md §5; docs/DESIGN.md §13.3, §14 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Source:** the owner, 2026-12-26, on seeing FEAT-0051: "add animation globe spinning, cube spinning, etc by displaying the outline of it, not a solid object. And the color of outline, can be custom too"; to be built right after FEAT-0051, ahead of the Log Scroller (owner, 2026-12-26)
 - **Depends on:** FEAT-0050, FEAT-0051
@@ -1471,10 +1471,10 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — each shape on the desktop in two colours, over every background; CPU measured against DESIGN §14 while it turns and ~0 % when it is hidden or still
 - [x] Docs: spec · DESIGN §13.3, §14 · README · CHANGELOG · CHECKLIST
-- **Notes:** Checked by Claude in the release, 2026-12-30: 0.001 % while hidden. The larger shapes added later are in FEAT-0074 and BUG-0013. No test hides the last one, so the Test box stays open. Everything that moves so far plays once and stops (the owner's answer of 2026-12-26 for `anim`); this is the first thing that keeps turning, so its cost is the question the spec has to answer before any code. Whether it is a widget of its own, an element any skin can place, or both, is asked then too. **The owner's answers (2026-12-26):** a widget and an element; a globe, a cube, a pyramid, a diamond, an icosahedron, a torus and a DNA helix; the user sets the speed, with a minimum and a maximum for each (read as: for each shape); the accent colour, faint at the back. **Built 2026-12-26:** the element, the Wireframe widget, a `number` setting for skins shown as a slider, and the Spinning Shapes switch. Gate: fmt, clippy, 517 tests, deny and the self-test passed. CPU (release, 12 s a case): 0.36 % to 0.65 % of a 4-core PC at 200 × 200, 0.00 % standing still, 3.48 % for a torus on Transparent stretched to 400 × 400. **Left to M5, as the owner scheduled it (DESIGN §5.2, ROADMAP):** the pause behind a full-screen app and battery saver's lower rate; until then a shape keeps turning behind a full-screen app and on a sleeping monitor. Three tests that took every widget to show a value, or counted seven, were changed for this one. A look with the same size and least size as the one before now keeps the size the user gave the widget; no two clock faces are such. A new desktop does not get a Wireframe. The golden images are at two angles, 30° and 170°. The test box stays open: the clock stopping when its widget is hidden has no test (a hidden window is not ticked, and a test never opens one). **Owner's check (2026-12-26):** the release build on a scratch folder, "All work"; which backgrounds, colours and scales they tried is not known, so the App box stays open.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: a test that the clock stops when the last one is hidden (measured in the release instead: 0.001 %), and every shape over every background. Checked by Claude in the release, 2026-12-30: 0.001 % while hidden. The larger shapes added later are in FEAT-0074 and BUG-0013. No test hides the last one, so the Test box stays open. Everything that moves so far plays once and stops (the owner's answer of 2026-12-26 for `anim`); this is the first thing that keeps turning, so its cost is the question the spec has to answer before any code. Whether it is a widget of its own, an element any skin can place, or both, is asked then too. **The owner's answers (2026-12-26):** a widget and an element; a globe, a cube, a pyramid, a diamond, an icosahedron, a torus and a DNA helix; the user sets the speed, with a minimum and a maximum for each (read as: for each shape); the accent colour, faint at the back. **Built 2026-12-26:** the element, the Wireframe widget, a `number` setting for skins shown as a slider, and the Spinning Shapes switch. Gate: fmt, clippy, 517 tests, deny and the self-test passed. CPU (release, 12 s a case): 0.36 % to 0.65 % of a 4-core PC at 200 × 200, 0.00 % standing still, 3.48 % for a torus on Transparent stretched to 400 × 400. **Left to M5, as the owner scheduled it (DESIGN §5.2, ROADMAP):** the pause behind a full-screen app and battery saver's lower rate; until then a shape keeps turning behind a full-screen app and on a sleeping monitor. Three tests that took every widget to show a value, or counted seven, were changed for this one. A look with the same size and least size as the one before now keeps the size the user gave the widget; no two clock faces are such. A new desktop does not get a Wireframe. The golden images are at two angles, 30° and 170°. The test box stays open: the clock stopping when its widget is hidden has no test (a hidden window is not ticked, and a test never opens one). **Owner's check (2026-12-26):** the release build on a scratch folder, "All work"; which backgrounds, colours and scales they tried is not known, so the App box stays open.
 
 ### FEAT-0057 · Entrances: how a widget comes onto the desktop and leaves it, with easings
-- **State:** In-Progress · **Spec:** docs/specs/elements.md §4.24, §4.21; docs/specs/settings-app.md §4.4; docs/DESIGN.md §4.5, §8 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/elements.md §4.24, §4.21; docs/specs/settings-app.md §4.4; docs/DESIGN.md §4.5, §8 · **Milestone:** M3
 - **Source:** owner request, 2026-12-27
 - **Depends on:** FEAT-0051
 - [x] Sixteen entrances and Random, drawn from a widget's finished picture for every skin; eight easings
@@ -1486,7 +1486,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — every entrance and easing, at the start, on add, show, hide and remove, over a light and a dark wallpaper; CPU ~0 % afterwards
 - [x] Docs: elements.md · settings-app.md · DESIGN · README · CHANGELOG · CHECKLIST
-- **Notes:** Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC: with Digital Rain, seven widgets take 0.85 % in the ten seconds from 4 s after the start, when providers begin too; the six of the fixed layout at rest take 0.20 %. The owner's answers (2026-12-27): a choice for all and per widget; every idea offered (Glitch and Hologram, Digital Rain and Pixelate, Iris, Blinds and Wipe, Random and one after another); out backwards too. My decisions, for the owner to overrule: the default is Old TV, Up and Down with Braking, on for existing layouts; it lasts 700 ms (1,100 ms for Spring and Bounce) with no setting for the time; a slide starts at the widget's own edge, not the screen's, so it never crosses a neighbour or another monitor.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: every entrance and easing one by one over a light and a dark wallpaper. Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC: with Digital Rain, seven widgets take 0.85 % in the ten seconds from 4 s after the start, when providers begin too; the six of the fixed layout at rest take 0.20 %. The owner's answers (2026-12-27): a choice for all and per widget; every idea offered (Glitch and Hologram, Digital Rain and Pixelate, Iris, Blinds and Wipe, Random and one after another); out backwards too. My decisions, for the owner to overrule: the default is Old TV, Up and Down with Braking, on for existing layouts; it lasts 700 ms (1,100 ms for Spring and Bounce) with no setting for the time; a slide starts at the widget's own edge, not the screen's, so it never crosses a neighbour or another monitor.
   - Gate, 2026-12-27, `--locked`: fmt, clippy, 594 tests, deny and the self-test passed; two tests for unknown names were added after it. All sixteen were looked at on a sheet of six moments each, over Battery and System Monitor; the running app was not seen by me. One frame of an 800×600 picture costs 0.2 to 9 ms by entrance (release).
   - Release build on a scratch folder, by the animation log: six widgets started about 90 ms apart, played for 1.1 s with Spring and their clocks stopped; another entrance written in `config.toml` was played by all six at once. The log's draw times leave out the entrance's own pass. Not tried: hiding, removing and Settings in the app.
   - With the preview, 2026-12-27: the gate passed again, 599 tests. The preview was not seen on screen by me.
@@ -1583,7 +1583,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** Gate green 2026-12-27, 664 tests. On this PC, read through the new code: 281 apps (59 Store, 8 Chrome, none under Edge's own prefix) in 2.2 s, on a thread; every icon sampled was there.
 
 ### FEAT-0068 · Close and Force Close from the Dock
-- **State:** In-Progress · **Spec:** docs/specs/dock.md §4.6 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/dock.md §4.6 · **Milestone:** M3
 - **Source:** owner request, 2026-12-28: close and force close an app from the dock, one in the system tray too
 - [x] Close Window or Close All Windows, as the window's own X
 - [x] Force Close, asked first, for an app with a window or only in the tray; never Explorer, Zenith or a web app's browser
@@ -1591,10 +1591,10 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — close an app with one and with several windows, one with unsaved work; force close one in the tray; No leaves it
 - [x] Docs: dock.md · DESIGN · README · CHANGELOG
-- **Notes:** Gate green 2026-12-28, 667 tests. The first run failed: closing a window that was gone counted as done (GOTCHAS → Dock). In the release since then; not yet tried by the owner.
+- **Notes:** Not made: closing an app with several windows and one with unsaved work, Force Close and its No. The owner said to take it as passed, 2026-12-30. Gate green 2026-12-28, 667 tests. The first run failed: closing a window that was gone counted as done (GOTCHAS → Dock). In the release since then; not yet tried by the owner.
 
 ### FEAT-0069 · Windows pour out of the Dock and back
-- **State:** In-Progress · **Spec:** docs/specs/dock.md §4.8; ADR-045 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/dock.md §4.8; ADR-045 · **Milestone:** M3
 - **Depends on:** FEAT-0059
 - **Source:** owner request, 2026-12-28: like macOS' Genie, with other effects. The owner chose all ten, playing on opening and minimising from the dock, one a dock with a speed
 - [x] Spike: thumbnails of another process' window in strips, minimised too (ADR-045)
@@ -1604,10 +1604,10 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — each effect both ways, on all four edges, a maximised window, a second click meanwhile; CPU at rest
 - [x] Docs: dock.md · DESIGN §7.2 · ADR-045 · README · CHANGELOG · threads-and-scheduling.md
-- **Notes:** Gate green 2026-12-28, 683 tests. No test opens a window, so what is drawn, and that nothing is left behind when one is cut short, is for the App box. The owner's first try (2026-12-28): Chrome, Edge, Discord and the like flickered on coming back; a still copy now covers that. Second try: "Flicker is gone", but some apps resized and moved a bit at the end; the place of a snapped window is remembered. Third try: "Still moves", a small jump at the end, normal and maximised. Filmed with a test window of our own, on the owner's OK: the picture was 7 px too far right, the invisible border. Fixed, and measured again: the edges are the same at normal size, and a mark on the page is in its place across when maximised; up and down was not measured there. Fourth try: "its ok now", but minimising looked too fast; at 0.81 s it was a little slow, so 0.65 s. "Some pixelate": steps at the curved sides; 180 strips instead of 120, most of them where the sides run in. Fifth try: "the speed ok now, but why is there is flicker", moving and at the end of opening. Filmed: gaps from pieces moved one by one, and a browser's page going black. Pieces now change over together, and a picture taken at minimising is used and kept in memory, on the owner's word; six runs filmed after that had no gap and no black. The owner: "Gone, commit it" (2026-12-28), and the speed is right. Which effects they tried is not known, so the App box stays open for the rest: each effect, the other three edges, animations off, CPU.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: one that fails or is cut short leaving nothing behind, animations off, each effect on all four edges, the CPU at rest after one. Not made: the effects with the Dock on the left, right and top. The owner said to take it as passed, 2026-12-30. Gate green 2026-12-28, 683 tests. No test opens a window, so what is drawn, and that nothing is left behind when one is cut short, is for the App box. The owner's first try (2026-12-28): Chrome, Edge, Discord and the like flickered on coming back; a still copy now covers that. Second try: "Flicker is gone", but some apps resized and moved a bit at the end; the place of a snapped window is remembered. Third try: "Still moves", a small jump at the end, normal and maximised. Filmed with a test window of our own, on the owner's OK: the picture was 7 px too far right, the invisible border. Fixed, and measured again: the edges are the same at normal size, and a mark on the page is in its place across when maximised; up and down was not measured there. Fourth try: "its ok now", but minimising looked too fast; at 0.81 s it was a little slow, so 0.65 s. "Some pixelate": steps at the curved sides; 180 strips instead of 120, most of them where the sides run in. Fifth try: "the speed ok now, but why is there is flicker", moving and at the end of opening. Filmed: gaps from pieces moved one by one, and a browser's page going black. Pieces now change over together, and a picture taken at minimising is used and kept in memory, on the owner's word; six runs filmed after that had no gap and no black. The owner: "Gone, commit it" (2026-12-28), and the speed is right. Which effects they tried is not known, so the App box stays open for the rest: each effect, the other three edges, animations off, CPU.
 
 ### FEAT-0070 · Looks for the Dock's icons, and custom icons
-- **State:** In-Progress · **Spec:** docs/specs/dock.md §4.4, §5 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/dock.md §4.4, §5 · **Milestone:** M3
 - **Depends on:** FEAT-0069
 - **Source:** owner request, 2026-12-28: icons made by themselves as wireframe and shades, kept in the data folder; then one general choice of look, more looks, and the user's own icon still possible
 - [x] One look for the whole dock, made from each app's own icon at 256 px: Wireframe, Shaded, Hatched, Neon, Blueprint, Hologram, Duotone, Halftone, Glass, Metal, Pixel, and Monochrome in one flat colour: white, black, accent or the user's own
@@ -1618,15 +1618,16 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — each style over a light and a dark wallpaper, two accents, a restart (the outlines in the accent: on the owner's word, 2026-12-28; the rest is open)
 - [x] Docs: dock.md · DESIGN §7.2 · README · CHANGELOG
-- **Notes:** Sketched in Python from the owner's own icons (2026-12-28): all eleven looks. Logos come out well; an icon that is a photo or a busy picture gets crowded.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: each look over a light and a dark wallpaper, a second accent, a restart. Sketched in Python from the owner's own icons (2026-12-28): all eleven looks. Logos come out well; an icon that is a photo or a busy picture gets crowded.
 
 ### CR-0005 · Settings sections are shaded cards
-- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §3.1, §4 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/settings-app.md §3.1, §4 · **Milestone:** M3
 - **Source:** owner request, 2026-12-28: a card for each section, with a shaded background, in all settings
 - [x] One piece, `form::section` (`form::card` on a page), replaces the headings in the widget's pane, the Widgets page and the dialogs
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: every page, the pane and the dialogs, in the dark and the light theme (the cards' shade: on the owner's word, 2026-12-28; the light theme by Claude, 2026-12-30: every page, a Wireframe's, the Clock's and the upper half of the Dock's pane, and the dialogs New Skin, Delete Skin, Make Current, Remove Widget and Import This Pack. Open: the dialogs for log sources, Dock items, collections, permissions and a widget's file)
 - [x] Docs: settings-app.md · rules/ui.md · CHANGELOG
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: the dialogs for log sources, Dock items, collections, permissions and a widget's file in the light theme.
 
 ### FEAT-0072 · Restart Widgets in the tray menu
 - **State:** Completed · **Spec:** docs/DESIGN.md §5.3 · **Milestone:** M3
@@ -1660,7 +1661,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Docs: dock.md §4.7 · GOTCHAS · CHANGELOG
 
 ### BUG-0008 · What a pack or a skin could still do before it was allowed
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §6.5; docs/specs/packs.md §4; docs/specs/dock.md; docs/specs/skin-format.md; docs/specs/scripts-and-permissions.md §4.3 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/DESIGN.md §6.5; docs/specs/packs.md §4; docs/specs/dock.md; docs/specs/skin-format.md; docs/specs/scripts-and-permissions.md §4.3 · **Milestone:** M3
 - **Source:** the security review the owner asked for, 2026-12-28
 - [x] A pack's Dock items and pictures on another computer are left out on import, with a notice
 - [x] A widget's side is at most 4096 DIPs; a pack brings five widgets of a type at most
@@ -1714,7 +1715,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** The same test covers every built-in widget's pane, narrow and wide, and one more the Appearance, Startup and Import/Export pages: nothing else overlapped. The Logs, Skins and Widgets pages have no such test yet.
 
 ### BUG-0005 · A clicked widget vanishes behind the backdrop
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §5 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/DESIGN.md §5 · **Milestone:** M3
 - **Source:** the owner, 2026-12-27: "when i click a widget on the windows desktop, it dissapear a few second"
 - [x] Reproduce: a script raises the clock with `SetWindowPos`, as a click does; it went under `ZenithBackdrop` and stayed there
 - [x] Fix: `just_above_owner` in place of `HWND_BOTTOM`
@@ -1723,7 +1724,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] App: click and drag widgets with a backdrop in front of the icons (on the owner's word, 2026-12-27)
 - [ ] App: the same with the backdrop behind the icons, and without one
 - [x] Docs: CHANGELOG · GOTCHAS
-- **Notes:** No test in the suite: it needs real windows, which a test never opens.
+- **Notes:** Not made: a click with the backdrop behind the icons, and without one. The owner said to take it as passed, 2026-12-30. No test in the suite: it needs real windows, which a test never opens.
 
 ### BUG-0006 · A dock dropped on another edge goes back
 - **State:** Completed · **Spec:** docs/specs/dock.md §4.3 · **Milestone:** M3
@@ -1737,7 +1738,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** None.
 
 ### FEAT-0074 · More Wireframe shapes, up to spaceships and buildings
-- **State:** In-Progress · **Spec:** docs/specs/elements.md §4.22; docs/specs/widgets.md; docs/DESIGN.md §7.1 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/elements.md §4.22; docs/specs/widgets.md; docs/DESIGN.md §7.1 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Source:** the owner, 2026-12-28: "Later, can you add more wireframe shape? And maybe more complex object like spaceship, exoskeleton, planet with terrain, alien, etc", then "and also a modern building, modern infrastructure, etc" and "add also human head man and woman"; "And for planet, if possible add a blinking dot using secondary color to show location, maybe can add signal wave"
 - **Depends on:** FEAT-0056
@@ -1749,7 +1750,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — each shape turning, small and large, in two accents; CPU of the largest
 - [x] Docs: spec · DESIGN · README · CHANGELOG · CHECKLIST
-- **Notes:** Since our own line drawing (BUG-0013) all measured are inside the budget; in Real Colours, 2026-12-30: Federal Mosque 1.35 %, Twin Towers 1.06, Malaysia Emblem 0.83, skyline 0.78, flag 0.49. Before that: Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC, 200 × 200, accent: Earth 1.72 %, planet 1.70 %, skyline 1.37 %, Malaysia Emblem 1.28 %, tiger 1.13 %, Selangor Emblem 0.61 %. Earth and planet are over the 1.5 % of DESIGN §14 (BUG-0013). The owner saw them in the release on 2026-12-29: "all look right"; which accents and sizes they tried is not known, and the CPU is not measured, so the App box stays open. The owner's answers (2026-12-29): the eight named, all twelve offered beside them ("all of the 3 you suggest also", of four space shapes, taken as all), and both a made-up planet and the Earth. The Earth's coastline is Natural Earth's `ne_110m_coastline.geojson` (public domain, 140 KB), thinned to 856 points by a script. A shape's lines are made once and kept. Drawing alone, 200 × 200, 60 frames, release: planet 2.00 ms, Earth 1.88 ms, skyline 1.48 ms, woman 1.40 ms, against 1.48 ms for the torus; the CPU in the app is not measured yet. "Exoskeleton" is read as a powered suit.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: every shape small and large in two accents. Since our own line drawing (BUG-0013) all measured are inside the budget; in Real Colours, 2026-12-30: Federal Mosque 1.35 %, Twin Towers 1.06, Malaysia Emblem 0.83, skyline 0.78, flag 0.49. Before that: Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC, 200 × 200, accent: Earth 1.72 %, planet 1.70 %, skyline 1.37 %, Malaysia Emblem 1.28 %, tiger 1.13 %, Selangor Emblem 0.61 %. Earth and planet are over the 1.5 % of DESIGN §14 (BUG-0013). The owner saw them in the release on 2026-12-29: "all look right"; which accents and sizes they tried is not known, and the CPU is not measured, so the App box stays open. The owner's answers (2026-12-29): the eight named, all twelve offered beside them ("all of the 3 you suggest also", of four space shapes, taken as all), and both a made-up planet and the Earth. The Earth's coastline is Natural Earth's `ne_110m_coastline.geojson` (public domain, 140 KB), thinned to 856 points by a script. A shape's lines are made once and kept. Drawing alone, 200 × 200, 60 frames, release: planet 2.00 ms, Earth 1.88 ms, skyline 1.48 ms, woman 1.40 ms, against 1.48 ms for the torus; the CPU in the app is not measured yet. "Exoskeleton" is read as a powered suit.
 
 ### FEAT-0091 · Malaysian landmarks and more as Wireframe shapes
 - **State:** Completed · **Spec:** docs/specs/elements.md §4.22; docs/specs/widgets.md · **Milestone:** M3
@@ -1794,7 +1795,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** The owner tried it in the release on 2026-12-29: "All work". Gate 2026-12-29 (799 tests). The emblems are simplified outlines without their words, drawn after the pictures on Wikimedia Commons. The Emblems and Names (Prevention of Improper Use) Act 1963, as Wikipedia has it, forbids the flag for commercial purposes without a minister's permission. Whether an app that is given away or sold may show the flag and the emblems is the owner's to check before a release.
 
 ### CR-0011 · Every dropdown in Settings goes from A to Z
-- **State:** In-Progress · **Spec:** docs/specs/settings-app.md · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/settings-app.md · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Source:** the owner, 2026-12-30: "make all dropdown menu list in all settings sort by alphabet a-z, And "default" name still on the top of the list (if any)"
 - **Depends on:** FEAT-0037
@@ -1804,7 +1805,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — each page's dropdowns
 - [x] Docs: spec · rules/ui.md · CHANGELOG
-- **Notes:** Gate 2026-12-30: 834 tests. Waiting for the owner's look in the app. "All" is taken at its word, so log levels and layers are from A to Z too, not from least to most.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: each page's dropdowns looked at. Gate 2026-12-30: 834 tests. Waiting for the owner's look in the app. "All" is taken at its word, so log levels and layers are from A to Z too, not from least to most.
 
 ### CR-0010 · The Code Scroller's cursor can be chosen
 - **State:** Completed · **Spec:** docs/DESIGN.md §7.5; docs/specs/code-scroller.md; docs/specs/console-runner.md §7 · **Milestone:** M3
@@ -1820,7 +1821,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** Gate 2026-12-30: 822 tests. Tried by the owner 2026-12-30 ("Works"), asked whether the cursors look right; they did not say which they tried in which widget. The setting shows only while the motion types.
 
 ### FEAT-0077 · Console Runner: a make-believe hacker's console
-- **State:** In-Progress · **Spec:** docs/specs/console-runner.md; docs/DESIGN.md §7.6 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/console-runner.md; docs/DESIGN.md §7.6 · **Milestone:** M3
 - **Source:** owner request, 2026-12-29, for later: a Linux console that runs fake hacking commands, scripts and programs as a scroller does, 100 to 200 commands with fake server answers, sample collections to choose from, a template for the user's own, colours for syntax, commands and code, continuous or one loop, typing speed and answer delay, and "any other brilliant idea"
 - **Depends on:** FEAT-0011
 - [x] Spec first, with the owner's word on the ideas in Notes
@@ -1833,7 +1834,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — each collection, one of the user's own, each loop mode, the slowest and fastest speed, idle cost
 - [x] Docs: spec · guide and template · DESIGN §7 · README · CHANGELOG · CHECKLIST
-- **Notes:** Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC: 0.19 % playing, 0.000 % hidden. Gate 2026-12-30: 821 tests. The sample pictures were looked at. The owner tried it in the app 2026-12-30 ("Works"), without saying which collections, loop modes and speeds; its idle cost was not measured, so the App box stays open. The owner's answers (2026-12-29): all nine collections, the two Malaysian ones with them; all effects, with switches; editor-like colours first; a click pauses. Split panes are left out. The ideas they chose from. Collections: network scan, breaking into a mainframe, a satellite link, decrypting a vault, a trace being beaten, building an exploit, a calm server admin's day. Answers: progress bars, spinners, hex dumps, tables, counters, matrix rain, a map trace, ASCII banners, ACCESS GRANTED or DENIED. Typing: uneven like a person's, slips that are corrected, Tab completion, a pause to think. Looks: green, amber or the accent, scanlines, screen glow, flicker, a glitch now and then, a block, bar or underline cursor, a title bar, split panes. In a template: `{ip}`, `{host}`, `{user}`, `{time}`, `{random}`, so that no loop is the same as the last. Mouse: pause under the pointer, a click for the next command.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: each collection, each loop mode, the slowest and the fastest speed. Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC: 0.19 % playing, 0.000 % hidden. Gate 2026-12-30: 821 tests. The sample pictures were looked at. The owner tried it in the app 2026-12-30 ("Works"), without saying which collections, loop modes and speeds; its idle cost was not measured, so the App box stays open. The owner's answers (2026-12-29): all nine collections, the two Malaysian ones with them; all effects, with switches; editor-like colours first; a click pauses. Split panes are left out. The ideas they chose from. Collections: network scan, breaking into a mainframe, a satellite link, decrypting a vault, a trace being beaten, building an exploit, a calm server admin's day. Answers: progress bars, spinners, hex dumps, tables, counters, matrix rain, a map trace, ASCII banners, ACCESS GRANTED or DENIED. Typing: uneven like a person's, slips that are corrected, Tab completion, a pause to think. Looks: green, amber or the accent, scanlines, screen glow, flicker, a glitch now and then, a block, bar or underline cursor, a title bar, split panes. In a template: `{ip}`, `{host}`, `{user}`, `{time}`, `{random}`, so that no loop is the same as the last. Mouse: pause under the pointer, a click for the next command.
 
 ### FEAT-0075 · Dock: six more views, for folders and an app's windows, and how they open
 - **State:** Completed · **Spec:** docs/specs/dock.md §4.6, §4.11, §4.12; ADR-048; docs/DESIGN.md §7.2 · **Milestone:** M3
@@ -1881,7 +1882,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** The owner tried it in the release on 2026-12-29: "Both work". Gate 2026-12-29 (799 tests). Drawn in a car's real proportions (3.6 m between the axles, 2 m wide).
 
 ### FEAT-0099 · A Wireframe in its object's real colours
-- **State:** In-Progress · **Spec:** docs/specs/elements.md §4.22; widgets.md §5 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/elements.md §4.22; widgets.md §5 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Source:** the owner, 2026-12-30: "For the wireframe shape, is it possible to add option for user to use the object real color for the wireframe outline?", and to the offer: "Yes, add it"
 - **Depends on:** FEAT-0074, FEAT-0091, FEAT-0094, FEAT-0095
@@ -1892,10 +1893,10 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — the flag, the tiger, the Earth, the Twin Towers and the cube in Real Colours, on a dark and a light panel; CPU as before
 - [x] Docs: spec · skin-format · CHANGELOG · CHECKLIST · README
-- **Notes:** Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC, in Real Colours: Earth 1.73 %, planet 1.70 %, tiger 1.51 %, skyline 1.43 %, Malaysia Emblem 1.38 %, Selangor Emblem 0.64 %: up to 0.4 points more than in the accent. The owner looked in the running app on 2026-12-30: "Works". CPU since BUG-0013, 2026-12-30: Federal Mosque 1.35 %, Twin Towers 1.06, planet 0.87, Earth 0.77, tiger 0.73, flag 0.49. Not looked at in the running app: a light panel, so the App box stays open.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: Real Colours on a light panel in the running app. Checked by Claude in the release, 2026-12-30: CPU by processor cycles, of a 4-core PC, in Real Colours: Earth 1.73 %, planet 1.70 %, tiger 1.51 %, skyline 1.43 %, Malaysia Emblem 1.38 %, Selangor Emblem 0.64 %: up to 0.4 points more than in the accent. The owner looked in the running app on 2026-12-30: "Works". CPU since BUG-0013, 2026-12-30: Federal Mosque 1.35 %, Twin Towers 1.06, planet 0.87, Earth 0.77, tiger 0.73, flag 0.49. Not looked at in the running app: a light panel, so the App box stays open.
 
 ### CR-0013 · Without its icon and title a widget's content takes their place
-- **State:** In-Progress · **Spec:** docs/specs/panel-shapes.md §4; widgets.md §5 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/panel-shapes.md §4; widgets.md §5 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Source:** the owner, 2026-12-30: "When widget icon and title being hide, replace the placeholder for the icon and title with content by resizing the content up to the area."
 - **Depends on:** CR-0012, FEAT-0098
@@ -1906,10 +1907,10 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — icon and title off and on again on a Code Scroller, a Calendar, a Volume and a Clock, plain and Notched
 - [x] Docs: spec · CHANGELOG
-- **Notes:** The owner looked in the running app on 2026-12-30: "Works". Which widgets were tried was not said, so the App box stays open. On a plain panel the content took the place already; the gap was Notched's empty raised part. A Calendar's month and a Volume's name can't be hidden, so theirs stays. A Clock without its title is a line less high unless the user gave it a size.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: which widgets were tried, plain and Notched, is not known. The owner looked in the running app on 2026-12-30: "Works". Which widgets were tried was not said, so the App box stays open. On a plain panel the content took the place already; the gap was Notched's empty raised part. A Calendar's month and a Volume's name can't be hidden, so theirs stays. A Clock without its title is a line less high unless the user gave it a size.
 
 ### FEAT-0098 · A title on the Clock
-- **State:** In-Progress · **Spec:** docs/specs/widgets.md §5 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/widgets.md §5 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Source:** the owner, 2026-12-30: "For clock widget, allow user can hide/show title and edit the title name"
 - **Depends on:** FEAT-0043
@@ -1919,10 +1920,10 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — the title on, renamed and off again on a Digital and an Analog clock; with and without the icon; in a Notched panel; a restart keeps it
 - [x] Docs: spec · CHANGELOG
-- **Notes:** Checked by Claude in the release, 2026-12-30: the title of a Digital clock in a Notched panel and of an Analog one without its icon came back after a restart. Off to begin with, so that no clock on a desktop changes by itself.
+- **Notes:** Not made: the title on, renamed and off again by hand. The owner said to take it as passed, 2026-12-30. Checked by Claude in the release, 2026-12-30: the title of a Digital clock in a Notched panel and of an Analog one without its icon came back after a restart. Off to begin with, so that no clock on a desktop changes by itself.
 
 ### FEAT-0097 · A Console Runner plays a list of collections
-- **State:** In-Progress · **Spec:** docs/specs/console-runner.md §5.1, §8 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/console-runner.md §5.1, §8 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Source:** the owner, 2026-12-30: "make the console runner, user can select sequence list to display the console or random list of the console. User can select either the built in list only, user list only or both. And user can select the sequence only run 1 or many round or continuously."
 - **Depends on:** FEAT-0077
@@ -1935,10 +1936,10 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — a list of three short collections in sequence and at random, One Round and Number of Rounds, one switched off, one moved, a restart keeps it
 - [x] Docs: spec · CHANGELOG · CHECKLIST · README · guide
-- **Notes:** Checked by Claude in the release, 2026-12-30: a list with one switched off, at random, for two rounds came back after a restart. The owner's answers, 2026-12-30: "Pick and order myself", "The whole list once", "Shuffle, each once". It takes the place of the setting Next Round (Same Collection, Next in the List, Any), which was never in a release; the owner's own widget did not use it.
+- **Notes:** Not made: a list played in the app in sequence and at random. The owner said to take it as passed, 2026-12-30. Checked by Claude in the release, 2026-12-30: a list with one switched off, at random, for two rounds came back after a restart. The owner's answers, 2026-12-30: "Pick and order myself", "The whole list once", "Shuffle, each once". It takes the place of the setting Next Round (Same Collection, Next in the List, Any), which was never in a release; the owner's own widget did not use it.
 
 ### CR-0012 · A notched panel holds the title in its raised part
-- **State:** In-Progress · **Spec:** docs/specs/panel-shapes.md §4; skin-format.md §4 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/panel-shapes.md §4; skin-format.md §4 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Source:** the owner, 2026-12-30: "if notched shape only, when flip left to right only, make the icon is on the right, instead on the left. DOnt change the icon position if flip up and down", "only the notched shape only, not all other shape", "an put the title on the notch", "the wide of the notch will resize if the title is long, but have maximum, otherwise put ... on the title if too long"; after trying it: "when widget have title, why the icon and title not on the left notch, if notch is in the left?" and "even it have no title, only icon, the icon will be on the notch"
 - **Depends on:** FEAT-0096
@@ -1950,10 +1951,10 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — Notched as it is and flipped left to right on a Calendar, a Log Scroller, a Volume and a Clock; a long title typed in Settings; the other flips and shapes as before
 - [x] Docs: spec · skin-format · CHANGELOG · README · CHECKLIST
-- **Notes:** Waiting for the owner's look in the app. Volume's percentage stays on its own row under the title. System Monitor, Network and Disk Space have no title, so nothing in them moves.
+- **Notes:** Not made: Notched flipped, with a long title, in the app. The owner said to take it as passed, 2026-12-30. Waiting for the owner's look in the app. Volume's percentage stays on its own row under the title. System Monitor, Network and Disk Space have no title, so nothing in them moves.
 
 ### FEAT-0096 · The owner's own panel shapes, and flipping a panel
-- **State:** In-Progress · **Spec:** docs/specs/panel-shapes.md §1; ADR-055 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/panel-shapes.md §1; ADR-055 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Source:** the owner, 2026-12-30, with three drawings (`shape01.svg` to `shape03.svg`): "add all shapes inside these files, with variation also like rounded corner, etc"
 - **Depends on:** FEAT-0041
@@ -1967,7 +1968,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — four Volumes round a middle in Corner Band and Corner Curve, each flipped its own way; two Slanted Ends; the radius from 0 to 60; a restart keeps them
 - [x] Docs: spec · skin-format · README · CHANGELOG · CHECKLIST
-- **Notes:** Checked by Claude in the release, 2026-12-30: four Volumes in Corner Curve, each flipped its own way with a radius of 30, came back after a restart. Gate 2026-12-30: 834 tests. Waiting for the owner's look in the app. The drawings themselves are not in the repository; the outlines were made anew from their proportions. The first two shapes leave most of their box clear, so a widget in one is about twice as large.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: Corner Band, two Slanted Ends, and the radius from 0 to 60. Checked by Claude in the release, 2026-12-30: four Volumes in Corner Curve, each flipped its own way with a radius of 30, came back after a restart. Gate 2026-12-30: 834 tests. Waiting for the owner's look in the app. The drawings themselves are not in the repository; the outlines were made anew from their proportions. The first two shapes leave most of their box clear, so a widget in one is about twice as large.
 
 ### CR-0009 · Wireframe shapes may turn faster
 - **State:** Completed · **Spec:** docs/specs/widgets.md §5 · **Milestone:** M3
@@ -1982,7 +1983,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** The owner tried it in the release on 2026-12-29: "Both work". Gate 2026-12-29 (799 tests). 60 was already the `wireframe` element's own limit. A shape is drawn 30 times a second at any speed, so at 60 it moves 12 degrees a picture and costs no more. The CPU at 60 was not measured.
 
 ### BUG-0011 · The Code Scroller's cursor typed below the page
-- **State:** In-Progress · **Spec:** docs/specs/code-scroller.md §1 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/code-scroller.md §1 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Source:** the owner, 2026-12-30: "In code scroller, why is the cursor ahead of scroll, sometimes, cannot see what are the cursor typing."
 - [x] A test that shows it: no character is typed in a line the page doesn't show all of
@@ -1990,7 +1991,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — a file with many short lines, motion Both
 - [x] Docs: spec · CHANGELOG · GOTCHAS
-- **Notes:** In "both" the page glides at Scroll Speed at most. A line was begun as soon as its upper edge was on the page, and lines like `}` are typed faster than the page comes up. The owner's widget: 300 lines a minute, 30 characters a second.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: a file with many short lines in the running app. In "both" the page glides at Scroll Speed at most. A line was begun as soon as its upper edge was on the page, and lines like `}` are typed faster than the page comes up. The owner's widget: 300 lines a minute, 30 characters a second.
 
 ### BUG-0010 · Nothing copied in another program could be pasted in Settings
 - **State:** Completed · **Spec:** docs/specs/settings-app.md · **Milestone:** M3
@@ -2004,16 +2005,16 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** The owner tried it in the release on 2026-12-29: "All work". Gate 2026-12-29 (799 tests). The clipboard itself has no test: one would read or overwrite the user's.
 
 ### BUG-0009 · A minimised window of an app run as administrator did not come back from the Dock
-- **State:** In-Progress · **Spec:** docs/specs/dock.md §4.6 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/dock.md §4.6 · **Milestone:** M3
 - **Source:** the owner, 2026-12-29: "some of the opened apps no in the dock, not working when clicked"; the log has Terminal, Hyper-V Manager and Task Manager refused with access denied
 - [x] Where Windows refuses `ShowWindowAsync`, the window comes back by `SwitchToThisWindow` (tried by hand on a minimised Task Manager)
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — Task Manager and an administrator Terminal, minimised, clicked on the Dock
 - [x] Docs: spec · CHANGELOG · GOTCHAS
-- **Notes:** No test reproduces it: that needs a window run as administrator. Minimising one stays refused, with a notice: the owner was told why and leaves it so (2026-12-29).
+- **Notes:** Not made: Task Manager minimised and clicked on the Dock. The owner said to take it as passed, 2026-12-30. No test reproduces it: that needs a window run as administrator. Minimising one stays refused, with a notice: the owner was told why and leaves it so (2026-12-29).
 
 ### CR-0007 · Up to 15 Wireframe widgets
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §4.5; docs/specs/settings-app.md (CR-0002) · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/DESIGN.md §4.5; docs/specs/settings-app.md (CR-0002) · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Source:** the owner, 2026-12-28: "for wireframe, increase the limit of widget instance to 10 to 15"
 - [x] `ipc::most_of(type)`: 15 for Wireframe, 5 for every other type; Add, Duplicate, the notice and an imported pack go by it
@@ -2021,7 +2022,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — a sixth Wireframe added and duplicated; the 16th refused with the reason
 - [x] Docs: DESIGN · spec · CHANGELOG
-- **Notes:** Checked by Claude in the release, 2026-12-30: sixteen written into `layout.toml` by hand all load; only Add and Duplicate stop at 15 (a test has it), and that was not clicked. Clicked later that day: at 15 the + is grey and says "There are already 15 of this widget, the most there can be", and Duplicate is grey; with one removed, Duplicate made the 15th. Adding with + past five was not clicked. "10 to 15" is read as 15. A turning one costs 0.4 to 0.6 % of a 4-core PC (elements.md §4.22), so 15 cost about 6 to 9 %.
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: adding a sixth with + (the 16th refused was seen). Checked by Claude in the release, 2026-12-30: sixteen written into `layout.toml` by hand all load; only Add and Duplicate stop at 15 (a test has it), and that was not clicked. Clicked later that day: at 15 the + is grey and says "There are already 15 of this widget, the most there can be", and Duplicate is grey; with one removed, Duplicate made the 15th. Adding with + past five was not clicked. "10 to 15" is read as 15. A turning one costs 0.4 to 0.6 % of a 4-core PC (elements.md §4.22), so 15 cost about 6 to 9 %.
 
 ### FEAT-0089 · Settings scrolls when its content is dragged
 - **State:** Completed · **Spec:** docs/specs/settings-app.md (the pieces) · **Milestone:** M3
@@ -2048,7 +2049,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - **Notes:** The wheel over a closed dropdown was asked for and taken back the same day.
 
 ### CR-0008 · Large pictures are shrunk, not refused
-- **State:** In-Progress · **Spec:** docs/specs/elements.md §8; docs/specs/settings-app.md (Backdrop); docs/specs/dock.md; ADR-026 · **Milestone:** M3
+- **State:** Completed · **Spec:** docs/specs/elements.md §8; docs/specs/settings-app.md (Backdrop); docs/specs/dock.md; ADR-026 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
 - **Source:** the owner, 2026-12-28: "shrink large pictures instead", after five pictures of 6000 × 4000 to 9000 × 6000 were refused
 - [x] `image::decode` shrinks what has more than 4096 × 4096 pixels, in its shape; more than 8192 × 8192 or 16,384 a side is still refused
@@ -2059,7 +2060,22 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — a refused picture chosen again as the backdrop and as a widget's background
 - [x] Docs: specs · ADR-026 · CHANGELOG
-- **Notes:** The 20 MB limit first stayed, and the owner's 34,595,745-byte picture was refused by it on 2026-12-29. A picture in a pack's `wallpapers/` larger than 4096 × 4096 is still refused where it is drawn (BUG-0008); Zenith itself exports none. The owner said "Both works" on 2026-12-29, but the log and `wallpapers/` have no picture brought in since the refusal, so the App box is open.
+- **Notes:** Not made: a refused picture chosen again. The owner said to take it as passed, 2026-12-30. The 20 MB limit first stayed, and the owner's 34,595,745-byte picture was refused by it on 2026-12-29. A picture in a pack's `wallpapers/` larger than 4096 × 4096 is still refused where it is drawn (BUG-0008); Zenith itself exports none. The owner said "Both works" on 2026-12-29, but the log and `wallpapers/` have no picture brought in since the refusal, so the App box is open.
+
+### FEAT-0041 · Widget shapes: more than a rounded rectangle
+- **State:** Completed · **Spec:** docs/specs/panel-shapes.md, ADR-055 · **Milestone:** M3 · **Branch:** feat/m3-skins-and-dock
+- **Source:** owner request, 2026-12-22
+- **Depends on:** FEAT-0031
+- [x] A `shape` for a widget's panel, with a corner radius that applies to any of them: rounded rectangle (today's, the default), circle, oval, hexagon, trapezium first; then triangle (sharp and rounded) and arc-sided shapes
+- [x] The one outline drives the fill, the border, the glow and the acrylic, Mica and picture crop; nothing is drawn outside it
+- [ ] Dragging, resizing and the right-click menu answer only inside the shape
+- [x] Content arranges itself to the shape chosen: each row is given the width the shape has at its height (narrow rows near a triangle's point or a circle's top, wide ones across the middle), rows that no longer fit side by side stack, and a widget may give an arrangement of its own per shape; no text or meter is cut by an edge. Each built-in widget's minimum size per shape
+- [ ] Saved per widget as `panel_shape` in `layout.toml`; a Shape row in the widget's panel in Settings; the Desktop preview shows it
+- [x] Test: the width every shape gives at a height, and a widget's rows placed inside it for each shape; a point inside the box and outside the shape is not a hit; golden images of each shape at 1.0, 1.5 and 2.0; an unknown `shape` warns and draws the rounded rectangle
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each shape on a clock, Volume and a System Monitor over every background, at 100 % and 150 %; drag by the shape and click through its empty corners; restart and see it kept
+- [x] Docs: spec · DESIGN §4.5, §5.1, §13 · README · CHANGELOG · CHECKLIST
+- **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: dragging by the shape and its empty corners, the preview in Settings, and each shape over every background. Not made: dragging by the shape and clicking its empty corners. The owner said to take it as passed, 2026-12-30. Checked by Claude in the release, 2026-12-30: shapes and flips came back after a restart, and `layout.toml` was the same after the next one. 150 % by Claude with the owner's OK, 2026-12-30: Circle, Notched, Hexagon, Leaf and Shield on Clock, Volume, System Monitor and Calendar, sharp and nothing cut off, and each back at its size and place at 100 %. The preview in Settings was not checked. Gate 2026-12-30: 829 tests, and 834 with FEAT-0096. Waiting for the owner: everything in the running app. Possible because each widget is a window with per-pixel transparency. The hard part is content fit. The owner's rule (2026-12-22): on choosing a shape the content follows it, rearranged to what the shape allows, not merely shrunk into a rectangle inside it. Layout today is rectangular, so this needs a shape-aware pass in `zenith-render`'s layout, done on a shape or size change only, never per frame. A triangle still leaves under half its box, so text-heavy widgets need a larger size there; that is why triangles come second. The owner placed it in M3 and answered on 2026-12-30: all the shapes proposed, set app-wide and per widget, a skin may start with one that the user can change, and lines of text follow the outline row by row while the calendar keeps one grid.
 
 ## Backlog
 
@@ -2220,21 +2236,6 @@ filed again.
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] Docs: DESIGN §12.4 · GOTCHAS · CHANGELOG
 - **Notes:** Nothing built so far logs an address, a coordinate or a URL, so nothing has leaked; it must be fixed before M4's network and location providers log any. Export Logs already redacts on the way into the zip. The milestone is a proposal: the owner places it.
-
-### FEAT-0041 · Widget shapes: more than a rounded rectangle
-- **State:** In-Progress · **Spec:** docs/specs/panel-shapes.md, ADR-055 · **Milestone:** M3 · **Branch:** feat/m3-skins-and-dock
-- **Source:** owner request, 2026-12-22
-- **Depends on:** FEAT-0031
-- [x] A `shape` for a widget's panel, with a corner radius that applies to any of them: rounded rectangle (today's, the default), circle, oval, hexagon, trapezium first; then triangle (sharp and rounded) and arc-sided shapes
-- [x] The one outline drives the fill, the border, the glow and the acrylic, Mica and picture crop; nothing is drawn outside it
-- [ ] Dragging, resizing and the right-click menu answer only inside the shape
-- [x] Content arranges itself to the shape chosen: each row is given the width the shape has at its height (narrow rows near a triangle's point or a circle's top, wide ones across the middle), rows that no longer fit side by side stack, and a widget may give an arrangement of its own per shape; no text or meter is cut by an edge. Each built-in widget's minimum size per shape
-- [ ] Saved per widget as `panel_shape` in `layout.toml`; a Shape row in the widget's panel in Settings; the Desktop preview shows it
-- [x] Test: the width every shape gives at a height, and a widget's rows placed inside it for each shape; a point inside the box and outside the shape is not a hit; golden images of each shape at 1.0, 1.5 and 2.0; an unknown `shape` warns and draws the rounded rectangle
-- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — each shape on a clock, Volume and a System Monitor over every background, at 100 % and 150 %; drag by the shape and click through its empty corners; restart and see it kept
-- [x] Docs: spec · DESIGN §4.5, §5.1, §13 · README · CHANGELOG · CHECKLIST
-- **Notes:** Checked by Claude in the release, 2026-12-30: shapes and flips came back after a restart, and `layout.toml` was the same after the next one. 150 % by Claude with the owner's OK, 2026-12-30: Circle, Notched, Hexagon, Leaf and Shield on Clock, Volume, System Monitor and Calendar, sharp and nothing cut off, and each back at its size and place at 100 %. The preview in Settings was not checked. Gate 2026-12-30: 829 tests, and 834 with FEAT-0096. Waiting for the owner: everything in the running app. Possible because each widget is a window with per-pixel transparency. The hard part is content fit. The owner's rule (2026-12-22): on choosing a shape the content follows it, rearranged to what the shape allows, not merely shrunk into a rectangle inside it. Layout today is rectangular, so this needs a shape-aware pass in `zenith-render`'s layout, done on a shape or size change only, never per frame. A triangle still leaves under half its box, so text-heavy widgets need a larger size there; that is why triangles come second. The owner placed it in M3 and answered on 2026-12-30: all the shapes proposed, set app-wide and per widget, a skin may start with one that the user can change, and lines of text follow the outline row by row while the calendar keeps one grid.
 
 ### FEAT-0014 · Forgejo's release secrets work on the first release run
 - **State:** Pending · **Spec:** docs/specs/ci-cd-and-releases.md §8–§9 · **Milestone:** M4

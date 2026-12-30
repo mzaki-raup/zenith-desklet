@@ -74,20 +74,20 @@ The spec is [specs/settings-app.md](specs/settings-app.md).
 8. `--self-test` covers the IPC messages without opening a window, and the gate is green on both forges.
 
 ### M3 — Skin format, scripting, import/export, dock (≈ 4–6 weeks)
-- [ ] TOML skin and widget schema with validation and helpful errors.
-- [ ] Hot reload of skins and config.
-- [ ] Rhai sandbox for custom providers, with the permission manifest enforced.
-- [ ] `.zdpack` export (skin, skin + layout, all settings — with the backdrop picture in `wallpapers/`, FEAT-0038) and import with the review dialog.
-- [ ] Remaining elements: `table`, `console`, `chart`, `anim`.
+- [x] TOML skin and widget schema with validation and helpful errors.
+- [x] Hot reload of skins and config.
+- [x] Rhai sandbox for custom providers, with the permission manifest enforced.
+- [x] `.zdpack` export (skin, skin + layout, all settings — with the backdrop picture in `wallpapers/`, FEAT-0038) and import with the review dialog.
+- [x] Remaining elements: `table`, `console`, `chart`, `anim`.
 - [x] Analog clock face (moved from M1 by the owner, 2026-12-16; built in M2 as FEAT-0040 at the owner's request, 2026-12-22).
-- [ ] **Dock**: app/folder/file/action items, icon extraction and cache, custom icons and icon packs, magnification, running indicators, drag-in/reorder/drag-out, auto-hide, optional AppBar space reservation, dock settings page. Checked beside the Windows taskbar **and** FlexTaskbar on the same edge, including an Explorer restart.
-- [ ] **Zenith Nova** built-in skin (v1 artwork).
-- [ ] **Log Scroller**: `eventlog`, `zenith` and `file`/`folder` sources, merged timelines, filters, parsing, highlight rules, rate-limited redraws. (`command` source later.)
-- [ ] **Code Scroller**: `file`/`folder`/`text`/`sample` sources streamed through a bounded read-ahead buffer, Continuous and One Round, Smooth Scroll and Typewriter, speed in Settings and with Ctrl + wheel, built-in syntax colours, hex view for non-text files, and the frame clock stopped whenever it isn't visibly scrolling (DESIGN §7.5, §14).
-- [ ] Fuzzing of the importer and the loader.
+- [x] **Dock**: app/folder/file/action items, icon extraction and cache, custom icons and icon packs, magnification, running indicators, drag-in/reorder/drag-out, auto-hide, optional AppBar space reservation, dock settings page. Checked beside the Windows taskbar **and** FlexTaskbar on the same edge, including an Explorer restart.
+- [x] **Zenith Nova** built-in skin (v1 artwork).
+- [x] **Log Scroller**: `eventlog`, `zenith` and `file`/`folder` sources, merged timelines, filters, parsing, highlight rules, rate-limited redraws. (`command` came too, with WSL and SSH.)
+- [x] **Code Scroller**: `file`/`folder`/`text`/`sample` sources streamed through a bounded read-ahead buffer, Continuous and One Round, Smooth Scroll and Typewriter, speed in Settings and with Ctrl + wheel, built-in syntax colours, hex view for non-text files, and the frame clock stopped whenever it isn't visibly scrolling (DESIGN §7.5, §14).
+- [x] Fuzzing of the importer and the loader.
 - [x] **Safe mode**: crash-loop detection, suspect skin/widget named, Disable it / Restore last good / Try again.
-- [ ] `skin` log category: validation warnings, script output and errors.
-- [ ] **Skins hold the look** (CR-0003; owner, 2026-12-23): one skin is current and changes to the look save to it; skins are made from scratch or duplicated, and deleted, except the built-in one; a Skins page. A skin holds the layout too (question 18, answered 2026-12-23). The built-in and imported skins are read-only and edited through a copy (question 19, answered 2026-12-25).
+- [x] `skin` log category: validation warnings, script output and errors.
+- [x] **Skins hold the look** (CR-0003; owner, 2026-12-23): one skin is current and changes to the look save to it; skins are made from scratch or duplicated, and deleted, except the built-in one; a Skins page. A skin holds the layout too (question 18, answered 2026-12-23). The built-in and imported skins are read-only and edited through a copy (question 19, answered 2026-12-25).
 
 **Exit criteria** (confirmed by the owner, 2026-12-25), each on a release build with `--data-dir ./tmp-data`:
 
@@ -101,6 +101,8 @@ The spec is [specs/settings-app.md](specs/settings-app.md).
 8. Log Scroller and Code Scroller: every source in DESIGN §7.3 and §7.5 except `command`; filters and highlight rules; a tailed file is never locked; redraws are rate-limited and the frame clock stops when nothing scrolls; the DESIGN §14 budgets for both hold.
 9. Safe mode: three crashes in two minutes start safe mode instead of another restart, the suspect skin or widget is named, and Disable It, Restore Last Good and Try Again each do what they say.
 10. The importer and the TOML loader are fuzzed without a crash; `--self-test` loads and validates the built-in skin from its files; the fixed six-widget layout still meets M1's idle budget; the gate is green on both forges.
+
+*Met 2026-12-31, parts of criteria 3, 4 and 7 on the owner's word; the evidence is in [CHECKLIST.md](CHECKLIST.md).*
 
 ### M4 — Network and location widgets + updater (≈ 3 weeks)
 - [ ] Weather (Open-Meteo, with geocoding search), Feed ticker, Local and Public IP, World Map with pin and day/night terminator.
