@@ -125,7 +125,8 @@ finding.
 - **Inputs are one height** (`form::FIELD_HEIGHT`, 32), set in the window's
   style by `form::style`. A text box is `form::line_edit`, a slider
   `form::slider`, a number field `form::number`; both take the wheel. A
-  dropdown's list begins with `form::drag_list`. Hover never grows a control.
+  dropdown's list begins with `form::drag_list` and goes from A to Z
+  through `form::a_to_z`, Default on top. Hover never grows a control.
 - **Gaps come from the constants:** `ROW_GAP` (10) between rows,
   `BUTTON_GAP` (8) between controls on a row, `OPTION_GAP` (18) between
   the options of one setting, `PANE_GAP` (8) between a block and the next,

@@ -10,6 +10,7 @@ use zenith_core::format::{Format, FormatError, Locale};
 use zenith_core::loglevel::{self, Level};
 use zenith_core::value::{Key, Table, Value};
 
+use super::room::Rows;
 use super::{Align, Frame, Length, Px, cut_to_fit, rounded_rect, solid};
 use crate::text::{Face, Fonts, Ink, Line};
 use crate::theme::Token;
@@ -402,6 +403,8 @@ pub(super) struct Look {
     drawn: (usize, usize),
     label: Option<Px>,
     label_text: Vec<Shaped>,
+    /// How wide the panel is at each line, in one that is no rectangle.
+    pub room: Option<Arc<Rows>>,
 }
 
 /// The lines a console shows, where in them it is, and what its label says.
@@ -571,23 +574,36 @@ impl Console {
         } else {
             0.0
         };
-        let room = (rect.w - inset).max(0.0);
-        let wanted = rows
-            .iter()
-            .map(|cells| (self.written(table, cells, frame.locale), room))
-            .collect();
-        let size = self.size * frame.scale;
-        *kept = shape_all(std::mem::take(kept), wanted, face, size, fonts);
         let top = if self.newest_first {
             rect.y
         } else {
             rect.y + rect.h - rows.len() as f32 * step
         };
+        // Where the line `n` begins and how wide it is, its bar among it.
+        let room = look.room.clone();
+        let place = |n: usize| match &room {
+            Some(rows) => {
+                let (left, right) = rows.line(top + n as f32 * step, step, rect);
+                (left, right - left)
+            }
+            None => (rect.x, rect.w),
+        };
+        let wanted = rows
+            .iter()
+            .enumerate()
+            .map(|(n, cells)| {
+                let wide = (place(n).1 - inset).max(0.0);
+                (self.written(table, cells, frame.locale), wide)
+            })
+            .collect();
+        let size = self.size * frame.scale;
+        *kept = shape_all(std::mem::take(kept), wanted, face, size, fonts);
         for (n, (shaped, cells)) in kept.iter_mut().zip(&rows).enumerate() {
+            let (left, wide) = place(n);
             let line = Px {
-                x: rect.x + inset,
+                x: left + inset,
                 y: top + n as f32 * step,
-                w: room,
+                w: (wide - inset).max(0.0),
                 h: step,
             };
             let cell = |at: Option<usize>| at.and_then(|at| cells.get(at));
@@ -608,7 +624,7 @@ impl Console {
             draw(fonts, shaped, line, rect, Align::Start, &ink, pixmap);
             if let Some(token) = named_token(cell(bar))
                 && let Some(bar) = Rect::from_xywh(
-                    rect.x.round(),
+                    left.round(),
                     line.y.round() + 1.0,
                     (BAR_WIDTH * frame.scale).round().max(1.0),
                     (step - 2.0).max(1.0),
@@ -653,8 +669,13 @@ impl Console {
         };
         let pad = 6.0 * frame.scale;
         let (w, h) = (shaped.drawn.0 + 2.0 * pad, self.step_px(frame.scale));
+        let end = match &look.room {
+            Some(rows) if self.newest_first => rows.line(rect.y, h, rect).1,
+            Some(rows) => rows.line(rect.y + rect.h - h, h, rect).1,
+            None => rect.x + rect.w,
+        };
         let label = Px {
-            x: rect.x + rect.w - w,
+            x: end - w,
             y: if self.newest_first {
                 rect.y
             } else {

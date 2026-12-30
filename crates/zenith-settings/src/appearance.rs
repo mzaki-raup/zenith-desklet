@@ -12,6 +12,7 @@ use zenith_core::config::{
 };
 use zenith_core::fonts::{EmojiStyle, Role};
 use zenith_core::ipc::{AppearanceChange, FontsChange, State};
+use zenith_core::shape::Shape;
 
 use crate::color;
 use crate::desktop::{DesktopPage, background_title};
@@ -122,7 +123,8 @@ pub fn ui(
                                 .selected_text(harmony_title(harmony))
                                 .show_ui(ui, |ui| {
                                     crate::form::drag_list(ui);
-                                    for option in Harmony::ALL {
+                                    for option in form::a_to_z(Harmony::ALL, |h| harmony_title(*h))
+                                    {
                                         ui.selectable_value(
                                             &mut harmony,
                                             option,
@@ -203,7 +205,7 @@ pub fn ui(
                         .selected_text(background_title(background))
                         .show_ui(ui, |ui| {
                             crate::form::drag_list(ui);
-                            for option in Background::ALL {
+                            for option in form::a_to_z(Background::ALL, |b| background_title(*b)) {
                                 ui.selectable_value(
                                     &mut background,
                                     option,
@@ -229,7 +231,8 @@ pub fn ui(
                         .selected_text(icons_title(look))
                         .show_ui(ui, |ui| {
                             crate::form::drag_list(ui);
-                            for option in WidgetIcons::ALL {
+                            for option in form::a_to_z(WidgetIcons::ALL, |look| icons_title(*look))
+                            {
                                 ui.selectable_value(&mut look, option, icons_title(option))
                                     .on_hover_text(icons_hint(option));
                             }
@@ -241,6 +244,29 @@ pub fn ui(
                     form::row_hint(
                         ui,
                         "How the icons on every widget are drawn. Whether a widget shows its icon, and in which colour, is on the Desktop page.",
+                    );
+                    form::label(ui, "Widget Shape");
+                    let mut shape = state.panel_shape;
+                    let named =
+                        |shape: Option<Shape>| shape.map_or("Each Skin's Own", Shape::title);
+                    egui::ComboBox::from_id_salt("widget shape")
+                        .width(CONTROL_WIDTH)
+                        .selected_text(named(shape))
+                        .show_ui(ui, |ui| {
+                            crate::form::drag_list(ui);
+                            let all = form::a_to_z(Shape::ALL, |shape| shape.title());
+                            let all = all.into_iter().map(Some);
+                            for option in std::iter::once(None).chain(all) {
+                                ui.selectable_value(&mut shape, option, named(option));
+                            }
+                        });
+                    if shape != state.panel_shape {
+                        asks.push(AppearanceChange::PanelShape(shape));
+                    }
+                    ui.end_row();
+                    form::row_hint(
+                        ui,
+                        "The panel of every widget, with its content set out to follow it. A widget with a shape of its own on the Desktop page keeps that. Another shape is another size.",
                     );
                 });
             });
@@ -473,7 +499,9 @@ pub fn ui(
                                 .selected_text(emoji_title(emoji))
                                 .show_ui(ui, |ui| {
                                     crate::form::drag_list(ui);
-                                    for style in EmojiStyle::ALL {
+                                    for style in
+                                        form::a_to_z(EmojiStyle::ALL, |style| emoji_title(*style))
+                                    {
                                         ui.selectable_value(&mut emoji, style, emoji_title(style));
                                     }
                                 });

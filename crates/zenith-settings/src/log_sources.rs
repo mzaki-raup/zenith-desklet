@@ -716,14 +716,17 @@ fn tables(
     edit
 }
 
-/// A dropdown over `options`, by name.
+/// A dropdown over `options`, by name; the one with none stands for no
+/// choice, and stays on top.
 fn choose(ui: &mut egui::Ui, id: &str, options: &[(&str, &str)], now: &mut String) {
     egui::ComboBox::from_id_salt(id)
         .width(CONTROL)
         .selected_text(title(options, now).to_owned())
         .show_ui(ui, |ui| {
             crate::form::drag_list(ui);
-            for (name, title) in options {
+            let mut all = form::a_to_z(options, |one| one.1);
+            all.sort_by_key(|one| !one.0.is_empty());
+            for (name, title) in all {
                 ui.selectable_value(now, (*name).to_owned(), *title);
             }
         });

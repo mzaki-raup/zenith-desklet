@@ -7,6 +7,9 @@ use toml_edit::{Document, Item, TableLike};
 use zenith_core::config::line_of;
 use zenith_core::fonts::{FontId, Role};
 use zenith_core::format::Format;
+use zenith_core::shape::{
+    CORNER_RADIUS, CORNER_RADIUS_MAX, DEFAULT, FLIP_ACROSS, FLIP_DOWN, PANEL_SHAPE, Shape as Panel,
+};
 use zenith_core::value::Key;
 use zenith_core::widget::Setting;
 use zenith_render::{
@@ -20,8 +23,8 @@ use crate::built_in::{CODE_SOURCE, DOCK_SOURCE, LOG_SOURCE, TERMINAL_SOURCE};
 use crate::resolve::{SMALLEST, Sub, build_leaf};
 use crate::schema::{
     Body, Each, Leaf, Loaded, Manifest, Node, PADDING, PADDING_MAX, Permissions, Picked,
-    ProviderSpec, Repeat, Resize, SettingKind, SettingSpec, SizeRule, SkinError, SourceSpec,
-    TOKENS, When, Widget,
+    ProviderSpec, Repeat, Resize, SHAPED, SettingKind, SettingSpec, SizeRule, SkinError,
+    SourceSpec, TOKENS, When, Widget,
 };
 
 /// The format this build reads.
@@ -601,6 +604,36 @@ fn place(
     Ok(())
 }
 
+/// What a wireframe's lines are coloured by, and whether that is the real
+/// thing.
+const COLORS: [(&str, bool); 2] = [("accent", false), ("real", true)];
+
+/// A wireframe's colours: `"accent"`, `"real"` or `{ setting = "name" }`.
+fn colors(
+    cx: &mut Cx,
+    reader: &mut Reader,
+    real: &mut bool,
+    follows: &mut Option<String>,
+) -> Result<(), SkinError> {
+    let table = reader.item("colors").and_then(|item| item.as_table_like());
+    if table.is_none() {
+        *real = reader.word(cx, "colors", &COLORS)?.unwrap_or(*real);
+        return Ok(());
+    }
+    if let Some(mut table) = reader.table(cx, "colors")? {
+        let line = table.line;
+        let setting = table.text(cx, "setting")?.ok_or_else(|| {
+            cx.err(
+                line,
+                "colors must be accent, real or { setting = \"name\" }",
+            )
+        })?;
+        *follows = Some(setting.into());
+        table.finish(cx);
+    }
+    Ok(())
+}
+
 /// A dial's on/off field: `true`, `false` or `{ setting = "name" }`.
 fn switchable(
     cx: &mut Cx,
@@ -640,6 +673,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
         w: length(cx, &mut reader, "w")?,
         h: length(cx, &mut reader, "h")?,
     };
+    let title = reader.flag(cx, "title")?.unwrap_or(false);
     let when = when(cx, &mut reader)?;
     let repeat = repeat(cx, &mut reader)?;
     let kind = reader
@@ -653,6 +687,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
         prefix: Vec::new(),
         speed: None,
         place: None,
+        colors: None,
         color: None,
         text: None,
     });
@@ -914,6 +949,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             let mut wireframe = Wireframe::new(shape);
             speed(cx, &mut reader, &mut wireframe.speed, &mut leaf.speed)?;
             place(cx, &mut reader, &mut wireframe, &mut leaf.place)?;
+            colors(cx, &mut reader, &mut wireframe.real, &mut leaf.colors)?;
             switchable(cx, &mut reader, "dot", &mut wireframe.dot, &mut leaf.flags)?;
             if (wireframe.dot || !leaf.flags.is_empty()) && !shape.is_planet() {
                 return Err(cx.err(line, "only a planet or the earth has a dot"));
@@ -1007,6 +1043,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
         padded: padded.get(),
         node: Node {
             area,
+            title,
             when,
             repeat,
             body,
@@ -1124,6 +1161,8 @@ fn take(
 struct Checker<'a> {
     cx: &'a Cx<'a>,
     settings: &'a [SettingSpec],
+    /// Whether a `when` may ask if the panel is `shaped`.
+    shapeable: bool,
     eaches: Vec<Each>,
 }
 
@@ -1134,6 +1173,9 @@ impl Checker<'_> {
             .flat_map(|(k, all)| all.iter().map(move |v| (k, v)))
         {
             let Some(spec) = self.settings.iter().find(|spec| &spec.key == key) else {
+                if self.shapeable && key == SHAPED && matches!(value, Setting::Bool(_)) {
+                    continue;
+                }
                 return Err(self.cx.err(
                     line,
                     format!("when names {key}, which is not a [[setting]]"),
@@ -1256,6 +1298,21 @@ impl Checker<'_> {
                 return Err(self.cx.err(
                     line,
                     format!("place names {setting}, which is not a place [[setting]]"),
+                ));
+            }
+        }
+        if let Some(setting) = &leaf.colors {
+            let known = |(value, _): &(String, String)| COLORS.iter().any(|(c, _)| c == value);
+            let fits = |spec: &SettingSpec| match &spec.kind {
+                SettingKind::Choice { options, .. } => {
+                    &spec.key == setting && options.iter().all(known)
+                }
+                _ => false,
+            };
+            if !self.settings.iter().any(fits) {
+                return Err(self.cx.err(
+                    line,
+                    format!("colors names {setting}, which is not a choice of accent and real"),
                 ));
             }
         }
@@ -1466,6 +1523,16 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
     big_enough(&cx, size, head_line)?;
     big_enough(&cx, min_size, head_line)?;
     let radius = head.dips(&cx, "radius", RADIUS)?;
+    let shape = match head.text(&cx, "shape")? {
+        None => Panel::Rounded,
+        Some(name) => Panel::parse(name).unwrap_or_else(|| {
+            cx.warnings.push(format!(
+                "{}:{head_line}: {name} is not a shape a panel can have; using rounded",
+                cx.file
+            ));
+            Panel::Rounded
+        }),
+    };
     let on_click = head.word(&cx, "on_click", ACTIONS)?;
     let on_scroll = head.word(&cx, "on_scroll", ACTIONS)?;
     head.finish(&mut cx);
@@ -1552,10 +1619,17 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
     }
     top.finish(&mut cx);
     let roots = assemble(&cx, raws)?;
+    // Every panel but a dock's bar has a shape and a radius to set.
+    let own = roots.last().and_then(Node::panel_padding);
+    let shapeable = own.is_some() && settings.iter().all(|spec| spec.key != PANEL_SHAPE);
+    if shapeable {
+        shape_settings(&mut settings, radius);
+    }
 
     let mut checker = Checker {
         cx: &cx,
         settings: &settings,
+        shapeable,
         eaches: Vec::new(),
     };
     for spec in &settings {
@@ -1584,7 +1658,6 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
     }
     let eaches = checker.eaches;
     // Every widget's padding can be set, beside what its file offers.
-    let own = roots.last().and_then(Node::panel_padding);
     let padded = own.filter(|_| settings.iter().all(|spec| spec.key != PADDING));
     if let Some(own) = padded {
         let default = own.round() as i64;
@@ -1610,6 +1683,8 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
             size,
             min_size,
             radius,
+            shape,
+            shapeable,
             on_click,
             on_scroll,
             sources,
@@ -1623,6 +1698,57 @@ pub fn load_widget(file: &str, text: &str, host: &Host) -> Result<Loaded<Widget>
         },
         warnings: cx.warnings,
     })
+}
+
+/// Adds the settings of a panel's shape to a widget's own.
+fn shape_settings(settings: &mut Vec<SettingSpec>, radius: f32) {
+    let default = (DEFAULT.to_owned(), "Default".to_owned());
+    let shapes = Panel::ALL.map(|s| (s.as_str().to_owned(), s.title().to_owned()));
+    let radius = radius.round() as i64;
+    let of = |flips: fn(Panel) -> bool| -> When {
+        let which = Panel::ALL.into_iter().filter(|shape| flips(*shape));
+        let names = which.map(|shape| Setting::Text(shape.as_str().into()));
+        vec![(PANEL_SHAPE.to_owned(), names.collect())]
+    };
+    let mut add = |key: &str, title: &str, when, kind| {
+        if settings.iter().all(|spec| spec.key != key) {
+            settings.push(SettingSpec {
+                key: key.into(),
+                title: title.into(),
+                kind,
+                group: Some("Panel Shape".into()),
+                when,
+            });
+        }
+    };
+    add(
+        PANEL_SHAPE,
+        "Shape",
+        When::new(),
+        SettingKind::Choice {
+            options: std::iter::once(default).chain(shapes).collect(),
+            default: DEFAULT.into(),
+        },
+    );
+    let off = || SettingKind::Switch { default: false };
+    add(
+        FLIP_ACROSS,
+        "Flip Left to Right",
+        of(Panel::flips_across),
+        off(),
+    );
+    add(FLIP_DOWN, "Flip Upside Down", of(Panel::flips_down), off());
+    add(
+        CORNER_RADIUS,
+        "Corner Radius",
+        When::new(),
+        SettingKind::Number {
+            min: 0,
+            max: CORNER_RADIUS_MAX.max(radius),
+            default: radius,
+            unit: " px".into(),
+        },
+    );
 }
 
 /// Whether this build is at least the `>=X.Y[.Z]` a skin asks for.
@@ -1852,6 +1978,78 @@ mod tests {
         );
         assert_eq!(offers(&own), 1);
         assert_eq!(with(&own, Some(7)).0.padding, 5.0);
+    }
+
+    #[test]
+    fn a_panels_shape_is_the_instances_then_the_apps_then_the_files() {
+        use crate::schema::APP_SHAPE;
+        use zenith_core::widget::Settings;
+        let column = "[[element]]\ntype = \"column\"\n";
+        let made = |head: &str, body: &str, pairs: &[(&str, Setting)]| {
+            let settings: Settings = pairs
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), value.clone()))
+                .collect();
+            let file = format!(
+                "[widget]\nname = \"T\"\nsize = [100, 80]\nmin_size = [60, 40]\n{head}\n{body}"
+            );
+            let loaded = load_widget("widgets/t.widget.toml", &file, &HOST).expect("loads");
+            let made = loaded.value.definition("s", &settings, &|_| None);
+            (made, loaded.warnings)
+        };
+        let named = |name: &str| Setting::Text(name.into());
+        let leaf = "shape = \"leaf\"";
+        let shape = |head: &str, pairs: &[(&str, Setting)]| made(head, column, pairs).0.shape;
+        assert_eq!(shape("", &[]), Panel::Rounded);
+        assert_eq!(shape(leaf, &[]), Panel::Leaf);
+        let app = (APP_SHAPE, named("oval"));
+        assert_eq!(shape(leaf, std::slice::from_ref(&app)), Panel::Oval);
+        let own = (PANEL_SHAPE, named("rounded"));
+        assert_eq!(shape(leaf, &[app.clone(), own]), Panel::Rounded);
+        let default = (PANEL_SHAPE, named(DEFAULT));
+        assert_eq!(shape(leaf, &[app.clone(), default]), Panel::Oval);
+        // One there is no such shape for is said, and is passed over.
+        let (blob, warnings) = made("shape = \"blob\"", column, &[]);
+        assert_eq!(blob.shape, Panel::Rounded);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("blob is not a shape"), "{warnings:?}");
+        // Another shape is another size, unless the file has one for it.
+        assert_eq!(
+            made(leaf, column, &[]).0.size,
+            Panel::Leaf.grown((100.0, 80.0))
+        );
+        let sized = format!(
+            "[[size]]\nwhen = {{ shaped = true }}\nsize = [200, 90]\nmin_size = [90, 50]\n{column}"
+        );
+        assert_eq!(made(leaf, &sized, &[]).0.size, (200.0, 90.0));
+        assert_eq!(made("", &sized, &[]).0.size, (100.0, 80.0));
+        // The corners' radius, and that none at all still is a panel.
+        let radius = |n| {
+            made("", column, &[(CORNER_RADIUS, Setting::Integer(n))])
+                .0
+                .radius
+        };
+        assert_eq!(radius(24), 24.0);
+        assert!(radius(0) > 0.0 && radius(0) < 0.1);
+        assert_eq!(made("radius = 7", column, &[]).0.radius, 7.0);
+        // The other way round, for a shape that has another way.
+        let both = [
+            (FLIP_ACROSS, Setting::Bool(true)),
+            (FLIP_DOWN, Setting::Bool(true)),
+        ];
+        let flips = |name: &str| {
+            let one = made(&format!("shape = \"{name}\""), column, &both).0;
+            let offered: Vec<String> = one.switches.into_iter().map(|s| s.setting).collect();
+            ((one.flip.across, one.flip.down), offered)
+        };
+        let two = vec![FLIP_ACROSS.to_owned(), FLIP_DOWN.to_owned()];
+        assert_eq!(flips("corner-band"), ((true, true), two.clone()));
+        assert_eq!(flips("triangle"), ((false, true), two[1..].to_vec()));
+        assert_eq!(flips("circle"), ((false, false), Vec::new()));
+        // A dock is only a bar.
+        let dock = made(leaf, "[[element]]\ntype = \"dock\"\n", &[app]).0;
+        assert_eq!(dock.shape, Panel::Rounded);
+        assert!(dock.choices.iter().all(|c| c.setting != PANEL_SHAPE));
     }
 
     #[test]
@@ -2283,6 +2481,12 @@ mod tests {
         assert!(earth.dot);
         assert_eq!((earth.latitude, earth.longitude), (-33.9, 151.2));
         assert_eq!(earth.dot_color, Token::Warn);
+        let Kind::Wireframe(real) =
+            only("type = \"wireframe\"\nshape = \"flag\"\ncolors = \"real\"\n")
+        else {
+            panic!("not a wireframe");
+        };
+        assert!(real.real && !earth.real);
         for (written, wanted) in [
             ("", "shape is missing"),
             ("shape = \"ball\"\n", "shape"),
@@ -2296,6 +2500,14 @@ mod tests {
             ),
             ("shape = \"earth\"\nplace = \"91, 0\"\n", "place must be"),
             ("shape = \"earth\"\nplace = 5\n", "place must be"),
+            (
+                "shape = \"flag\"\ncolors = \"mine\"\n",
+                "colors must be one of",
+            ),
+            (
+                "shape = \"flag\"\ncolors = { setting = \"look\" }\n",
+                "colors names look",
+            ),
             (
                 "shape = \"earth\"\nplace = { setting = \"home\" }\n",
                 "place names home",

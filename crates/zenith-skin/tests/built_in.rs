@@ -184,10 +184,10 @@ fn a_clocks_settings_choose_its_face_its_date_its_numbers_and_its_second_hand() 
         assert_eq!(looks.options[i], (face.to_owned(), name.to_owned()));
         assert!(dated(&with));
         // Only the dial has numbers, marks and a second hand to switch;
-        // every face has the icon's and the frame's two after its own.
+        // every face has the heading's and the frame's two after its own.
         let names: Vec<&str> = with.switches.iter().map(|s| s.setting.as_str()).collect();
-        let (own, frame) = names.split_at(names.len() - 3);
-        assert_eq!(frame, ["icons", "brackets", "halo"]);
+        let (own, frame) = names.split_at(names.len() - 4);
+        assert_eq!(frame, ["icons", "show_title", "brackets", "halo"]);
         match face {
             "analog" | "analog-digital" => {
                 assert_eq!(own, ["date", "numbers", "marks", "second_hand"])
@@ -201,6 +201,18 @@ fn a_clocks_settings_choose_its_face_its_date_its_numbers_and_its_second_hand() 
         assert!(!dated(&bare), "{face}");
         assert_eq!(bare.size, (with.size.0, with.size.1 - 24.0));
         assert_eq!(bare.min_size, (with.min_size.0, with.min_size.1 - 24.0));
+        // A title makes it taller by a line, with the user's text.
+        let titled = clock(&[
+            ("face", text(face)),
+            ("show_title", Setting::Bool(true)),
+            ("title", text("Kuala Lumpur")),
+        ]);
+        let line = if face == "digital" { 22.0 } else { 24.0 };
+        assert_eq!(titled.size, (with.size.0, with.size.1 + line));
+        assert_eq!(titled.min_size, (with.min_size.0, with.min_size.1 + line));
+        assert_eq!((with.texts.len(), titled.texts.len()), (0, 1));
+        assert_eq!(titled.texts[0].default, "Clock");
+        assert!(format!("{:?}", titled.root).contains("Kuala Lumpur"));
         // Every face shows the time, and subscribes to every other
         // face's values too: the ring's seconds are there the moment it
         // is chosen.
@@ -426,12 +438,15 @@ fn a_clock_of_two_faces_has_the_chosen_one_on_top() {
             found.dedup();
             assert_eq!(found.len(), 2, "{face}: {found:?}");
             assert_eq!(found[0], top, "{face}: {found:?}");
-            // Its pane offers which is on top, and only its own.
+            // Its pane offers which is on top, and only its own, beside the
+            // panel's shape every widget has.
             let offered: Vec<&str> = made.choices.iter().map(|c| c.setting.as_str()).collect();
-            assert_eq!(offered, [key]);
+            assert_eq!(offered, [key, "panel_shape"]);
         }
     }
-    assert!(clock(&[]).choices.is_empty());
+    let one = clock(&[]);
+    let offered: Vec<&str> = one.choices.iter().map(|c| c.setting.as_str()).collect();
+    assert_eq!(offered, ["panel_shape"]);
 }
 
 #[test]
@@ -565,10 +580,17 @@ fn a_wireframe_is_the_shape_it_is_set_to_at_that_shapes_own_speed() {
     for (value, _) in &options {
         let chosen = Setting::Text(value.clone());
         let definition = at(&[("shape", chosen.clone())]);
-        // Its own speed is the only number it offers beside the padding,
-        // within its bounds.
+        // Its own speed is the only number it offers beside the padding and
+        // the corner radius, within its bounds.
         let planet = matches!(value.as_str(), "planet" | "earth");
-        assert_eq!(definition.numbers.len(), 2, "{value}");
+        let numbers: Vec<&str> = (definition.numbers.iter())
+            .map(|n| n.setting.as_str())
+            .collect();
+        let own = format!("{value}_speed");
+        assert_eq!(numbers.len(), 3, "{value}: {numbers:?}");
+        for key in [own.as_str(), "padding", "corner_radius"] {
+            assert!(numbers.contains(&key), "{value}: {numbers:?}");
+        }
         assert_eq!(definition.texts.len(), usize::from(planet), "{value}");
         let speed = &definition.numbers[0];
         let drawn = shape(&definition.root).expect("a shape");
@@ -585,6 +607,13 @@ fn a_wireframe_is_the_shape_it_is_set_to_at_that_shapes_own_speed() {
         // Out of bounds is the default, as any value it can't have.
         assert_eq!(turning(speed.max + 1), speed.default as f32);
         assert_eq!(turning(0), speed.default as f32);
+        // The accent, until the user wants the real thing's.
+        assert!(!drawn.real);
+        let real = ("colours", Setting::Text("real".into()));
+        let real = at(&[("shape", chosen.clone()), real]);
+        let real = shape(&real.root).expect("a shape");
+        let solids = &Shape::ALL[..7];
+        assert_eq!(real.real, !solids.iter().any(|(name, _)| name == value));
         // Every shape is the same size, so choosing one keeps a size the
         // user gave.
         assert_eq!(definition.size, first.size);
@@ -610,6 +639,6 @@ fn a_wireframe_is_the_shape_it_is_set_to_at_that_shapes_own_speed() {
     assert_eq!((drawn.latitude, drawn.longitude), (51.4779, 0.0));
     let without = at(&[earth, ("place", Setting::Bool(false))]);
     assert!(!shape(&without.root).expect("the earth").dot);
-    assert_eq!(without.numbers.len(), 2);
+    assert_eq!(without.numbers.len(), 3);
     assert!(without.texts.is_empty());
 }

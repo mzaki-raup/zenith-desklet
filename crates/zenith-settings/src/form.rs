@@ -397,6 +397,21 @@ pub(crate) fn drag_list(ui: &mut egui::Ui) {
     }
 }
 
+/// `options` for a dropdown, from A to Z by `title`; one called Default
+/// stays on top.
+pub(crate) fn a_to_z<T>(
+    options: impl IntoIterator<Item = T>,
+    title: impl Fn(&T) -> &str,
+) -> Vec<T> {
+    let mut all: Vec<T> = options.into_iter().collect();
+    all.sort_by_cached_key(|option| {
+        let title = title(option).to_lowercase();
+        let is_default = title == "default" || title.starts_with("default (");
+        (!is_default, title)
+    });
+    all
+}
+
 /// How long after a notch the next one counts on from it, in seconds:
 /// Zenith may not have answered with the new value yet.
 const WHEEL_HOLD: f64 = 0.5;
@@ -926,6 +941,19 @@ mod tests {
         }
         wheeled(&ctx, 6.7, &mut value, vec![turn(1.0)]);
         assert_eq!(value, 13);
+    }
+
+    #[test]
+    fn a_dropdown_goes_from_a_to_z_with_default_on_top() {
+        let of = |all: &[&'static str]| a_to_z(all.to_vec(), |name| name);
+        assert_eq!(
+            of(&["Oval", "arch", "Default", "Circle"]),
+            ["Default", "arch", "Circle", "Oval"]
+        );
+        assert_eq!(
+            of(&["Fade", "Defaulted", "Default (Fade)", "Bounce"]),
+            ["Default (Fade)", "Bounce", "Defaulted", "Fade"]
+        );
     }
 
     #[test]

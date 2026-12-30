@@ -16,6 +16,11 @@ nothing in the file is ever run, sent or looked up.**
 Any `.toml` file you put in that folder is in the list, under My Collections.
 If there is a mistake, Settings shows it with its line.
 
+To play several, set **Plays** to A List: choose Built-in, My Collections or
+Both, switch off what you don't want, and move the rest up or down. They are
+played in sequence or at random, each once a round; **Mode** says how many
+rounds. A new file of yours joins the end of the list by itself.
+
 ## The top of the file
 
 ```toml

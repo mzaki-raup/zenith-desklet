@@ -13,13 +13,14 @@ use zenith_core::config::{self, Background, OPACITY, Rgb};
 use zenith_core::entrance::{Easing, Entrance};
 use zenith_core::fonts::Role;
 use zenith_core::ipc::{
-    Change, ConsoleInfo, InstanceInfo, Message, RunnerInfo, Snapshot, State, TextInfo,
+    Change, ConsoleInfo, InstanceInfo, Kinds, LogLists, Message, RunnerInfo, Snapshot, State,
+    TextInfo,
 };
 use zenith_core::layout::ZOrder;
 use zenith_core::snap::Rect;
-use zenith_core::widget::{LINE_CHARS, OUTLINE_WIDTH_MAX, Outline};
+use zenith_core::widget::{LINE_CHARS, OUTLINE_WIDTH_MAX, Outline, Setting, Settings};
 use zenith_skin::PADDING;
-use zenith_skin::pack::{CONSOLE_SETTING, USER_CONSOLE};
+use zenith_skin::pack::{CONSOLE_LIST, CONSOLE_OFF, CONSOLE_SETTING, USER_CONSOLE};
 
 use crate::appearance::{drawn_accent, drawn_secondary};
 use crate::fonts::FontPicker;
@@ -94,9 +95,196 @@ pub enum Ask {
     EditCollection(String),
 }
 
-/// What a Console Runner plays: the list, what the chosen one is about or
-/// what is wrong with it, and the user's own files.
+/// The settings that say whether a Console Runner plays a list, and which.
+fn plays_of(runner: &RunnerInfo) -> Settings {
+    let text = |text: &str| Setting::Text(text.to_owned());
+    let list = runner.order.iter().filter_map(|(n, on)| {
+        let id = &runner.collections.get(usize::from(*n))?.id;
+        Some(Setting::Text(if *on {
+            id.clone()
+        } else {
+            format!("{CONSOLE_OFF}{id}")
+        }))
+    });
+    Settings::from([
+        (
+            "plays".to_owned(),
+            text(if runner.list { "list" } else { "one" }),
+        ),
+        ("from".to_owned(), text(runner.from.as_str())),
+        ("random".to_owned(), Setting::Bool(runner.random)),
+        (CONSOLE_LIST.to_owned(), Setting::List(list.collect())),
+    ])
+}
+
+/// The places in the order of a list of those it can have.
+fn in_list(runner: &RunnerInfo) -> Vec<usize> {
+    let own = |n: u8| {
+        let one = runner.collections.get(usize::from(n));
+        one.is_some_and(|c| runner.from.has(c.id.starts_with(USER_CONSOLE)))
+    };
+    let order = runner.order.iter().enumerate();
+    order
+        .filter(|(_, (n, _))| own(*n))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// A dropdown of `options`, A to Z.
+fn pick<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    (label, id): (&str, &str),
+    now: &mut T,
+    options: &[(T, &str)],
+) {
+    form::label(ui, label);
+    let named = options.iter().find(|(option, _)| option == now);
+    egui::ComboBox::from_id_salt((label, id))
+        .width(CONTROL_WIDTH)
+        .selected_text(named.map_or("", |(_, name)| name))
+        .show_ui(ui, |ui| {
+            form::drag_list(ui);
+            for (option, name) in form::a_to_z(options.iter(), |one| one.1) {
+                ui.selectable_value(now, *option, *name);
+            }
+        });
+    ui.end_row();
+}
+
+/// The list a Console Runner plays: a switch, and Move Up and Move Down, on
+/// each.
+fn playlist(ui: &mut egui::Ui, runner: &mut RunnerInfo, asks: &mut Vec<Ask>) {
+    let places = in_list(runner);
+    let columns = [
+        form::Column {
+            name: "On",
+            width: 40.0,
+        },
+        form::Column {
+            name: "Collection",
+            width: 0.0,
+        },
+        form::Column {
+            name: "",
+            width: 3.0 * (form::FIELD_HEIGHT + form::BUTTON_GAP) + 12.0,
+        },
+    ];
+    let mut moved = None;
+    let RunnerInfo {
+        collections, order, ..
+    } = runner;
+    form::table(
+        ui,
+        &columns,
+        places.len(),
+        form::INPUT_ROW_HEIGHT,
+        "You have no collections of your own yet. Make one with New from Template.",
+        |ui, row, column| {
+            let (n, on) = &mut order[places[row]];
+            let one = &collections[usize::from(*n)];
+            match column {
+                0 => {
+                    ui.checkbox(on, "").on_hover_text("Play it in a round");
+                }
+                1 => {
+                    let about = one.wrong.as_ref().unwrap_or(&one.description);
+                    ui.add(egui::Label::new(one.name.as_str()).truncate())
+                        .on_hover_text(format!("{}\n{about}", one.name).trim_end());
+                }
+                _ => {
+                    if form::icon_button(ui, row > 0, icon::UP, "Move Up").clicked() {
+                        moved = Some((places[row], places[row - 1]));
+                    }
+                    let last = row + 1 == places.len();
+                    if form::icon_button(ui, !last, icon::DOWN, "Move Down").clicked() {
+                        moved = Some((places[row], places[row + 1]));
+                    }
+                    let file = one.id.strip_prefix(USER_CONSOLE);
+                    let tip = if file.is_some() {
+                        "Edit in Notepad"
+                    } else {
+                        "A built-in collection can't be edited"
+                    };
+                    if form::icon_button(ui, file.is_some(), icon::EDIT, tip).clicked()
+                        && let Some(file) = file
+                    {
+                        asks.push(Ask::EditCollection(file.to_owned()));
+                    }
+                }
+            }
+        },
+    );
+    if let Some((from, to)) = moved {
+        runner.order.swap(from, to);
+    }
+    for at in in_list(runner) {
+        let one = &runner.collections[usize::from(runner.order[at].0)];
+        if let Some(wrong) = &one.wrong {
+            form::warning(ui, &format!("{}: {wrong}", one.name));
+        }
+    }
+}
+
+/// What a Console Runner plays: one collection, with what it is about or
+/// what is wrong with it, or a list of them; and the user's own files.
 fn collections(ui: &mut egui::Ui, id: &str, runner: &RunnerInfo, asks: &mut Vec<Ask>) {
+    let mut new = runner.clone();
+    form::field_grid(ui, ("plays", id), LABEL_WIDTH, |ui| {
+        let plays = [(false, "One Collection"), (true, "A List")];
+        pick(ui, ("Plays", id), &mut new.list, &plays);
+        if new.list {
+            let kinds = [
+                (Kinds::Both, "Both"),
+                (Kinds::BuiltIn, "Built-in"),
+                (Kinds::Mine, "My Collections"),
+            ];
+            pick(ui, ("From", id), &mut new.from, &kinds);
+            let orders = [(false, "In Sequence"), (true, "Random")];
+            pick(ui, ("Play Order", id), &mut new.random, &orders);
+        }
+    });
+    if new.list {
+        playlist(ui, &mut new, asks);
+        form::hint(
+            ui,
+            "A round plays every collection that is on, once. Mode, below, says how many rounds.",
+        );
+    } else {
+        one_collection(ui, id, runner, asks);
+    }
+    if new != *runner {
+        asks.push(Ask::Send(Message::Change {
+            id: id.to_owned(),
+            change: Change::Plays(LogLists(plays_of(&new))),
+        }));
+    }
+    let now = runner.collections.get(usize::from(runner.current));
+    let file = now.and_then(|now| now.id.strip_prefix(USER_CONSOLE));
+    form::centred_row_wrapped(ui, |ui| {
+        if form::button(ui, icon::ADD, "New from Template")
+            .on_hover_text("Writes a file that shows every kind of step, and opens it in Notepad")
+            .clicked()
+        {
+            asks.push(Ask::NewCollection(id.to_owned()));
+        }
+        if let Some(file) = file.filter(|_| !new.list)
+            && form::button(ui, icon::EDIT, "Edit…")
+                .on_hover_text(
+                    "Opens its file in Notepad; what you save is played from the next round on",
+                )
+                .clicked()
+        {
+            asks.push(Ask::EditCollection(file.to_owned()));
+        }
+        if form::button(ui, icon::FOLDER, "Open Folder").clicked() {
+            asks.push(Ask::OpenConsoles);
+        }
+    });
+    form::hint(ui, "It is only a show: nothing it types is ever run.");
+}
+
+/// The dropdown of the one a Console Runner plays, and what it is about.
+fn one_collection(ui: &mut egui::Ui, id: &str, runner: &RunnerInfo, asks: &mut Vec<Ask>) {
     let Some(now) = runner.collections.get(usize::from(runner.current)) else {
         return;
     };
@@ -114,7 +302,7 @@ fn collections(ui: &mut egui::Ui, id: &str, runner: &RunnerInfo, asks: &mut Vec<
                     if group.peek().is_some() {
                         form::hint(ui, title);
                     }
-                    for one in group {
+                    for one in form::a_to_z(group, |one| one.name.as_str()) {
                         ui.selectable_value(&mut chosen, one.id.as_str(), one.name.as_str());
                     }
                 }
@@ -133,27 +321,6 @@ fn collections(ui: &mut egui::Ui, id: &str, runner: &RunnerInfo, asks: &mut Vec<
     if let Some(wrong) = &now.wrong {
         form::warning(ui, wrong);
     }
-    form::centred_row_wrapped(ui, |ui| {
-        if form::button(ui, icon::ADD, "New from Template")
-            .on_hover_text("Writes a file that shows every kind of step, and opens it in Notepad")
-            .clicked()
-        {
-            asks.push(Ask::NewCollection(id.to_owned()));
-        }
-        if let Some(file) = now.id.strip_prefix(USER_CONSOLE)
-            && form::button(ui, icon::EDIT, "Edit…")
-                .on_hover_text(
-                    "Opens its file in Notepad; what you save is played from the next round on",
-                )
-                .clicked()
-        {
-            asks.push(Ask::EditCollection(file.to_owned()));
-        }
-        if form::button(ui, icon::FOLDER, "Open Folder").clicked() {
-            asks.push(Ask::OpenConsoles);
-        }
-    });
-    form::hint(ui, "It is only a show: nothing it types is ever run.");
 }
 
 /// Whether `words` can be what `text` holds.
@@ -634,7 +801,8 @@ impl DesktopPage {
                                 )
                                 .show_ui(ui, |ui| {
                                     crate::form::drag_list(ui);
-                                    for (i, option) in choice.options.iter().enumerate() {
+                                    let all = choice.options.iter().enumerate();
+                                    for (i, option) in form::a_to_z(all, |one| one.1.as_str()) {
                                         ui.selectable_value(&mut current, i, option.as_str());
                                     }
                                 });
@@ -794,7 +962,8 @@ impl DesktopPage {
                     .selected_text(z_order_title(z))
                     .show_ui(ui, |ui| {
                         crate::form::drag_list(ui);
-                        for option in [ZOrder::OnDesktop, ZOrder::Normal, ZOrder::Topmost] {
+                        let all = [ZOrder::OnDesktop, ZOrder::Normal, ZOrder::Topmost];
+                        for option in form::a_to_z(all, |z| z_order_title(*z)) {
                             ui.selectable_value(&mut z, option, z_order_title(option));
                         }
                     });
@@ -868,7 +1037,7 @@ impl DesktopPage {
                         .selected_text(background_title(background))
                         .show_ui(ui, |ui| {
                             crate::form::drag_list(ui);
-                            for option in Background::ALL {
+                            for option in form::a_to_z(Background::ALL, |b| background_title(*b)) {
                                 ui.selectable_value(
                                     &mut background,
                                     option,
@@ -1038,7 +1207,7 @@ impl DesktopPage {
                         .show_ui(ui, |ui| {
                             crate::form::drag_list(ui);
                             ui.selectable_value(&mut entrance, None, app.as_str());
-                            for option in Entrance::ALL {
+                            for option in form::a_to_z(Entrance::ALL, |e| entrance_title(*e)) {
                                 ui.selectable_value(
                                     &mut entrance,
                                     Some(option),
@@ -1057,7 +1226,7 @@ impl DesktopPage {
                         .show_ui(ui, |ui| {
                             crate::form::drag_list(ui);
                             ui.selectable_value(&mut easing, None, app.as_str());
-                            for option in Easing::ALL {
+                            for option in form::a_to_z(Easing::ALL, |e| easing_title(*e)) {
                                 ui.selectable_value(
                                     &mut easing,
                                     Some(option),
@@ -1249,7 +1418,7 @@ pub(crate) fn entrance_box(ui: &mut egui::Ui, salt: &str, now: &mut Entrance) {
         .selected_text(entrance_title(*now))
         .show_ui(ui, |ui| {
             crate::form::drag_list(ui);
-            for option in Entrance::ALL {
+            for option in form::a_to_z(Entrance::ALL, |e| entrance_title(*e)) {
                 ui.selectable_value(now, option, entrance_title(option));
             }
         });
@@ -1262,7 +1431,7 @@ pub(crate) fn easing_box(ui: &mut egui::Ui, salt: &str, now: &mut Easing) {
         .selected_text(easing_title(*now))
         .show_ui(ui, |ui| {
             crate::form::drag_list(ui);
-            for option in Easing::ALL {
+            for option in form::a_to_z(Easing::ALL, |e| easing_title(*e)) {
                 ui.selectable_value(now, option, easing_title(option));
             }
         });

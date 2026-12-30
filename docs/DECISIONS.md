@@ -1920,3 +1920,32 @@ follow the settings for speed and colour and may hold what was really typed.
 
 **Consequences.** A new kind of answer needs a new Zenith. An older one says which
 line it does not know.
+
+## ADR-055 · A panel's shape is one of a fixed set, set as an ordinary setting
+
+**Status:** Accepted 2026-12-30 · **Milestone:** M3 · **Date:** 2026-12-30
+
+**Context.** The owner asked for panels that are circles, hexagons, triangles and
+more, with the content following the outline (FEAT-0041), app-wide and per
+widget, and for skins to be able to start with one.
+
+**Decision.**
+
+- Zenith has a fixed list of shapes with names. A skin names one with `shape` in
+  `[widget]`; it can't draw its own.
+- The loader gives every widget but the Dock the settings `panel_shape`,
+  `corner_radius`, `flip_across` and `flip_down`, as it does `padding`. They are saved, exported, shown in
+  Settings and asked for by `when` like any other setting.
+- `[appearance] panel_shape` is the app's choice and part of the skin's look. The
+  user's choice always wins over the skin's.
+- Layout inside a shape is the renderer's work, from the width the outline has at
+  each height. Files stay as they are.
+
+**Instead of** a path in the skin file, which would need limits and a layout that
+can deal with any outline, holes and all; and instead of a largest rectangle
+inside the shape, which is simple but leaves most of a triangle empty and is not
+what the owner asked for.
+
+**Consequences.** A new shape needs a new Zenith; an older one warns and draws the
+rounded rectangle. A shape is another size, so choosing one resets a size the user
+gave the widget.

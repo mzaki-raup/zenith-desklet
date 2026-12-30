@@ -4,6 +4,7 @@
 //! and the tests all come through [`Widget::resolve`].
 
 use zenith_core::format::Format;
+use zenith_core::shape::{CORNER_RADIUS, FLIP_ACROSS, FLIP_DOWN, Flip, PANEL_SHAPE, Shape};
 use zenith_core::value::Key;
 use zenith_core::widget::{Setting, Settings};
 use zenith_core::widget::{TypeId, WidgetType};
@@ -12,7 +13,8 @@ use zenith_render::{
 };
 
 use crate::schema::{
-    Body, Each, Leaf, Node, PADDING, Picked, Repeat, SettingKind, SettingSpec, When, Widget,
+    APP_SHAPE, Body, Each, Leaf, Node, PADDING, Picked, Repeat, SHAPED, SettingKind, SettingSpec,
+    When, Widget,
 };
 
 /// The smallest a widget may be, in DIPs.
@@ -179,6 +181,9 @@ pub(crate) fn build_leaf(
                 wireframe.latitude = latitude as f32;
                 wireframe.longitude = longitude as f32;
             }
+            if let Some(Setting::Text(text)) = leaf.colors.as_deref().and_then(value) {
+                wireframe.real = text == "real";
+            }
             for (_, setting) in &leaf.flags {
                 wireframe.dot = value(setting) == Some(Setting::Bool(true));
             }
@@ -257,9 +262,41 @@ impl Widget {
 
     fn holds(&self, when: &When, settings: &Settings) -> bool {
         when.iter().all(|(key, values)| {
-            self.value(settings, key)
-                .is_some_and(|v| values.contains(&v))
+            let value = match key.as_str() {
+                PANEL_SHAPE if self.shapeable => {
+                    Some(Setting::Text(self.shape(settings).as_str().into()))
+                }
+                SHAPED if self.spec(SHAPED).is_none() => {
+                    Some(Setting::Bool(self.shape(settings) != Shape::Rounded))
+                }
+                key => self.value(settings, key),
+            };
+            value.is_some_and(|v| values.contains(&v))
         })
+    }
+
+    /// The shape of the panel of an instance with `settings`: its own, the
+    /// one the user chose for the whole app, or the file's.
+    pub fn shape(&self, settings: &Settings) -> Shape {
+        let named = |key: &str| match settings.get(key) {
+            Some(Setting::Text(name)) => Shape::parse(name),
+            _ => None,
+        };
+        if !self.shapeable {
+            return Shape::Rounded;
+        }
+        let own = named(PANEL_SHAPE).or_else(|| named(APP_SHAPE));
+        own.unwrap_or(self.shape)
+    }
+
+    /// Whether the switch `key` turns the panel round: only one the shape
+    /// has.
+    fn flipped(&self, key: &str, settings: &Settings) -> bool {
+        self.shapeable
+            && self
+                .spec(key)
+                .is_some_and(|spec| self.applies(spec, settings))
+            && self.value(settings, key) == Some(Setting::Bool(true))
     }
 
     /// Whether `spec` applies to an instance with `settings`: Settings
@@ -357,8 +394,14 @@ impl Widget {
                     _ => None,
                 });
         // The first is the widget's look, in its menu too.
-        let looks = choices.next();
-        let choices = choices.collect();
+        // Its panel's shape is none of its looks.
+        let is_look = |looks: &Looks| looks.setting != PANEL_SHAPE;
+        let first = choices.next();
+        let (looks, first) = match first {
+            Some(first) if is_look(&first) => (Some(first), None),
+            first => (None, first),
+        };
+        let choices = first.into_iter().chain(choices).collect();
         let switches = self
             .settings
             .iter()
@@ -438,7 +481,18 @@ impl Widget {
             },
             size: resolved.size,
             min_size: resolved.min_size,
-            radius: self.radius,
+            radius: match self.value(settings, CORNER_RADIUS) {
+                // No radius at all would say that there is no panel.
+                Some(Setting::Integer(n)) if settings.contains_key(CORNER_RADIUS) => {
+                    (n as f32).max(0.01)
+                }
+                _ => self.radius,
+            },
+            shape: self.shape(settings),
+            flip: Flip {
+                across: self.flipped(FLIP_ACROSS, settings),
+                down: self.flipped(FLIP_DOWN, settings),
+            },
             sources: self
                 .sources
                 .iter()
@@ -474,13 +528,18 @@ impl Widget {
         let value = |key: &str| self.value(settings, key);
         let items = |each: &Each| each.items(text(&each.key).as_deref());
 
-        let (mut size, mut min_size) = self
+        let rule = self
             .sizes
             .iter()
-            .find(|rule| self.holds(&rule.when, settings))
-            .map_or((self.size, self.min_size), |rule| {
-                (rule.size, rule.min_size)
-            });
+            .find(|rule| self.holds(&rule.when, settings));
+        let (mut size, mut min_size) = rule.map_or((self.size, self.min_size), |rule| {
+            (rule.size, rule.min_size)
+        });
+        // A size written for a shape is the size in it.
+        let written = rule.is_some_and(|rule| {
+            let mut asks = rule.when.iter().map(|(key, _)| key.as_str());
+            asks.any(|key| key == PANEL_SHAPE || (key == SHAPED && self.spec(SHAPED).is_none()))
+        });
         for resize in &self.resizes {
             if !self.holds(&resize.when, settings) {
                 continue;
@@ -498,6 +557,11 @@ impl Widget {
                 min_size.0 + times * resize.add.0,
                 min_size.1 + times * resize.add.1,
             );
+        }
+        let shape = self.shape(settings);
+        if !written {
+            (size, min_size) = (shape.grown(size), shape.grown_least(min_size));
+            size = (size.0.max(min_size.0), size.1.max(min_size.1));
         }
         let at_least = |(w, h): (f32, f32)| (w.max(SMALLEST.0), h.max(SMALLEST.1));
 
@@ -605,6 +669,6 @@ impl Widget {
                 })
             }
         };
-        out.push(Element::new(kind).at(node.area));
+        out.push(Element::new(kind).at(node.area).titled(node.title));
     }
 }

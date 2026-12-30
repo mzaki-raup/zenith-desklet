@@ -281,6 +281,100 @@ pub(crate) mod pigment {
     pub const FLAT_BLACK: [u8; 3] = [12, 14, 18];
 }
 
+/// What a part of a real thing is painted with, whatever the accent
+/// (docs/specs/elements.md §4.22).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(Hash))]
+pub(crate) enum Ink {
+    White,
+    Silver,
+    Grey,
+    Dark,
+    Red,
+    Rose,
+    Orange,
+    Yellow,
+    Gold,
+    Leaf,
+    Forest,
+    Teal,
+    Sky,
+    Sea,
+    Blue,
+    Stone,
+    Sand,
+    Rust,
+    Brown,
+    Skin,
+    Bone,
+}
+
+/// The least a real colour stands out from what is behind it, as WCAG
+/// counts it for something that is no text.
+const LEAST_CONTRAST: f32 = 3.0;
+
+impl Ink {
+    fn color(self) -> Color {
+        let hex = match self {
+            Self::White => 0xF4F7FA,
+            Self::Silver => 0xB9C6D3,
+            Self::Grey => 0x8793A1,
+            Self::Dark => 0x23272E,
+            Self::Red => 0xE0262E,
+            Self::Rose => 0xD9626C,
+            Self::Orange => 0xF0862B,
+            Self::Yellow => 0xFFCC00,
+            Self::Gold => 0xD9A93A,
+            Self::Leaf => 0x43B04E,
+            Self::Forest => 0x2F7D47,
+            Self::Teal => 0x35B8B0,
+            Self::Sky => 0x74C3F0,
+            Self::Sea => 0x2F86D1,
+            Self::Blue => 0x2A55C4,
+            Self::Stone => 0xB3A184,
+            Self::Sand => 0xE3CFA2,
+            Self::Rust => 0xB9583A,
+            Self::Brown => 0x9A6233,
+            Self::Skin => 0xDDA27F,
+            Self::Bone => 0xE8DFC8,
+        };
+        rgb(hex, 1.0)
+    }
+
+    /// Itself on `behind`, or as much lighter or darker as it takes to be
+    /// seen there.
+    pub(crate) fn on(self, behind: Color) -> Color {
+        let light = |c: Color| {
+            let c = c.to_color_u8();
+            zenith_core::palette::luminance(Rgb(c.red(), c.green(), c.blue()))
+        };
+        let back = light(behind);
+        // Which way has more room.
+        let to = if (back + 0.05).powi(2) > 0.05 * 1.05 {
+            0.0
+        } else {
+            1.0
+        };
+        let own = self.color();
+        let mixed = |part: f32| {
+            let mix = |c: f32| (c + (to - c) * part).clamp(0.0, 1.0);
+            let mut color = own;
+            color.set_red(mix(own.red()));
+            color.set_green(mix(own.green()));
+            color.set_blue(mix(own.blue()));
+            color
+        };
+        let seen = |c: &Color| {
+            let c = light(*c);
+            (c.max(back) + 0.05) / (c.min(back) + 0.05) >= LEAST_CONTRAST
+        };
+        (0..20)
+            .map(|n| mixed(n as f32 / 20.0))
+            .find(seen)
+            .unwrap_or_else(|| mixed(1.0))
+    }
+}
+
 /// A colour the user picked for one element, as it is drawn.
 pub(crate) fn own_colour(Rgb(r, g, b): Rgb) -> Color {
     Color::from_rgba8(r, g, b, 255)
@@ -399,6 +493,51 @@ mod tests {
         };
         assert_eq!(crit_only.token(0.8, Token::Accent), Token::Accent);
         assert_eq!(crit_only.token(0.95, Token::Accent), Token::Crit);
+    }
+
+    #[test]
+    fn a_real_colour_can_be_seen_on_any_panel_and_is_itself_where_it_can() {
+        let light = |c: Color| {
+            let c = c.to_color_u8();
+            zenith_core::palette::luminance(Rgb(c.red(), c.green(), c.blue()))
+        };
+        let inks = [
+            Ink::White,
+            Ink::Silver,
+            Ink::Grey,
+            Ink::Dark,
+            Ink::Red,
+            Ink::Rose,
+            Ink::Orange,
+            Ink::Yellow,
+            Ink::Gold,
+            Ink::Leaf,
+            Ink::Forest,
+            Ink::Teal,
+            Ink::Sky,
+            Ink::Sea,
+            Ink::Blue,
+            Ink::Stone,
+            Ink::Sand,
+            Ink::Rust,
+            Ink::Brown,
+            Ink::Skin,
+            Ink::Bone,
+        ];
+        for ink in inks {
+            let mut panels = vec![Theme::nova().bg, Theme::nova_light().bg];
+            panels.extend((0..=255).step_by(15).map(|n| c(n as u8)));
+            for panel in panels {
+                let (a, b) = (light(ink.on(panel)) + 0.05, light(panel) + 0.05);
+                assert!(a.max(b) / a.min(b) >= 2.99, "{ink:?} on {panel:?}");
+            }
+        }
+        let dark = Theme::nova().bg;
+        for ink in [Ink::White, Ink::Red, Ink::Yellow, Ink::Orange, Ink::Leaf] {
+            assert_eq!(ink.on(dark), ink.color(), "{ink:?}");
+        }
+        assert_ne!(Ink::Dark.on(dark), Ink::Dark.color());
+        assert_ne!(Ink::White.on(Theme::nova_light().bg), Ink::White.color());
     }
 
     /// The built-in widgets are definitions written in Rust in this crate

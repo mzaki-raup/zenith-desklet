@@ -11,6 +11,7 @@ use zenith_core::fonts::Role;
 use zenith_core::value::{Key, Table, Value};
 use zenith_core::widget::Setting;
 
+use super::room::Rows;
 use super::{Frame, Glow, Px, cut_to_fit, glow_mask, glow_reach, paint_glow, rounded_rect, solid};
 use crate::text::{Face, Fonts, Ink};
 use crate::theme::{Theme, Token};
@@ -231,6 +232,9 @@ pub(super) struct Look {
     pub theme: Theme,
     pub face: Face,
     pub wrap: bool,
+    /// The width a line is cut or wrapped at: `width`, or less where a
+    /// panel's shape leaves some lines less.
+    pub room: f32,
 }
 
 /// A place on the page: a row, and how many pixels of it are above.
@@ -273,6 +277,8 @@ pub(super) struct State {
     /// face.
     gutter: Option<(usize, f32, Face, f32)>,
     pieces: BTreeMap<u64, Vec<Piece>>,
+    /// How wide the panel is at each line, in one that is no rectangle.
+    pub room: Option<Arc<Rows>>,
     /// Raised whenever it looks different.
     pub changes: u32,
 }
@@ -362,6 +368,15 @@ impl State {
             paused: self.paused,
             ended: self.ended,
         })
+    }
+
+    /// How far down the page the row being typed ends, once some of it is:
+    /// for rows of one line.
+    #[cfg(test)]
+    pub fn typed_down_to(&self) -> Option<f32> {
+        let step = self.look.as_ref()?.step;
+        let rows = (self.typing + 1).saturating_sub(self.top.row) as f32;
+        (self.typed >= 1.0).then_some(rows * step - self.top.offset)
     }
 
     /// Pauses, or goes on.
@@ -599,7 +614,7 @@ pub(super) fn pictures(
     frame: &Frame<'_>,
 ) -> Vec<Piece> {
     let theme = frame.theme;
-    let room = (look.width - look.gutter).max(1.0);
+    let room = (look.room - look.gutter).max(1.0);
     let words = line.trim_start().len();
     let indent = if words == 0 { 0 } else { line.len() - words };
     let mut made = Vec::new();
@@ -819,6 +834,11 @@ impl Code {
             theme: *frame.theme,
             face: face.clone(),
             wrap: self.wrap,
+            room: match &state.room {
+                // What wraps must fit wherever it is.
+                Some(rows) if self.wrap => rows.narrowest(),
+                _ => rect.w,
+            },
         };
         if state.look.as_ref() != Some(&look) {
             // As many lines are above as were.
@@ -930,12 +950,14 @@ impl Code {
         }
     }
 
-    /// Types `more` characters, as far as the page shows.
+    /// Types `more` characters, in rows the page shows all of: one that is
+    /// partly under its edge waits until the page has come up.
     fn type_on(&self, state: &mut State, cx: &mut Cx, more: f32) {
         state.typed += more;
         while state.typing < state.end() {
             let row = state.typing;
-            if state.below(row, cx.height, cx) >= cx.height {
+            let high = state.height(row, cx).min(cx.height);
+            if state.below(row, cx.height, cx) + high > cx.height + 0.5 {
                 state.typed = 0.0;
                 return;
             }
@@ -1026,8 +1048,9 @@ impl Code {
                 0.0
             },
             light: 1.0,
+            right: None,
         };
-        let x = rect.x.round() as i32;
+        let room = state.room.clone();
         let mut y = rect.y.round() as i32 - state.top.offset.round() as i32;
         for row in state.top.row..state.end() {
             if y >= within.bottom || (typed && row > state.typing) {
@@ -1046,7 +1069,11 @@ impl Code {
             if read == Some(row) {
                 let top = (y as f32).max(rect.y);
                 let bottom = (y as f32 + look.step * lines.len() as f32).min(rect.y + rect.h);
-                if let Some(band) = Rect::from_ltrb(rect.x, top, rect.x + rect.w, bottom) {
+                let (left, right) = match &room {
+                    Some(rows) => rows.line(top, bottom - top, rect),
+                    None => (rect.x, rect.x + rect.w),
+                };
+                if let Some(band) = Rect::from_ltrb(left, top, right, bottom) {
                     let mut color = frame.theme.color(Token::Accent);
                     color.apply_opacity(BAND);
                     pixmap.fill_rect(band, &solid(color), Transform::identity(), None);
@@ -1060,10 +1087,12 @@ impl Code {
                 };
                 let whole = left > piece.stops.len();
                 let right = if whole { f32::MAX } else { end };
+                let (start, within) = within.at(&room, y as f32, &look, rect);
+                let x = start.round() as i32;
                 blit(&piece.pixmap, right, pixmap, (x, y - look.pad), within);
                 if cursor && !whole {
                     let color = frame.theme.color(Token::Accent);
-                    let at = (rect.x + end, y as f32);
+                    let at = (start + end, y as f32);
                     self.cursor.paint(at, rect.y + rect.h, &look, color, pixmap);
                 }
                 y += look.step as i32;
@@ -1074,25 +1103,49 @@ impl Code {
             }
         }
         if self.scanlines {
-            paint_scanlines(rect, frame, pixmap);
+            paint_scanlines(rect, &room, frame, pixmap);
         }
         if let Some((text, _)) = &state.label {
+            let rect = label_place(rect, &room, &look);
             paint_label(text, &look, rect, cx.fonts, frame, pixmap);
         }
     }
 }
 
 /// Dark lines across `rect`, as an old screen has.
-pub(super) fn paint_scanlines(rect: Px, frame: &Frame<'_>, pixmap: &mut Pixmap) {
+pub(super) fn paint_scanlines(
+    rect: Px,
+    room: &Option<Arc<Rows>>,
+    frame: &Frame<'_>,
+    pixmap: &mut Pixmap,
+) {
     let every = (3.0 * frame.scale).round().max(2.0);
     let mut color = frame.theme.color(Token::Bg);
     color.set_alpha(SCANLINE);
     let mut y = rect.y.round();
     while y < rect.y + rect.h {
-        if let Some(line) = Rect::from_xywh(rect.x, y, rect.w, (every / 3.0).round()) {
+        let high = (every / 3.0).round();
+        let (left, right) = match room {
+            Some(rows) => rows.line(y, high, rect),
+            None => (rect.x, rect.x + rect.w),
+        };
+        if let Some(line) = Rect::from_xywh(left, y, right - left, high) {
             pixmap.fill_rect(line, &solid(color), Transform::identity(), None);
         }
         y += every;
+    }
+}
+
+/// Where a label goes: in a panel that is no rectangle, the room there is
+/// at the bottom.
+pub(super) fn label_place(rect: Px, room: &Option<Arc<Rows>>, look: &Look) -> Px {
+    let Some(rows) = room else { return rect };
+    let high = look.step * 2.0;
+    let (left, right) = rows.line(rect.y + rect.h - high, high, rect);
+    Px {
+        x: left,
+        w: right - left,
+        ..rect
     }
 }
 
@@ -1141,9 +1194,22 @@ pub(super) struct Shade {
     pub fade_bottom: f32,
     /// How much of all of it shows.
     pub light: f32,
+    /// Where a line ends, however long it is, and how far before that it
+    /// begins to fade.
+    pub right: Option<(i32, i32)>,
 }
 
 impl Shade {
+    /// Where a line at `y` begins, and this with where it must end.
+    pub fn at(self, room: &Option<Arc<Rows>>, y: f32, look: &Look, rect: Px) -> (f32, Self) {
+        let Some(rows) = room else {
+            return (rect.x, self);
+        };
+        let (left, right) = rows.line(y, look.step, rect);
+        let right = Some((right.floor() as i32, look.size.ceil() as i32));
+        (left, Self { right, ..self })
+    }
+
     /// How much of a row of pixels shows, of 255.
     fn of(&self, y: i32) -> u32 {
         let part = |far: i32, fade: f32| {
@@ -1164,7 +1230,8 @@ pub(super) fn blit(from: &Pixmap, right: f32, to: &mut Pixmap, (x, y): (i32, i32
     let left = (-x).max(0);
     let end = width
         .min(right.ceil().min(width as f32) as i32)
-        .min(to_width - x);
+        .min(to_width - x)
+        .min(within.right.map_or(i32::MAX, |(right, _)| right - x));
     if end <= left {
         return;
     }
@@ -1182,10 +1249,18 @@ pub(super) fn blit(from: &Pixmap, right: f32, to: &mut Pixmap, (x, y): (i32, i32
         let len = ((end - left) * 4) as usize;
         let source = source[start..start + len].as_chunks::<4>().0;
         let target = target[into..into + len].as_chunks_mut::<4>().0;
-        for (s, t) in source.iter().zip(target) {
+        for (n, (s, t)) in source.iter().zip(target).enumerate() {
             if s[3] == 0 {
                 continue;
             }
+            let shown = match within.right {
+                // What goes on past the end fades into it.
+                Some((right, fade)) if x + width > right => {
+                    let left = (right - (x + left + n as i32)).clamp(0, fade.max(1));
+                    shown * left as u32 / fade.max(1) as u32
+                }
+                _ => shown,
+            };
             let over = 255 - u32::from(s[3]) * shown / 255;
             for (s, t) in s.iter().zip(t) {
                 *t = (u32::from(*s) * shown / 255 + (u32::from(*t) * over + 127) / 255) as u8;

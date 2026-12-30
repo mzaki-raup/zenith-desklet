@@ -113,6 +113,7 @@ gap     = 6
 [[element]]
 id   = "head"
 in   = "rows"
+title = true
 type = "layers"
 h    = 22
 

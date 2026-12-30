@@ -260,6 +260,14 @@ impl Names<'_> {
     }
 }
 
+/// Mixes `all`, each order as likely as any other.
+pub fn shuffle<T>(all: &mut [T], seed: &mut u64) {
+    for n in (1..all.len()).rev() {
+        let other = (random_from(seed) % (n as u64 + 1)) as usize;
+        all.swap(n, other);
+    }
+}
+
 /// The steps in the order they are played: those joined stay together.
 fn order<'a>(steps: &'a [Step], shuffled: bool, seed: &mut u64) -> Vec<&'a Step> {
     let mut groups: Vec<Vec<&'a Step>> = Vec::new();
@@ -270,10 +278,7 @@ fn order<'a>(steps: &'a [Step], shuffled: bool, seed: &mut u64) -> Vec<&'a Step>
         }
     }
     if shuffled {
-        for n in (1..groups.len()).rev() {
-            let other = (random_from(seed) % (n as u64 + 1)) as usize;
-            groups.swap(n, other);
-        }
+        shuffle(&mut groups, seed);
     }
     groups.concat()
 }

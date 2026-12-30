@@ -68,6 +68,10 @@ const MAX_CONSOLE: u64 = 256 << 10;
 /// starts with when it is one of those.
 pub const CONSOLE_SETTING: &str = "collection";
 pub const USER_CONSOLE: &str = "user:";
+/// The order of the list a widget plays; an entry that is off begins with
+/// [`CONSOLE_OFF`] (docs/specs/console-runner.md §8).
+pub const CONSOLE_LIST: &str = "playlist";
+pub const CONSOLE_OFF: char = '-';
 /// The most levels of folders walked under a skin's folder.
 const MAX_DEPTH: usize = 6;
 
@@ -763,6 +767,18 @@ fn settle(
                     if let Some((_, to)) = to {
                         settings.insert(CONSOLE_SETTING, toml_edit::value(to));
                     }
+                    let list = settings.get_mut(CONSOLE_LIST);
+                    for one in list
+                        .and_then(|l| l.as_array_mut())
+                        .into_iter()
+                        .flat_map(|l| l.iter_mut())
+                    {
+                        let now = one.as_str().unwrap_or_default();
+                        let id = now.trim_start_matches(CONSOLE_OFF);
+                        if let Some((_, to)) = renamed.iter().find(|(from, _)| from == id) {
+                            *one = format!("{}{to}", &now[..now.len() - id.len()]).into();
+                        }
+                    }
                 });
             });
             if let Some(new) = new {
@@ -1115,13 +1131,31 @@ fn texts_of(doc: &mut toml_edit::DocumentMut) -> BTreeSet<String> {
     texts
 }
 
-/// The user's collections a layout's Console Runners play.
-fn consoles_of(doc: &mut toml_edit::DocumentMut) -> BTreeSet<String> {
+/// The user's collections a layout's Console Runners play, for a list all
+/// in `folder` but those that are off in it.
+fn consoles_of(doc: &mut toml_edit::DocumentMut, folder: &Path) -> BTreeSet<String> {
     let mut consoles = BTreeSet::new();
     each_settings(doc, &mut |settings| {
-        let now = settings.get(CONSOLE_SETTING).and_then(|c| c.as_str());
-        let file = now.and_then(|now| now.strip_prefix(USER_CONSOLE));
+        let text = |key: &str| settings.get(key).and_then(|c| c.as_str());
+        let file = text(CONSOLE_SETTING).and_then(|now| now.strip_prefix(USER_CONSOLE));
         consoles.extend(file.filter(|file| is_console(file)).map(str::to_owned));
+        if text("plays") != Some("list") || text("from") == Some("built-in") {
+            return;
+        }
+        let list = settings.get(CONSOLE_LIST).and_then(|l| l.as_array());
+        let off: Vec<&str> = list
+            .into_iter()
+            .flatten()
+            .filter_map(|one| one.as_str()?.strip_prefix(CONSOLE_OFF))
+            .filter_map(|id| id.strip_prefix(USER_CONSOLE))
+            .collect();
+        let files = fs::read_dir(folder).into_iter().flatten().flatten();
+        consoles.extend(
+            files
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+                .filter_map(|entry| entry.file_name().into_string().ok())
+                .filter(|file| is_console(file) && !off.contains(&file.as_str())),
+        );
     });
     consoles
 }
@@ -1273,7 +1307,7 @@ fn write_pack(part: &Path, from: &ExportFrom<'_>, ids: &[String]) -> io::Result<
                     drop_places(doc);
                 }
                 texts.append(&mut texts_of(doc));
-                consoles.append(&mut consoles_of(doc));
+                consoles.append(&mut consoles_of(doc, &from.data.join(CONSOLES)));
             });
             if let Some(layout) = layout {
                 pack.add(&name(layout::LAYOUT_FILE), layout.as_bytes())?;
@@ -1662,6 +1696,46 @@ settings = { sources = { kind = "command", command = "calc" } }
         let arrived = fs::read_to_string(to.join(&mine).join(layout::LAYOUT_FILE)).expect("read");
         assert!(arrived.contains("user:show-2.toml"), "{arrived}");
         assert!(arrived.contains("\"vault\""), "{arrived}");
+        for folder in [from, to] {
+            fs::remove_dir_all(folder).expect("removed");
+        }
+    }
+
+    #[test]
+    fn a_pack_brings_what_a_list_plays() {
+        let from = home("playlist-from");
+        fs::create_dir_all(from.join(CONSOLES)).expect("made");
+        for name in ["on.toml", "off.toml", "unnamed.toml", "no.txt"] {
+            fs::write(from.join(CONSOLES).join(name), name).expect("written");
+        }
+        let mine = Path::new(SKINS_FOLDER).join("mine");
+        let layout = from.join(&mine).join(layout::LAYOUT_FILE);
+        let plays = |kind: &str| {
+            let text = format!(
+                "[[instance]]\nid = \"console-runner#1\"\n\
+                 settings = {{ plays = \"list\", from = \"{kind}\", \
+                 playlist = [\"user:on.toml\", \"-vault\", \"-user:off.toml\"] }}\n"
+            );
+            fs::write(&layout, text).expect("written");
+            exported(&from, Kind::SkinLayout, false, false)
+        };
+        let to = scratch("playlist-to");
+        import(&plays("built-in").file, &to, Choice::Replace, &go()).expect("imported");
+        assert!(!to.join(CONSOLES).join("on.toml").exists());
+        // The user's own of that name stays, and the list has the other.
+        fs::create_dir_all(to.join(CONSOLES)).expect("made");
+        fs::write(to.join(CONSOLES).join("on.toml"), "mine").expect("written");
+        import(&plays("both").file, &to, Choice::Replace, &go()).expect("imported");
+        let mut landed: Vec<_> = fs::read_dir(to.join(CONSOLES))
+            .expect("made")
+            .map(|entry| entry.expect("read").file_name())
+            .collect();
+        landed.sort();
+        assert_eq!(landed, ["on-2.toml", "on.toml", "unnamed.toml"]);
+        let arrived = fs::read_to_string(to.join(&mine).join(layout::LAYOUT_FILE)).expect("read");
+        for id in ["\"user:on-2.toml\"", "\"-vault\"", "\"-user:off.toml\""] {
+            assert!(arrived.contains(id), "{arrived}");
+        }
         for folder in [from, to] {
             fs::remove_dir_all(folder).expect("removed");
         }

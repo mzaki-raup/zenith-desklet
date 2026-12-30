@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::thread::JoinHandle;
 
-use zenith_core::widget::{Settings, TypeId, WidgetType};
+use zenith_core::shape::{Flip, Shape};
+use zenith_core::widget::{Setting, Settings, TypeId, WidgetType};
 use zenith_render::{Align, Definition, Element, Group, Kind, Layout, Length, Text, Token};
-use zenith_skin::{BUILT_IN_ID, Folder, Widget};
+use zenith_skin::{APP_SHAPE, BUILT_IN_ID, Folder, Widget};
 
 /// The most folders under `skins/` that are read.
 const MAX_SKINS: usize = 32;
@@ -346,6 +347,16 @@ pub fn all_types() -> Vec<TypeId> {
     all
 }
 
+/// The shape the user chose for every widget's panel, if any
+/// (docs/specs/panel-shapes.md §3).
+static PANEL_SHAPE: RwLock<Option<Shape>> = RwLock::new(None);
+
+/// Makes every definition from now on follow `shape`, unless its instance
+/// has its own.
+pub fn set_panel_shape(shape: Option<Shape>) {
+    *PANEL_SHAPE.write().unwrap_or_else(|e| e.into_inner()) = shape;
+}
+
 /// The definition an instance of `type_id` with `settings` is drawn from,
 /// with `text` giving the text under a key; `None` for a type no skin
 /// has.
@@ -355,7 +366,15 @@ pub fn definition_with(
     text: &dyn Fn(&str) -> Option<String>,
 ) -> Option<Definition> {
     let (known, broken) = find(type_id)?;
-    let definition = known.widget.definition(&known.skin, settings, text);
+    let shape = *PANEL_SHAPE.read().unwrap_or_else(|e| e.into_inner());
+    let definition = match shape {
+        Some(shape) => {
+            let mut settings = settings.clone();
+            settings.insert(APP_SHAPE.into(), Setting::Text(shape.as_str().into()));
+            known.widget.definition(&known.skin, &settings, text)
+        }
+        None => known.widget.definition(&known.skin, settings, text),
+    };
     Some(if broken {
         marked(definition)
     } else {
@@ -440,6 +459,8 @@ pub fn missing(type_id: &TypeId, why: &str) -> Definition {
         size: (300.0, 96.0),
         min_size: (160.0, 72.0),
         radius: 10.0,
+        shape: Shape::Rounded,
+        flip: Flip::default(),
         sources: Vec::new(),
         root: Element::new(Kind::Group(Group {
             layout: Layout::Column,

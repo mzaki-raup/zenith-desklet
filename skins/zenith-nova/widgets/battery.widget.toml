@@ -57,6 +57,7 @@ padding = 12
 # In the corner the round meter leaves free.
 [[element]]
 in    = "face"
+title = true
 when  = { icons = true }
 type  = "icon"
 name  = "battery"

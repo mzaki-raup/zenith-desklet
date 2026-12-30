@@ -143,10 +143,20 @@ min_size = [200, 84]
 when = { date = false }
 add  = [0, -24]
 
+# With a title it is that much taller: the title's line and the gap under it.
+[[resize]]
+when = { show_title = true, face = "digital" }
+add  = [0, 22]
+
+[[resize]]
+when = { show_title = true, face = ["analog", "ring", "analog-digital", "digital-ring"] }
+add  = [0, 24]
+
 [[setting]]
 key     = "icons"
 type    = "switch"
 title   = "Icon"
+group   = "Heading"
 default = true
 
 [[setting]]
@@ -155,6 +165,21 @@ type    = "color"
 title   = "Icon Colour"
 default = "accent"
 when    = { icons = true }
+
+[[setting]]
+key     = "show_title"
+type    = "switch"
+title   = "Title"
+group   = "Heading"
+default = false
+
+[[setting]]
+key     = "title"
+type    = "text"
+title   = "Title Text"
+group   = "Heading"
+default = "Clock"
+when    = { show_title = true }
 
 [[setting]]
 key     = "brackets"
@@ -182,7 +207,8 @@ in   = "frame"
 when = { brackets = true }
 type = "brackets"
 
-# In the top left corner, which every face leaves free.
+# In the top left corner, which every face leaves free; with a title it is
+# before that instead.
 [[element]]
 id      = "corner"
 in      = "frame"
@@ -191,7 +217,8 @@ padding = 12
 
 [[element]]
 in    = "corner"
-when  = { icons = true }
+title = true
+when  = { icons = true, show_title = false }
 type  = "icon"
 name  = "clock"
 color = { setting = "icon_color" }
@@ -208,6 +235,30 @@ when    = { face = ["analog", "analog-digital"] }
 type    = "column"
 padding = 12
 gap     = 6
+
+[[element]]
+id    = "analog-head"
+in    = "analog"
+title = true
+when  = { show_title = true }
+type  = "row"
+h     = 18
+gap   = 8
+
+[[element]]
+in    = "analog-head"
+when  = { icons = true }
+type  = "icon"
+name  = "clock"
+color = { setting = "icon_color" }
+w     = 16
+
+[[element]]
+in    = "analog-head"
+type  = "text"
+text  = { setting = "title" }
+size  = 13
+color = "accent"
 
 # The time over or under it, on the face of two parts.
 [[element]]
@@ -262,6 +313,30 @@ when    = { face = ["ring", "digital-ring"] }
 type    = "column"
 padding = 12
 gap     = 6
+
+[[element]]
+id    = "ring-head"
+in    = "ring"
+title = true
+when  = { show_title = true }
+type  = "row"
+h     = 18
+gap   = 8
+
+[[element]]
+in    = "ring-head"
+when  = { icons = true }
+type  = "icon"
+name  = "clock"
+color = { setting = "icon_color" }
+w     = 16
+
+[[element]]
+in    = "ring-head"
+type  = "text"
+text  = { setting = "title" }
+size  = 13
+color = "accent"
 
 [[element]]
 in     = "ring"
@@ -475,6 +550,30 @@ when    = { face = "digital" }
 type    = "column"
 padding = 12
 gap     = 4
+
+[[element]]
+id    = "digital-head"
+in    = "digital"
+title = true
+when  = { show_title = true }
+type  = "row"
+h     = 18
+gap   = 8
+
+[[element]]
+in    = "digital-head"
+when  = { icons = true }
+type  = "icon"
+name  = "clock"
+color = { setting = "icon_color" }
+w     = 16
+
+[[element]]
+in    = "digital-head"
+type  = "text"
+text  = { setting = "title" }
+size  = 13
+color = "accent"
 
 [[element]]
 in     = "digital"

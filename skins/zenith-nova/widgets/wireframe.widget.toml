@@ -58,6 +58,27 @@ options = [
     { value = "formula_one", name = "Formula One Car" },
 ]
 
+# The solids have no colour of their own, so they are not asked.
+[[setting]]
+key     = "colours"
+type    = "choice"
+title   = "Colours"
+default = "accent"
+options = [
+    { value = "accent", name = "Accent" },
+    { value = "real", name = "Real Colours" },
+]
+when    = { shape = [
+    "planet", "earth", "rocket", "spaceship", "satellite",
+    "ufo", "jet", "building", "skyline", "bridge",
+    "radio_tower", "wind_turbine", "stadium", "man", "woman",
+    "alien", "robot", "skull", "exoskeleton", "heart",
+    "car", "twin_towers", "penang_bridge", "a_famosa", "kinabalu",
+    "palace_of_justice", "istana_negara", "shah_alam_mosque", "federal_mosque", "al_azim_mosque",
+    "eagle", "ground_station", "satellite_dish", "tiger", "flag",
+    "malaysia_emblem", "malacca_emblem", "selangor_emblem", "formula_one",
+] }
+
 # How fast each shape turns: one setting a shape, each with the least and
 # the most that suits it.
 [[setting]]
@@ -643,6 +664,7 @@ when  = { shape = "planet" }
 type  = "wireframe"
 shape = "planet"
 speed = { setting = "planet_speed" }
+colors = { setting = "colours" }
 dot   = { setting = "place" }
 place = { setting = "coordinates" }
 
@@ -652,6 +674,7 @@ when  = { shape = "earth" }
 type  = "wireframe"
 shape = "earth"
 speed = { setting = "earth_speed" }
+colors = { setting = "colours" }
 dot   = { setting = "place" }
 place = { setting = "coordinates" }
 
@@ -661,6 +684,7 @@ when  = { shape = "rocket" }
 type  = "wireframe"
 shape = "rocket"
 speed = { setting = "rocket_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -668,6 +692,7 @@ when  = { shape = "spaceship" }
 type  = "wireframe"
 shape = "spaceship"
 speed = { setting = "spaceship_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -675,6 +700,7 @@ when  = { shape = "satellite" }
 type  = "wireframe"
 shape = "satellite"
 speed = { setting = "satellite_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -682,6 +708,7 @@ when  = { shape = "ufo" }
 type  = "wireframe"
 shape = "ufo"
 speed = { setting = "ufo_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -689,6 +716,7 @@ when  = { shape = "jet" }
 type  = "wireframe"
 shape = "jet"
 speed = { setting = "jet_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -696,6 +724,7 @@ when  = { shape = "building" }
 type  = "wireframe"
 shape = "building"
 speed = { setting = "building_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -703,6 +732,7 @@ when  = { shape = "skyline" }
 type  = "wireframe"
 shape = "skyline"
 speed = { setting = "skyline_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -710,6 +740,7 @@ when  = { shape = "bridge" }
 type  = "wireframe"
 shape = "bridge"
 speed = { setting = "bridge_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -717,6 +748,7 @@ when  = { shape = "radio_tower" }
 type  = "wireframe"
 shape = "radio_tower"
 speed = { setting = "radio_tower_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -724,6 +756,7 @@ when  = { shape = "wind_turbine" }
 type  = "wireframe"
 shape = "wind_turbine"
 speed = { setting = "wind_turbine_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -731,6 +764,7 @@ when  = { shape = "stadium" }
 type  = "wireframe"
 shape = "stadium"
 speed = { setting = "stadium_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -738,6 +772,7 @@ when  = { shape = "man" }
 type  = "wireframe"
 shape = "man"
 speed = { setting = "man_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -745,6 +780,7 @@ when  = { shape = "woman" }
 type  = "wireframe"
 shape = "woman"
 speed = { setting = "woman_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -752,6 +788,7 @@ when  = { shape = "alien" }
 type  = "wireframe"
 shape = "alien"
 speed = { setting = "alien_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -759,6 +796,7 @@ when  = { shape = "robot" }
 type  = "wireframe"
 shape = "robot"
 speed = { setting = "robot_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -766,6 +804,7 @@ when  = { shape = "skull" }
 type  = "wireframe"
 shape = "skull"
 speed = { setting = "skull_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -773,6 +812,7 @@ when  = { shape = "exoskeleton" }
 type  = "wireframe"
 shape = "exoskeleton"
 speed = { setting = "exoskeleton_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -780,6 +820,7 @@ when  = { shape = "heart" }
 type  = "wireframe"
 shape = "heart"
 speed = { setting = "heart_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -787,6 +828,7 @@ when  = { shape = "car" }
 type  = "wireframe"
 shape = "car"
 speed = { setting = "car_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -794,6 +836,7 @@ when  = { shape = "twin_towers" }
 type  = "wireframe"
 shape = "twin_towers"
 speed = { setting = "twin_towers_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -801,6 +844,7 @@ when  = { shape = "penang_bridge" }
 type  = "wireframe"
 shape = "penang_bridge"
 speed = { setting = "penang_bridge_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -808,6 +852,7 @@ when  = { shape = "a_famosa" }
 type  = "wireframe"
 shape = "a_famosa"
 speed = { setting = "a_famosa_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -815,6 +860,7 @@ when  = { shape = "kinabalu" }
 type  = "wireframe"
 shape = "kinabalu"
 speed = { setting = "kinabalu_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -822,6 +868,7 @@ when  = { shape = "palace_of_justice" }
 type  = "wireframe"
 shape = "palace_of_justice"
 speed = { setting = "palace_of_justice_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -829,6 +876,7 @@ when  = { shape = "istana_negara" }
 type  = "wireframe"
 shape = "istana_negara"
 speed = { setting = "istana_negara_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -836,6 +884,7 @@ when  = { shape = "shah_alam_mosque" }
 type  = "wireframe"
 shape = "shah_alam_mosque"
 speed = { setting = "shah_alam_mosque_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -843,6 +892,7 @@ when  = { shape = "federal_mosque" }
 type  = "wireframe"
 shape = "federal_mosque"
 speed = { setting = "federal_mosque_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -850,6 +900,7 @@ when  = { shape = "al_azim_mosque" }
 type  = "wireframe"
 shape = "al_azim_mosque"
 speed = { setting = "al_azim_mosque_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -857,6 +908,7 @@ when  = { shape = "eagle" }
 type  = "wireframe"
 shape = "eagle"
 speed = { setting = "eagle_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -864,6 +916,7 @@ when  = { shape = "ground_station" }
 type  = "wireframe"
 shape = "ground_station"
 speed = { setting = "ground_station_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -871,6 +924,7 @@ when  = { shape = "satellite_dish" }
 type  = "wireframe"
 shape = "satellite_dish"
 speed = { setting = "satellite_dish_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -878,6 +932,7 @@ when  = { shape = "tiger" }
 type  = "wireframe"
 shape = "tiger"
 speed = { setting = "tiger_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -885,6 +940,7 @@ when  = { shape = "flag" }
 type  = "wireframe"
 shape = "flag"
 speed = { setting = "flag_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -892,6 +948,7 @@ when  = { shape = "malaysia_emblem" }
 type  = "wireframe"
 shape = "malaysia_emblem"
 speed = { setting = "malaysia_emblem_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -899,6 +956,7 @@ when  = { shape = "malacca_emblem" }
 type  = "wireframe"
 shape = "malacca_emblem"
 speed = { setting = "malacca_emblem_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -906,6 +964,7 @@ when  = { shape = "selangor_emblem" }
 type  = "wireframe"
 shape = "selangor_emblem"
 speed = { setting = "selangor_emblem_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "shape"
@@ -913,9 +972,11 @@ when  = { shape = "formula_one" }
 type  = "wireframe"
 shape = "formula_one"
 speed = { setting = "formula_one_speed" }
+colors = { setting = "colours" }
 
 [[element]]
 in    = "body"
+title = true
 when  = { show_title = true }
 type  = "text"
 h     = 18

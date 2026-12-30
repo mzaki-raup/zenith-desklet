@@ -132,7 +132,7 @@ fn readable(part: Part) -> Rgb {
 }
 
 /// The relative luminance of WCAG, 0 to 1.
-fn luminance(Rgb(r, g, b): Rgb) -> f32 {
+pub fn luminance(Rgb(r, g, b): Rgb) -> f32 {
     let line = |c: u8| {
         let c = f32::from(c) / 255.0;
         if c <= 0.04045 {

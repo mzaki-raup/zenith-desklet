@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use zenith_core::config::Rgb;
+use zenith_core::shape::Shape;
 use zenith_core::widget::Setting;
 use zenith_render::{Action, Area, Kind, Layout, Token};
 
@@ -79,6 +80,14 @@ pub const PADDING: &str = "padding";
 
 /// The most it can be set to, in DIPs, if the file's own is not more.
 pub(crate) const PADDING_MAX: i64 = 32;
+
+/// The name a `when` asks by whether the panel is any shape but a rounded
+/// rectangle.
+pub(crate) const SHAPED: &str = "shaped";
+
+/// The setting the app gives every widget: the shape chosen for all of
+/// them. No file can have it, for its dot.
+pub const APP_SHAPE: &str = "app.panel_shape";
 
 /// Something each instance of a widget can set.
 #[derive(Clone, Debug, PartialEq)]
@@ -180,6 +189,8 @@ pub(crate) enum Repeat {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Node {
     pub area: Area,
+    /// The widget's title, icon and all.
+    pub title: bool,
     pub when: When,
     pub repeat: Option<Repeat>,
     pub body: Body,
@@ -250,6 +261,8 @@ pub(crate) struct Leaf {
     pub speed: Option<String>,
     /// The place setting a planet's dot follows, if it follows one.
     pub place: Option<String>,
+    /// The choice a wireframe's colours follow, if they follow one.
+    pub colors: Option<String>,
     /// The colour setting an icon's or an arc's colour follows, if it
     /// follows one.
     pub color: Option<String>,
@@ -305,6 +318,10 @@ pub struct Widget {
     pub(crate) min_size: (f32, f32),
     /// The panel's corner radius in DIPs.
     pub radius: f32,
+    /// Its shape, unless the app or the instance has another.
+    pub shape: Shape,
+    /// Whether its panel can have a shape at all: a dock is only a bar.
+    pub(crate) shapeable: bool,
     pub on_click: Option<Action>,
     pub on_scroll: Option<Action>,
     pub sources: Vec<SourceSpec>,

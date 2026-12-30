@@ -21,6 +21,7 @@ use crate::entrance::{Easing, Entrance};
 use crate::fonts::{EmojiStyle, FontId, InstanceFonts, Role, UserFonts};
 use crate::layout::ZOrder;
 use crate::palette::PictureColours;
+use crate::shape::{DEFAULT, Shape};
 use crate::snap::{Rect, SnapSettings};
 use crate::widget::{OUTLINE_WIDTH_MAX, Outline, Setting, Settings};
 
@@ -209,6 +210,9 @@ pub enum Change {
     /// text whole under `text` (docs/specs/code-scroller.md §3). The user
     /// chose or approved it just now.
     Source(LogLists),
+    /// Whether a Console Runner plays a list, and which: its `plays`, `from`,
+    /// `random` and `playlist` (docs/specs/console-runner.md §8).
+    Plays(LogLists),
 }
 
 /// The longest start delay, hang timeout and restart count a message may
@@ -257,6 +261,8 @@ pub enum AppearanceChange {
     SecondaryMode(SecondaryMode),
     Harmony(Harmony),
     WidgetIcons(WidgetIcons),
+    /// Every widget's shape; `None` is each skin's own.
+    PanelShape(Option<Shape>),
     /// The custom secondary colour.
     Secondary(Rgb),
     TextMode(TextMode),
@@ -304,6 +310,7 @@ pub struct State {
     pub opacity: u8,
     /// How the icons on widgets are drawn.
     pub widget_icons: WidgetIcons,
+    pub panel_shape: Option<Shape>,
     /// What acrylic and Mica blur, the picture in `wallpapers/` (relative to
     /// the data folder) and why it can't be used, if it can't.
     pub backdrop: Backdrop,
@@ -617,6 +624,51 @@ pub struct RunnerInfo {
     pub collections: Vec<ConsoleInfo>,
     /// The one of them it is set to.
     pub current: u8,
+    /// It plays a list of them, not that one.
+    pub list: bool,
+    /// Which of them the list has.
+    pub from: Kinds,
+    /// Mixed again for each round, not in sequence.
+    pub random: bool,
+    /// The list's order: each of `collections` by its number, and whether
+    /// it is on.
+    pub order: Vec<(u8, bool)>,
+}
+
+/// Which collections a list has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kinds {
+    BuiltIn,
+    /// The user's own.
+    Mine,
+    #[default]
+    Both,
+}
+
+impl Kinds {
+    pub const ALL: [Self; 3] = [Self::BuiltIn, Self::Mine, Self::Both];
+
+    /// What a layout says for it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::BuiltIn => "built-in",
+            Self::Mine => "mine",
+            Self::Both => "both",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kinds| kinds.as_str() == text)
+    }
+
+    /// Whether it has a collection that is, or is not, the user's `own`.
+    pub fn has(self, own: bool) -> bool {
+        match self {
+            Self::BuiltIn => !own,
+            Self::Mine => own,
+            Self::Both => true,
+        }
+    }
 }
 
 /// A collection a Console Runner can play.
@@ -958,6 +1010,7 @@ fn encode(message: &Message) -> String {
                     ("option", Some(Value::from(i64::from(*n))))
                 }
                 Change::Source(source) => ("source", Some(settings_value(&source.0))),
+                Change::Plays(plays) => ("plays", Some(settings_value(&plays.0))),
             };
             doc["change"] = value(name);
             if let Some(to) = to {
@@ -977,6 +1030,10 @@ fn encode(message: &Message) -> String {
                 AppearanceChange::SecondaryMode(m) => ("secondary-mode", Value::from(m.as_str())),
                 AppearanceChange::Harmony(h) => ("harmony", Value::from(h.as_str())),
                 AppearanceChange::WidgetIcons(l) => ("widget-icons", Value::from(l.as_str())),
+                AppearanceChange::PanelShape(shape) => (
+                    "panel-shape",
+                    Value::from(shape.map_or(DEFAULT, Shape::as_str)),
+                ),
                 AppearanceChange::Secondary(c) => ("secondary", Value::from(hex(*c))),
                 AppearanceChange::TextMode(m) => ("text-mode", Value::from(m.as_str())),
                 AppearanceChange::Text(c) => ("text", Value::from(hex(*c))),
@@ -1047,6 +1104,7 @@ fn encode(message: &Message) -> String {
             doc["secondary_mode"] = value(state.secondary_mode.as_str());
             doc["harmony"] = value(state.harmony.as_str());
             doc["widget_icons"] = value(state.widget_icons.as_str());
+            doc["panel_shape"] = value(state.panel_shape.map_or(DEFAULT, Shape::as_str));
             doc["secondary"] = value(hex(state.secondary));
             doc["text_mode"] = value(state.text_mode.as_str());
             doc["text"] = value(hex(state.text));
@@ -1264,6 +1322,15 @@ fn encode(message: &Message) -> String {
                     });
                     table["runner"] = value(Array::from_iter(all));
                     table["runner_now"] = value(i64::from(runner.current));
+                    table["runner_list"] = value(runner.list);
+                    table["runner_from"] = value(runner.from.as_str());
+                    table["runner_random"] = value(runner.random);
+                    // From 1, and below nothing where it is off.
+                    let order = runner.order.iter().map(|(n, on)| {
+                        let n = i64::from(*n) + 1;
+                        if *on { n } else { -n }
+                    });
+                    table["runner_order"] = value(Array::from_iter(order));
                 }
                 if let Some(items) = instance.dock {
                     table["dock"] = value(i64::from(items));
@@ -1627,7 +1694,20 @@ fn runner(table: &Table) -> Result<Option<RunnerInfo>, IpcError> {
     let all = item.as_array().ok_or_else(bad)?.iter().map(one);
     let collections: Vec<ConsoleInfo> = all.collect::<Option<_>>().ok_or_else(bad)?;
     let current = table.get("runner_now").and_then(Item::as_integer);
+    let is = |key: &str| table.get(key).and_then(Item::as_bool).ok_or_else(bad);
+    let place = |n: &Value| {
+        let n = n.as_integer()?;
+        let at = u8::try_from(n.checked_abs()?.checked_sub(1)?).ok()?;
+        (usize::from(at) < collections.len()).then_some((at, n > 0))
+    };
+    let order = table.get("runner_order").and_then(Item::as_array);
+    let order = order.ok_or_else(bad)?.iter().map(place);
+    let from = table.get("runner_from").and_then(Item::as_str);
     Ok(Some(RunnerInfo {
+        list: is("runner_list")?,
+        from: from.and_then(Kinds::parse).ok_or_else(bad)?,
+        random: is("runner_random")?,
+        order: order.collect::<Option<_>>().ok_or_else(bad)?,
         current: current
             .and_then(|n| u8::try_from(n).ok())
             .filter(|n| usize::from(*n) < collections.len())
@@ -2069,6 +2149,7 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                         .ok_or_else(|| missing("to"))?,
                 ),
                 "source" => Change::Source(LogLists(settings_at(root, "to")?)),
+                "plays" => Change::Plays(LogLists(settings_at(root, "to")?)),
                 other => return Err(IpcError::Bad(format!("unknown change `{other}`"))),
             };
             Message::Change {
@@ -2093,6 +2174,10 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 "widget-icons" => AppearanceChange::WidgetIcons(
                     WidgetIcons::parse(text()?).ok_or_else(|| missing("to"))?,
                 ),
+                "panel-shape" => AppearanceChange::PanelShape(match text()? {
+                    DEFAULT => None,
+                    name => Some(Shape::parse(name).ok_or_else(|| missing("to"))?),
+                }),
                 "harmony" => {
                     AppearanceChange::Harmony(Harmony::parse(text()?).ok_or_else(|| missing("to"))?)
                 }
@@ -2355,6 +2440,10 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     .ok_or_else(|| missing("harmony"))?,
                 widget_icons: WidgetIcons::parse(&string(root, "widget_icons")?)
                     .ok_or_else(|| missing("widget_icons"))?,
+                panel_shape: match string(root, "panel_shape")?.as_str() {
+                    DEFAULT => None,
+                    name => Some(Shape::parse(name).ok_or_else(|| missing("panel_shape"))?),
+                },
                 secondary: colour("secondary")?.ok_or_else(|| missing("secondary"))?,
                 text_mode: TextMode::parse(&string(root, "text_mode")?)
                     .ok_or_else(|| missing("text_mode"))?,
@@ -2686,6 +2775,8 @@ pub fn samples() -> Vec<Message> {
         Message::SetAppearance(AppearanceChange::SecondaryMode(SecondaryMode::Custom)),
         Message::SetAppearance(AppearanceChange::Harmony(Harmony::Analogous)),
         Message::SetAppearance(AppearanceChange::WidgetIcons(WidgetIcons::Glass)),
+        Message::SetAppearance(AppearanceChange::PanelShape(Some(Shape::CutCorners))),
+        Message::SetAppearance(AppearanceChange::PanelShape(None)),
         Message::SetAppearance(AppearanceChange::Secondary(Rgb(0x2E, 0xF2, 0xA0))),
         Message::SetAppearance(AppearanceChange::TextMode(TextMode::Custom)),
         Message::SetAppearance(AppearanceChange::Text(Rgb(0xFF, 0xE9, 0xC2))),
@@ -2780,6 +2871,10 @@ pub fn samples() -> Vec<Message> {
             change: Change::Items(sample_logs()),
         },
         Message::Change {
+            id: "console-runner#1".into(),
+            change: Change::Plays(sample_logs()),
+        },
+        Message::Change {
             id: "code-scroller#1".into(),
             change: Change::Option("language".into(), 14),
         },
@@ -2818,6 +2913,7 @@ pub fn samples() -> Vec<Message> {
             secondary_mode: SecondaryMode::Custom,
             harmony: Harmony::Triadic,
             widget_icons: WidgetIcons::Metal,
+            panel_shape: Some(Shape::Oval),
             secondary: Rgb(0x2E, 0xF2, 0xA0),
             text_mode: TextMode::Custom,
             text: Rgb(0xFF, 0xE9, 0xC2),
@@ -3026,6 +3122,10 @@ pub fn samples() -> Vec<Message> {
                             },
                         ],
                         current: 1,
+                        list: true,
+                        from: Kinds::Mine,
+                        random: true,
+                        order: vec![(1, true), (0, false)],
                     }),
                     dock: Some(12),
                     texts: vec![
@@ -3119,6 +3219,7 @@ pub fn samples() -> Vec<Message> {
             secondary_mode: SecondaryMode::Auto,
             harmony: Harmony::Nova,
             widget_icons: WidgetIcons::Simple,
+            panel_shape: None,
             secondary: Rgb(0xB4, 0x4C, 0xFF),
             text_mode: TextMode::Theme,
             text: Rgb(0xE6, 0xF1, 0xFF),

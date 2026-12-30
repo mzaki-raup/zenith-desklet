@@ -11,7 +11,9 @@ is how it is built, and what differs from it.
 
 The owner's answers (2026-12-27): everything in DESIGN §7.5; editor-like
 colours, not the accent's; both motions. "Both" is read as a third motion
-that is the default: each line is typed while the page glides up.
+that is the default: each line is typed while the page glides up. A line is
+typed only once the page shows all of it, so with short lines typing waits for
+the page (BUG-0011).
 
 ## 2. Surfaces
 

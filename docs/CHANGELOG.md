@@ -10,6 +10,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: a Wireframe can be drawn in its object's real colours: the flag, the tiger, the emblems, the landmarks and 25 other shapes, under Colours in its settings (FEAT-0099)
+- Changed: with its icon and title hidden, a widget in a Notched panel no longer keeps an empty raised part: it becomes a thin step, and the content grows into the room (CR-0013)
+- Added: the Clock can have a title, shown or hidden and with a text of your own (FEAT-0098)
+- Added: a Console Runner can play a list of collections, built-in, your own or both, in your order or at random, for one round, several or for ever; it takes the place of Next Round (FEAT-0097)
+- Fixed: the Code Scroller typed short lines below the page's lower edge when it typed faster than the page moved; it now waits until the whole line shows (BUG-0011)
+- Changed: a Notched panel holds the widget's title and icon, or its icon alone, in its raised part, left or right, which grows with the title up to a limit; a longer title ends in "…" (CR-0012)
+- Added: a Side Triangle panel shape, its point to the right or, flipped, to the left (FEAT-0096)
+- Added: seventeen shapes for a widget's panel, from Circle and Hexagon to Notched, Leaf and Shield, with a corner radius. One for all under Appearance, or one for each widget; what the widget shows follows the outline (FEAT-0041)
+- Changed: every dropdown in Settings goes from A to Z, with Default on top (CR-0011)
+- Added: five more panel shapes, Corner Band, Wide Corner Band, Corner Curve, Slanted End and Steep End, and switches to flip a shape left to right or upside down (FEAT-0096)
+- Added: a skin's widget may start with a `shape`, and its `when` may ask for one (FEAT-0041)
 - Added: the Code Scroller's cursor can be a block, a bar, an underline, an outline or hidden, and the Console Runner has the last two as well (CR-0010)
 - Added: the Console Runner, a make-believe hacker's console that types commands and gets answers: nine collections, four colour schemes, your own collections from a template, and typing slips, Tab completion, scanlines, glow, flicker and glitch, each with a switch. Nothing it shows is ever run (FEAT-0077)
 - Added: packs carry the Console Runner collections their widgets play (FEAT-0077)

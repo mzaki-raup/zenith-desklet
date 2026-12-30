@@ -1088,6 +1088,7 @@ impl HostApp {
             return;
         };
         if begin == code::Begin::New && shown.console.is_on() {
+            shown.console.tell(&shown.placed.settings);
             shown.console.play(&shown.placed.settings);
         }
         if !code::plays(&shown.definition) {
@@ -1167,6 +1168,27 @@ impl HostApp {
             self.save_approvals();
         }
         self.play(key, code::Begin::New, chosen.pasted);
+        self.save_layout();
+    }
+
+    /// Whether the Console Runner `key` plays a list, and which, from its
+    /// beginning.
+    fn set_plays(&mut self, key: WidgetKey, lists: Settings) {
+        let Some(shown) = self.widgets.get_mut(&key) else {
+            return;
+        };
+        if !shown.console.is_on() {
+            return;
+        }
+        let settings = &mut shown.placed.settings;
+        settings.extend(consoles::chosen(lists));
+        shown.console.tell(settings);
+        if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
+            instance.settings.clone_from(settings);
+        }
+        // Its content plays from the beginning, on an empty screen.
+        let one = shown.console.plays_one();
+        widget::change(key, Change::Option(consoles::COLLECTION.into(), one));
         self.save_layout();
     }
 
@@ -1542,6 +1564,31 @@ impl HostApp {
         }
     }
 
+    /// Every widget without a shape of its own follows the app's: it is made
+    /// again, at the size it has in that shape.
+    fn shape_all(&mut self) {
+        let mut resized = false;
+        for (&key, shown) in &mut self.widgets {
+            let placed = &mut shown.placed;
+            let Some(definition) = definition_of(&placed.type_id, &placed.settings) else {
+                continue;
+            };
+            if definition == shown.definition {
+                continue;
+            }
+            if definition.size != shown.definition.size {
+                placed.size = None;
+                resized = true;
+            }
+            shown.definition = definition;
+            widget::change(key, Change::Remake);
+        }
+        if resized {
+            self.save_layout();
+        }
+        self.send_gallery();
+    }
+
     /// What the saver did with the skins since the last call: a copy
     /// made at the first change is said once, where the user sees it; a
     /// skin made current is shown; a refusal goes to the Skins page.
@@ -1769,6 +1816,8 @@ impl HostApp {
             (old.harmony != now.harmony).then_some(AppearanceChange::Harmony(now.harmony)),
             (old.widget_icons != now.widget_icons)
                 .then_some(AppearanceChange::WidgetIcons(now.widget_icons)),
+            (old.panel_shape != now.panel_shape)
+                .then_some(AppearanceChange::PanelShape(now.panel_shape)),
             (old.secondary != now.secondary).then_some(AppearanceChange::Secondary(now.secondary)),
             (old.text_mode != now.text_mode).then_some(AppearanceChange::TextMode(now.text_mode)),
             (old.text != now.text).then_some(AppearanceChange::Text(now.text)),
@@ -2157,7 +2206,7 @@ impl HostApp {
         };
         // The widget plays it already.
         if shown.console.is_on() {
-            if let Some(id) = shown.console.id(option, &shown.placed.settings) {
+            if let Some(id) = shown.console.one() {
                 self.set_own(key, consoles::COLLECTION, Setting::Text(id));
             }
             return;
@@ -2205,6 +2254,9 @@ impl HostApp {
             .placed
             .settings
             .insert(setting.to_owned(), value.clone());
+        if setting == consoles::COLLECTION {
+            shown.console.tell(&shown.placed.settings);
+        }
         // A setting its definition is made from (a clock's date): the
         // widget is drawn from the new one, at its own size if that is
         // another.
@@ -3362,6 +3414,7 @@ impl HostApp {
                 }
             }
             ipc::Change::Source(source) => self.set_source(key, source.0),
+            ipc::Change::Plays(plays) => self.set_plays(key, plays.0),
             ipc::Change::Logs(lists) => self.set_logs(key, lists.0),
             ipc::Change::Items(items) => self.choose_items(key, items.0),
             ipc::Change::Duplicate => {
@@ -3620,6 +3673,11 @@ impl HostApp {
             AppearanceChange::SecondaryMode(mode) => self.appearance.secondary_mode = mode,
             AppearanceChange::Harmony(harmony) => self.appearance.harmony = harmony,
             AppearanceChange::WidgetIcons(look) => self.appearance.widget_icons = look,
+            AppearanceChange::PanelShape(shape) => {
+                self.appearance.panel_shape = shape;
+                skins::set_panel_shape(shape);
+                self.shape_all();
+            }
             AppearanceChange::Secondary(secondary) => self.appearance.secondary = secondary,
             AppearanceChange::TextMode(mode) => self.appearance.text_mode = mode,
             AppearanceChange::Text(text) => self.appearance.text = text,
@@ -3792,7 +3850,7 @@ impl HostApp {
                 runner: {
                     let console = &shown.console;
                     let is_on = console.is_on();
-                    is_on.then(|| console.info(&shown.placed.settings))
+                    is_on.then(|| console.info())
                 },
                 code: code::plays(&shown.definition).then(|| {
                     code::told(&shown.placed.settings, &|identity| {
@@ -3899,6 +3957,7 @@ impl HostApp {
             secondary_mode: self.appearance.secondary_mode,
             harmony: self.appearance.harmony,
             widget_icons: self.appearance.widget_icons,
+            panel_shape: self.appearance.panel_shape,
             secondary: self.appearance.secondary,
             text_mode: self.appearance.text_mode,
             text: self.appearance.text,
@@ -4507,6 +4566,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         keep.push(layout_file);
     }
     let mut appearance = loaded.appearance;
+    skins::set_panel_shape(appearance.panel_shape);
     if safe {
         appearance.animations = false;
     }
@@ -4890,6 +4950,8 @@ fn draws_again(change: &AppearanceChange) -> bool {
         | AppearanceChange::Label(_)
         | AppearanceChange::Background(_)
         | AppearanceChange::Animations(..) => true,
+        // A new shape makes each widget that follows it again.
+        AppearanceChange::PanelShape(_) => false,
         // Opacity is shown again as it is, the theme is the menus', and
         // a new backdrop makes the panels again by itself.
         AppearanceChange::Opacity(_)

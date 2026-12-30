@@ -1,7 +1,7 @@
 # Spec — Console Runner
 
 **Status:** implemented · **Last updated:** 2026-12-30 · **Source:** docs/DESIGN.md §7.6 · **ADR:** ADR-054
-**Owner crates:** `zenith-providers` (the collection format, a round), `zenith-render` (the `terminal` element), `apps/zenith` (the feed), `zenith-settings` (its pane) · **Milestone:** M3 (FEAT-0077)
+**Owner crates:** `zenith-providers` (the collection format, a round), `zenith-render` (the `terminal` element), `apps/zenith` (the feed), `zenith-settings` (its pane) · **Milestone:** M3 (FEAT-0077, FEAT-0097)
 
 ## 1. Purpose
 
@@ -14,13 +14,17 @@ up**, and there is no setting that changes that.
 The owner's answers (2026-12-29): all nine collections offered, the two
 Malaysian ones included; every effect offered, the screen's each with a
 switch; editor-like colours to begin with, the other three to choose; a click
-pauses and goes on, as in the Code Scroller.
+pauses and goes on, as in the Code Scroller. And of the list (2026-12-30): the
+user picks and orders it; one round is the whole list once; at random, each
+plays once a round.
 
 ## 2. User stories
 
 - As a desktop customiser I want a console that hacks away by itself, so that
   my desktop looks like a film's.
 - As the same, I want it slower, quieter or in green, without editing a file.
+- As the same, I want it to play several collections, in my order or mixed,
+  once, a few times or for ever.
 - As a power user I want to write my own commands and answers from a template,
   and be told which line is wrong.
 
@@ -34,8 +38,10 @@ pauses and goes on, as in the Code Scroller.
   shown (the last 500 lines). Ctrl + wheel changes the typing speed, shows it
   for a moment and saves it.
 - **Menu:** Pause or Go On, Restart, Faster, Slower, Next Command, Collection
-  (a submenu).
-- **Desktop pane, Plays:** **Collection**, a list in two groups, Built-in and
+  (a submenu). With a list, Collection has what is in the list and marks the
+  one playing; choosing another goes to it, and the list goes on from there.
+- **Desktop pane, Plays:** **Plays**, One Collection or A List. For a list see
+  §5.1. For one, **Collection**, a list in two groups, Built-in and
   My Collections; under it what the chosen one is about, or what is wrong with
   a file of the user's, with its line; **New from Template**, **Edit…** (one of
   the user's, in Notepad), **Open Folder**. Then the settings (§7).
@@ -136,10 +142,26 @@ placeholders, shuffles if asked and hands the whole round over as a `Table`
 under `terminal.<id>`, bound as `terminal.lines`. Between rounds:
 
 - **Mode:** Continuous, One Round, or Number of Rounds (2 to 99).
-- **Next Collection:** the same again, or the next in the list, or any.
 
 The new round goes on under the last one. After the last, the prompt stands
 there with its cursor, which no longer blinks.
+
+### 5.1 A list
+
+With **Plays** at A List a round is the whole list once, each collection in it
+played through.
+
+- **From:** Built-in, My Collections, or Both.
+- **Play Order:** In Sequence, as the list stands, or Random: each one once a
+  round, mixed again for the next, which never begins with the one that ended
+  the last.
+- **The list** has every collection of the chosen kind, with a switch and Move
+  Up and Move Down on each. All are on to begin with, the built-in ones first;
+  a new file of the user's joins at the end, on.
+- One that can't be read, or has a mistake, is left out of the round with a
+  line in the log; its mistake stands in the list. If none is left the widget
+  says so, and tries again when a file or the list changes.
+- A change to the list plays it from its beginning.
 
 ## 6. The `terminal` element
 
@@ -169,7 +191,6 @@ there with its cursor, which no longer blinks.
 |---|---|---|
 | `mode`, `rounds` | Continuous, One Round, Number of Rounds; 2 to 99 | Continuous; 3 |
 | `order` | As Written, Shuffled | As Written |
-| `next` | Same Collection, Next in the List, Any | Same Collection |
 | `typing` | 2 to 80 characters a second | 16 |
 | `answer_delay` | 0 to 5,000 ms | 400 |
 | `answer_speed` | 2 to 200 lines a second | 25 |
@@ -184,9 +205,21 @@ there with its cursor, which no longer blinks.
 
 And the heading, brackets, padding and halo every widget has.
 
+And in the Plays card, kept as §8 says:
+
+| Setting | Values | Starts as |
+|---|---|---|
+| `plays` | `one`, `list` | `one` |
+| `from` | `built-in`, `mine`, `both` | `both` |
+| `random` | a switch | off |
+| `playlist` | the list's order, and what is off | nothing: all, on |
+
 ## 8. Data
 
 `[instance.settings] collection = "network-scan"`, or `"user:<file name>"`.
+`playlist = ["vault", "-trace", "user:show.toml"]` is the order of a list, a
+`-` before one that is off; one it doesn't name comes after them, on. It is
+kept whole whatever `from` says, so changing that loses nothing.
 A file name only: a separator, `..`, a drive or a device name is refused, and
 the file must be a regular one directly in `consoles/`; links are not followed.
 `config.toml` and `layout.toml` keep their format version. A collection has
@@ -207,7 +240,8 @@ its own, `format = 1`.
 
 - A collection is text. It holds no script, no address that is opened and no
   file that is read, so it needs no approval, from a pack either.
-- **Packs:** an export takes the user's collections its widgets show. The
+- **Packs:** an export takes the user's collections its widgets show, for a list
+  every one that is on in it. The
   import lists them as files, checks their names and sizes and writes them only
   to `consoles/`; one whose name is taken by another text gets a number behind
   it, in the layout too. What is in it is checked when it is read, as any.
@@ -219,6 +253,7 @@ its own, `format = 1`.
 | What | What is seen |
 |---|---|
 | The file is gone or cannot be read | "Collection not found" in the widget and the pane |
+| Nothing in a list can be played | "Nothing in the list can be played: look in Settings, Desktop" in the widget |
 | A mistake in it | "Line 12: ..." in the pane; the widget says to look in Settings |
 | It breaks while it plays | The round goes on to its end, then the message |
 

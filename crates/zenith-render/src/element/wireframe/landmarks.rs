@@ -5,7 +5,8 @@
 use std::f32::consts::{PI, TAU};
 
 use super::models::Model;
-use super::{Lines, Point, curve, ring};
+use super::{Drawing, Point, curve, ring};
+use crate::theme::Ink;
 
 /// A dome like an onion's: how high and how far out, as parts of its own.
 const ONION: [(f32, f32); 7] = [
@@ -101,8 +102,8 @@ fn dish(m: &mut Model, at: Point, up: f32, out: f32, (rings, ribs): (usize, usiz
 
 /// The KLCC towers: an eight-pointed star of a plan that steps in as it
 /// rises, and the bridge between them.
-pub(super) fn twin_towers() -> Lines {
-    let mut m = Model::default();
+pub(super) fn twin_towers() -> Drawing {
+    let mut m = Model::of(Ink::Silver);
     let star = |y: f32, out: f32| -> Vec<Point> {
         (0..16)
             .map(|n| {
@@ -141,6 +142,7 @@ pub(super) fn twin_towers() -> Lines {
     );
     m.shift(0, [0.28, 0.0, 0.0]);
     m.mirror(0);
+    m.ink(Ink::Sky);
     // The bridge of two decks, on legs that lean together.
     for y in [0.72, 0.755, 0.79] {
         for z in [-0.025, 0.025] {
@@ -153,21 +155,23 @@ pub(super) fn twin_towers() -> Lines {
             m.path(&[[x, 0.72, z], [x, 0.79, z]]);
         }
     }
+    m.ink(Ink::Silver);
     for x in [-0.135, 0.135] {
         for z in [-0.02, 0.02] {
             m.path(&[[x, 0.5, z], [x * 0.06, 0.72, z]]);
         }
     }
+    m.ink(Ink::Stone);
     m.boxed([0.0, -0.03, 0.0], [0.56, 0.03, 0.34]);
     m.fitted()
 }
 
 /// The first Penang Bridge: a long road on piers, and in its middle four
 /// slender towers that hold it by fans of cables.
-pub(super) fn penang_bridge() -> Lines {
+pub(super) fn penang_bridge() -> Drawing {
     const TOWER: f32 = 0.3;
     const WIDE: f32 = 0.075;
-    let mut m = Model::default();
+    let mut m = Model::of(Ink::Grey);
     let road = |x: f32| 0.05 * (1.0 - x * x);
     for (y, z) in [(0.0, WIDE), (-0.035, WIDE), (0.02, WIDE)] {
         m.0.push(curve(24, |t| {
@@ -176,6 +180,7 @@ pub(super) fn penang_bridge() -> Lines {
         }));
     }
     for x in [-TOWER, TOWER] {
+        m.ink(Ink::Silver);
         // A tower: a leg, thinner above each of its shoulders, and a spike.
         for (low, high, thick) in [(-0.3, 0.1, 0.022), (0.1, 0.42, 0.017), (0.42, 0.56, 0.008)] {
             m.rod(
@@ -185,6 +190,7 @@ pub(super) fn penang_bridge() -> Lines {
             );
         }
         m.path(&[[x, 0.56, WIDE + 0.02], [x, 0.66, WIDE + 0.02]]);
+        m.ink(Ink::White);
         for n in 1..=7 {
             let off = n as f32 * 0.04;
             for side in [-1.0, 1.0] {
@@ -196,6 +202,7 @@ pub(super) fn penang_bridge() -> Lines {
             }
         }
     }
+    m.ink(Ink::Stone);
     let piers = [0.62, 0.71, 0.8, 0.89, 0.98];
     for x in piers.into_iter().flat_map(|x| [-x, x]) {
         m.rod(
@@ -210,22 +217,25 @@ pub(super) fn penang_bridge() -> Lines {
         ]);
     }
     m.across(0, 2);
+    m.ink(Ink::Grey);
     for n in 0..=24 {
         let x = n as f32 / 12.0 - 1.0;
         m.path(&[[x, road(x), -WIDE], [x, road(x), WIDE]]);
     }
     for x in [-TOWER, TOWER] {
+        m.ink(Ink::Silver);
         for y in [-0.08, 0.1] {
             m.path(&[[x, y, -WIDE - 0.02], [x, y, WIDE + 0.02]]);
         }
+        m.ink(Ink::Stone);
         m.boxed([x, -0.32, 0.0], [0.07, 0.025, 0.15]);
     }
     m.fitted()
 }
 
 /// The Porta de Santiago: the gate that is left of A Famosa.
-pub(super) fn a_famosa() -> Lines {
-    let mut m = Model::default();
+pub(super) fn a_famosa() -> Drawing {
+    let mut m = Model::of(Ink::Stone);
     let (w, top, front, back) = (0.46, 0.8, 0.34, -0.46);
     // The walls, worn along their top.
     let worn = [0.0, 0.03, -0.02, 0.02, -0.05, -0.02, -0.09, -0.05, -0.14];
@@ -261,6 +271,7 @@ pub(super) fn a_famosa() -> Lines {
         [0.1, top - 0.18, back],
         [w, top - 0.2, back],
     ]);
+    m.ink(Ink::Sand);
     // The way through: the arch in front, with its band, and the one behind.
     for (w, high, z) in [
         (0.2, 0.5, front),
@@ -270,9 +281,11 @@ pub(super) fn a_famosa() -> Lines {
     ] {
         arch(&mut m, [0.0, 0.0, z], w, high, 1.0);
     }
+    m.ink(Ink::Stone);
     for (x, y) in [(-0.2, 0.0), (0.2, 0.0), (-0.2, 0.3), (0.2, 0.3), (0.0, 0.5)] {
         m.path(&[[x, y, front], [x, y, back]]);
     }
+    m.ink(Ink::Sand);
     // The front: pilasters, a ledge, the coat of arms between two scrolls.
     let from = m.0.len();
     for x in [0.27, 0.35] {
@@ -300,6 +313,7 @@ pub(super) fn a_famosa() -> Lines {
         [0.0, 0.055, 0.0],
         12,
     );
+    m.ink(Ink::Stone);
     for (y, out) in [(0.57, 0.05), (0.6, 0.05), (0.8, 0.04), (0.83, 0.04)] {
         m.path(&[
             [-w, y, front],
@@ -337,8 +351,10 @@ pub(super) fn a_famosa() -> Lines {
         8,
         16,
     );
+    m.ink(Ink::Grey);
     // The cannon on its carriage.
     m.rod(([-0.42, 0.13, 0.52], 0.045), ([-0.36, 0.19, 0.9], 0.028), 8);
+    m.ink(Ink::Brown);
     m.boxed([-0.41, 0.07, 0.6], [0.07, 0.03, 0.13]);
     for z in [0.52, 0.68] {
         for x in [-0.49, -0.33] {
@@ -350,7 +366,7 @@ pub(super) fn a_famosa() -> Lines {
 
 /// Mount Kinabalu: a broad block with steep sides, and a row of teeth along
 /// its top.
-pub(super) fn kinabalu() -> Lines {
+pub(super) fn kinabalu() -> Drawing {
     /// The peaks, west to east: where, how high over the top and how wide.
     const PEAKS: [(f32, f32, f32, f32); 11] = [
         (-0.5, 0.08, 0.05, 0.13),
@@ -382,7 +398,7 @@ pub(super) fn kinabalu() -> Lines {
         block + foot + gullies + hills + teeth
     };
     let deep = 0.72;
-    let mut m = Model::default();
+    let mut m = Model::of(Ink::Grey);
     // Closer together over the ridge, where the teeth are.
     for n in 0..=16 {
         let t = n as f32 / 8.0 - 1.0;
@@ -399,30 +415,37 @@ pub(super) fn kinabalu() -> Lines {
             [x, high(x, z), z]
         }));
     }
+    // Forest at its foot, bare granite above the trees.
+    m.shade(0, |[_, y, _]| match y {
+        y if y > 0.52 => Ink::Silver,
+        y if y > 0.42 => Ink::Grey,
+        y if y > 0.2 => Ink::Forest,
+        _ => Ink::Leaf,
+    });
     m.fitted()
 }
 
 /// The courts at Putrajaya: a long block of tall arches, and in its middle a
 /// great dome between two smaller ones.
-pub(super) fn palace_of_justice() -> Lines {
-    let mut m = Model::default();
+pub(super) fn palace_of_justice() -> Drawing {
+    let mut m = Model::of(Ink::Silver);
     // The wings, under a roof that stands out.
     m.boxed([0.0, 0.19, -0.05], [1.0, 0.19, 0.2]);
     m.boxed([0.0, 0.4, -0.05], [1.05, 0.02, 0.25]);
     let from = m.0.len();
+    m.ink(Ink::Grey);
     arcade(&mut m, [0.4, 0.2, 0.15], 0.115, 6, 0.16);
     arcade(&mut m, [0.4, 0.0, 0.15], 0.115, 6, 0.14);
     m.path(&[[0.34, 0.18, 0.15], [1.0, 0.18, 0.15]]);
-    let wing = m.0[from..]
-        .iter()
-        .map(|line| line.iter().map(|&[x, y, _]| [x, y, -0.25]).collect());
-    let wing: Lines = wing.collect();
-    m.0.extend(wing);
+    m.again(from, |[x, y, _]| [x, y, -0.25]);
+    m.ink(Ink::Silver);
     // A tower beside the middle, and its dome.
     m.boxed([0.26, 0.28, 0.1], [0.075, 0.28, 0.1]);
+    m.ink(Ink::Grey);
     for y in [0.1, 0.25, 0.4] {
         arch(&mut m, [0.26, y, 0.2], 0.03, 0.1, 1.25);
     }
+    m.ink(Ink::Silver);
     turned(
         &mut m,
         [0.26, 0.0, 0.1],
@@ -430,12 +453,16 @@ pub(super) fn palace_of_justice() -> Lines {
         8,
         16,
     );
+    m.ink(Ink::Sand);
     dome(&mut m, [0.26, 0.61, 0.1], (0.095, 0.15), &ONION, 8);
     m.mirror(from);
+    m.ink(Ink::Silver);
     // The middle: its great arch, the porch of five in front, the steps.
     m.boxed([0.0, 0.26, 0.06], [0.185, 0.26, 0.13]);
+    m.ink(Ink::Grey);
     arch(&mut m, [0.0, 0.2, 0.19], 0.11, 0.26, 1.2);
     arch(&mut m, [0.0, 0.2, 0.19], 0.14, 0.3, 1.2);
+    m.ink(Ink::Silver);
     m.boxed([0.0, 0.1, 0.27], [0.21, 0.1, 0.08]);
     arcade(&mut m, [-0.164, 0.0, 0.35], 0.082, 5, 0.15);
     for n in 0..3 {
@@ -454,14 +481,15 @@ pub(super) fn palace_of_justice() -> Lines {
         16,
         32,
     );
+    m.ink(Ink::Sand);
     dome(&mut m, [0.0, 0.62, -0.05], (0.225, 0.34), &ONION, 16);
     m.fitted()
 }
 
 /// The palace off Jalan Tuanku Abdul Halim: round tiers with a great ribbed
 /// dome, a lower one in front of it, and small domes along the wings.
-pub(super) fn istana_negara() -> Lines {
-    let mut m = Model::default();
+pub(super) fn istana_negara() -> Drawing {
+    let mut m = Model::of(Ink::White);
     // The round heart of it, stepping in to the dome.
     let heart = [0.0, 0.0, -0.08];
     turned(
@@ -481,7 +509,9 @@ pub(super) fn istana_negara() -> Lines {
         14,
         28,
     );
+    m.ink(Ink::Gold);
     dome(&mut m, [0.0, 0.55, -0.08], (0.225, 0.3), &ONION, 16);
+    m.ink(Ink::White);
     // The hall in front and the porch before it, each under its own.
     turned(
         &mut m,
@@ -490,9 +520,12 @@ pub(super) fn istana_negara() -> Lines {
         12,
         28,
     );
+    m.ink(Ink::Gold);
     dome(&mut m, [0.0, 0.25, 0.3], (0.175, 0.21), &ONION, 12);
+    m.ink(Ink::White);
     m.boxed([0.0, 0.07, 0.55], [0.11, 0.07, 0.07]);
     arch(&mut m, [0.0, 0.0, 0.62], 0.05, 0.12, 1.2);
+    m.ink(Ink::Gold);
     dome(&mut m, [0.0, 0.14, 0.55], (0.075, 0.09), &ONION, 8);
     let from = m.0.len();
     // The small domes round the heart, and a wing with its hipped roof.
@@ -500,7 +533,9 @@ pub(super) fn istana_negara() -> Lines {
         dome(&mut m, [x, 0.27, z], (0.05, 0.07), &SMALL, 6);
     }
     let block = |m: &mut Model, x: f32, w: f32, high: f32, d: f32| {
+        m.ink(Ink::White);
         m.boxed([x, high / 2.0, -0.08], [w, high / 2.0, d]);
+        m.ink(Ink::Sand);
         let (y, top) = (high, high + 0.08);
         for z in [-d - 0.03, d + 0.03] {
             let z = z - 0.08;
@@ -514,11 +549,14 @@ pub(super) fn istana_negara() -> Lines {
     };
     block(&mut m, 0.62, 0.2, 0.17, 0.12);
     block(&mut m, 0.94, 0.12, 0.21, 0.2);
+    m.ink(Ink::Gold);
     dome(&mut m, [0.62, 0.25, -0.08], (0.055, 0.075), &SMALL, 6);
     dome(&mut m, [0.94, 0.29, -0.08], (0.085, 0.11), &SMALL, 8);
+    m.ink(Ink::White);
     arcade(&mut m, [0.47, 0.0, 0.04], 0.085, 5, 0.13);
     arcade(&mut m, [0.87, 0.0, 0.12], 0.07, 3, 0.15);
     m.mirror(from);
+    m.ink(Ink::Grey);
     // The round drive.
     m.hoop([0.0, 0.0, 0.8], [0.22, 0.0, 0.0], [0.0, 0.0, 0.12], 28);
     m.hoop([0.0, 0.0, 0.8], [0.13, 0.0, 0.0], [0.0, 0.0, 0.065], 20);
@@ -527,8 +565,8 @@ pub(super) fn istana_negara() -> Lines {
 
 /// The state mosque of Selangor at Shah Alam: one vast dome covered in a
 /// lattice, and a minaret like a pencil at each corner.
-pub(super) fn shah_alam_mosque() -> Lines {
-    let mut m = Model::default();
+pub(super) fn shah_alam_mosque() -> Drawing {
+    let mut m = Model::of(Ink::White);
     // A minaret, on one corner and then on all.
     turned(
         &mut m,
@@ -550,6 +588,7 @@ pub(super) fn shah_alam_mosque() -> Lines {
         6,
         8,
     );
+    m.shade(0, |[_, y, _]| if y > 1.02 { Ink::Blue } else { Ink::White });
     m.mirror(0);
     m.across(0, 2);
     // The hall: its walls and the roof that leans up to the dome.
@@ -568,11 +607,8 @@ pub(super) fn shah_alam_mosque() -> Lines {
     let from = m.0.len();
     arcade(&mut m, [-0.39, 0.0, 0.46], 0.13, 7, 0.17);
     m.across(from, 2);
-    let sides: Lines = m.0[from..]
-        .iter()
-        .map(|l| l.iter().map(|&[x, y, z]| [z, y, x]).collect())
-        .collect();
-    m.0.extend(sides);
+    m.again(from, |[x, y, z]| [z, y, x]);
+    m.ink(Ink::Blue);
     // The dome: its lattice winds up it both ways.
     let at = |up: f32, turn: f32| -> Point {
         // A little more than half a ball, coming to a point.
@@ -585,17 +621,19 @@ pub(super) fn shah_alam_mosque() -> Lines {
     }
     for n in 0..18 {
         for way in [-1.0, 1.0] {
+            m.ink(if way < 0.0 { Ink::Blue } else { Ink::Sky });
             m.0.push(curve(12, |t| at(t, (n as f32 + way * t * 4.5) / 18.0)));
         }
     }
+    m.ink(Ink::Silver);
     m.path(&[[0.0, 0.78, 0.0], [0.0, 0.9, 0.0]]);
     m.fitted()
 }
 
 /// The Federal Territory Mosque off Jalan Duta: a round dome over great
 /// half-round gables, twenty-one small ones about it, and two tall minarets.
-pub(super) fn federal_mosque() -> Lines {
-    let mut m = Model::default();
+pub(super) fn federal_mosque() -> Drawing {
+    let mut m = Model::of(Ink::White);
     let square = |y: f32, w: f32| -> Vec<Point> {
         [(-w, -w), (w, -w), (w, w), (-w, w)]
             .map(|(x, z)| [x, y, z])
@@ -603,6 +641,7 @@ pub(super) fn federal_mosque() -> Lines {
     };
     m.loft(&[square(0.0, 0.44), square(0.18, 0.44)]);
     m.loft(&[square(0.18, 0.3), square(0.3, 0.3)]);
+    m.ink(Ink::Silver);
     // A gable on each side: rings of an arch, one in another.
     let from = m.0.len();
     for (w, z) in [(0.27, 0.3), (0.24, 0.32), (0.18, 0.32)] {
@@ -614,12 +653,10 @@ pub(super) fn federal_mosque() -> Lines {
     }
     arcade(&mut m, [-0.36, 0.0, 0.44], 0.12, 7, 0.15);
     m.across(from, 2);
-    let sides: Lines = m.0[from..]
-        .iter()
-        .map(|l| l.iter().map(|&[x, y, z]| [z, y, x]).collect())
-        .collect();
-    m.0.extend(sides);
+    m.again(from, |[x, y, z]| [z, y, x]);
+    m.ink(Ink::White);
     turned(&mut m, [0.0; 3], &[(0.42, 0.27), (0.49, 0.27)], 16, 36);
+    m.ink(Ink::Teal);
     dome(&mut m, [0.0, 0.49, 0.0], (0.265, 0.24), &ROUND, 16);
     // The small domes: four at the corners of the dome, the rest along the
     // edge of the hall and over the way in.
@@ -642,9 +679,12 @@ pub(super) fn federal_mosque() -> Lines {
             small(&mut m, x, 0.18, z, 0.042);
         }
     }
+    m.ink(Ink::White);
     m.boxed([0.0, 0.08, 0.54], [0.1, 0.08, 0.1]);
     arch(&mut m, [0.0, 0.0, 0.64], 0.06, 0.13, 1.2);
+    m.ink(Ink::Teal);
     small(&mut m, 0.0, 0.16, 0.54, 0.08);
+    m.ink(Ink::White);
     // The minarets, with three balconies each.
     let from = m.0.len();
     turned(
@@ -671,14 +711,18 @@ pub(super) fn federal_mosque() -> Lines {
         6,
         8,
     );
+    m.shade(
+        from,
+        |[_, y, _]| if y > 1.02 { Ink::Teal } else { Ink::White },
+    );
     m.mirror(from);
     m.fitted()
 }
 
 /// The state mosque of Malacca: wide roofs one over another, the last one
 /// drawn up to a point, an arcade all round and a single minaret.
-pub(super) fn al_azim_mosque() -> Lines {
-    let mut m = Model::default();
+pub(super) fn al_azim_mosque() -> Drawing {
+    let mut m = Model::of(Ink::Forest);
     let square = |y: f32, w: f32| -> Vec<Point> {
         // Points along each side too, so the slopes are lined.
         (0..16)
@@ -698,18 +742,16 @@ pub(super) fn al_azim_mosque() -> Lines {
         square(0.65, 0.09),
         square(0.77, 0.05),
     ]);
+    m.ink(Ink::Gold);
     dome(&mut m, [0.0, 0.77, 0.0], (0.045, 0.06), &ONION, 6);
+    m.ink(Ink::White);
     // The floor and the arcade under the first roof.
     m.closed(&square(0.0, 0.55));
     m.loft(&[square(-0.03, 0.6), square(0.0, 0.6)]);
     let from = m.0.len();
     arcade(&mut m, [-0.48, 0.0, 0.55], 0.137, 8, 0.16);
     m.across(from, 2);
-    let sides: Lines = m.0[from..]
-        .iter()
-        .map(|l| l.iter().map(|&[x, y, z]| [z, y, x]).collect())
-        .collect();
-    m.0.extend(sides);
+    m.again(from, |[x, y, z]| [z, y, x]);
     // The minaret: a shaft of eight sides, its gallery, and a stage above.
     let from = m.0.len();
     turned(
@@ -731,14 +773,18 @@ pub(super) fn al_azim_mosque() -> Lines {
         8,
         8,
     );
+    m.ink(Ink::Gold);
     dome(&mut m, [0.82, 1.18, 0.3], (0.05, 0.07), &ONION, 6);
     // The small pavilion at its foot.
     let hall = |y: f32, w: f32| -> Vec<Point> {
         (0..8).map(|n| ring((n as f32 + 0.5) / 8.0, w, y)).collect()
     };
     let foot = m.0.len();
+    m.ink(Ink::White);
     m.loft(&[hall(0.0, 0.13), hall(0.11, 0.13)]);
+    m.ink(Ink::Forest);
     m.loft(&[hall(0.11, 0.18), hall(0.2, 0.07)]);
+    m.ink(Ink::Gold);
     m.lathe(&[(0.2, 0.05), (0.25, 0.045), (0.29, 0.0)], 6, 12);
     m.shift(foot, [0.82, 0.0, 0.62]);
     m.shift(from, [0.02, 0.0, 0.0]);
@@ -746,8 +792,8 @@ pub(super) fn al_azim_mosque() -> Lines {
 }
 
 /// An eagle circling, its wing tips spread.
-pub(super) fn eagle() -> Lines {
-    let mut m = Model::default();
+pub(super) fn eagle() -> Drawing {
+    let mut m = Model::of(Ink::Brown);
     m.hull(
         &[
             (0.5, 0.075, 0.04, 0.042),
@@ -760,12 +806,18 @@ pub(super) fn eagle() -> Lines {
         ],
         8,
     );
+    m.shade(
+        0,
+        |[_, _, z]| if z > 0.28 { Ink::White } else { Ink::Brown },
+    );
+    m.ink(Ink::Yellow);
     // The beak, hooked; the tail, a fan.
     let hook = [0.0, 0.0, 0.64];
     for from in [[0.0, 0.115, 0.5], [0.04, 0.08, 0.5], [-0.04, 0.08, 0.5]] {
         m.path(&[from, [from[0] * 0.5, 0.075, 0.61], hook]);
     }
     m.path(&[hook, [0.0, 0.035, 0.57], [0.0, 0.035, 0.5]]);
+    m.ink(Ink::Brown);
     for n in 0..7 {
         let turn = (n as f32 - 3.0) * 0.17;
         let at = |along: f32, aside: f32| -> Point {
@@ -775,12 +827,14 @@ pub(super) fn eagle() -> Lines {
         m.closed(&[at(0.04, 0.0), at(0.3, -0.08), at(0.42, 0.0), at(0.3, 0.08)]);
     }
     let from = m.0.len();
+    m.ink(Ink::Yellow);
     m.hoop(
         [0.056, 0.095, 0.45],
         [0.0, 0.012, 0.0],
         [0.0, 0.0, 0.012],
         8,
     );
+    m.ink(Ink::Brown);
     // Along the front of the wing, from the shoulder to the wrist and on.
     let front = |t: f32| -> Point {
         let x = 0.08 + 0.8 * t;
@@ -813,11 +867,13 @@ pub(super) fn eagle() -> Lines {
         ]);
         m.path(&[root, at(1.0, 0.0)]);
     }
+    m.ink(Ink::Sand);
     // The row of short feathers over them.
     m.0.push(curve(16, |t| {
         let [x, y, z] = front(t);
         [x, y + 0.01, z - 0.14 - 0.012 * (t * 16.0 * PI).cos()]
     }));
+    m.ink(Ink::Yellow);
     // The claws, drawn up.
     m.rod(
         ([0.05, -0.09, -0.08], 0.022),
@@ -843,8 +899,8 @@ pub(super) fn eagle() -> Lines {
 
 /// Where a satellite is followed from: a control building, a large dish and
 /// a small one, a radome and a mast.
-pub(super) fn ground_station() -> Lines {
-    let mut m = Model::default();
+pub(super) fn ground_station() -> Drawing {
+    let mut m = Model::of(Ink::Silver);
     // The large dish on its tower.
     m.lathe(
         &[(0.0, 0.17), (0.05, 0.17), (0.07, 0.1), (0.3, 0.075)],
@@ -854,16 +910,21 @@ pub(super) fn ground_station() -> Lines {
     for x in [-0.09, 0.09] {
         m.path(&[[x, 0.28, 0.0], [x, 0.44, -0.01], [x * 0.4, 0.47, 0.04]]);
     }
+    m.ink(Ink::White);
     dish(&mut m, [0.0, 0.46, 0.03], 0.75, 0.38, (4, 14));
     m.shift(0, [-0.38, 0.0, -0.12]);
     // The small one.
     let from = m.0.len();
+    m.ink(Ink::Silver);
     m.lathe(&[(0.0, 0.07), (0.16, 0.04)], 6, 12);
+    m.ink(Ink::White);
     dish(&mut m, [0.0, 0.2, 0.02], 0.95, 0.17, (3, 10));
     m.shift(from, [0.02, 0.0, 0.52]);
     // The radome: a ball of triangles on a drum.
     let from = m.0.len();
+    m.ink(Ink::Grey);
     m.lathe(&[(0.0, 0.15), (0.1, 0.15)], 10, 20);
+    m.ink(Ink::White);
     let at = |row: usize, n: usize| -> Point {
         let (y, out) = (-0.62 + row as f32 * 0.51).sin_cos();
         ring(
@@ -886,9 +947,11 @@ pub(super) fn ground_station() -> Lines {
         m.path(&[at(4, n), [0.0, 0.4, 0.0]]);
     }
     m.shift(from, [0.5, 0.0, 0.42]);
+    m.ink(Ink::Sand);
     // The building: two floors of windows, a lower wing, a door.
     m.boxed([0.42, 0.12, -0.3], [0.34, 0.12, 0.16]);
     m.boxed([0.54, 0.28, -0.32], [0.16, 0.04, 0.11]);
+    m.ink(Ink::Sky);
     for y in [0.05, 0.15] {
         for n in 0..6 {
             let x = 0.13 + n as f32 * 0.1;
@@ -900,6 +963,7 @@ pub(super) fn ground_station() -> Lines {
             ]);
         }
     }
+    m.ink(Ink::Red);
     // The mast, braced.
     let leg = |y: f32, n: usize| {
         let [x, y, z] = ring(n as f32 / 3.0, 0.05 * (1.0 - y / 1.3), y);
@@ -915,6 +979,7 @@ pub(super) fn ground_station() -> Lines {
         }
     }
     m.path(&[[0.18, 0.9, -0.36], [0.18, 1.06, -0.36]]);
+    m.ink(Ink::Leaf);
     // The ground and its fence.
     let (w, d) = (0.86, 0.72);
     m.boxed([0.0, 0.03, 0.0], [w, 0.03, d]);
@@ -929,11 +994,12 @@ pub(super) fn ground_station() -> Lines {
 }
 
 /// One great dish on the ground, on the wheel that turns it.
-pub(super) fn satellite_dish() -> Lines {
-    let mut m = Model::default();
+pub(super) fn satellite_dish() -> Drawing {
+    let mut m = Model::of(Ink::White);
     let up: f32 = 0.72;
     let at = [0.0, 0.18, 0.02];
     dish(&mut m, at, up, 0.72, (6, 20));
+    m.ink(Ink::Grey);
     // The frame behind it: a ring, held by struts to its middle.
     let (sin, cos) = up.sin_cos();
     let behind = |out: f32, far: f32, t: f32| -> Point {
@@ -955,13 +1021,16 @@ pub(super) fn satellite_dish() -> Lines {
             behind(0.6, 0.21, t),
         ]);
     }
+    m.ink(Ink::Silver);
     // The arms, the weights behind, and the turntable.
     let from = m.0.len();
     m.path(&[[0.2, -0.5, 0.18], [0.16, 0.05, -0.1], [0.2, -0.5, -0.3]]);
     m.path(&[[0.2, -0.28, 0.07], [0.19, -0.28, -0.21]]);
     m.path(&[[0.12, -0.5, 0.18], [0.12, 0.05, -0.1], [0.12, -0.5, -0.3]]);
     m.path(&[[0.12, 0.05, -0.1], [0.16, 0.05, -0.1]]);
+    m.ink(Ink::Orange);
     m.boxed([0.16, -0.06, -0.32], [0.04, 0.06, 0.07]);
+    m.ink(Ink::Silver);
     m.path(&[[0.16, 0.0, -0.25], [0.16, 0.05, -0.1]]);
     m.mirror(from);
     m.lathe(
@@ -969,9 +1038,11 @@ pub(super) fn satellite_dish() -> Lines {
         14,
         32,
     );
+    m.ink(Ink::Stone);
     for y in [-0.78, -0.82] {
         m.0.push(curve(40, |t| ring(t, 0.5, y)));
     }
+    m.ink(Ink::Sky);
     // The door and the ladder.
     m.closed(&[
         [-0.05, -0.78, 0.335],
@@ -979,6 +1050,7 @@ pub(super) fn satellite_dish() -> Lines {
         [0.05, -0.62, 0.31],
         [-0.05, -0.62, 0.31],
     ]);
+    m.ink(Ink::Yellow);
     for x in [0.12, 0.18] {
         m.path(&[[x, -0.8, 0.42], [x, -0.5, 0.33]]);
     }

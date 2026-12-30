@@ -16,6 +16,7 @@ use zenith_core::config::{self, AccentMode, Appearance, Background, Rgb};
 use zenith_core::entrance::{Easing, Entrance};
 use zenith_core::fonts::{InstanceFonts, UserFonts};
 use zenith_core::format::Locale;
+use zenith_core::shape::Shape;
 use zenith_core::snap::{Rect, SnapSettings, snap};
 use zenith_core::value::{Key, Value};
 use zenith_core::widget::{Outline, Setting, Settings};
@@ -273,7 +274,8 @@ impl DefinitionWidget {
         snap: SnapSettings,
     ) -> Self {
         let began = Instant::now();
-        let mut scene = Scene::new(definition.root.clone(), &mut fonts.borrow_mut(), user_fonts);
+        let mut scene = Scene::new(definition.root.clone(), &mut fonts.borrow_mut(), user_fonts)
+            .shaped((definition.shape, definition.flip), definition.radius);
         let moves = appearance.animations && system::animations_enabled();
         if moves && appearance.motion.appear {
             scene.appear(APPEAR);
@@ -579,6 +581,10 @@ impl DefinitionWidget {
             &mut self.fonts.borrow_mut(),
             &self.user_fonts,
             &self.own_fonts.borrow().1,
+        )
+        .shaped(
+            (self.definition.shape, self.definition.flip),
+            self.definition.radius,
         );
         scene.turn_on_from(&self.scene);
         scene.point(self.pointed);
@@ -620,7 +626,12 @@ impl DefinitionWidget {
     fn size(&self) -> (f32, f32) {
         let (w, h) = self.size.unwrap_or(self.definition.size);
         let min = self.definition.min_size;
-        (w.max(min.0), h.max(min.1))
+        let (w, h) = (w.max(min.0), h.max(min.1));
+        // A circle in a box that is no square leaves its ends empty.
+        match self.definition.shape {
+            Shape::Circle => (w.min(h), w.min(h)),
+            _ => (w, h),
+        }
     }
 }
 
@@ -675,7 +686,8 @@ pub fn thumbnail(
     scale: f32,
 ) -> Option<(u32, u32, Vec<u8>)> {
     let theme = instance_theme(appearance, None, None, None, None);
-    let mut scene = Scene::new(definition.root.clone(), fonts, user_fonts);
+    let mut scene = Scene::new(definition.root.clone(), fonts, user_fonts)
+        .shaped((definition.shape, definition.flip), definition.radius);
     let values = |key: &str| zenith_render::widgets::sample("normal", key);
     let (width, height) = definition.size;
     let drawn = scene.render(
@@ -999,7 +1011,11 @@ impl WidgetContent for DefinitionWidget {
                 h,
                 self.theme.color(Token::Accent),
                 scale,
-                self.definition.radius,
+                (
+                    (self.definition.shape, self.definition.flip),
+                    self.definition.radius,
+                    drawn.raised,
+                ),
             );
         }
         if let Some((_, left)) = flash {
@@ -1397,7 +1413,13 @@ impl WidgetContent for DefinitionWidget {
     }
 
     fn resize(&mut self, size: (f32, f32)) {
-        self.size = Some(size);
+        // A circle's side follows the edge that was moved.
+        let now = self.size();
+        self.size = Some(match self.definition.shape {
+            Shape::Circle if (size.0 - now.0).abs() < (size.1 - now.1).abs() => (size.1, size.1),
+            Shape::Circle => (size.0, size.0),
+            _ => size,
+        });
     }
 
     fn identify(&mut self) {
@@ -1406,8 +1428,8 @@ impl WidgetContent for DefinitionWidget {
 
     fn choice(&self) -> Option<Choice> {
         if self.console.is_on() {
-            let (options, current) = self.console.names(&self.settings);
-            return Some(Choice {
+            let (options, current) = self.console.names();
+            return (!options.is_empty()).then_some(Choice {
                 title: "Collection".into(),
                 options,
                 current,
@@ -1427,9 +1449,9 @@ impl WidgetContent for DefinitionWidget {
 
     fn choose(&mut self, option: usize) {
         if self.console.is_on() {
-            if let Some(id) = self.console.id(option, &self.settings) {
-                self.set_option(consoles::COLLECTION, &id);
-            }
+            self.show_change();
+            self.scene.wipe();
+            self.console.choose(option, &self.settings);
             return;
         }
         let Some(looks) = self.definition.looks.clone() else {
@@ -1499,6 +1521,10 @@ impl WidgetContent for DefinitionWidget {
             return;
         }
         if let Some(definition) = self.made() {
+            // Another shape is another size too.
+            if definition.size != self.definition.size {
+                self.size = None;
+            }
             self.rebuild(definition);
         }
     }

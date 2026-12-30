@@ -5,7 +5,8 @@
 use std::f32::consts::{PI, TAU};
 
 use super::models::Model;
-use super::{Lines, Point, curve};
+use super::{Drawing, Point, curve};
+use crate::theme::Ink;
 
 /// A place in a picture, 400 to one of the shape's own lengths, y down.
 type Dot = (i16, i16);
@@ -134,12 +135,14 @@ fn kris(m: &mut Model, x: i16, (top, foot): (i16, i16), z: f32) {
 
 /// A tree: its crown in lobes, its trunk down to `foot`.
 fn tree(m: &mut Model, (x, y): Dot, (w, h): (f32, f32), foot: i16, z: f32) {
+    m.ink(Ink::Leaf);
     let [cx, cy, _] = at((x, y), z);
     m.0.push(curve(40, |t| {
         let out = 1.0 + 0.09 * (t * TAU * 7.0).cos();
         let (up, side) = (t * TAU).sin_cos();
         [cx + side * out * w / 400.0, cy + up * out * h / 400.0, z]
     }));
+    m.ink(Ink::Brown);
     let half = (w / 8.0).max(2.0) as i16;
     let low = y + (h * 0.95) as i16;
     line(
@@ -155,8 +158,8 @@ fn tree(m: &mut Model, (x, y): Dot, (w, h): (f32, f32), foot: i16, z: f32) {
 }
 
 /// The Jalur Gemilang on its pole, waving.
-pub(super) fn flag() -> Lines {
-    let mut m = Model::default();
+pub(super) fn flag() -> Drawing {
+    let mut m = Model::of(Ink::Red);
     // Where a part of the cloth is: across and down, 0 to 1.
     let cloth = |u: f32, v: f32| -> Point {
         let wave = 0.11 * u.powf(0.6) * (u * 8.2 + v * 0.7).sin();
@@ -171,6 +174,18 @@ pub(super) fn flag() -> Lines {
     for (u, v) in [(0.0, 1.0), (0.5, 8.0 / 14.0), (1.0, 1.0)] {
         m.0.push(curve(12, |t| cloth(u, t * v)));
     }
+    m.shade(0, |[x, y, _]| {
+        let u = (x + 1.0) / 2.0;
+        let v = (0.5 - y - 0.03 * (u * 5.0).sin()) * 14.0;
+        if u < 0.501 && v < 8.2 {
+            Ink::Blue
+        } else if v < 13.7 && (v + 0.3) as u32 % 2 == 0 {
+            Ink::Red
+        } else {
+            Ink::White
+        }
+    });
+    m.ink(Ink::Yellow);
     // The crescent and the star of fourteen points, from a flag 800 wide.
     let on = |x: f32, y: f32| cloth(x / 800.0, y / 400.0);
     let moon = crescent(((164, 114), 86.0), ((183, 114), 76.4), (214, 44), PI / 2.0);
@@ -187,6 +202,7 @@ pub(super) fn flag() -> Lines {
         })
         .collect();
     m.closed(&star);
+    m.ink(Ink::Silver);
     // The pole, its ball and the two cords.
     m.rod(([-1.04, -1.25, 0.0], 0.022), ([-1.04, 0.6, 0.0], 0.018), 6);
     m.joint([-1.04, 0.64, 0.0], 0.04);
@@ -198,8 +214,8 @@ pub(super) fn flag() -> Lines {
 
 /// The Jata Negara: tigers beside the shield, the crescent and the star of
 /// fourteen points over it, the motto's scroll below.
-pub(super) fn malaysia_emblem() -> Lines {
-    let mut m = Model::default();
+pub(super) fn malaysia_emblem() -> Drawing {
+    let mut m = Model::of(Ink::Orange);
     let front = 0.03;
     let shield = 0.1;
     // All to the left of the middle, then once more to the right.
@@ -280,6 +296,7 @@ pub(super) fn malaysia_emblem() -> Lines {
         ],
         0.0,
     );
+    m.ink(Ink::Dark);
     // Stripes, the eye and the teeth.
     for stripe in [
         &[(-268, 298), (-250, 312), (-232, 302)][..],
@@ -305,6 +322,7 @@ pub(super) fn malaysia_emblem() -> Lines {
     ] {
         line(&mut m, stripe, front);
     }
+    m.ink(Ink::Yellow);
     // The outer bands of the scroll.
     soft_plate(
         &mut m,
@@ -342,6 +360,8 @@ pub(super) fn malaysia_emblem() -> Lines {
         ],
         front + 0.02,
     );
+    // Its chief is red; the fields under it are of the states.
+    let edge = m.0.len();
     // The shield and its fields.
     plate(
         &mut m,
@@ -365,29 +385,37 @@ pub(super) fn malaysia_emblem() -> Lines {
         ],
         shield,
     );
-    for field in [
-        [(-158, 461), (158, 461)],
-        [(-105, 461), (-105, 645)],
-        [(105, 461), (105, 645)],
-        [(-105, 570), (105, 570)],
-        [(-53, 461), (-53, 570)],
-        [(0, 461), (0, 570)],
-        [(53, 461), (53, 570)],
-        [(-36, 570), (-36, 683)],
-        [(36, 570), (36, 683)],
-        [(-158, 528), (-105, 528)],
-        [(105, 528), (158, 528)],
+    m.shade(
+        edge,
+        |[_, y, _]| if y > -1.15 { Ink::Red } else { Ink::White },
+    );
+    for (ink, field) in [
+        (Ink::Red, [(-158, 461), (158, 461)]),
+        (Ink::Red, [(-105, 461), (-105, 645)]),
+        (Ink::Yellow, [(105, 461), (105, 645)]),
+        (Ink::White, [(-105, 570), (105, 570)]),
+        (Ink::Dark, [(-53, 461), (-53, 570)]),
+        (Ink::White, [(0, 461), (0, 570)]),
+        (Ink::Yellow, [(53, 461), (53, 570)]),
+        (Ink::White, [(-36, 570), (-36, 683)]),
+        (Ink::White, [(36, 570), (36, 683)]),
+        (Ink::Leaf, [(-158, 528), (-105, 528)]),
+        (Ink::Leaf, [(105, 528), (158, 528)]),
     ] {
+        m.ink(ink);
         line(&mut m, &field, shield);
     }
+    m.ink(Ink::Yellow);
     for x in [-101, -50, 0, 50, 101] {
         kris(&mut m, x, (386, 456), shield);
     }
+    m.ink(Ink::Leaf);
     // Penang's palm and bridge over the sea, Malacca's tree.
     line(&mut m, &[(-131, 516), (-132, 486)], shield);
     for (x, y) in [(-148, 492), (-143, 478), (-121, 478), (-116, 492)] {
         line(&mut m, &[(-132, 486), ((x - 132) / 2, 477), (x, y)], shield);
     }
+    m.ink(Ink::Yellow);
     line(
         &mut m,
         &[
@@ -399,6 +427,7 @@ pub(super) fn malaysia_emblem() -> Lines {
         ],
         shield,
     );
+    m.ink(Ink::Sea);
     for (y, from) in [(566, -153), (588, -146), (610, -135)] {
         let wave: Vec<Dot> = (0..=6)
             .map(|n| (from + (-105 - from) * n / 6, y + [0, 5][n as usize % 2]))
@@ -406,6 +435,7 @@ pub(super) fn malaysia_emblem() -> Lines {
         line(&mut m, &wave, shield);
     }
     tree(&mut m, (131, 492), (20.0, 18.0), 526, shield);
+    m.ink(Ink::Sky);
     // Sabah's arms, the hibiscus and Sarawak's bird.
     closed(
         &mut m,
@@ -413,13 +443,16 @@ pub(super) fn malaysia_emblem() -> Lines {
         shield,
     );
     line(&mut m, &[(-71, 598), (-71, 580)], shield);
+    m.ink(Ink::Red);
     let [x, y, _] = at((0, 626), shield);
     m.0.push(curve(40, |t| {
         let out = 0.075 * (0.5 + 0.5 * (t * TAU * 2.5).sin().abs());
         let (up, side) = (t * TAU).sin_cos();
         [x + side * out, y + up * out, shield]
     }));
+    m.ink(Ink::Yellow);
     line(&mut m, &[(0, 626), (12, 602), (18, 586)], shield);
+    m.ink(Ink::Dark);
     line(
         &mut m,
         &[
@@ -437,6 +470,7 @@ pub(super) fn malaysia_emblem() -> Lines {
         ],
         shield,
     );
+    m.ink(Ink::Yellow);
     let moon = crescent(((0, 279), 89.0), ((0, 265), 79.4), (74, 236), 0.0);
     moon_plate(&mut m, &moon, front);
     let [x, y, _] = at((0, 252), front);
@@ -459,8 +493,8 @@ fn moon_plate(m: &mut Model, moon: &[[f32; 2]], z: f32) {
 
 /// Malacca's: mousedeer beside the shield with its five krises and the
 /// Malacca tree, the crescent and star over it.
-pub(super) fn malacca_emblem() -> Lines {
-    let mut m = Model::default();
+pub(super) fn malacca_emblem() -> Drawing {
+    let mut m = Model::of(Ink::Skin);
     let front = 0.03;
     let shield = 0.09;
     soft_plate(
@@ -509,6 +543,7 @@ pub(super) fn malacca_emblem() -> Lines {
         ],
         front,
     );
+    m.ink(Ink::Brown);
     // The eye, the shoulder and the haunch.
     line(&mut m, &[(-158, 289), (-152, 287), (-147, 290)], front);
     line(&mut m, &[(-178, 345), (-164, 362), (-146, 366)], front);
@@ -517,6 +552,7 @@ pub(super) fn malacca_emblem() -> Lines {
         &[(-212, 456), (-196, 436), (-172, 440), (-158, 456)],
         front,
     );
+    m.ink(Ink::Blue);
     // The outer band of the scroll.
     soft_plate(
         &mut m,
@@ -571,19 +607,28 @@ pub(super) fn malacca_emblem() -> Lines {
     outline.extend(half);
     outline.push((0, 573));
     outline.extend(half.iter().rev().map(|&(x, y)| (-x, y)));
+    let edge = m.0.len();
     plate(&mut m, &outline, shield);
-    for field in [
-        [(-97, 407), (97, 407)],
-        [(-52, 407), (-52, 535)],
-        [(53, 407), (53, 535)],
-        [(-52, 516), (53, 516)],
+    m.shade(edge, |[x, y, _]| match (x, y) {
+        (_, y) if y > -1.02 => Ink::Blue,
+        (x, _) if x < 0.0 => Ink::Yellow,
+        _ => Ink::Red,
+    });
+    for (ink, field) in [
+        (Ink::Blue, [(-97, 407), (97, 407)]),
+        (Ink::Yellow, [(-52, 407), (-52, 535)]),
+        (Ink::Red, [(53, 407), (53, 535)]),
+        (Ink::Leaf, [(-52, 516), (53, 516)]),
     ] {
+        m.ink(ink);
         line(&mut m, &field, shield);
     }
+    m.ink(Ink::Yellow);
     for x in [-65, -33, 0, 32, 65] {
         kris(&mut m, x, (353, 397), shield);
     }
     tree(&mut m, (1, 456), (43.0, 39.0), 530, shield);
+    m.ink(Ink::Yellow);
     let moon = crescent(((0, 259), 64.0), ((0, 240), 56.0), (53, 222), 0.0);
     moon_plate(&mut m, &moon, front);
     let [x, y, _] = at((0, 231), front);
@@ -596,8 +641,8 @@ pub(super) fn malacca_emblem() -> Lines {
 /// Selangor's: the royal spear with the crescent and star, a long and a
 /// short kris leaning beside it, the writing drawn as its curves, the belt
 /// and the banner.
-pub(super) fn selangor_emblem() -> Lines {
-    let mut m = Model::default();
+pub(super) fn selangor_emblem() -> Drawing {
+    let mut m = Model::of(Ink::Red);
     let front = 0.03;
     // The spear, a body of its own.
     m.0.extend([0.0_f32, 0.25, 0.5, 0.75].map(|turn| {
@@ -621,23 +666,37 @@ pub(super) fn selangor_emblem() -> Lines {
         .to_vec()
     }));
     // The long kris to the left, the short one to the right.
-    for part in [
-        &[(-88, 381), (-71, 383), (-69, 412), (-83, 412)][..],
-        &[(-103, 412), (-56, 410), (-61, 432), (-81, 438), (-99, 426)],
-        &[(-75, 436), (-63, 434), (-21, 535), (-31, 542)],
-        &[
-            (71, 386),
-            (88, 379),
-            (99, 394),
-            (92, 420),
-            (79, 412),
-            (85, 398),
-        ],
-        &[(62, 412), (112, 432), (101, 450), (79, 452), (59, 436)],
-        &[(69, 446), (83, 452), (45, 530), (29, 536)],
+    for (ink, part) in [
+        (
+            Ink::Yellow,
+            &[(-88, 381), (-71, 383), (-69, 412), (-83, 412)][..],
+        ),
+        (
+            Ink::Red,
+            &[(-103, 412), (-56, 410), (-61, 432), (-81, 438), (-99, 426)],
+        ),
+        (Ink::Red, &[(-75, 436), (-63, 434), (-21, 535), (-31, 542)]),
+        (
+            Ink::Yellow,
+            &[
+                (71, 386),
+                (88, 379),
+                (99, 394),
+                (92, 420),
+                (79, 412),
+                (85, 398),
+            ],
+        ),
+        (
+            Ink::Red,
+            &[(62, 412), (112, 432), (101, 450), (79, 452), (59, 436)],
+        ),
+        (Ink::Red, &[(69, 446), (83, 452), (45, 530), (29, 536)]),
     ] {
+        m.ink(ink);
         plate(&mut m, part, 0.0);
     }
+    m.ink(Ink::Yellow);
     // The writing over the belt.
     for part in [
         &[(-53, 390), (-39, 388), (-8, 558), (-21, 564)][..],
@@ -681,6 +740,7 @@ pub(super) fn selangor_emblem() -> Lines {
         &[(23, 428), (4, 450), (-18, 462), (0, 470), (23, 462)],
         front,
     );
+    m.ink(Ink::Red);
     // The motto, a bow of tall strokes and loops.
     soft_line(
         &mut m,
@@ -709,6 +769,7 @@ pub(super) fn selangor_emblem() -> Lines {
         ],
         front + 0.03,
     );
+    m.ink(Ink::Yellow);
     soft_plate(
         &mut m,
         &[
@@ -725,11 +786,13 @@ pub(super) fn selangor_emblem() -> Lines {
         ],
         front + 0.04,
     );
+    m.ink(Ink::Red);
     line(
         &mut m,
         &[(-147, 652), (-108, 692), (0, 711), (108, 692), (149, 652)],
         front,
     );
+    m.ink(Ink::Yellow);
     soft_plate(
         &mut m,
         &[
@@ -768,7 +831,7 @@ pub(super) fn selangor_emblem() -> Lines {
 }
 
 /// A Malayan tiger walking, whole, with its stripes.
-pub(super) fn tiger() -> Lines {
+pub(super) fn tiger() -> Drawing {
     /// The body: where along it, its middle's height, half its width and
     /// height.
     const BODY: [(f32, f32, f32, f32); 8] = [
@@ -781,8 +844,14 @@ pub(super) fn tiger() -> Lines {
         (-0.54, 0.06, 0.1, 0.13),
         (-0.62, 0.08, 0.04, 0.05),
     ];
-    let mut m = Model::default();
+    let mut m = Model::of(Ink::Orange);
     m.hull(&BODY, 8);
+    // White under it, and round its mouth.
+    m.shade(
+        0,
+        |[_, y, _]| if y < -0.1 { Ink::White } else { Ink::Orange },
+    );
+    let head = m.0.len();
     // The head, held a little low.
     m.hull(
         &[
@@ -795,6 +864,10 @@ pub(super) fn tiger() -> Lines {
         ],
         8,
     );
+    m.shade(
+        head,
+        |[_, _, z]| if z > 0.84 { Ink::White } else { Ink::Orange },
+    );
     // The tail, down and up again.
     let tail = [
         [0.0, 0.09, -0.62],
@@ -806,6 +879,11 @@ pub(super) fn tiger() -> Lines {
         [0.0, 0.0, -1.09],
     ];
     for pair in tail.windows(2) {
+        m.ink(if pair[0][2] < -0.94 {
+            Ink::Dark
+        } else {
+            Ink::Orange
+        });
         m.rod((pair[0], 0.028), (pair[1], 0.026), 5);
     }
     // How wide and high the body is at a place along it.
@@ -825,12 +903,16 @@ pub(super) fn tiger() -> Lines {
     // The stripes: from the back down each side, to a point and up again.
     for n in 0..13 {
         let z = 0.46 - n as f32 * 0.08;
+        m.ink(Ink::Dark);
         let low = [1.9, 2.3, 1.7][n % 3];
         m.0.push(curve(6, |t| round(z + 0.035 * (t * PI).sin(), t * low)));
+        // Its other edge is the coat beside it.
+        m.ink(Ink::Orange);
         m.0.push(curve(6, |t| {
             round(z - 0.028 * (1.0 - t) + 0.02 * (t * PI).sin(), t * low)
         }));
     }
+    m.ink(Ink::Orange);
     // The near side of the face.
     m.hoop(
         [0.09, 0.335, 0.68],
@@ -838,12 +920,14 @@ pub(super) fn tiger() -> Lines {
         [0.0, 0.045, 0.0],
         10,
     );
+    m.ink(Ink::Yellow);
     m.hoop(
         [0.062, 0.235, 0.835],
         [0.016, 0.0, -0.008],
         [0.0, 0.012, 0.0],
         8,
     );
+    m.ink(Ink::Rose);
     m.path(&[
         [0.0, 0.205, 0.91],
         [0.028, 0.205, 0.905],
@@ -851,9 +935,11 @@ pub(super) fn tiger() -> Lines {
         [0.0, 0.15, 0.91],
         [0.045, 0.13, 0.9],
     ]);
+    m.ink(Ink::White);
     for (y, out) in [(0.175, 0.17), (0.16, 0.165), (0.145, 0.15)] {
         m.path(&[[0.05, 0.16, 0.905], [out, y, 0.85]]);
     }
+    m.ink(Ink::Dark);
     for (z, low) in [(0.76, 0.14), (0.72, 0.1), (0.68, 0.12)] {
         m.path(&[
             [0.03, 0.352, z],
@@ -864,12 +950,14 @@ pub(super) fn tiger() -> Lines {
     m.mirror(from);
     // The legs as it walks: shoulder, elbow, wrist, paw.
     let mut leg = |x: f32, joints: [(f32, f32, f32); 4]| {
+        m.ink(Ink::Orange);
         for pair in joints.windows(2) {
             let end = |(y, z, out): (f32, f32, f32)| ([x, y, z], out);
             m.rod(end(pair[0]), end(pair[1]), 6);
         }
         let (y, z, _) = joints[3];
         m.boxed([x, y - 0.015, z + 0.035], [0.042, 0.022, 0.06]);
+        m.ink(Ink::Dark);
         for (n, (y, z, out)) in joints.into_iter().enumerate().skip(1) {
             // Bands round the leg.
             let up = if n == 1 { 0.05 } else { 0.07 };

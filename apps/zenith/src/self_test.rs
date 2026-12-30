@@ -197,7 +197,8 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
                 definition.root,
                 &mut fonts,
                 &zenith_core::fonts::UserFonts::default(),
-            );
+            )
+            .shaped((definition.shape, definition.flip), definition.radius);
             let values = |key: &str| -> Option<Value> { seen.get(key).cloned() };
             let (width, height) = definition.size;
             let drawn = scene

@@ -5,13 +5,14 @@
 use std::f32::consts::{PI, TAU};
 
 use super::coast::COAST;
-use super::{Lines, Point, Shape, curve, emblems, landmarks, racer, ring};
+use super::{Drawing, Lines, Point, Shape, curve, emblems, landmarks, racer, ring};
+use crate::theme::Ink;
 
 /// The longest a straight piece is once a shape is fitted, so a line's
 /// strength follows its depth.
 const LONGEST: f32 = 0.22;
 
-pub(super) fn lines(shape: Shape) -> Lines {
+pub(super) fn drawing(shape: Shape) -> Drawing {
     match shape {
         Shape::Planet => planet(),
         Shape::Earth => earth(),
@@ -53,15 +54,59 @@ pub(super) fn lines(shape: Shape) -> Lines {
         Shape::SelangorEmblem => emblems::selangor_emblem(),
         Shape::FormulaOne => racer::formula_one(),
         // The seven solids are made beside the element.
-        _ => Lines::new(),
+        _ => Drawing::default(),
     }
 }
 
-/// Lines being gathered.
-#[derive(Default)]
-pub(super) struct Model(pub(super) Lines);
+/// Lines being gathered, and their real colours.
+pub(super) struct Model(pub(super) Lines, Inks);
+
+struct Inks {
+    /// What the lines from now on are.
+    now: Ink,
+    /// What each line before is: one for all of it, or one a piece.
+    each: Vec<Vec<Ink>>,
+}
 
 impl Model {
+    pub(super) fn of(ink: Ink) -> Self {
+        let each = Vec::new();
+        Self(Lines::new(), Inks { now: ink, each })
+    }
+
+    /// What comes next is this colour.
+    pub(super) fn ink(&mut self, ink: Ink) {
+        self.settle();
+        self.1.now = ink;
+    }
+
+    /// Gives every line without a colour the one that is on.
+    fn settle(&mut self) {
+        let now = self.1.now;
+        self.1.each.resize(self.0.len(), vec![now]);
+    }
+
+    /// Colours the lines since `from` by where each piece's middle is.
+    pub(super) fn shade(&mut self, from: usize, ink: impl Fn(Point) -> Ink) {
+        self.settle();
+        for (line, inks) in self.0.iter().zip(&mut self.1.each).skip(from) {
+            *inks = line
+                .windows(2)
+                .map(|p| ink(std::array::from_fn(|i| (p[0][i] + p[1][i]) / 2.0)))
+                .collect();
+        }
+    }
+
+    /// The lines since `from` once more, each point where `to` has it.
+    pub(super) fn again(&mut self, from: usize, to: impl Fn(Point) -> Point) {
+        self.settle();
+        for n in from..self.0.len() {
+            let other = self.0[n].iter().map(|&point| to(point)).collect();
+            self.0.push(other);
+            self.1.each.push(self.1.each[n].clone());
+        }
+    }
+
     pub(super) fn path(&mut self, points: &[Point]) {
         self.0.push(points.to_vec());
     }
@@ -168,13 +213,10 @@ impl Model {
 
     /// The lines since `from` once more, mirrored along `axis`.
     pub(super) fn across(&mut self, from: usize, axis: usize) {
-        for n in from..self.0.len() {
-            let mut other = self.0[n].clone();
-            for point in &mut other {
-                point[axis] = -point[axis];
-            }
-            self.0.push(other);
-        }
+        self.again(from, |mut point| {
+            point[axis] = -point[axis];
+            point
+        });
     }
 
     /// Moves the lines since `from`.
@@ -188,7 +230,7 @@ impl Model {
 
     /// The lines, moved to the middle and as large as fits in the ball,
     /// with long straight pieces cut.
-    pub(super) fn fitted(self) -> Lines {
+    pub(super) fn fitted(self) -> Drawing {
         let points = || self.0.iter().flatten();
         let middle: Point = std::array::from_fn(|i| {
             let low = points().map(|p| p[i]).fold(f32::MAX, f32::min);
@@ -197,17 +239,39 @@ impl Model {
         });
         let moved = |p: &Point| -> Point { std::array::from_fn(|i| p[i] - middle[i]) };
         let far = points().map(|p| length(moved(p))).fold(1e-6, f32::max);
-        self.0
-            .iter()
-            .map(|line| cut(line.iter().map(|p| moved(p).map(|c| c / far))))
-            .collect()
+        self.drawn(|p| moved(p).map(|c| c / far))
+    }
+
+    /// The lines with each point where `to` has it, and their colours.
+    fn drawn(mut self, to: impl Fn(&Point) -> Point) -> Drawing {
+        self.settle();
+        let mut drawing = Drawing::default();
+        for (line, inks) in self.0.iter().zip(&self.1.each) {
+            let inks: Vec<u8> = inks
+                .iter()
+                .map(|ink| {
+                    let used = &mut drawing.used;
+                    let at = used.iter().position(|one| one == ink);
+                    at.unwrap_or_else(|| {
+                        used.push(*ink);
+                        used.len() - 1
+                    }) as u8
+                })
+                .collect();
+            let (line, inks) = cut(line.iter().map(&to), &inks);
+            drawing.lines.push(line);
+            drawing.inks.push(inks);
+        }
+        drawing
     }
 }
 
-/// `line` with no piece longer than [`LONGEST`].
-fn cut(line: impl Iterator<Item = Point>) -> Vec<Point> {
+/// `line` with no piece longer than [`LONGEST`], and the colours of its
+/// pieces as `inks` has those of the whole ones.
+fn cut(line: impl Iterator<Item = Point>, inks: &[u8]) -> (Vec<Point>, Vec<u8>) {
     let mut out: Vec<Point> = Vec::new();
-    for to in line {
+    let mut each = Vec::new();
+    for (n, to) in line.enumerate() {
         if let Some(&from) = out.last() {
             let step: Point = std::array::from_fn(|i| to[i] - from[i]);
             let pieces = (length(step) / LONGEST).ceil().max(1.0) as usize;
@@ -215,10 +279,16 @@ fn cut(line: impl Iterator<Item = Point>) -> Vec<Point> {
                 let t = n as f32 / pieces as f32;
                 out.push(std::array::from_fn(|i| from[i] + step[i] * t));
             }
+            if inks.len() > 1 {
+                each.extend(std::iter::repeat_n(inks[n - 1], pieces));
+            }
         }
         out.push(to);
     }
-    out
+    if inks.len() == 1 {
+        each.push(inks[0]);
+    }
+    (out, each)
 }
 
 fn length(p: Point) -> f32 {
@@ -284,27 +354,34 @@ pub(super) fn ground(shape: Shape, p: Point) -> f32 {
     SEA + (1.0 - SEA) * high
 }
 
-fn planet() -> Lines {
+fn planet() -> Drawing {
     let at = |latitude: f32, longitude: f32| {
         let p = on_ball(latitude, longitude);
         let out = ground(Shape::Planet, p);
         p.map(|c| c * out)
     };
-    let mut lines: Lines = (0..18)
+    let mut m = Model::of(Ink::Rust);
+    m.0 = (0..18)
         .map(|n| curve(36, |t| at(t * 180.0 - 90.0, n as f32 * 20.0)))
         .collect();
-    lines.extend((-4..=4).map(|n| curve(72, |t| at(n as f32 * 18.0, t * 360.0))));
+    m.0.extend((-4..=4).map(|n| curve(72, |t| at(n as f32 * 18.0, t * 360.0))));
     for (latitude, longitude, wide) in CRATERS {
         let middle = on_ball(latitude, longitude);
         for part in [0.6, 1.0] {
-            lines.push(curve(20, |t| {
+            m.0.push(curve(20, |t| {
                 let p = around(middle, (wide * part).to_radians(), t);
                 let out = ground(Shape::Planet, p);
                 p.map(|c| c * out)
             }));
         }
     }
-    lines
+    // Its lowlands, its hills and its snow.
+    m.shade(0, |p| match (length(p) - SEA) / (1.0 - SEA) {
+        high if high < 0.08 => Ink::Rust,
+        high if high < 0.5 => Ink::Sand,
+        _ => Ink::White,
+    });
+    m.drawn(|p| *p)
 }
 
 /// The point `t` of the way round the circle on the ball that is `wide`
@@ -322,8 +399,9 @@ pub(super) fn around(middle: Point, wide: f32, t: f32) -> Point {
     std::array::from_fn(|i| middle[i] * on + (east[i] * cos + north[i] * sin) * out)
 }
 
-fn earth() -> Lines {
-    let mut lines: Lines = COAST
+fn earth() -> Drawing {
+    let mut m = Model::of(Ink::Leaf);
+    m.0 = COAST
         .iter()
         .map(|line| {
             line.iter()
@@ -332,13 +410,14 @@ fn earth() -> Lines {
         })
         .collect();
     // Few enough lines of the globe that the land stands out.
-    lines.extend((0..6).map(|n| curve(24, |t| on_ball(t * 180.0 - 90.0, n as f32 * 60.0))));
-    lines.extend([-45.0, 0.0, 45.0].map(|y| curve(48, |t| on_ball(y, t * 360.0))));
-    lines
+    m.ink(Ink::Sea);
+    m.0.extend((0..6).map(|n| curve(24, |t| on_ball(t * 180.0 - 90.0, n as f32 * 60.0))));
+    m.0.extend([-45.0, 0.0, 45.0].map(|y| curve(48, |t| on_ball(y, t * 360.0))));
+    m.drawn(|p| *p)
 }
 
-fn rocket() -> Lines {
-    let mut m = Model::default();
+fn rocket() -> Drawing {
+    let mut m = Model::of(Ink::White);
     m.lathe(
         &[
             (1.0, 0.0),
@@ -356,10 +435,17 @@ fn rocket() -> Lines {
         12,
         28,
     );
+    m.shade(0, |[_, y, _]| match y {
+        y if y > 0.62 => Ink::Red,
+        y if y < -0.7 => Ink::Grey,
+        _ => Ink::White,
+    });
+    m.ink(Ink::Sky);
     // The porthole, and a fin on each side.
     for out in [0.055, 0.08] {
         m.hoop([0.0, 0.38, 0.205], [out, 0.0, 0.0], [0.0, out, 0.0], 14);
     }
+    m.ink(Ink::Red);
     for n in 0..4 {
         let turn = (n as f32 + 0.5) / 4.0;
         let at = |(out, y): (f32, f32)| ring(turn, out, y);
@@ -369,8 +455,8 @@ fn rocket() -> Lines {
     m.fitted()
 }
 
-fn spaceship() -> Lines {
-    let mut m = Model::default();
+fn spaceship() -> Drawing {
+    let mut m = Model::of(Ink::Silver);
     m.hull(
         &[
             (1.0, -0.02, 0.02, 0.015),
@@ -383,6 +469,7 @@ fn spaceship() -> Lines {
         ],
         8,
     );
+    m.ink(Ink::Sky);
     // The canopy.
     m.path(&[
         [0.0, 0.09, 0.52],
@@ -399,6 +486,7 @@ fn spaceship() -> Lines {
     ]);
     m.path(&[[0.0, 0.18, 0.36], [0.06, 0.13, 0.36]]);
     m.path(&[[0.0, 0.21, 0.18], [0.08, 0.15, 0.18]]);
+    m.ink(Ink::Sea);
     // A wing: its top and its underside, with ribs.
     let wing = |t: f32, back: f32, y: f32| -> Point {
         let front = 0.28 - 0.72 * t;
@@ -421,6 +509,7 @@ fn spaceship() -> Lines {
         m.path(&[wing(t, 0.0, 0.05), wing(t, 1.0, 0.05)]);
     }
     m.path(&[wing(0.0, 0.5, 0.05), wing(1.0, 0.5, 0.05)]);
+    m.ink(Ink::Red);
     // The upright at its tip, with a gun under it.
     m.closed(&[
         [0.92, -0.26, -0.5],
@@ -429,6 +518,7 @@ fn spaceship() -> Lines {
         [0.95, 0.16, -0.88],
         [0.92, -0.26, -0.8],
     ]);
+    m.ink(Ink::Grey);
     m.rod(
         ([0.92, -0.12, -0.36], 0.022),
         ([0.92, -0.12, 0.2], 0.014),
@@ -445,8 +535,10 @@ fn spaceship() -> Lines {
             .collect()
     };
     m.loft(&engine.map(at));
+    m.ink(Ink::Orange);
     m.hoop([0.3, 0.08, -0.95], [0.045, 0.0, 0.0], [0.0, 0.045, 0.0], 10);
     m.mirror(from);
+    m.ink(Ink::Red);
     // The fin along its back.
     m.closed(&[
         [0.0, 0.18, -0.25],
@@ -457,8 +549,8 @@ fn spaceship() -> Lines {
     m.fitted()
 }
 
-fn satellite() -> Lines {
-    let mut m = Model::default();
+fn satellite() -> Drawing {
+    let mut m = Model::of(Ink::Gold);
     m.boxed([0.0, 0.0, 0.0], [0.14, 0.22, 0.14]);
     for y in [-0.08, 0.08] {
         m.closed(&[
@@ -468,12 +560,14 @@ fn satellite() -> Lines {
             [-0.14, y, 0.14],
         ]);
     }
+    m.ink(Ink::Silver);
     let from = m.0.len();
     // A wing of cells, leaning a little.
     let at = |x: f32, y: f32| [x, y * 0.94, y * 0.34];
     m.path(&[[0.14, 0.0, 0.0], [0.26, 0.0, 0.0]]);
     m.path(&[[0.26, 0.0, 0.0], at(0.32, 0.2)]);
     m.path(&[[0.26, 0.0, 0.0], at(0.32, -0.2)]);
+    m.ink(Ink::Blue);
     for n in 0..=6 {
         let x = 0.32 + n as f32 * 0.113;
         m.path(&[at(x, -0.22), at(x, 0.22)]);
@@ -482,6 +576,7 @@ fn satellite() -> Lines {
         m.path(&[at(0.32, y), at(0.998, y)]);
     }
     m.mirror(from);
+    m.ink(Ink::White);
     // The dish, open to the front and upwards.
     let dish = |out: f32, t: f32| -> Point {
         let (sin, cos) = (t * TAU).sin_cos();
@@ -499,11 +594,13 @@ fn satellite() -> Lines {
     for n in 0..8 {
         m.0.push(curve(4, |t| dish(t * 0.27, n as f32 / 8.0)));
     }
+    m.ink(Ink::Silver);
     let feed = [0.0, 0.49, 0.42];
     m.joint(feed, 0.025);
     for n in 0..3 {
         m.path(&[dish(0.27, n as f32 / 3.0 + 0.25), feed]);
     }
+    m.ink(Ink::Grey);
     // Its engine, and two whips.
     m.lathe(&[(-0.22, 0.05), (-0.34, 0.1)], 8, 14);
     m.path(&[[0.08, -0.22, 0.08], [0.2, -0.5, 0.22]]);
@@ -511,8 +608,8 @@ fn satellite() -> Lines {
     m.fitted()
 }
 
-fn ufo() -> Lines {
-    let mut m = Model::default();
+fn ufo() -> Drawing {
+    let mut m = Model::of(Ink::Silver);
     m.lathe(
         &[
             (-0.2, 0.16),
@@ -526,6 +623,7 @@ fn ufo() -> Lines {
         24,
         48,
     );
+    m.ink(Ink::Sky);
     m.lathe(
         &[
             (0.15, 0.4),
@@ -537,6 +635,7 @@ fn ufo() -> Lines {
         12,
         32,
     );
+    m.ink(Ink::Yellow);
     // Lights round the rim.
     for n in 0..12 {
         let turn = (n as f32 + 0.5) / 12.0;
@@ -549,6 +648,7 @@ fn ufo() -> Lines {
             8,
         );
     }
+    m.ink(Ink::Grey);
     for n in 0..3 {
         let turn = n as f32 / 3.0 + 0.25;
         m.path(&[ring(turn, 0.36, -0.17), ring(turn, 0.52, -0.42)]);
@@ -559,8 +659,8 @@ fn ufo() -> Lines {
     m.fitted()
 }
 
-fn jet() -> Lines {
-    let mut m = Model::default();
+fn jet() -> Drawing {
+    let mut m = Model::of(Ink::Silver);
     m.hull(
         &[
             (1.0, -0.02, 0.004, 0.004),
@@ -574,14 +674,17 @@ fn jet() -> Lines {
         ],
         10,
     );
+    m.ink(Ink::Sky);
     m.path(&[
         [0.0, 0.055, 0.66],
         [0.0, 0.13, 0.5],
         [0.0, 0.15, 0.36],
         [0.0, 0.095, 0.1],
     ]);
+    m.ink(Ink::Grey);
     m.path(&[[0.0, -0.02, 1.0], [0.0, -0.02, 1.12]]);
     let from = m.0.len();
+    m.ink(Ink::Sky);
     m.path(&[
         [0.0, 0.055, 0.66],
         [0.045, 0.08, 0.5],
@@ -590,6 +693,7 @@ fn jet() -> Lines {
     ]);
     m.path(&[[0.0, 0.13, 0.5], [0.045, 0.08, 0.5]]);
     m.path(&[[0.0, 0.15, 0.36], [0.05, 0.09, 0.36]]);
+    m.ink(Ink::Grey);
     // The wing, its flap and its rib; a missile at its tip.
     m.closed(&[
         [0.09, 0.02, 0.42],
@@ -601,11 +705,13 @@ fn jet() -> Lines {
     m.path(&[[0.16, 0.02, -0.38], [0.74, -0.01, -0.43]]);
     m.path(&[[0.42, 0.005, -0.06], [0.42, 0.005, -0.5]]);
     m.path(&[[0.16, 0.02, 0.0], [0.62, 0.0, -0.4]]);
+    m.ink(Ink::White);
     m.rod(
         ([0.75, -0.01, -0.12], 0.015),
         ([0.75, -0.01, -0.56], 0.015),
         6,
     );
+    m.ink(Ink::Dark);
     // The intake.
     m.closed(&[
         [0.09, -0.06, 0.32],
@@ -614,6 +720,7 @@ fn jet() -> Lines {
         [0.09, 0.03, 0.28],
     ]);
     m.path(&[[0.17, -0.06, 0.28], [0.17, -0.05, -0.4]]);
+    m.ink(Ink::Grey);
     // The tail and the tailplane.
     m.closed(&[
         [0.12, 0.07, -0.42],
@@ -628,6 +735,7 @@ fn jet() -> Lines {
         [0.42, -0.01, -0.98],
         [0.13, 0.0, -0.86],
     ]);
+    m.ink(Ink::Orange);
     // The nozzle.
     for (z, out) in [(-0.8, 0.06), (-0.88, 0.055), (-0.95, 0.04)] {
         m.hoop([0.065, 0.01, z], [out, 0.0, 0.0], [0.0, out, 0.0], 12);
@@ -644,9 +752,9 @@ fn jet() -> Lines {
 }
 
 /// A tower whose floors turn as they rise.
-fn building() -> Lines {
+fn building() -> Drawing {
     const FLOORS: usize = 22;
-    let mut m = Model::default();
+    let mut m = Model::of(Ink::Sky);
     let corner = |floor: f32, n: usize| -> Point {
         let up = floor / FLOORS as f32;
         let out = 0.42 - 0.13 * up;
@@ -658,6 +766,7 @@ fn building() -> Lines {
         .map(|floor| (0..8).map(|n| corner(floor as f32, n)).collect())
         .collect();
     m.loft(&floors);
+    m.ink(Ink::Silver);
     // The crown and its mast.
     let top = 0.9;
     let roof: Vec<Point> = (0..8).map(|n| corner(FLOORS as f32, n)).collect();
@@ -670,7 +779,9 @@ fn building() -> Lines {
             .map(|&[x, _, z]| [x * 0.35, top + 0.09, z * 0.35])
             .collect::<Vec<_>>(),
     );
+    m.ink(Ink::Red);
     m.path(&[[0.0, top + 0.09, 0.0], [0.0, top + 0.32, 0.0]]);
+    m.ink(Ink::Stone);
     // What it stands on.
     m.boxed([0.0, -0.87, 0.0], [0.5, 0.07, 0.5]);
     m.boxed([0.0, -0.95, 0.0], [0.62, 0.01, 0.62]);
@@ -684,7 +795,7 @@ fn building() -> Lines {
     m.fitted()
 }
 
-fn skyline() -> Lines {
+fn skyline() -> Drawing {
     /// How high the tower on each plot is; 0 is a park.
     const HIGH: [[f32; 5]; 5] = [
         [0.3, 0.55, 0.4, 0.7, 0.25],
@@ -693,15 +804,17 @@ fn skyline() -> Lines {
         [0.35, 0.8, 0.5, 1.05, 0.55],
         [0.2, 0.4, 0.7, 0.0, 0.35],
     ];
-    let mut m = Model::default();
+    let mut m = Model::of(Ink::Grey);
     for (row, plots) in HIGH.iter().enumerate() {
         for (column, &high) in plots.iter().enumerate() {
             let (x, z) = (column as f32 * 0.36 - 0.72, row as f32 * 0.36 - 0.72);
             if high == 0.0 {
+                m.ink(Ink::Leaf);
                 m.hoop([x, 0.0, z], [0.12, 0.0, 0.0], [0.0, 0.0, 0.12], 14);
                 continue;
             }
             let w = 0.12 - 0.02 * ((row + 2 * column) % 3) as f32;
+            m.ink([Ink::Sky, Ink::Silver, Ink::Sand, Ink::Teal][(row * 2 + column) % 4]);
             m.boxed([x, high / 2.0, z], [w, high / 2.0, w]);
             // Its floors, and on the highest a step and a mast.
             let floors = (high / 0.15) as usize;
@@ -716,10 +829,12 @@ fn skyline() -> Lines {
             }
             if high > 0.9 {
                 m.boxed([x, high + 0.06, z], [w * 0.6, 0.06, w * 0.6]);
+                m.ink(Ink::Red);
                 m.path(&[[x, high + 0.12, z], [x, high + 0.34, z]]);
             }
         }
     }
+    m.ink(Ink::Grey);
     let edge = 0.92;
     m.closed(&[
         [-edge, 0.0, -edge],
@@ -735,11 +850,11 @@ fn skyline() -> Lines {
     m.fitted()
 }
 
-fn bridge() -> Lines {
+fn bridge() -> Drawing {
     const WIDE: f32 = 0.11;
     const TOWER: f32 = 0.52;
     const TOP: f32 = 0.42;
-    let mut m = Model::default();
+    let mut m = Model::of(Ink::Grey);
     let from = m.0.len();
     // One side: the road and the truss under it.
     let z = WIDE;
@@ -756,6 +871,7 @@ fn bridge() -> Lines {
             })
             .collect::<Vec<_>>(),
     );
+    m.ink(Ink::Red);
     // The cable: it sags between the towers and runs down to the ends.
     let cable = |x: f32| {
         let off = x.abs();
@@ -776,12 +892,14 @@ fn bridge() -> Lines {
         }
     }
     m.across(from, 2);
+    m.ink(Ink::Grey);
     // What joins the two sides.
     for n in 0..=20 {
         let x = n as f32 / 10.0 - 1.0;
         m.path(&[[x, 0.0, -WIDE], [x, 0.0, WIDE]]);
     }
     for x in [-TOWER, TOWER] {
+        m.ink(Ink::Red);
         for y in [TOP + 0.03, 0.28, 0.14, -0.2] {
             m.path(&[[x, y, -WIDE], [x, y, WIDE]]);
         }
@@ -789,12 +907,13 @@ fn bridge() -> Lines {
             m.path(&[[x, low, -WIDE], [x, high, WIDE]]);
             m.path(&[[x, low, WIDE], [x, high, -WIDE]]);
         }
+        m.ink(Ink::Stone);
         m.boxed([x, -0.43, 0.0], [0.09, 0.03, 0.18]);
     }
     m.fitted()
 }
 
-fn radio_tower() -> Lines {
+fn radio_tower() -> Drawing {
     /// How high each stage starts, and how far out its legs are.
     const STAGES: [(f32, f32); 10] = [
         (-1.0, 0.36),
@@ -808,7 +927,7 @@ fn radio_tower() -> Lines {
         (0.5, 0.07),
         (0.6, 0.06),
     ];
-    let mut m = Model::default();
+    let mut m = Model::of(Ink::White);
     let leg = |(y, out): (f32, f32), n: usize| ring(n as f32 / 4.0 + 0.125, out, y);
     m.loft(&STAGES.map(|stage| (0..4).map(|n| leg(stage, n)).collect()));
     for pair in STAGES.windows(2) {
@@ -817,6 +936,12 @@ fn radio_tower() -> Lines {
             m.path(&[leg(pair[0], n + 1), leg(pair[1], n)]);
         }
     }
+    // Red and white in turn, as an aircraft has to see it.
+    m.shade(0, |[_, y, _]| {
+        let below = STAGES.iter().filter(|stage| stage.0 <= y).count();
+        if below % 2 == 1 { Ink::Red } else { Ink::White }
+    });
+    m.ink(Ink::Grey);
     // Two platforms, the dishes on them, and the mast with its rods.
     for (y, out) in [(0.09, 0.2), (0.5, 0.14)] {
         m.0.push(curve(20, |t| ring(t, out, y)));
@@ -826,6 +951,7 @@ fn radio_tower() -> Lines {
             m.path(&[ring(turn, out, y), ring(turn, out, y + 0.05)]);
         }
     }
+    m.ink(Ink::White);
     for (turn, y, out) in [(0.1, 0.2, 0.08), (0.45, 0.17, 0.065), (0.78, 0.24, 0.075)] {
         let (sin, cos) = (turn * TAU).sin_cos();
         let at = |far: f32| [far * cos, y, far * sin];
@@ -842,6 +968,7 @@ fn radio_tower() -> Lines {
         }
         m.path(&[at(0.17), at(0.1)]);
     }
+    m.ink(Ink::Red);
     m.path(&[[0.0, 0.6, 0.0], [0.0, 1.0, 0.0]]);
     for (y, out) in [(0.7, 0.09), (0.78, 0.07), (0.86, 0.05)] {
         m.path(&[[-out, y, 0.0], [out, y, 0.0]]);
@@ -850,9 +977,9 @@ fn radio_tower() -> Lines {
     m.fitted()
 }
 
-fn wind_turbine() -> Lines {
+fn wind_turbine() -> Drawing {
     const HUB: f32 = 0.3;
-    let mut m = Model::default();
+    let mut m = Model::of(Ink::White);
     m.lathe(
         &[
             (-1.0, 0.06),
@@ -864,9 +991,11 @@ fn wind_turbine() -> Lines {
         8,
         16,
     );
+    m.ink(Ink::Leaf);
     for out in [0.16, 0.26] {
         m.0.push(curve(28, |t| ring(t, out, -1.0)));
     }
+    m.ink(Ink::White);
     m.hull(
         &[
             (0.12, HUB, 0.045, 0.045),
@@ -884,6 +1013,7 @@ fn wind_turbine() -> Lines {
         ],
         8,
     );
+    let blades = m.0.len();
     for n in 0..3 {
         // Along the blade and across it, leaning out of the turning plane.
         let (cos, sin) = (n as f32 / 3.0 * TAU).sin_cos();
@@ -912,11 +1042,18 @@ fn wind_turbine() -> Lines {
             m.path(&[at(along, -0.028 * (1.0 - along * 0.9)), at(along, back)]);
         }
     }
+    m.shade(blades, |[x, y, _]| {
+        if x.hypot(y - HUB) > 0.58 {
+            Ink::Red
+        } else {
+            Ink::White
+        }
+    });
     m.fitted()
 }
 
-fn stadium() -> Lines {
-    let mut m = Model::default();
+fn stadium() -> Drawing {
+    let mut m = Model::of(Ink::Stone);
     let oval = |t: f32, out: f32, y: f32| -> Point {
         let [x, y, z] = ring(t, 1.0, y);
         [x * (0.44 + out), y, z * (0.3 + out)]
@@ -933,22 +1070,28 @@ fn stadium() -> Lines {
         (0.48, 0.0),
     ];
     for (out, y) in profile {
+        m.ink(if out > 0.45 { Ink::Stone } else { Ink::Red });
         m.0.push(curve(56, |t| oval(t, out, y)));
     }
     for n in 0..32 {
         let t = n as f32 / 32.0;
+        m.ink(Ink::Red);
         m.path(&profile.map(|(out, y)| oval(t, out, y)));
+        m.ink(Ink::White);
         // A rib of the roof, bowed, up to its open middle.
         m.path(
             &[(0.5, 0.2), (0.52, 0.42), (0.42, 0.5), (0.24, 0.46)].map(|(out, y)| oval(t, out, y)),
         );
     }
+    m.ink(Ink::White);
     for (out, y) in [(0.52, 0.42), (0.42, 0.5), (0.24, 0.46)] {
         m.0.push(curve(56, |t| oval(t, out, y)));
     }
+    m.ink(Ink::Leaf);
     // The pitch.
     let (w, d) = (0.32, 0.2);
     m.closed(&[[-w, 0.0, -d], [w, 0.0, -d], [w, 0.0, d], [-w, 0.0, d]]);
+    m.ink(Ink::White);
     m.path(&[[0.0, 0.0, -d], [0.0, 0.0, d]]);
     m.hoop([0.0; 3], [0.07, 0.0, 0.0], [0.0, 0.0, 0.07], 16);
     let from = m.0.len();
@@ -1132,8 +1275,8 @@ const WOMAN: Person = Person {
     long_hair: true,
 };
 
-fn human(person: &Person) -> Lines {
-    let mut m = Model::default();
+fn human(person: &Person) -> Drawing {
+    let mut m = Model::of(Ink::Skin);
     let skin = &person.skin;
     // Fewer lines over the skull than over the face, where they show it.
     let heights = if person.long_hair {
@@ -1142,9 +1285,11 @@ fn human(person: &Person) -> Lines {
         &[0.4, -0.4, -0.82][..]
     };
     skin.draw(&mut m, heights, 10);
+    m.ink(Ink::White);
     // The eyes, what looks out of them, and the brows.
     let eye = (0.26, 0.02);
     skin.almond(&mut m, eye, person.eye, 0.012);
+    m.ink(Ink::Brown);
     let round: Vec<(f32, f32)> = (0..10)
         .map(|n| {
             let (sin, cos) = (n as f32 / 10.0 * TAU).sin_cos();
@@ -1163,6 +1308,7 @@ fn human(person: &Person) -> Lines {
             (0.26, y + 0.03 - thick),
         ],
     );
+    m.ink(Ink::Rose);
     // The mouth: the lips' outline and the line between them.
     let (w, full) = person.mouth;
     let y = -0.53;
@@ -1180,6 +1326,7 @@ fn human(person: &Person) -> Lines {
     ];
     m.closed(&lips.map(|(x, y)| skin.front(x, y)));
     m.0.push(curve(8, |t| skin.front((t * 2.0 - 1.0) * w, y)));
+    m.ink(Ink::Skin);
     if person.long_hair {
         skin.nose(&mut m, 0.14, -0.25, 0.1);
     } else {
@@ -1207,12 +1354,20 @@ fn human(person: &Person) -> Lines {
                 .collect()
         })
         .collect();
+    let body = m.0.len();
     for hoop in &hoops {
         m.closed(hoop);
     }
     for n in (0..24).step_by(3) {
         m.0.push(hoops.iter().map(|hoop| hoop[n]).collect());
     }
+    let shirt = if person.long_hair {
+        Ink::Teal
+    } else {
+        Ink::Sea
+    };
+    m.shade(body, |[_, y, _]| if y < -1.25 { shirt } else { Ink::Skin });
+    m.ink(Ink::Brown);
     let from = m.0.len();
     if person.long_hair {
         // Strands from the parting over the head and down to the shoulders.
@@ -1262,6 +1417,7 @@ fn human(person: &Person) -> Lines {
             (0.62, -0.05),
         ];
         m.path(&hairline.map(|(x, y)| skin.front(x, y)));
+        m.ink(Ink::Skin);
         // The ear.
         for out in [1.0, 0.6] {
             m.0.push(curve(14, |t| {
@@ -1278,8 +1434,8 @@ fn human(person: &Person) -> Lines {
     m.fitted()
 }
 
-fn alien() -> Lines {
-    let mut m = Model::default();
+fn alien() -> Drawing {
+    let mut m = Model::of(Ink::Leaf);
     let skin = Head(&[
         [1.0, 0.02, 0.02, 0.02, 0.0, 0.1],
         [0.96, 0.3, 0.38, 0.3, 0.0, 0.1],
@@ -1298,14 +1454,17 @@ fn alien() -> Lines {
     skin.draw(&mut m, &[0.86, 0.6, -0.3, -0.62], 10);
     // Large eyes, lifted at their outer ends, with a glint in each.
     for part in [1.0, 0.85, 0.7, 0.55, 0.4] {
+        m.ink(if part > 0.5 { Ink::Dark } else { Ink::White });
         let size = (0.25 * part, 0.19 * part);
         skin.almond(&mut m, (0.33, 0.08), size, 0.17 * part);
     }
+    m.ink(Ink::Forest);
     skin.pair(&mut m, &[(0.03, -0.32), (0.045, -0.28), (0.05, -0.33)]);
     m.0.push(curve(8, |t| {
         let x = t * 2.0 - 1.0;
         skin.front(x * 0.12, -0.56 + 0.015 * x * x)
     }));
+    m.ink(Ink::Leaf);
     m.loft(
         &[
             (-0.82, 0.1, 0.11),
@@ -1344,8 +1503,8 @@ fn slab(y: f32, w: f32, d: f32, z: f32) -> Vec<Point> {
     .to_vec()
 }
 
-fn robot() -> Lines {
-    let mut m = Model::default();
+fn robot() -> Drawing {
+    let mut m = Model::of(Ink::Silver);
     m.loft(&[
         slab(-0.55, 0.42, 0.4, 0.0),
         slab(-0.42, 0.56, 0.5, 0.0),
@@ -1353,6 +1512,7 @@ fn robot() -> Lines {
         slab(0.48, 0.54, 0.48, 0.0),
         slab(0.6, 0.34, 0.3, 0.0),
     ]);
+    m.ink(Ink::Dark);
     // The visor and the eyes in it.
     let front = |x: f32, y: f32| {
         [
@@ -1381,15 +1541,18 @@ fn robot() -> Lines {
         m.path(&[front(x, -0.18), front(x, -0.36)]);
     }
     let from = m.0.len();
+    m.ink(Ink::Sky);
     for out in [0.09, 0.055, 0.02] {
         m.hoop(front(0.21, 0.11), [out, 0.0, 0.0], [0.0, out, 0.0], 14);
     }
+    m.ink(Ink::Silver);
     m.closed(&[
         [0.34, 0.36, 0.52],
         [0.18, 0.36, 0.52],
         [0.18, 0.4, 0.5],
         [0.34, 0.4, 0.5],
     ]);
+    m.ink(Ink::Orange);
     // The ear and its aerial.
     for (x, out) in [(0.6, 0.18), (0.68, 0.18), (0.72, 0.1)] {
         m.hoop([x, 0.05, 0.0], [0.0, out, 0.0], [0.0, 0.0, out], 18);
@@ -1402,15 +1565,19 @@ fn robot() -> Lines {
             [0.72, 0.05 + 0.1 * sin, 0.1 * cos],
         ]);
     }
+    m.ink(Ink::Grey);
     m.path(&[[0.7, 0.14, 0.0], [0.74, 0.7, -0.05]]);
+    m.ink(Ink::Red);
     m.joint([0.74, 0.73, -0.05], 0.03);
     m.mirror(from);
+    m.ink(Ink::Yellow);
     // The light on top, the neck, and the collar.
     m.lathe(
         &[(0.6, 0.14), (0.66, 0.14), (0.74, 0.1), (0.78, 0.0)],
         8,
         16,
     );
+    m.ink(Ink::Grey);
     m.lathe(
         &[
             (-0.55, 0.24),
@@ -1423,6 +1590,7 @@ fn robot() -> Lines {
         10,
         20,
     );
+    m.ink(Ink::Silver);
     m.loft(&[
         slab(-0.85, 0.5, 0.32, 0.0),
         slab(-1.0, 0.82, 0.42, 0.0),
@@ -1431,8 +1599,8 @@ fn robot() -> Lines {
     m.fitted()
 }
 
-fn skull() -> Lines {
-    let mut m = Model::default();
+fn skull() -> Drawing {
+    let mut m = Model::of(Ink::Bone);
     let skin = Head(&[
         [1.0, 0.02, 0.02, 0.02, 0.0, 0.1],
         [0.96, 0.27, 0.42, 0.29, 0.0, 0.1],
@@ -1448,6 +1616,7 @@ fn skull() -> Lines {
         [-0.46, 0.37, 0.2, 0.62, 0.04, 0.25],
     ]);
     skin.draw(&mut m, &[0.86, 0.7, 0.5, 0.3, 0.17, -0.24, -0.34], 18);
+    m.ink(Ink::Brown);
     // The sockets: the rim and two steps into the dark.
     for (part, deep) in [(1.0, 0.0), (0.78, 0.09), (0.5, 0.16)] {
         let from = m.0.len();
@@ -1489,6 +1658,7 @@ fn skull() -> Lines {
         );
     }
     let from = m.0.len();
+    m.ink(Ink::Bone);
     // The cheekbone, back to the ear.
     m.closed(&[
         [0.5, -0.16, 0.38],
@@ -1520,6 +1690,7 @@ fn skull() -> Lines {
     m.path(&[[0.2, -0.64, 0.6], [0.15, -0.92, 0.6]]);
     m.path(&[[0.36, -0.6, 0.36], [0.38, -0.82, 0.32]]);
     m.mirror(from);
+    m.ink(Ink::White);
     // The teeth: three level lines, and one between each two.
     let bite = |t: f32, y: f32| -> Point {
         let (sin, cos) = (t * 1.25).sin_cos();
@@ -1536,8 +1707,8 @@ fn skull() -> Lines {
 }
 
 /// A suit a person would stand in: plates, joints and the pistons between.
-fn exoskeleton() -> Lines {
-    let mut m = Model::default();
+fn exoskeleton() -> Drawing {
+    let mut m = Model::of(Ink::Yellow);
     // The helmet, its visor and the crest.
     m.loft(&[
         slab(0.68, 0.07, 0.08, 0.02),
@@ -1545,12 +1716,14 @@ fn exoskeleton() -> Lines {
         slab(0.86, 0.11, 0.13, 0.01),
         slab(0.94, 0.07, 0.09, 0.0),
     ]);
+    m.ink(Ink::Sky);
     m.closed(&[
         [-0.08, 0.86, 0.15],
         [0.08, 0.86, 0.15],
         [0.06, 0.8, 0.155],
         [-0.06, 0.8, 0.155],
     ]);
+    m.ink(Ink::Yellow);
     // The trunk.
     m.loft(&[
         slab(0.62, 0.15, 0.1, 0.0),
@@ -1561,16 +1734,20 @@ fn exoskeleton() -> Lines {
         slab(0.02, 0.18, 0.12, 0.0),
         slab(-0.08, 0.13, 0.1, 0.0),
     ]);
+    m.ink(Ink::Sky);
     // The light in its chest.
     for out in [0.065, 0.04] {
         m.hoop([0.0, 0.44, 0.185], [out, 0.0, 0.0], [0.0, out, 0.0], 14);
     }
+    m.ink(Ink::Grey);
     m.path(&[[0.0, 0.62, 0.1], [0.0, 0.505, 0.18]]);
     m.path(&[[0.0, 0.375, 0.18], [0.0, 0.2, 0.11]]);
     let from = m.0.len();
+    m.ink(Ink::Grey);
     // The pack on its back, and its jet.
     m.boxed([0.11, 0.42, -0.25], [0.085, 0.15, 0.07]);
     m.rod(([0.11, 0.27, -0.25], 0.04), ([0.11, 0.18, -0.27], 0.07), 8);
+    m.ink(Ink::Yellow);
     // The arm.
     m.loft(
         &[
@@ -1580,36 +1757,47 @@ fn exoskeleton() -> Lines {
         ]
         .map(|plate| plate.iter().map(|&[x, y, z]| [x + 0.36, y, z]).collect()),
     );
+    m.ink(Ink::Grey);
     m.rod(([0.37, 0.46, 0.0], 0.05), ([0.42, 0.24, -0.02], 0.045), 6);
     m.joint([0.43, 0.2, -0.02], 0.055);
+    m.ink(Ink::Yellow);
     m.rod(([0.44, 0.17, 0.0], 0.06), ([0.47, -0.08, 0.12], 0.075), 8);
+    m.ink(Ink::Silver);
     m.path(&[[0.46, 0.44, -0.07], [0.5, 0.12, -0.05]]);
     m.path(&[[0.51, 0.2, -0.02], [0.55, -0.04, 0.09]]);
+    m.ink(Ink::Dark);
     m.boxed([0.48, -0.14, 0.15], [0.045, 0.045, 0.05]);
     for x in [0.45, 0.48, 0.51] {
         m.path(&[[x, -0.18, 0.18], [x, -0.24, 0.2], [x, -0.27, 0.17]]);
     }
+    m.ink(Ink::Grey);
     // The leg.
     m.joint([0.17, -0.06, 0.0], 0.075);
+    m.ink(Ink::Yellow);
     m.rod(([0.18, -0.12, 0.0], 0.1), ([0.21, -0.42, 0.03], 0.075), 8);
+    m.ink(Ink::Grey);
     m.joint([0.215, -0.47, 0.03], 0.06);
+    m.ink(Ink::Orange);
     m.closed(&[
         [0.17, -0.42, 0.11],
         [0.26, -0.42, 0.11],
         [0.25, -0.53, 0.11],
         [0.18, -0.53, 0.11],
     ]);
+    m.ink(Ink::Yellow);
     m.rod(
         ([0.22, -0.52, 0.02], 0.08),
         ([0.23, -0.84, -0.02], 0.055),
         8,
     );
+    m.ink(Ink::Silver);
     m.path(&[
         [0.27, -0.06, -0.02],
         [0.31, -0.46, 0.0],
         [0.31, -0.84, -0.02],
     ]);
     m.path(&[[0.22, -0.56, -0.1], [0.23, -0.86, -0.12]]);
+    m.ink(Ink::Dark);
     m.loft(
         &[
             slab(-0.86, 0.06, 0.09, 0.0),
@@ -1622,8 +1810,8 @@ fn exoskeleton() -> Lines {
     m.fitted()
 }
 
-fn heart() -> Lines {
-    let mut m = Model::default();
+fn heart() -> Drawing {
+    let mut m = Model::of(Ink::Red);
     let at = |round: f32, deep: f32| -> Point {
         let t = round * TAU;
         let x = 16.0 * t.sin().powi(3) / 17.0;
@@ -1642,8 +1830,8 @@ fn heart() -> Lines {
     m.fitted()
 }
 
-fn car() -> Lines {
-    let mut m = Model::default();
+fn car() -> Drawing {
+    let mut m = Model::of(Ink::Red);
     // The body along z, nose first: how high its top and its underside are,
     // and half its width.
     let body = [
@@ -1668,6 +1856,7 @@ fn car() -> Lines {
             [-w, (top + under) / 2.0 + 0.04, z],
         ]
     }));
+    let cabin = m.0.len();
     // The cabin.
     m.loft(
         &[
@@ -1679,7 +1868,16 @@ fn car() -> Lines {
         ]
         .map(|(z, y, w)| vec![[-w, y, z], [0.0, y + 0.01, z], [w, y, z]]),
     );
+    // Its windows, before and behind.
+    m.shade(cabin, |[_, _, z]| {
+        if (-0.35..0.12).contains(&z) {
+            Ink::Red
+        } else {
+            Ink::Sky
+        }
+    });
     let from = m.0.len();
+    m.ink(Ink::Sky);
     // The side windows and the door.
     m.closed(&[
         [0.35, 0.16, 0.34],
@@ -1687,6 +1885,7 @@ fn car() -> Lines {
         [0.25, 0.32, -0.34],
         [0.34, 0.19, -0.56],
     ]);
+    m.ink(Ink::Red);
     m.path(&[
         [0.25, 0.35, -0.12],
         [0.35, 0.17, -0.14],
@@ -1696,8 +1895,10 @@ fn car() -> Lines {
     m.path(&[[0.35, 0.15, 0.32], [0.41, 0.03, 0.34], [0.39, -0.14, 0.3]]);
     for z in [0.6, -0.6] {
         for (x, out) in [(0.44, 0.17), (0.44, 0.115), (0.3, 0.17)] {
+            m.ink(if out < 0.15 { Ink::Silver } else { Ink::Dark });
             m.hoop([x, -0.13, z], [0.0, out, 0.0], [0.0, 0.0, out], 20);
         }
+        m.ink(Ink::Silver);
         for n in 0..5 {
             let (sin, cos) = (n as f32 / 5.0 * TAU).sin_cos();
             m.path(&[
@@ -1706,6 +1907,7 @@ fn car() -> Lines {
             ]);
         }
     }
+    m.ink(Ink::White);
     // The lights, the mirror and half of the spoiler.
     m.closed(&[
         [0.2, 0.05, 0.95],
@@ -1713,13 +1915,16 @@ fn car() -> Lines {
         [0.35, 0.02, 0.92],
         [0.22, 0.01, 0.98],
     ]);
+    m.ink(Ink::Orange);
     m.closed(&[
         [0.16, 0.14, -0.99],
         [0.35, 0.14, -0.97],
         [0.34, 0.09, -1.0],
         [0.16, 0.09, -1.01],
     ]);
+    m.ink(Ink::Red);
     m.closed(&[[0.36, 0.19, 0.24], [0.45, 0.21, 0.22], [0.45, 0.17, 0.22]]);
+    m.ink(Ink::Dark);
     m.path(&[
         [0.0, 0.3, -0.86],
         [0.38, 0.3, -0.86],

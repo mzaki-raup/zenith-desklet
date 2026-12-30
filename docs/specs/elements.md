@@ -438,6 +438,7 @@ FEAT-0056).
 | `angle` | Where it starts, in degrees | 30 |
 | `thickness` | The lines' thickness in DIPs | 1.5 |
 | `color` | | `accent` |
+| `colors` | `"accent"`: every line in `color`. `"real"`: each part in its own colour. Or `{ setting = "name" }` for a `choice` of those two | `"accent"` |
 | `dot` | `planet` and `earth` only: a dot at a place on it, sending a signal. `true`, `false` or `{ setting = "name" }` for a switch | `false` |
 | `place` | Where the dot is: a latitude and a longitude as [skin-format.md](skin-format.md) §4.5 has them (`"2.9228° N, 101.6572° E"`), or `{ setting = "name" }` for a `place` setting | 0, 0 |
 | `dot_color` | | `accent_alt` |
@@ -473,10 +474,26 @@ chosen by the owner on 2026-12-29):
 - No bind. It is drawn as large as fits the element, centred, seen from a
   little above and with a slight perspective. Every shape fits in the same
   ball, so none reaches outside the element at any angle.
-- **Depth:** one colour; a line at the back is drawn at about a quarter of
+- **Depth:** a line at the back is drawn at about a quarter of
   its strength and one at the front whole, in steps between (owner: accent,
   faint at the back). The colour is a token, so a widget's own accent
   colour is the shape's.
+- **Real colours** (owner, 2026-12-30, FEAT-0099): the 39 shapes that are of
+  something have a colour for each part, of the outline only; nothing is
+  filled, and the far side is as faint as in the accent. The colours are the
+  real ones where there is one thing to be like: the flag, the emblems, the
+  tiger, the Earth's land and sea, the landmarks (looked up on 2026-12-30:
+  gold domes on Istana Negara, turquoise on the Federal Territory Mosque,
+  green roofs on Al-Azim, grey walls under sand-coloured domes on the Palace
+  of Justice). Cars, aircraft, heads and other things of no one maker have
+  colours chosen for them. The seven solids have none and keep `color`, and
+  so does the dot its `dot_color`.
+- **They stay readable:** a colour that stands out from what is behind it
+  by less than 3 to 1 is made lighter, or on a light panel darker, until it
+  does, so black is a grey on a dark panel. Behind it is the widget's own
+  background, or the skin's `bg` where that is clear.
+- The palette is in `theme.rs` with every other colour; a skin chooses real
+  colours but not which they are.
 - **It keeps turning.** This is the one element that does not stop by
   itself. How far it has turned is counted from frame to frame, so it goes
   on from where it was after standing still, and a change of its speed or

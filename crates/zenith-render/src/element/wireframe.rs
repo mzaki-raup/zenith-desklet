@@ -10,10 +10,10 @@ mod racer;
 use std::f32::consts::{PI, TAU};
 use std::sync::OnceLock;
 
-use tiny_skia::{FillRule, LineCap, LineJoin, PathBuilder, Pixmap, Stroke, Transform};
+use tiny_skia::{Color, FillRule, LineCap, LineJoin, PathBuilder, Pixmap, Stroke, Transform};
 
 use super::{Frame, Px, solid};
-use crate::theme::Token;
+use crate::theme::{Ink, Token};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
@@ -131,10 +131,22 @@ impl Shape {
     }
 
     /// Its lines, made the first time they are asked for.
-    fn lines(self) -> &'static Lines {
-        static MADE: [OnceLock<Lines>; Shape::ALL.len()] =
+    fn drawing(self) -> &'static Drawing {
+        static MADE: [OnceLock<Drawing>; Shape::ALL.len()] =
             [const { OnceLock::new() }; Shape::ALL.len()];
-        MADE[self as usize].get_or_init(|| lines(self))
+        MADE[self as usize].get_or_init(|| match self {
+            Self::Globe
+            | Self::Cube
+            | Self::Pyramid
+            | Self::Diamond
+            | Self::Icosahedron
+            | Self::Torus
+            | Self::Helix => Drawing {
+                lines: solid_lines(self),
+                ..Drawing::default()
+            },
+            _ => models::drawing(self),
+        })
     }
 }
 
@@ -149,6 +161,9 @@ pub struct Wireframe {
     /// The lines' thickness in DIPs.
     pub thickness: f32,
     pub color: Token,
+    /// Each part in the colour it has on the real thing, not in `color`; a
+    /// solid has none, and keeps `color`.
+    pub real: bool,
     /// A dot on a planet that sends out a signal, and where it is, in
     /// degrees.
     pub dot: bool,
@@ -159,6 +174,17 @@ pub struct Wireframe {
 
 type Point = [f32; 3];
 type Lines = Vec<Vec<Point>>;
+
+/// A shape as it is kept.
+#[derive(Default)]
+struct Drawing {
+    lines: Lines,
+    /// The real colours in it; none in a solid.
+    used: Vec<Ink>,
+    /// For each line which of `used` each of its pieces has; the last one
+    /// goes on to the line's end.
+    inks: Vec<Vec<u8>>,
+}
 
 /// Seen from this far above the middle, in degrees.
 const ABOVE: f32 = 20.0;
@@ -192,6 +218,7 @@ impl Wireframe {
             angle: 30.0,
             thickness: 1.5,
             color: Token::Accent,
+            real: false,
             dot: false,
             latitude: 0.0,
             longitude: 0.0,
@@ -237,20 +264,38 @@ impl Wireframe {
             let near = reach * AWAY / (AWAY - z);
             (cx + x * near, cy - y * near, z)
         };
-        let mut steps: [PathBuilder; STEPS] = std::array::from_fn(|_| PathBuilder::new());
-        for line in self.shape.lines() {
-            // A line goes on in its step's path for as long as it stays in
-            // that step.
-            let mut drawing = None;
-            for pair in line.windows(2) {
+        let drawing = self.shape.drawing();
+        let real = self.real && !drawing.used.is_empty();
+        let colors: Vec<Color> = if real {
+            // What is behind it, or the skin's panel where that is clear.
+            let behind = if frame.background.alpha() > 0.5 {
+                frame.background
+            } else {
+                frame.theme.bg
+            };
+            drawing.used.iter().map(|ink| ink.on(behind)).collect()
+        } else {
+            vec![frame.theme.color(self.color)]
+        };
+        // A path for each step and, in it, each colour.
+        let mut paths: Vec<PathBuilder> = Vec::new();
+        paths.resize_with(STEPS * colors.len(), PathBuilder::new);
+        for (n, line) in drawing.lines.iter().enumerate() {
+            let inks = drawing.inks.get(n).filter(|_| real);
+            // A line goes on in its path for as long as it stays in that
+            // step and that colour.
+            let mut going = None;
+            for (piece, pair) in line.windows(2).enumerate() {
                 let (a, b) = (seen(pair[0]), seen(pair[1]));
                 let depth = ((a.2 + b.2) / 4.0 + 0.5).clamp(0.0, 1.0);
                 let step = ((depth * STEPS as f32) as usize).min(STEPS - 1);
-                if drawing != Some(step) {
-                    steps[step].move_to(a.0, a.1);
-                    drawing = Some(step);
+                let ink = inks.and_then(|inks| inks.get(piece).or(inks.last()));
+                let path = step * colors.len() + ink.map_or(0, |&ink| usize::from(ink));
+                if going != Some(path) {
+                    paths[path].move_to(a.0, a.1);
+                    going = Some(path);
                 }
-                steps[step].line_to(b.0, b.1);
+                paths[path].line_to(b.0, b.1);
             }
         }
         let stroke = Stroke {
@@ -259,12 +304,12 @@ impl Wireframe {
             line_join: LineJoin::Round,
             ..Stroke::default()
         };
-        let whole = frame.theme.color(self.color);
-        for (step, path) in steps.into_iter().enumerate() {
+        for (n, path) in paths.into_iter().enumerate() {
             let Some(path) = path.finish() else {
                 continue;
             };
-            let near = step as f32 / (STEPS - 1) as f32;
+            let near = (n / colors.len()) as f32 / (STEPS - 1) as f32;
+            let whole = colors[n % colors.len()];
             let mut color = whole;
             color.set_alpha(whole.alpha() * (BACK + (1.0 - BACK) * near));
             pixmap.stroke_path(&path, &solid(color), &stroke, Transform::identity(), None);
@@ -318,9 +363,9 @@ impl Wireframe {
     }
 }
 
-/// The lines of `shape`, none of them farther than 1 from the middle; y is
+/// The lines of a solid, none of them farther than 1 from the middle; y is
 /// up and is the axis it turns on.
-fn lines(shape: Shape) -> Lines {
+fn solid_lines(shape: Shape) -> Lines {
     match shape {
         Shape::Globe => {
             // Twelve half circles from pole to pole and five across.
@@ -414,7 +459,7 @@ fn lines(shape: Shape) -> Lines {
             }));
             lines
         }
-        _ => models::lines(shape),
+        _ => Lines::new(),
     }
 }
 
@@ -452,7 +497,7 @@ mod tests {
     #[test]
     fn every_shape_has_its_lines_and_fits_in_the_ball() {
         for (shape, count) in ALL {
-            let lines = lines(shape);
+            let lines = solid_lines(shape);
             assert_eq!(lines.len(), count, "{shape:?}");
             let far = lines
                 .iter()
@@ -468,7 +513,7 @@ mod tests {
     fn every_shape_is_in_its_place_fits_and_has_few_enough_pieces() {
         for (n, (name, shape)) in Shape::ALL.into_iter().enumerate() {
             assert_eq!(shape as usize, n, "{name}");
-            let lines = shape.lines();
+            let lines = &shape.drawing().lines;
             let far = lines
                 .iter()
                 .flatten()
@@ -478,6 +523,33 @@ mod tests {
             let pieces: usize = lines.iter().map(|line| line.len() - 1).sum();
             assert!((1..=2000).contains(&pieces), "{name} has {pieces} pieces");
             assert!(lines.iter().all(|line| line.len() > 1), "{name}");
+        }
+    }
+
+    /// The seven solids have no colour of their own.
+    #[test]
+    fn every_line_of_a_real_thing_has_its_colours() {
+        for (name, shape) in Shape::ALL {
+            let drawing = shape.drawing();
+            if ALL.iter().any(|(solid, _)| *solid == shape) {
+                assert!(drawing.used.is_empty() && drawing.inks.is_empty(), "{name}");
+                continue;
+            }
+            assert_eq!(drawing.inks.len(), drawing.lines.len(), "{name}");
+            for (inks, line) in drawing.inks.iter().zip(&drawing.lines) {
+                assert!((1..line.len()).contains(&inks.len()), "{name}");
+            }
+            // Each colour once, and all of them used.
+            let used: std::collections::HashSet<Ink> = drawing.used.iter().copied().collect();
+            assert_eq!(used.len(), drawing.used.len(), "{name}");
+            for n in 0..drawing.used.len() {
+                let worn = drawing
+                    .inks
+                    .iter()
+                    .flatten()
+                    .any(|&ink| usize::from(ink) == n);
+                assert!(worn, "{name} has {:?} for nothing", drawing.used[n]);
+            }
         }
     }
 
@@ -493,7 +565,7 @@ mod tests {
     #[test]
     fn a_regular_solids_edges_are_all_as_long() {
         for shape in [Shape::Cube, Shape::Diamond, Shape::Icosahedron] {
-            let lengths: Vec<f32> = lines(shape)
+            let lengths: Vec<f32> = solid_lines(shape)
                 .iter()
                 .map(|line| {
                     let (a, b) = (line[0], line[line.len() - 1]);

@@ -71,6 +71,7 @@ h    = 22
 [[element]]
 id   = "name"
 in   = "head"
+title = true
 type = "row"
 w    = "40%"
 gap  = 5

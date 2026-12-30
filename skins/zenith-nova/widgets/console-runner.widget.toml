@@ -34,23 +34,11 @@ default = 3
 [[setting]]
 key     = "order"
 type    = "choice"
-title   = "Order"
+title   = "Commands"
 default = "written"
 options = [
     { value = "written", name = "As Written" },
     { value = "shuffled", name = "Shuffled" },
-]
-
-[[setting]]
-key     = "next"
-type    = "choice"
-title   = "Next Round"
-when    = { mode = ["continuous", "rounds"] }
-default = "same"
-options = [
-    { value = "same", name = "Same Collection" },
-    { value = "list", name = "Next in the List" },
-    { value = "any", name = "Any" },
 ]
 
 [[setting]]
@@ -244,6 +232,7 @@ gap     = 6
 [[element]]
 id   = "head"
 in   = "body"
+title = true
 when = { icons = true }
 type = "row"
 h    = 18
@@ -266,6 +255,7 @@ color = "accent"
 
 [[element]]
 in    = "body"
+title = true
 when  = { icons = false, show_title = true }
 type  = "text"
 h     = 18

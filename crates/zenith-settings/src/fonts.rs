@@ -314,9 +314,6 @@ impl FontPicker {
         );
         let query = self.search.1.clone();
         let mut rows: Vec<(FontId, String)> = Vec::new();
-        if query.trim().is_empty() {
-            rows.push((FontId::Default, format!("Default ({default})")));
-        }
         let bundled: Vec<String> = Bundled::ALL.iter().map(|b| b.name().to_string()).collect();
         for name in filter(&bundled, &query) {
             if let Some(b) = Bundled::ALL.into_iter().find(|b| b.name() == name) {
@@ -329,6 +326,10 @@ impl FontPicker {
                     .into_iter()
                     .map(|family| (FontId::System(family.to_string()), family.to_string())),
             );
+        }
+        rows.sort_by_cached_key(|(_, name)| name.to_lowercase());
+        if query.trim().is_empty() {
+            rows.insert(0, (FontId::Default, format!("Default ({default})")));
         }
         let mut chosen = None;
         let mut wanted = Vec::new();

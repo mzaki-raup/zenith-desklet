@@ -1730,6 +1730,19 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Docs: spec · README · CHANGELOG · CHECKLIST
 - **Notes:** The owner tried it in the release on 2026-12-29: "All work". Gate 2026-12-29 (799 tests). The emblems are simplified outlines without their words, drawn after the pictures on Wikimedia Commons. The Emblems and Names (Prevention of Improper Use) Act 1963, as Wikipedia has it, forbids the flag for commercial purposes without a minister's permission. Whether an app that is given away or sold may show the flag and the emblems is the owner's to check before a release.
 
+### CR-0011 · Every dropdown in Settings goes from A to Z
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-30: "make all dropdown menu list in all settings sort by alphabet a-z, And "default" name still on the top of the list (if any)"
+- **Depends on:** FEAT-0037
+- [x] Spec: the rule, and what stays on top
+- [x] Every dropdown of the settings app through one function; Default, or the entry that stands for no choice, on top; the fonts as one list
+- [x] Test: the order, with Default and with "Default (…)"
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each page's dropdowns
+- [x] Docs: spec · rules/ui.md · CHANGELOG
+- **Notes:** Gate 2026-12-30: 834 tests. Waiting for the owner's look in the app. "All" is taken at its word, so log levels and layers are from A to Z too, not from least to most.
+
 ### CR-0010 · The Code Scroller's cursor can be chosen
 - **State:** Completed · **Spec:** docs/DESIGN.md §7.5; docs/specs/code-scroller.md; docs/specs/console-runner.md §7 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
@@ -1804,6 +1817,95 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Docs: spec · DESIGN · README · CHANGELOG
 - **Notes:** The owner tried it in the release on 2026-12-29: "Both work". Gate 2026-12-29 (799 tests). Drawn in a car's real proportions (3.6 m between the axles, 2 m wide).
 
+### FEAT-0099 · A Wireframe in its object's real colours
+- **State:** In-Progress · **Spec:** docs/specs/elements.md §4.22; widgets.md §5 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-30: "For the wireframe shape, is it possible to add option for user to use the object real color for the wireframe outline?", and to the offer: "Yes, add it"
+- **Depends on:** FEAT-0074, FEAT-0091, FEAT-0094, FEAT-0095
+- [x] Spec: the setting, which shapes have colours, what the others do, how a colour stays readable on a dark and a light panel
+- [x] A colour for each part of a shape; one without a real colour keeps the accent
+- [x] Colours, Accent or Real Colours, in the widget's settings; Accent to begin with; open to skins
+- [x] Test: with Accent every picture is as before; every coloured shape has a colour for each of its lines; each colour is readable on both panels
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the flag, the tiger, the Earth, the Twin Towers and the cube in Real Colours, on a dark and a light panel; CPU as before
+- [x] Docs: spec · skin-format · CHANGELOG · CHECKLIST · README
+- **Notes:** The owner looked in the running app on 2026-12-30: "Works". Not measured: the CPU of a turning shape in Real Colours, so the App box stays open.
+
+### CR-0013 · Without its icon and title a widget's content takes their place
+- **State:** In-Progress · **Spec:** docs/specs/panel-shapes.md §4; widgets.md §5 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-30: "When widget icon and title being hide, replace the placeholder for the icon and title with content by resizing the content up to the area."
+- **Depends on:** CR-0012, FEAT-0098
+- [x] Spec: what takes the heading's place, on a plain panel and in Notched's raised part
+- [x] Every widget with an icon or a title looked at with both hidden, plain and Notched both ways
+- [x] The content grows into the room the heading had
+- [x] Test: in each of them the content begins higher and is larger without the heading; it fits in every shape
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — icon and title off and on again on a Code Scroller, a Calendar, a Volume and a Clock, plain and Notched
+- [x] Docs: spec · CHANGELOG
+- **Notes:** The owner looked in the running app on 2026-12-30: "Works". Which widgets were tried was not said, so the App box stays open. On a plain panel the content took the place already; the gap was Notched's empty raised part. A Calendar's month and a Volume's name can't be hidden, so theirs stays. A Clock without its title is a line less high unless the user gave it a size.
+
+### FEAT-0098 · A title on the Clock
+- **State:** In-Progress · **Spec:** docs/specs/widgets.md §5 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-30: "For clock widget, allow user can hide/show title and edit the title name"
+- **Depends on:** FEAT-0043
+- [x] Spec: where it is, what it starts as, how much taller the widget is
+- [x] Title and Title Text in the Clock's settings, for all five faces, the icon beside it; into a Notched panel's raised part
+- [x] Test: off to begin with and nothing moves; the text and the size with it on; it fits in every face at every size and in every shape
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the title on, renamed and off again on a Digital and an Analog clock; with and without the icon; in a Notched panel; a restart keeps it
+- [x] Docs: spec · CHANGELOG
+- **Notes:** Off to begin with, so that no clock on a desktop changes by itself.
+
+### FEAT-0097 · A Console Runner plays a list of collections
+- **State:** In-Progress · **Spec:** docs/specs/console-runner.md §5.1, §8 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-30: "make the console runner, user can select sequence list to display the console or random list of the console. User can select either the built in list only, user list only or both. And user can select the sequence only run 1 or many round or continuously."
+- **Depends on:** FEAT-0077
+- [x] Spec: the list, its order, what a round of it is, what a pack takes
+- [x] The feed: in sequence or at random, one round the whole list once, one that can't be played left out
+- [x] Settings: Plays, From, Play Order, and the list with a switch and Move Up and Move Down on each
+- [x] The widget's Collection menu goes to one in the list
+- [x] Packs: the collections a list plays are taken, and follow a new name
+- [x] Test: rounds, both orders, the three kinds, one that is broken, an empty list, a file that comes later, a pack there and back
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a list of three short collections in sequence and at random, One Round and Number of Rounds, one switched off, one moved, a restart keeps it
+- [x] Docs: spec · CHANGELOG · CHECKLIST · README · guide
+- **Notes:** The owner's answers, 2026-12-30: "Pick and order myself", "The whole list once", "Shuffle, each once". It takes the place of the setting Next Round (Same Collection, Next in the List, Any), which was never in a release; the owner's own widget did not use it.
+
+### CR-0012 · A notched panel holds the title in its raised part
+- **State:** In-Progress · **Spec:** docs/specs/panel-shapes.md §4; skin-format.md §4 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-30: "if notched shape only, when flip left to right only, make the icon is on the right, instead on the left. DOnt change the icon position if flip up and down", "only the notched shape only, not all other shape", "an put the title on the notch", "the wide of the notch will resize if the title is long, but have maximum, otherwise put ... on the title if too long"; after trying it: "when widget have title, why the icon and title not on the left notch, if notch is in the left?" and "even it have no title, only icon, the icon will be on the notch"
+- **Depends on:** FEAT-0096
+- [x] Spec: which shape and which way round, the limits, `title = true` in a skin's file
+- [x] The title and its icon in the raised part, on the left or, flipped, on the right, the icon at that end; a lone icon (clock, battery) at the same end; the rest below
+- [x] The raised part grows with the title to its limit; a longer title is cut with "…"
+- [x] The frame line, the brackets, Identify's flash and the clear pixels follow it
+- [x] Test: only that shape, not upside down; the width for a short, a longer and a too long title; content fits; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — Notched as it is and flipped left to right on a Calendar, a Log Scroller, a Volume and a Clock; a long title typed in Settings; the other flips and shapes as before
+- [x] Docs: spec · skin-format · CHANGELOG · README · CHECKLIST
+- **Notes:** Waiting for the owner's look in the app. Volume's percentage stays on its own row under the title. System Monitor, Network and Disk Space have no title, so nothing in them moves.
+
+### FEAT-0096 · The owner's own panel shapes, and flipping a panel
+- **State:** In-Progress · **Spec:** docs/specs/panel-shapes.md §1; ADR-055 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-30, with three drawings (`shape01.svg` to `shape03.svg`): "add all shapes inside these files, with variation also like rounded corner, etc"
+- **Depends on:** FEAT-0041
+- [x] Spec: the shapes and the flips
+- [x] The shapes of the drawings: a band round a corner with an arc inside, and a wider one; a corner with an arc for its third side; a panel with a slanted end and one with a steeper end
+- [x] Side Triangle, its point to the right and flipped to the left (the owner, 2026-12-30: "add triangle shape that its peak point to right and can be flip left right")
+- [x] Each the four ways round it has in the drawings: a switch for left to right and one for upside down, for every shape they change. The drawings' upside down trapezium is the Trapezium flipped
+- [x] Corner Radius rounds them all; the brackets, the frame line and the backdrop follow them
+- [x] Content fits in each, every way round, at the smallest, default and one and a half times the default size
+- [x] Test: which shapes have which flip; the brackets' distance from the edge; content in every shape every way round; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — four Volumes round a middle in Corner Band and Corner Curve, each flipped its own way; two Slanted Ends; the radius from 0 to 60; a restart keeps them
+- [x] Docs: spec · skin-format · README · CHANGELOG · CHECKLIST
+- **Notes:** Gate 2026-12-30: 834 tests. Waiting for the owner's look in the app. The drawings themselves are not in the repository; the outlines were made anew from their proportions. The first two shapes leave most of their box clear, so a widget in one is about twice as large.
+
 ### CR-0009 · Wireframe shapes may turn faster
 - **State:** Completed · **Spec:** docs/specs/widgets.md §5 · **Milestone:** M3
 - **Branch:** feat/m3-skins-and-dock
@@ -1815,6 +1917,17 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] App: `--data-dir ./tmp-data` — a shape at 60
 - [x] Docs: spec · CHANGELOG
 - **Notes:** The owner tried it in the release on 2026-12-29: "Both work". Gate 2026-12-29 (799 tests). 60 was already the `wireframe` element's own limit. A shape is drawn 30 times a second at any speed, so at 60 it moves 12 degrees a picture and costs no more. The CPU at 60 was not measured.
+
+### BUG-0011 · The Code Scroller's cursor typed below the page
+- **State:** In-Progress · **Spec:** docs/specs/code-scroller.md §1 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-30: "In code scroller, why is the cursor ahead of scroll, sometimes, cannot see what are the cursor typing."
+- [x] A test that shows it: no character is typed in a line the page doesn't show all of
+- [x] Typing waits until the page has come up far enough
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a file with many short lines, motion Both
+- [x] Docs: spec · CHANGELOG · GOTCHAS
+- **Notes:** In "both" the page glides at Scroll Speed at most. A line was begun as soon as its upper edge was on the page, and lines like `}` are typed faster than the page comes up. The owner's widget: 300 lines a minute, 30 characters a second.
 
 ### BUG-0010 · Nothing copied in another program could be pasted in Settings
 - **State:** Completed · **Spec:** docs/specs/settings-app.md · **Milestone:** M3
@@ -2046,19 +2159,19 @@ filed again.
 - **Notes:** Nothing built so far logs an address, a coordinate or a URL, so nothing has leaked; it must be fixed before M4's network and location providers log any. Export Logs already redacts on the way into the zip. The milestone is a proposal: the owner places it.
 
 ### FEAT-0041 · Widget shapes: more than a rounded rectangle
-- **State:** Pending · **Spec:** to be written before the work starts: docs/specs/elements.md (the panel), docs/DESIGN.md §4.5, §5.1, §13 · **Milestone:** M3 (proposed; the owner has not placed it)
+- **State:** In-Progress · **Spec:** docs/specs/panel-shapes.md, ADR-055 · **Milestone:** M3 · **Branch:** feat/m3-skins-and-dock
 - **Source:** owner request, 2026-12-22
 - **Depends on:** FEAT-0031
-- [ ] A `shape` for a widget's panel, with a corner radius that applies to any of them: rounded rectangle (today's, the default), circle, oval, hexagon, trapezium first; then triangle (sharp and rounded) and arc-sided shapes
-- [ ] The one outline drives the fill, the border, the glow and the acrylic, Mica and picture crop; nothing is drawn outside it
+- [x] A `shape` for a widget's panel, with a corner radius that applies to any of them: rounded rectangle (today's, the default), circle, oval, hexagon, trapezium first; then triangle (sharp and rounded) and arc-sided shapes
+- [x] The one outline drives the fill, the border, the glow and the acrylic, Mica and picture crop; nothing is drawn outside it
 - [ ] Dragging, resizing and the right-click menu answer only inside the shape
-- [ ] Content arranges itself to the shape chosen: each row is given the width the shape has at its height (narrow rows near a triangle's point or a circle's top, wide ones across the middle), rows that no longer fit side by side stack, and a widget may give an arrangement of its own per shape; no text or meter is cut by an edge. Each built-in widget's minimum size per shape
-- [ ] Saved per widget as `shape` in `layout.toml`; a Shape row in the widget's panel in Settings; the Desktop preview shows it
-- [ ] Test: the width every shape gives at a height, and a widget's rows placed inside it for each shape; a point inside the box and outside the shape is not a hit; golden images of each shape at 1.0, 1.5 and 2.0; an unknown `shape` warns and draws the rounded rectangle
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Content arranges itself to the shape chosen: each row is given the width the shape has at its height (narrow rows near a triangle's point or a circle's top, wide ones across the middle), rows that no longer fit side by side stack, and a widget may give an arrangement of its own per shape; no text or meter is cut by an edge. Each built-in widget's minimum size per shape
+- [ ] Saved per widget as `panel_shape` in `layout.toml`; a Shape row in the widget's panel in Settings; the Desktop preview shows it
+- [x] Test: the width every shape gives at a height, and a widget's rows placed inside it for each shape; a point inside the box and outside the shape is not a hit; golden images of each shape at 1.0, 1.5 and 2.0; an unknown `shape` warns and draws the rounded rectangle
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — each shape on a clock, Volume and a System Monitor over every background, at 100 % and 150 %; drag by the shape and click through its empty corners; restart and see it kept
-- [ ] Docs: spec · DESIGN §4.5, §5.1, §13 · README · CHANGELOG · CHECKLIST
-- **Notes:** Possible because each widget is a window with per-pixel transparency. The hard part is content fit. The owner's rule (2026-12-22): on choosing a shape the content follows it, rearranged to what the shape allows, not merely shrunk into a rectangle inside it. Layout today is rectangular, so this needs a shape-aware pass in `zenith-render`'s layout, done on a shape or size change only, never per frame. A triangle still leaves under half its box, so text-heavy widgets need a larger size there; that is why triangles come second. Whether a skin may also set a shape is a question for the skin format (M3), to be asked before the spec is written.
+- [x] Docs: spec · DESIGN §4.5, §5.1, §13 · README · CHANGELOG · CHECKLIST
+- **Notes:** Gate 2026-12-30: 829 tests, and 834 with FEAT-0096. Waiting for the owner: everything in the running app. Possible because each widget is a window with per-pixel transparency. The hard part is content fit. The owner's rule (2026-12-22): on choosing a shape the content follows it, rearranged to what the shape allows, not merely shrunk into a rectangle inside it. Layout today is rectangular, so this needs a shape-aware pass in `zenith-render`'s layout, done on a shape or size change only, never per frame. A triangle still leaves under half its box, so text-heavy widgets need a larger size there; that is why triangles come second. The owner placed it in M3 and answered on 2026-12-30: all the shapes proposed, set app-wide and per widget, a skin may start with one that the user can change, and lines of text follow the outline row by row while the calendar keeps one grid.
 
 ### FEAT-0014 · Forgejo's release secrets work on the first release run
 - **State:** Pending · **Spec:** docs/specs/ci-cd-and-releases.md §8–§9 · **Milestone:** M4

@@ -17,6 +17,7 @@ use toml_edit::{Document, DocumentMut, Item, Table, TableLike, Value};
 use crate::entrance::{Easing, Entrance};
 use crate::fonts::{EmojiStyle, FontId, Role, UserFonts};
 use crate::palette::PictureColours;
+use crate::shape::{DEFAULT, PANEL_SHAPE, Shape};
 use crate::snap::SnapSettings;
 
 /// The file's name inside the data folder.
@@ -618,6 +619,8 @@ pub struct Appearance {
     pub label: Rgb,
     /// How the icons on widgets are drawn.
     pub widget_icons: WidgetIcons,
+    /// The shape of every widget's panel; `None` leaves each its skin's.
+    pub panel_shape: Option<Shape>,
     pub theme: AppTheme,
     /// Off, and nothing moves: meters jump to their values, a widget is
     /// complete when it appears, no effect plays and no shape turns.
@@ -667,6 +670,7 @@ impl Default for Appearance {
             label_mode: LabelMode::Auto,
             label: NOVA_LABEL,
             widget_icons: WidgetIcons::Simple,
+            panel_shape: None,
             theme: AppTheme::Dark,
             animations: true,
             motion: Motion::default(),
@@ -1244,6 +1248,18 @@ fn read_appearance(
             ),
         }
     }
+    if let Some(item) = table.get(PANEL_SHAPE) {
+        match item.as_str() {
+            Some(DEFAULT) => {}
+            name => match name.and_then(Shape::parse) {
+                Some(shape) => appearance.panel_shape = Some(shape),
+                None => warn(
+                    item,
+                    "panel_shape is not a shape a panel can have; using each skin's own".into(),
+                ),
+            },
+        }
+    }
     if let Some(item) = table.get("harmony") {
         match item.as_str().and_then(Harmony::parse) {
             Some(harmony) => appearance.harmony = harmony,
@@ -1425,6 +1441,7 @@ fn read_appearance(
             "label_mode",
             "label",
             "widget_icons",
+            PANEL_SHAPE,
             "theme",
             "animations",
             "animate_meters",
@@ -1572,6 +1589,10 @@ fn appearance_values(appearance: &Appearance) -> Vec<(&'static str, Value)> {
         (
             "widget_icons",
             Value::from(appearance.widget_icons.as_str()),
+        ),
+        (
+            PANEL_SHAPE,
+            Value::from(appearance.panel_shape.map_or(DEFAULT, Shape::as_str)),
         ),
         ("background", Value::from(appearance.background.as_str())),
         ("opacity", Value::from(i64::from(appearance.opacity))),
@@ -2027,6 +2048,7 @@ mod tests {
                 backdrop_behind_icons: false,
                 backdrop_area: BackdropArea::Work,
                 widget_icons: WidgetIcons::Simple,
+                panel_shape: None,
                 found: None,
             }
         );
@@ -2205,7 +2227,7 @@ pause_fullscreen = true
     fn appearance_is_read() {
         let loaded = load_text(
             "read",
-            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\nsecondary_mode = \"custom\"\nharmony = \"split\"\nsecondary = \"#2ef2a0\"\ntext_mode = \"custom\"\ntext = \"#ffe9c2\"\nlabel_mode = \"custom\"\nlabel = \"#9c8a6b\"\nwidget_icons = \"glass\"\ntheme = \"system\"\nanimations = false\nbackground = \"mica\"\nopacity = 80\nbackdrop = \"picture\"\nbackdrop_behind_icons = true\nbackdrop_area = \"screen\"\nbackdrop_picture = \"wallpapers/dunes.jpg\"\n",
+            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\nsecondary_mode = \"custom\"\nharmony = \"split\"\nsecondary = \"#2ef2a0\"\ntext_mode = \"custom\"\ntext = \"#ffe9c2\"\nlabel_mode = \"custom\"\nlabel = \"#9c8a6b\"\nwidget_icons = \"glass\"\npanel_shape = \"leaf\"\ntheme = \"system\"\nanimations = false\nbackground = \"mica\"\nopacity = 80\nbackdrop = \"picture\"\nbackdrop_behind_icons = true\nbackdrop_area = \"screen\"\nbackdrop_picture = \"wallpapers/dunes.jpg\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -2221,6 +2243,7 @@ pause_fullscreen = true
                 label_mode: LabelMode::Custom,
                 label: Rgb(0x9C, 0x8A, 0x6B),
                 widget_icons: WidgetIcons::Glass,
+                panel_shape: Some(Shape::Leaf),
                 theme: AppTheme::System,
                 animations: false,
                 motion: Motion::default(),
@@ -2429,7 +2452,7 @@ pause_fullscreen = true
         let before = "# mine\n[appearance]\naccent = \"#00E5FF\" # cyan\nanimations = false\n\n[future]\nkey = 1\n";
         fs::write(&file, before).unwrap();
         let start = load(&file).unwrap().appearance;
-        let changes: [fn(&mut Appearance); 16] = [
+        let changes: [fn(&mut Appearance); 17] = [
             |a| a.accent_mode = AccentMode::Windows,
             |a| a.accent = Rgb(0xB4, 0x4C, 0xFF),
             |a| a.secondary_mode = SecondaryMode::Custom,
@@ -2440,6 +2463,7 @@ pause_fullscreen = true
             |a| a.label_mode = LabelMode::Theme,
             |a| a.label = Rgb(0x9C, 0x8A, 0x6B),
             |a| a.widget_icons = WidgetIcons::Neon,
+            |a| a.panel_shape = Some(Shape::Hexagon),
             |a| a.background = Background::Mica,
             |a| a.opacity = 35,
             |a| a.theme = AppTheme::System,
@@ -2637,14 +2661,15 @@ pause_fullscreen = true
         let (dir, file) = scratch("bad-secondary");
         fs::write(
             &file,
-            "[appearance]\nsecondary_mode = \"palette\"\nharmony = \"tetradic\"\nsecondary = \"violet\"\nwidget_icons = \"pixel\"\n",
+            "[appearance]\nsecondary_mode = \"palette\"\nharmony = \"tetradic\"\nsecondary = \"violet\"\nwidget_icons = \"pixel\"\npanel_shape = \"blob\"\n",
         )
         .unwrap();
         let loaded = load(&file).unwrap();
         assert_eq!(loaded.appearance, Appearance::default());
         let said = |line: &str| loaded.warnings.iter().any(|w| w.starts_with(line));
-        assert_eq!(loaded.warnings.len(), 4, "{:?}", loaded.warnings);
+        assert_eq!(loaded.warnings.len(), 5, "{:?}", loaded.warnings);
         assert!(said("config.toml, line 4: [appearance] secondary"));
+        assert!(said("config.toml, line 6: [appearance] panel_shape"));
         assert!(said("config.toml, line 5: [appearance] widget_icons"));
         for look in WidgetIcons::ALL {
             assert_eq!(WidgetIcons::parse(look.as_str()), Some(look));

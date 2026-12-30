@@ -12,8 +12,8 @@ use zenith_core::config::{
 };
 use zenith_core::fonts::{FontId, UserFonts};
 use zenith_core::ipc::{
-    ChoiceInfo, ColorInfo, ConsoleInfo, InstanceInfo, LogsCount, Monitor, NumberInfo, RunnerInfo,
-    State, SwitchInfo, TextInfo,
+    ChoiceInfo, ColorInfo, ConsoleInfo, InstanceInfo, Kinds, LogsCount, Monitor, NumberInfo,
+    RunnerInfo, State, SwitchInfo, TextInfo,
 };
 use zenith_core::snap::SnapSettings;
 use zenith_core::widget::{Outline, Settings};
@@ -127,7 +127,20 @@ fn instances() -> Vec<InstanceInfo> {
                 ),
             ],
             current: 1,
+            list: false,
+            from: Kinds::Both,
+            random: true,
+            order: vec![(1, true), (0, false)],
         });
+        if let Some(runner) = &one.runner {
+            let mut other = one.clone();
+            other.id = "console-runner#2".into();
+            other.runner = Some(RunnerInfo {
+                list: true,
+                ..runner.clone()
+            });
+            all.push(other);
+        }
         all.push(one);
     }
     all
@@ -145,6 +158,7 @@ fn state() -> State {
         secondary_mode: SecondaryMode::Auto,
         harmony: Harmony::Nova,
         widget_icons: WidgetIcons::Mono,
+        panel_shape: None,
         secondary: accent,
         text_mode: TextMode::Custom,
         text: accent,

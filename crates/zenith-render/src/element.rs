@@ -13,6 +13,7 @@ use tiny_skia::{
 use zenith_core::config::Rgb;
 use zenith_core::fonts::{FontId, InstanceFonts, Role, UserFonts};
 use zenith_core::format::{Format, FormatError, Locale};
+use zenith_core::shape::{Flip, Raised, Shape as PanelShape};
 use zenith_core::value::{ImageRef, Key, Table, Value};
 
 use crate::hiding::Hides;
@@ -27,6 +28,7 @@ mod icon;
 mod icon_art;
 mod larger;
 mod lists;
+mod room;
 mod shapes;
 mod spread;
 mod terminal;
@@ -104,6 +106,9 @@ impl Area {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Element {
     pub area: Area,
+    /// Whether it is the widget's title, icon and all: a notched panel holds
+    /// that in its raised part (docs/specs/panel-shapes.md §4).
+    pub title: bool,
     pub kind: Kind,
 }
 
@@ -112,12 +117,18 @@ impl Element {
     pub fn new(kind: Kind) -> Self {
         Self {
             area: Area::default(),
+            title: false,
             kind,
         }
     }
 
     pub fn at(mut self, area: Area) -> Self {
         self.area = area;
+        self
+    }
+
+    pub fn titled(mut self, title: bool) -> Self {
+        self.title = title;
         self
     }
 
@@ -533,6 +544,8 @@ struct Node {
     /// colouring.
     dock: dock_live::State,
     pictures: dock::Pictures,
+    /// Where its children are in a panel that is no rectangle.
+    lain: Option<room::Lain>,
 }
 
 impl Px {
@@ -644,9 +657,12 @@ struct TextState {
     line: Option<Line>,
     /// The scale `line` was made at.
     scale: f32,
-    /// The whole text, and its size.
+    /// The whole text, its size, and the widest it was at this scale: what
+    /// it is given in a panel that is no rectangle, so that a value one
+    /// digit shorter moves nothing.
     full: String,
     natural: (f32, f32),
+    widest: f32,
     /// Every field had a value.
     complete: bool,
     /// The width the line was cut to fit, when it didn't.
@@ -752,6 +768,9 @@ pub struct Drawn<'a> {
     pub wake: Option<Duration>,
     /// How its `code` is doing, once there is something to show.
     pub playing: Option<Playing>,
+    /// The raised part of a notched panel, when it holds the title: what
+    /// [`outline`] needs to follow this picture.
+    pub raised: Option<Raised>,
 }
 
 /// A tree of elements, ready to draw. It keeps the shaped texts, the
@@ -767,6 +786,11 @@ pub struct Scene {
     /// that was (docs/specs/elements.md §4.19).
     appear: Option<Duration>,
     began: Option<Duration>,
+    /// Its panel (docs/specs/panel-shapes.md), and its outline at the size
+    /// it was last drawn: none for a rounded rectangle.
+    shape: (PanelShape, Flip),
+    corners: f32,
+    outline: Option<room::Outline>,
 }
 
 /// How far in a widget that is appearing is (0–1), eased; `None` once it
@@ -797,7 +821,35 @@ impl Scene {
             leaves: Vec::new(),
             appear: None,
             began: None,
+            shape: (PanelShape::Rounded, Flip::default()),
+            corners: 0.0,
+            outline: None,
         }
+    }
+
+    /// Draws its panel as `shape`, that way round, its corners rounded by
+    /// `radius` DIPs,
+    /// and lays what it shows out inside that. A [`Frame`]'s own radius
+    /// then only says that there is a panel.
+    pub fn shaped(mut self, shape: (PanelShape, Flip), radius: f32) -> Self {
+        (self.shape, self.corners) = (shape, radius);
+        self
+    }
+
+    /// Makes the outline for this size, if it has one and it is another.
+    fn outline_for(&mut self, width: u32, height: u32, scale: f32) -> bool {
+        if self.shape.0 == PanelShape::Rounded {
+            return false;
+        }
+        let radius = self.corners * scale;
+        let size = (width as f32, height as f32);
+        let raised = room::raised_for(self.shape, &self.root, &self.node, size, (radius, scale));
+        let known = self.outline.as_ref();
+        if known.is_some_and(|o| o.is(self.shape, (width, height), radius, raised)) {
+            return false;
+        }
+        self.outline = room::Outline::new(self.shape, (width, height), radius, raised);
+        true
     }
 
     /// Plays the widget in over `length` from its first draw: for a
@@ -1280,8 +1332,14 @@ impl Scene {
             w: width as f32,
             h: height as f32,
         };
-        let rect = place(&self.root, &self.node, all, frame.scale);
-        layout(&self.root, &mut self.node, rect, frame.scale);
+        let another = self.outline_for(width, height, frame.scale);
+        match &self.outline {
+            Some(outline) => room::lay(&self.root, &mut self.node, all, outline, frame.scale),
+            None => {
+                let rect = place(&self.root, &self.node, all, frame.scale);
+                layout(&self.root, &mut self.node, rect, frame.scale);
+            }
+        }
         let docks_move = self.move_docks(frame);
         let background = frame.background.to_color_u8();
         let fits = |l: &Layers| l.frame.width() == width && l.frame.height() == height;
@@ -1296,7 +1354,8 @@ impl Scene {
                     (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                     (a, b) => a.is_none() && b.is_none(),
                 }
-        }) && !static_moved(&self.root, &self.node)
+        }) && !another
+            && !static_moved(&self.root, &self.node)
             && !self.bar_moved(frame);
         if !fresh {
             let (mut statics, shown, haloed) = match self.layers.take().filter(fits) {
@@ -1318,12 +1377,12 @@ impl Scene {
                 node.static_rect = bar;
             });
             match bar {
-                None => paint_background(&mut statics, frame),
+                None => paint_background(&mut statics, frame, self.outline.as_ref()),
                 // The panel is the bar alone.
                 Some(bar) => {
                     statics.fill(tiny_skia::Color::TRANSPARENT);
                     let mut panel = Pixmap::new((bar.w as u32).max(1), (bar.h as u32).max(1))?;
-                    paint_background(&mut panel, frame);
+                    paint_background(&mut panel, frame, None);
                     statics.draw_pixmap(
                         bar.x as i32,
                         bar.y as i32,
@@ -1334,7 +1393,12 @@ impl Scene {
                     );
                 }
             }
-            paint_static(&self.root, &mut self.node, fonts, frame, boot, &mut statics);
+            let outline = self.outline.as_ref();
+            let (root, node) = (&self.root, &mut self.node);
+            paint_static(root, node, fonts, frame, boot, outline, &mut statics);
+            if let Some(outline) = outline {
+                outline.clip(&mut statics, None, (0, height as usize));
+            }
             self.static_builds += 1;
             tracing::debug!(
                 target: "render",
@@ -1413,10 +1477,15 @@ impl Scene {
                 &mut self.node,
                 fonts,
                 frame,
+                self.outline.as_ref(),
                 &mut layers.frame,
                 &self.leaves,
                 &mut 0,
             );
+        }
+        if let (Some(outline), Some(c)) = (&self.outline, changed) {
+            let rows = (c.top as usize, c.bottom as usize);
+            outline.clip(&mut layers.frame, Some(&layers.statics), rows);
         }
         // The halo is made again where the picture was, and as far around
         // as it reaches; all of it when there was none.
@@ -1450,6 +1519,7 @@ impl Scene {
             }),
             animating: moving.animating,
             turning: moving.turning,
+            raised: self.outline.as_ref().and_then(room::Outline::raised),
             rate: going.rate,
             wake: going.wake,
             playing,
@@ -1474,6 +1544,7 @@ fn build(
                 scale: 0.0,
                 full: String::new(),
                 natural: (0.0, 0.0),
+                widest: 0.0,
                 complete: false,
                 fitted: None,
                 drawn_width: 0.0,
@@ -1519,7 +1590,7 @@ fn build(
 
 /// The background: the whole picture filled, or a rounded panel with its
 /// frame line.
-fn paint_background(statics: &mut Pixmap, frame: &Frame<'_>) {
+fn paint_background(statics: &mut Pixmap, frame: &Frame<'_>, outline: Option<&room::Outline>) {
     let (w, h) = (statics.width() as f32, statics.height() as f32);
     // The picture, stretched to the panel, as a paint.
     let shader = frame.picture.and_then(|p| {
@@ -1532,6 +1603,17 @@ fn paint_background(statics: &mut Pixmap, frame: &Frame<'_>) {
             Transform::from_scale(w / p.width() as f32, h / p.height() as f32),
         ))
     });
+    if let Some(outline) = outline {
+        statics.fill(tiny_skia::Color::TRANSPARENT);
+        if frame.radius > 0.0 {
+            let line = match frame.theme.outline {
+                Some((color, width)) => (color, (width * frame.scale).min(w.min(h) / 2.0)),
+                None => (frame.theme.color(Token::PanelLine), frame.scale.max(1.0)),
+            };
+            outline.paint(frame.background, shader, line, statics);
+        }
+        return;
+    }
     if frame.radius <= 0.0 {
         match shader {
             Some(shader) => {
@@ -1714,6 +1796,7 @@ fn prepare(element: &Element, node: &mut Node, fonts: &mut Fonts, frame: &Frame<
                 }
                 slot => {
                     state.scale = frame.scale;
+                    state.widest = 0.0;
                     state.fitted = None;
                     slot.insert(fonts.line(
                         &state.face,
@@ -1724,6 +1807,7 @@ fn prepare(element: &Element, node: &mut Node, fonts: &mut Fonts, frame: &Frame<
                 }
             };
             state.natural = fonts.measure(line);
+            state.widest = state.widest.max(state.natural.0);
             state.drawn_width = state.natural.0;
             state.changes = state.changes.wrapping_add(1);
             std::mem::swap(&mut state.full, &mut state.scratch);
@@ -1881,6 +1965,7 @@ fn paint_static(
     fonts: &mut Fonts,
     frame: &Frame<'_>,
     boot: Boot,
+    outline: Option<&room::Outline>,
     pixmap: &mut Pixmap,
 ) {
     let rect = node.rect;
@@ -1895,7 +1980,7 @@ fn paint_static(
     match &element.kind {
         Kind::Group(group) => {
             for (child, node) in group.children.iter().zip(&mut node.children) {
-                paint_static(child, node, fonts, frame, boot, pixmap);
+                paint_static(child, node, fonts, frame, boot, outline, pixmap);
             }
         }
         Kind::Text(text) if is_label(element) => {
@@ -1964,7 +2049,10 @@ fn paint_static(
         // While the widget appears they are drawn growing, over this layer.
         Kind::Brackets(brackets) => {
             if room && boot.is_none() {
-                brackets.paint(1.0, rect, frame, pixmap);
+                match outline {
+                    Some(outline) => outline.brackets(brackets, 1.0, frame, pixmap),
+                    None => brackets.paint(1.0, rect, frame, pixmap),
+                }
             }
         }
         Kind::Icon(icon) => {
@@ -2304,18 +2392,23 @@ fn halo(
 
 /// Paints the listed elements that must be painted, in the tree's order.
 /// `next` counts through `leaves` as [`update`] listed them.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "what a draw needs, passed down the tree"
+)]
 fn paint_dynamic(
     element: &Element,
     node: &mut Node,
     fonts: &mut Fonts,
     frame: &Frame<'_>,
+    outline: Option<&room::Outline>,
     pixmap: &mut Pixmap,
     leaves: &[Leaf],
     next: &mut usize,
 ) {
     if let Kind::Group(group) = &element.kind {
         for (child, node) in group.children.iter().zip(&mut node.children) {
-            paint_dynamic(child, node, fonts, frame, pixmap, leaves, next);
+            paint_dynamic(child, node, fonts, frame, outline, pixmap, leaves, next);
         }
         return;
     }
@@ -2418,7 +2511,11 @@ fn paint_dynamic(
             chart.paint_slices(&shares, rect, frame, pixmap);
         }
         (Kind::Brackets(brackets), Shown::Anim(Some(grown))) => {
-            brackets.paint(f32::from(grown) / 10_000.0, rect, frame, pixmap);
+            let grown = f32::from(grown) / 10_000.0;
+            match outline {
+                Some(outline) => outline.brackets(brackets, grown, frame, pixmap),
+                None => brackets.paint(grown, rect, frame, pixmap),
+            }
         }
         (Kind::Wireframe(wireframe), Shown::Turn(round, signal)) => {
             wireframe.paint(f32::from(round) / 65_536.0, signal, rect, frame, pixmap);
@@ -3208,8 +3305,23 @@ pub fn outline(
     height: u32,
     color: tiny_skia::Color,
     scale: f32,
-    radius: f32,
+    (shape, radius, raised): ((PanelShape, Flip), f32, Option<Raised>),
 ) {
+    if shape.0 != PanelShape::Rounded {
+        let size = (width, height);
+        let Some(outline) = room::Outline::new(shape, size, radius * scale, raised) else {
+            return;
+        };
+        let Some(mut drawn) = Pixmap::new(width, height) else {
+            return;
+        };
+        outline.line(color, (3.0 * scale).max(2.0), &mut drawn);
+        if let Some(mut pixmap) = tiny_skia::PixmapMut::from_bytes(rgba, width, height) {
+            let paint = tiny_skia::PixmapPaint::default();
+            pixmap.draw_pixmap(0, 0, drawn.as_ref(), &paint, Transform::identity(), None);
+        }
+        return;
+    }
     let Some(mut pixmap) = tiny_skia::PixmapMut::from_bytes(rgba, width, height) else {
         return;
     };
@@ -3246,8 +3358,48 @@ impl Scene {
     /// choose each widget's minimum size.
     pub fn layout_problems(&self, scale: f32) -> Vec<String> {
         let mut problems = Vec::new();
-        check_layout(&self.root, &self.node, scale, "root", &mut problems);
+        let shape = self.outline.as_ref();
+        check_layout(&self.root, &self.node, scale, shape, "root", &mut problems);
+        if let Some(outline) = &self.outline {
+            check_shape(&self.root, &self.node, outline, "root", &mut problems);
+        }
         problems
+    }
+}
+
+/// What of `element` is drawn past the panel's edge.
+fn check_shape(
+    element: &Element,
+    node: &Node,
+    outline: &room::Outline,
+    path: &str,
+    problems: &mut Vec<String>,
+) {
+    let mut rect = node.rect;
+    match &element.kind {
+        Kind::Group(group) => {
+            for (n, (child, node)) in group.children.iter().zip(&node.children).enumerate() {
+                check_shape(child, node, outline, &format!("{path}/{n}"), problems);
+            }
+            return;
+        }
+        // Only the words count, not the room round them.
+        Kind::Text(text) => {
+            let Some(state) = &node.text else { return };
+            let left = rect.w - state.drawn_width;
+            rect.x += match text.align {
+                Align::Start => 0.0,
+                Align::Center => left / 2.0,
+                Align::End => left,
+            };
+            rect.w = state.drawn_width;
+        }
+        Kind::Bar(_) | Kind::Graph(_) | Kind::Histogram(_) | Kind::Icon(_) => {}
+        // Round, bent along the edge, or cut line by line.
+        _ => return,
+    }
+    if rect.w > 0.0 && rect.h > 0.0 && !outline.holds(rect) {
+        problems.push(format!("{path}: {rect:?} is past the panel's edge"));
     }
 }
 
@@ -3255,6 +3407,7 @@ fn check_layout(
     element: &Element,
     node: &Node,
     scale: f32,
+    shape: Option<&room::Outline>,
     path: &str,
     problems: &mut Vec<String>,
 ) {
@@ -3291,18 +3444,35 @@ fn check_layout(
     for (n, (child, node)) in group.children.iter().zip(&node.children).enumerate() {
         let c = node.rect;
         let at = format!("{path}/{n}");
+        if child.title
+            && let Some((_, high)) = shape.and_then(room::Outline::raised)
+        {
+            // In the raised part, not in its group: above all the rest.
+            if c.y + c.h > high + SLACK {
+                problems.push(format!("{at}: the title is under the raised part"));
+            }
+            let mut parts = Vec::new();
+            room::leaves(child, node, &mut parts);
+            for (part, node) in parts {
+                check_layout(part, node, scale, shape, &at, problems);
+            }
+            continue;
+        }
         let outside = c.x < inner.x - SLACK
             || c.y < inner.y - SLACK
             || c.x + c.w > inner.x + inner.w + SLACK
             || c.y + c.h > inner.y + inner.h + SLACK;
-        if outside {
+        // In a shape, a widget's mark goes where there is room for it.
+        let mark = shape.is_some() && matches!(child.kind, Kind::Icon(_));
+        if outside && !mark {
             problems.push(format!("{at}: {c:?} is outside its group's {inner:?}"));
         }
         if group.layout != Layout::Absolute
             && let Some(b) = before
         {
             let apart = match group.layout {
-                Layout::Row => b.x + b.w <= c.x + SLACK,
+                // In a panel of another shape, a row may be stacked.
+                Layout::Row => b.x + b.w <= c.x + SLACK || b.y + b.h <= c.y + SLACK,
                 Layout::Column => b.y + b.h <= c.y + SLACK,
                 _ => {
                     b.x + b.w <= c.x + SLACK || c.x + c.w <= b.x + SLACK || b.y + b.h <= c.y + SLACK
@@ -3313,7 +3483,7 @@ fn check_layout(
             }
         }
         before = Some(c);
-        check_layout(child, node, scale, &at, problems);
+        check_layout(child, node, scale, shape, &at, problems);
     }
 }
 
@@ -5566,6 +5736,36 @@ mod tests {
             // A line a second, over three on the screen.
             let top = playing.expect("plays").top;
             assert!((14..=19).contains(&top), "{motion:?}: {top}");
+        }
+    }
+
+    /// BUG-0011: short lines typed faster than the page glides were typed
+    /// under its lower edge.
+    #[test]
+    fn a_line_is_typed_only_where_all_of_it_shows() {
+        for motion in [Motion::Typewriter, Motion::Both] {
+            let mut fonts = Fonts::bundled();
+            let mut scene = code_scene(
+                &mut fonts,
+                Code {
+                    motion,
+                    speed: 60.0,
+                    typing: 100.0,
+                    ..Code::default()
+                },
+            );
+            let rows = code_rows(0, 100, false);
+            let mut typed = 0;
+            for ms in (0..=20_000).step_by(33) {
+                play(&mut scene, &mut fonts, &rows, ms, true);
+                let high = scene.node.rect.h;
+                let state = scene.node.code.as_ref().expect("a code");
+                if let Some(down) = state.typed_down_to() {
+                    typed += 1;
+                    assert!(down <= high + 1.0, "{motion:?} at {ms}: {down} of {high}");
+                }
+            }
+            assert!(typed > 20, "{motion:?}: {typed}");
         }
     }
 

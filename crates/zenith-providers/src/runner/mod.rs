@@ -6,7 +6,7 @@ mod built_in;
 mod round;
 
 pub use built_in::{BUILT_IN, TEMPLATE};
-pub use round::{Now, Row, RowKind, columns, round, table};
+pub use round::{Now, Row, RowKind, columns, round, shuffle, table};
 
 use toml_edit::{Array, Document, Item, TableLike, Value as Toml};
 use zenith_core::config::line_of;

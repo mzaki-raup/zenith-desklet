@@ -83,6 +83,7 @@ name        = "Volume"
 description = "The volume and what is playing; the wheel changes it, a click mutes"
 size        = [240, 84]          # DIPs: what a new instance is made at
 min_size    = [165, 80]          # optional; `size` when absent
+shape       = "rounded"          # optional; panel-shapes.md §1
 radius      = 10                 # the panel's corners, DIPs; 10 when absent
 on_click    = "toggle-mute"      # optional
 on_scroll   = "change-volume"    # optional
@@ -136,6 +137,7 @@ The elements are a tree written flat. Each `[[element]]` has a `type`, and:
 | `id` | A name other elements point at. Optional; unique in the file |
 | `in` | The `id` of the group it is inside. The element with none is the root (several may be written: see below) |
 | `x`, `y`, `w`, `h` | Where it is: a number is DIPs, a string `"50%"` a part of its parent. Absent, it takes what its parent's layout gives it |
+| `title` | `true` for the element that is the widget's title, its icon in it: a notched panel that is not upside down holds it in its raised part ([panel-shapes.md](panel-shapes.md) §4). Absent, `false` |
 | `when` | Shown only when it holds (§4.6) |
 | `repeat` | Written once, made many times (§4.7) |
 
@@ -176,6 +178,16 @@ no padding unless it writes one. The built-in widgets write 12.
 - A `dock` has none: its bar is measured without one.
 - A file with a setting of its own named `padding` keeps that one, and the
   panel's can't be set.
+
+**The panel's shape** (FEAT-0041, [panel-shapes.md](panel-shapes.md)). `shape`
+in `[widget]` is the one the widget starts with. Every widget but a `dock` also
+has the settings `panel_shape`, `corner_radius`, `flip_across` and `flip_down` without its file saying so,
+and the user's choice wins over the file's. A `when` may ask for a shape by name
+(`panel_shape = "circle"`) or for any but the rounded rectangle
+(`shaped = true`). Sizes are written for the rounded rectangle and grow in other
+shapes, unless a `[[size]]` asks for the shape itself. A file with a setting of
+its own named `panel_shape` keeps that one, and its panel stays as the file has
+it.
 
 - **A colour is a theme token by name** — `bg`, `panel_line`, `accent`,
   `accent_alt`, `text`, `text_dim`, `warn`, `crit`, `info`, `code_keyword`,
@@ -239,6 +251,9 @@ needs more is a script's job, later.
 A wireframe's `speed` may follow a `number` setting the same way:
 `speed = { setting = "globe_speed" }`. The setting's bounds must lie within
 what the field takes.
+
+Its `colors` may follow a `choice` whose values are `accent` and `real`:
+`colors = { setting = "colours" }`.
 
 An icon's `color` may follow a `color` setting: `color = { setting =
 "icon_color" }`.

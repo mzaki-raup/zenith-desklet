@@ -265,6 +265,7 @@ gap     = 6
 [[element]]
 id   = "head"
 in   = "body"
+title = true
 when = { icons = true }
 type = "row"
 h    = 18
@@ -287,6 +288,7 @@ color = "accent"
 
 [[element]]
 in    = "body"
+title = true
 when  = { icons = false, show_title = true }
 type  = "text"
 h     = 18

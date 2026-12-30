@@ -766,7 +766,7 @@ fn adds(
                 .selected_text("Add Action")
                 .show_ui(ui, |ui| {
                     crate::form::drag_list(ui);
-                    for (action, title) in ACTIONS {
+                    for (action, title) in form::a_to_z(ACTIONS, |one| one.1) {
                         if ui.selectable_label(false, *title).clicked() {
                             items.push(item("action", action));
                         }

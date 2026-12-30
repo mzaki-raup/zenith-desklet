@@ -17,6 +17,7 @@ pub mod place;
 pub mod provider;
 pub mod scheduler;
 pub mod session;
+pub mod shape;
 pub mod snap;
 pub mod value;
 pub mod wallpaper;

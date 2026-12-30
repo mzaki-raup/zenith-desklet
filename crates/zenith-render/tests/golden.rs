@@ -18,6 +18,7 @@ use tiny_skia::Pixmap;
 use zenith_core::fonts::{Role, UserFonts};
 use zenith_core::format::Format;
 use zenith_core::format::Locale;
+use zenith_core::shape::{FLIP_ACROSS, FLIP_DOWN, Flip, Shape as PanelShape};
 use zenith_core::value::{ImageRef, Key, Table, Value};
 use zenith_core::widget::{Setting, Settings};
 use zenith_render::{
@@ -492,13 +493,40 @@ fn render_sized(
     radius: f32,
     values: &dyn Fn(&str) -> Option<Value>,
 ) -> Pixmap {
+    render_shaped(
+        root,
+        scale,
+        size,
+        ((PanelShape::Rounded, Flip::default()), radius),
+        values,
+    )
+}
+
+fn render_shaped(
+    root: Element,
+    scale: f32,
+    size: (f32, f32),
+    (shape, radius): ((PanelShape, Flip), f32),
+    values: &dyn Fn(&str) -> Option<Value>,
+) -> Pixmap {
     let mut fonts = Fonts::bundled();
-    let mut scene = Scene::new(root, &mut fonts, &UserFonts::default());
+    let mut scene = Scene::new(root, &mut fonts, &UserFonts::default()).shaped(shape, radius);
+    render_scene(&mut scene, &mut fonts, scale, size, radius, values).0
+}
+
+fn render_scene(
+    scene: &mut Scene,
+    fonts: &mut Fonts,
+    scale: f32,
+    size: (f32, f32),
+    radius: f32,
+    values: &dyn Fn(&str) -> Option<Value>,
+) -> (Pixmap, Option<zenith_core::shape::Raised>) {
     let theme = Theme::nova();
     let locale = Locale::fallback();
-    scene
+    let drawn = scene
         .render(
-            &mut fonts,
+            fonts,
             &Frame {
                 theme: &theme,
                 locale: &locale,
@@ -517,9 +545,8 @@ fn render_sized(
             (size.0 * scale).round() as u32,
             (size.1 * scale).round() as u32,
         )
-        .expect("a non-zero size")
-        .pixmap
-        .clone()
+        .expect("a non-zero size");
+    (drawn.pixmap.clone(), drawn.raised)
 }
 
 /// Compares `root` at each scale with its golden; with
@@ -690,6 +717,29 @@ fn wireframes() {
     check("wireframe-racer", wireframe_scene(45..46, 30.0));
 }
 
+/// The first of them, a solid, keeps the accent.
+#[test]
+fn wireframes_in_their_real_colours() {
+    for (name, shapes) in [
+        ("sky", 6..14),
+        ("city", 14..20),
+        ("figures", 20..28),
+        ("landmarks", 28..36),
+        ("emblems", 36..44),
+        ("racer", 44..46),
+    ] {
+        let mut scene = wireframe_scene(shapes, 30.0);
+        if let Kind::Group(group) = &mut scene.kind {
+            for child in &mut group.children {
+                if let Kind::Wireframe(wireframe) = &mut child.kind {
+                    wireframe.real = true;
+                }
+            }
+        }
+        check(&format!("wireframe-real-{name}"), scene);
+    }
+}
+
 /// A title under a shape: a short one, and one too long for the widget.
 #[test]
 fn a_wireframe_with_a_title() {
@@ -765,8 +815,8 @@ fn every_definition() -> Vec<Definition> {
     all
 }
 
-/// A clock with its switches the other way: no date under each face, and
-/// the dial numbered without its second hand.
+/// A clock with its switches the other way: no date under each face, the
+/// dial numbered without its second hand, and a title.
 fn clocks_with_other_switches() -> Vec<Definition> {
     let mut all = Vec::new();
     for face in [
@@ -786,6 +836,10 @@ fn clocks_with_other_switches() -> Vec<Definition> {
                     ("second_hand", !numbers),
                 ],
             ));
+        }
+        for (icons, date) in [(true, true), (false, false)] {
+            let switches = [("show_title", true), ("icons", icons), ("date", date)];
+            all.push(clock(face, &switches));
         }
     }
     all.push(clock("analog", &[("numbers", true)]));
@@ -1380,11 +1434,376 @@ fn widgets_reflow_at_their_minimum_default_and_twice_default_size() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// The widget `id` in `shape`, `settings` beside it.
+fn in_shape(id: &str, shape: (PanelShape, Flip), settings: &[(&str, &str)]) -> Definition {
+    let mut all = Settings::from([
+        (
+            zenith_core::shape::PANEL_SHAPE.to_owned(),
+            Setting::Text(shape.0.as_str().into()),
+        ),
+        (FLIP_ACROSS.to_owned(), Setting::Bool(shape.1.across)),
+        (FLIP_DOWN.to_owned(), Setting::Bool(shape.1.down)),
+    ]);
+    for (name, value) in settings {
+        let value = match *value {
+            "true" | "false" => Setting::Bool(*value == "true"),
+            text => Setting::Text(text.into()),
+        };
+        all.insert((*name).to_owned(), value);
+    }
+    made(id, &all)
+}
+
+/// Every shape as it is.
+fn plain_shapes() -> Vec<(PanelShape, Flip)> {
+    let shapes = PanelShape::ALL.into_iter();
+    shapes.map(|shape| (shape, Flip::default())).collect()
+}
+
+/// Every other way round a shape has.
+fn turned_shapes() -> Vec<(PanelShape, Flip)> {
+    let mut all = Vec::new();
+    for shape in PanelShape::ALL {
+        for (across, down) in [(true, false), (false, true), (true, true)] {
+            if (!across || shape.flips_across()) && (!down || shape.flips_down()) {
+                all.push((shape, Flip { across, down }));
+            }
+        }
+    }
+    all
+}
+
+/// Every other way round, with a Volume.
+#[test]
+fn every_way_round_of_a_panel() {
+    check_with("shapes-turned", &|scale| {
+        let all = turned_shapes().into_iter().map(|shape| {
+            let one = in_shape("volume", shape, &[]);
+            let panel = (shape, one.radius);
+            render_shaped(one.root.clone(), scale, one.size, panel, &|key| {
+                widgets::sample("normal", key)
+            })
+        });
+        spread_sheet(&all.collect::<Vec<_>>())
+    });
+}
+
+/// Each shape round a System Monitor and a clock.
+#[test]
+fn every_shape_of_a_panel() {
+    check_with("shapes", &|scale| {
+        let mut pictures = Vec::new();
+        for shape in plain_shapes() {
+            for (id, face) in [("system-monitor", ""), ("clock", "analog-digital")] {
+                let face = [("face", face)];
+                let settings = if id == "clock" { &face[..] } else { &[] };
+                let one = in_shape(id, shape, settings);
+                pictures.push(render_shaped(
+                    one.root.clone(),
+                    scale,
+                    one.size,
+                    (shape, one.radius),
+                    &|key| widgets::sample("normal", key),
+                ));
+            }
+        }
+        spread_sheet(&pictures)
+    });
+}
+
+/// The raised part `one` has in `shape` at its own size.
+fn raised_in(one: &Definition, shape: (PanelShape, Flip)) -> Option<zenith_core::shape::Raised> {
+    let mut fonts = Fonts::bundled();
+    let values = |key: &str| widgets::sample("normal", key);
+    let mut scene =
+        Scene::new(one.root.clone(), &mut fonts, &UserFonts::default()).shaped(shape, one.radius);
+    render_scene(&mut scene, &mut fonts, 1.0, one.size, one.radius, &values).1
+}
+
+/// A notched panel whose raised part is on top, left or right, and no other
+/// panel, holds the title in that part, which grows with it up to a limit; a title too
+/// long for that is cut.
+#[test]
+fn a_title_goes_into_the_raised_part() {
+    let across = Flip {
+        across: true,
+        down: false,
+    };
+    for id in [
+        "battery",
+        "calendar",
+        "clock",
+        "code-scroller",
+        "console-runner",
+        "log-scroller",
+        "uptime",
+        "volume",
+        "wireframe",
+    ] {
+        // These show a title only when they are asked to.
+        let title = [("title", "Mine"), ("show_title", "true")];
+        let settings = if matches!(id, "clock" | "wireframe") {
+            &title[..]
+        } else {
+            &[]
+        };
+        let one = |shape| in_shape(id, shape, settings);
+        let there = (PanelShape::Notched, across);
+        let left = (PanelShape::Notched, Flip::default());
+        for on_top in [there, left] {
+            let one = one(on_top);
+            assert!(raised_in(&one, on_top).is_some(), "{id} {on_top:?}");
+            assert_eq!(layout_problems(&one, one.size, 1.0), [""; 0]);
+        }
+        for shape in plain_shapes().into_iter().chain(turned_shapes()) {
+            if shape != there && shape != left {
+                assert_eq!(raised_in(&one(shape), shape), None, "{id} {shape:?}");
+            }
+        }
+    }
+    let there = (PanelShape::Notched, across);
+    let long = "A title too long for this panel to show";
+    let wide = |title: &str| {
+        let one = in_shape("uptime", there, &[("title", title)]);
+        (raised_in(&one, there).expect("it has a title"), one)
+    };
+    let ((short, high), one) = wide("Up");
+    assert_eq!(short, one.size.0 * 0.45);
+    let (longer, _) = wide("How long this machine is up").0;
+    let ((longest, _), one) = wide(long);
+    assert!(
+        short < longer && longer < longest,
+        "{short} {longer} {longest}"
+    );
+    assert!(longest + high <= one.size.0 * 0.9 + 0.5);
+    let problems = layout_problems(&one, one.size, 1.0);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains(long), "{problems:?}");
+}
+
+/// The first line of `picture` with something of the widget's content on it:
+/// brighter than the panel, away from its edge.
+fn first_shown(picture: &Pixmap) -> u32 {
+    let (w, h) = (picture.width(), picture.height());
+    let bright = |x, y| {
+        let at = picture.pixel(x, y);
+        at.is_some_and(|p| u16::from(p.red()) + u16::from(p.green()) + u16::from(p.blue()) > 240)
+    };
+    (0..h)
+        .find(|y| (8..w - 8).any(|x| bright(x, *y)))
+        .expect("it shows something")
+}
+
+/// Without its icon and title a widget's content is where they were: at the
+/// top of a plain panel, and in Notched right under a step (CR-0013).
+#[test]
+fn without_a_heading_the_content_takes_its_place() {
+    let notched = |across| {
+        let flip = Flip {
+            across,
+            down: false,
+        };
+        (PanelShape::Notched, flip)
+    };
+    let plain = (PanelShape::ALL[0], Flip::default());
+    for (id, face) in [
+        // The digital face stands in the middle of its panel.
+        ("clock", "analog"),
+        ("clock", "digital-ring"),
+        ("code-scroller", ""),
+        ("console-runner", ""),
+        ("uptime", ""),
+        ("wireframe", ""),
+    ] {
+        for shape in [plain, notched(false), notched(true)] {
+            // How high its raised part is, and where its content begins.
+            let of = |on: &'static str| {
+                let mut settings = vec![("icons", on), ("show_title", on), ("brackets", "false")];
+                if !face.is_empty() {
+                    settings.push(("face", face));
+                }
+                let one = in_shape(id, shape, &settings);
+                assert_eq!(layout_problems(&one, one.size, 1.0), [""; 0]);
+                let raised = raised_in(&one, shape).map_or(0.0, |(_, high)| high);
+                let picture = render_shaped(
+                    one.root.clone(),
+                    1.0,
+                    one.size,
+                    (shape, one.radius),
+                    &|key| widgets::sample("normal", key),
+                );
+                (raised, first_shown(&picture) as f32)
+            };
+            let (high, _) = of("true");
+            let (step, top) = of("false");
+            assert!(
+                step <= 8.0 && (high > step || shape == plain),
+                "{id} {high}"
+            );
+            // The padding, and what the first line or a dial leaves over it.
+            let most = step + 12.0 + if id == "uptime" { 14.0 } else { 12.0 };
+            assert!(
+                top <= most,
+                "{id} {face} {shape:?} begins at {top}, not {most}"
+            );
+        }
+    }
+}
+
+/// Windows gives a click on a clear pixel to what is behind the window: the
+/// corners of the box that are outside the shape must be clear, and its
+/// middle must not.
+#[test]
+fn the_box_outside_a_shape_is_clear() {
+    for id in ["system-monitor", "network", "console-runner"] {
+        for shape in plain_shapes().into_iter().chain(turned_shapes()) {
+            let one = in_shape(id, shape, &[]);
+            let picture = render_shaped(
+                one.root.clone(),
+                1.0,
+                one.size,
+                (shape, one.radius),
+                &|key| widgets::sample("normal", key),
+            );
+            let (w, h) = (picture.width(), picture.height());
+            let size = (w as f32, h as f32);
+            let mut points = shape
+                .0
+                .outline_with(size, one.radius, raised_in(&one, shape));
+            shape.1.turn(&mut points, w as f32, h as f32);
+            let inside = |x: f32, y: f32| {
+                let mut odd = false;
+                for (n, a) in points.iter().enumerate() {
+                    let b = points[(n + 1) % points.len()];
+                    if (a.1 <= y) != (b.1 <= y) {
+                        odd ^= x < a.0 + (b.0 - a.0) * (y - a.1) / (b.1 - a.1);
+                    }
+                }
+                odd
+            };
+            let shown = |x: u32, y: u32| picture.pixel(x, y).is_some_and(|p| p.alpha() > 0);
+            for y in (2..h - 2).step_by(3) {
+                for x in (2..w - 2).step_by(3) {
+                    let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+                    // Not judged where the edge runs through the pixel.
+                    let near = [(-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5)];
+                    let here = inside(fx, fy);
+                    if near.iter().any(|(dx, dy)| inside(fx + dx, fy + dy) != here) {
+                        continue;
+                    }
+                    assert_eq!(shown(x, y), here, "{id} {shape:?} at {x}, {y}");
+                }
+            }
+        }
+    }
+}
+
+/// Every widget in every shape at its minimum, default and one and a half
+/// times its default size: nothing overlaps, no label or figure is cut
+/// short and nothing is past the panel's edge.
+#[test]
+fn widgets_fit_inside_every_shape() {
+    widgets_fit_inside("shapes", &plain_shapes());
+}
+
+#[test]
+fn widgets_fit_inside_every_shape_turned_round() {
+    widgets_fit_inside("turned", &turned_shapes());
+}
+
+fn widgets_fit_inside(name: &str, shapes: &[(PanelShape, Flip)]) {
+    let drawn = std::env::var_os("ZENITH_DRAW_SHAPES").is_some();
+    let ids: Vec<String> = built_in()
+        .iter()
+        .map(|d| d.widget.id.name().to_owned())
+        .filter(|id| id != "dock")
+        .collect();
+    let one = |id: &String| {
+        let faces: &[&str] = match id.as_str() {
+            "clock" => &[
+                "digital",
+                "analog",
+                "ring",
+                "analog-digital",
+                "digital-ring",
+                // With a title.
+                "digital+",
+                "digital-ring+",
+            ],
+            _ => &[""],
+        };
+        let mut problems = Vec::new();
+        for face in faces {
+            let mut pictures = Vec::new();
+            for &shape in shapes {
+                let title = if face.ends_with('+') { "true" } else { "false" };
+                let face_is = [("face", face.trim_end_matches('+')), ("show_title", title)];
+                let settings = if face.is_empty() { &[][..] } else { &face_is };
+                let definition = in_shape(id, shape, settings);
+                assert_eq!((definition.shape, definition.flip), shape);
+                let (w, h) = definition.size;
+                for size in [definition.min_size, (w, h), (1.5 * w, 1.5 * h)] {
+                    problems.extend(
+                        layout_problems(&definition, size, 1.0)
+                            .into_iter()
+                            .map(|p| format!("{id} {face} {shape:?} at {size:?}: {p}")),
+                    );
+                }
+                if drawn {
+                    for size in [definition.size, definition.min_size] {
+                        pictures.push(render_shaped(
+                            definition.root.clone(),
+                            1.0,
+                            size,
+                            (shape, definition.radius),
+                            &|key| widgets::sample("normal", key),
+                        ));
+                    }
+                }
+            }
+            if drawn {
+                let file = Path::new(env!("CARGO_TARGET_TMPDIR"));
+                let file = file.join(format!("{name}-{id}{face}.png"));
+                spread_sheet(&pictures).save_png(&file).expect("written");
+            }
+        }
+        problems
+    };
+    let problems: Vec<String> = std::thread::scope(|scope| {
+        let all: Vec<_> = ids.iter().map(|id| scope.spawn(move || one(id))).collect();
+        all.into_iter()
+            .flat_map(|t| t.join().expect("no panic"))
+            .collect()
+    });
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Draws `all` beside each other, six a row.
+fn spread_sheet(all: &[Pixmap]) -> Pixmap {
+    let wide = all.iter().map(Pixmap::width).max().unwrap_or(1) + 8;
+    let rows: Vec<u32> = all
+        .chunks(6)
+        .map(|row| row.iter().map(Pixmap::height).max().unwrap_or(1) + 8)
+        .collect();
+    let mut sheet = Pixmap::new(wide * 6, rows.iter().sum()).expect("a size");
+    let mut y = 0;
+    for (row, high) in all.chunks(6).zip(rows) {
+        for (n, one) in row.iter().enumerate() {
+            let paint = tiny_skia::PixmapPaint::default();
+            let none = tiny_skia::Transform::identity();
+            sheet.draw_pixmap(n as i32 * wide as i32, y, one.as_ref(), &paint, none, None);
+        }
+        y += high as i32;
+    }
+    sheet
+}
+
 /// What [`Scene::layout_problems`] says of `definition` at `size` DIPs and
 /// `scale`, but for user data that may be cut short.
 fn layout_problems(definition: &Definition, size: (f32, f32), scale: f32) -> Vec<String> {
     let mut fonts = Fonts::bundled();
-    let mut scene = Scene::new(definition.root.clone(), &mut fonts, &UserFonts::default());
+    let mut scene = Scene::new(definition.root.clone(), &mut fonts, &UserFonts::default())
+        .shaped((definition.shape, definition.flip), definition.radius);
     let theme = Theme::nova();
     let locale = Locale::fallback();
     let values = |key: &str| widgets::sample("normal", key);

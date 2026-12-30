@@ -41,13 +41,14 @@ What runs today (`ZenithDesklet.exe`):
   Volume, Battery (on a PC that has one), System Monitor, Disk Space,
   Network, Uptime, Wireframe (one of 46 outline shapes that keep turning, from
   a cube to a spaceship, the KLCC towers, a tiger or a skull; the Earth shows a blinking
-  dot at the coordinates you set, and each can have a title), Log Scroller (Windows event logs, files, a file in WSL or on
+  dot at the coordinates you set, each can have a title, and 39 of them can be
+  drawn in the real thing's colours), Log Scroller (Windows event logs, files, a file in WSL or on
   a server you reach by SSH, or what any command prints, in one timeline),
   Code Scroller (a file, a folder or a pasted text that types and scrolls by
   itself in an editor's colours), Console Runner (a make-believe hacker's console
   that types commands and gets answers, from nine collections or
-  [your own](docs/guides/console-collections.md); nothing it shows is ever
-  run) and a Dock; add the last six from Settings.
+  [your own](docs/guides/console-collections.md), one or a list of them;
+  nothing it shows is ever run) and a Dock; add the last six from Settings.
   Their places are saved in `layout.toml` and come back at the next start.
 - **A dock** on any edge of the screen, beside the Windows taskbar: apps,
   files, folders, links and actions, starting with the apps you pinned to the
@@ -81,13 +82,14 @@ What runs today (`ZenithDesklet.exe`):
   you import asks before it reads anything sensitive or runs a script.
 - **The settings app**, with these pages built so far:
   - **Desktop** — a live preview of your monitors; drag a widget to move it,
-    its edges to resize it, and change its background, colours, padding and
-    fonts in the pane beside it.
+    its edges to resize it, and change its background, shape, colours, padding
+    and fonts in the pane beside it.
   - **Widgets** — a gallery to add from, and your widgets listed to rename,
     duplicate or remove; up to five of each.
   - **Appearance** — the accent (your own or Windows'), a secondary colour,
-    text colours, the background and opacity of every widget, your own
-    backdrop picture, how widgets come in and go (sixteen entrances, eight
+    text colours, the background and opacity of every widget, its shape
+    (twenty-three, from a circle to a shield; what it shows follows the
+    outline), your own backdrop picture, how widgets come in and go (sixteen entrances, eight
     easings), which animations play, the app theme and a font for each role.
   - **Startup & Recovery** — Start with Windows, the session, restarts after
     a crash, and the crash reports.

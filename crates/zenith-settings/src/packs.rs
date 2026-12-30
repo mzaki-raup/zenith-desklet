@@ -342,7 +342,7 @@ impl PacksPage {
                         .selected_text(shown)
                         .show_ui(ui, |ui| {
                             crate::form::drag_list(ui);
-                            for skin in &own {
+                            for skin in form::a_to_z(&own, |skin| skin.name.as_str()) {
                                 ui.selectable_value(
                                     &mut self.skin,
                                     skin.id.clone(),

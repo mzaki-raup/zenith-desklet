@@ -17,8 +17,9 @@ use zenith_core::widget::Setting;
 
 use super::code::{
     BLINK, Colors, Cursor, GLOW, Going, LABEL, Look, PAGE, Piece, Playing, Shade, blit, cell,
-    paint_label, paint_scanlines, parts, pictures, text,
+    label_place, paint_label, paint_scanlines, parts, pictures, text,
 };
+use super::room::Rows;
 use super::{Frame, Px, glow_reach};
 use crate::text::{Face, Fonts};
 use crate::theme::{Theme, Token};
@@ -223,6 +224,8 @@ pub(super) struct State {
     glitch_at: Option<Duration>,
     seed: u64,
     look: Option<Look>,
+    /// How wide the panel is at each line, in one that is no rectangle.
+    pub room: Option<Arc<Rows>>,
     /// Raised whenever it looks different.
     pub changes: u32,
 }
@@ -728,6 +731,9 @@ impl Terminal {
             theme: *frame.theme,
             face: face.clone(),
             wrap: true,
+            // Every line comes in at the bottom and goes up: it must fit all
+            // the way.
+            room: state.room.as_ref().map_or(rect.w, |rows| rows.narrowest()),
         };
         if state.look.as_ref() != Some(&look) {
             for entry in state.entries.iter_mut().chain(&mut state.live) {
@@ -824,11 +830,11 @@ impl Terminal {
             fade_top: 0.0,
             fade_bottom: 0.0,
             light: if state.light > 0.0 { state.light } else { 1.0 },
+            right: None,
         };
         // The page is full from the bottom; a short one starts at the top.
         let up = (high - rect.h).max(0.0) - state.back * step;
         let mut y = (rect.y - up).round() as i32;
-        let x = rect.x.round() as i32;
         let mut line = 0_u64;
         for (entry, lines, cursor) in page.into_iter().rev() {
             let mut left = if cursor { shown } else { usize::MAX };
@@ -846,6 +852,8 @@ impl Terminal {
                     Some(_) if (line + state.seed).is_multiple_of(4) => (step * 0.4) as i32,
                     _ => 0,
                 };
+                let (start, within) = within.at(&state.room, y as f32, &look, rect);
+                let x = start.round() as i32;
                 blit(
                     &piece.pixmap,
                     right,
@@ -854,7 +862,7 @@ impl Terminal {
                     within,
                 );
                 if cursor && n + 1 == lines && y + step as i32 <= within.bottom {
-                    let at = (rect.x + end, y as f32);
+                    let at = (start + end, y as f32);
                     self.paint_cursor((state.wrong, state.lit), at, &look, fonts, frame, pixmap);
                 }
                 left = left.saturating_sub(piece.stops.len());
@@ -863,9 +871,10 @@ impl Terminal {
             }
         }
         if self.scanlines {
-            paint_scanlines(rect, frame, pixmap);
+            paint_scanlines(rect, &state.room, frame, pixmap);
         }
         if let Some((text, _)) = &state.label {
+            let rect = label_place(rect, &state.room, &look);
             paint_label(text, &look, rect, fonts, frame, pixmap);
         }
     }
@@ -940,6 +949,7 @@ impl State {
             seed: self.seed,
             over: self.over,
             look: self.look.take(),
+            room: self.room.take(),
             changes: self.changes.wrapping_add(1),
             ..Self::default()
         };

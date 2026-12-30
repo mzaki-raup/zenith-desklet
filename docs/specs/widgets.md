@@ -127,6 +127,10 @@ anything else, so a skin never reaches a Windows call of its own.
   settings. The core keeps turning, which costs what a Wireframe does (§14 of
   DESIGN), so it can be switched off; without the rings the days are a line of
   text. It is not on a new desktop.
+- **The Clock's title** (FEAT-0098; owner, 2026-12-30). Every face can have a
+  title over it, with a text of the user's ("Clock" without one). It is off to
+  begin with. On, the icon stands before it instead of in the corner, and the
+  widget is a row taller: 22 for Digital, 24 for the others.
 - **Clock options** (FEAT-0043; owner, 2026-12-23). Per clock, as on/off
   settings in its `[instance.settings]`, shown as checkboxes in its pane in
   Settings: **Show the Date** (`date`, on) for every face; and for the
@@ -155,7 +159,9 @@ anything else, so a skin never reaches a Windows call of its own.
   Alam Mosque, Federal Territory Mosque, Al-Azim Mosque, Eagle, Space Ground
   Station and Satellite Dish; and FEAT-0094 five: Malayan Tiger, Malaysian
   Flag, the Emblems of Malaysia, Malacca and Selangor; and FEAT-0095 a Formula
-  One Car. Planet and Earth have a **Location Dot**: a
+  One Car. Every shape but the seven solids has
+  **Colours** (FEAT-0099): Accent, at first, or Real Colours, each part as it is
+  on the real thing. Planet and Earth have a **Location Dot**: a
   switch (on), and its **Coordinates**, a place as a map writes it
   ([skin-format.md](skin-format.md) §4.5), Greenwich until the user sets
   them; no location is looked up (M4: FEAT-0093). Every shape can have a

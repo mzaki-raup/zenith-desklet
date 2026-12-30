@@ -245,6 +245,7 @@ Built so far (`zenith-core::widget`, FEAT-0022):
 - On the bus and in the scheduler an instance is a number handed out at start (`WidgetId`); the stable id is what the logs show (`[widget=clock#2]`).
 - Not yet: a fault state and a crash-loop entry per instance (they come with the widgets that have data of their own, FEAT-0024, and the supervisor, FEAT-0028), and `layout.toml` itself (FEAT-0025). Until then the desktop is one instance of each built-in widget ([specs/widgets.md](specs/widgets.md)), placed in columns.
 - Sizes (FEAT-0031): an instance's `size` is in DIPs and the host draws it at that size; a built-in definition declares a minimum size (where nothing overlaps and no label is cut short) and its layout reflows into any size above it, width and height apart. The Desktop page resizes and moves an instance; a move keeps its size in DIPs, so it is larger in pixels on a monitor of higher scale.
+- Shapes (FEAT-0041): a panel is a rounded rectangle or one of sixteen other shapes, for all widgets or one, and the content is set out to follow the outline ([specs/panel-shapes.md](specs/panel-shapes.md)). A widget is larger in a shape that has less room.
 - `layout.toml` is read and written (`zenith-core::layout`, FEAT-0025). An instance keeps its id from run to run, and new ids count on from the highest in the file. A desktop without the file starts with one of each built-in widget in columns and writes the file at once. A second clock, or one with an accent of its own, is a Duplicate from the widget's menu or an `[[instance]]` added by hand; the debug switches `ZENITH_DEBUG_CLOCKS` and `ZENITH_DEBUG_CLOCK_ACCENT` are gone.
 
 **In `layout.toml`**
@@ -339,7 +340,7 @@ What acrylic and Mica blur is the **backdrop**: Windows' own wallpaper, or a pic
 
 Acrylic, Mica and Image panels are made on the host's `backdrop` thread and reach the widget through the bus as an image, which becomes part of its cached static layer ([specs/settings-app.md](specs/settings-app.md) §4.3). Opacity (10–100 %) applies to every mode when the window is shown (`UpdateLayeredWindow`'s constant alpha), so changing it draws nothing again.
 
-DWM system backdrops are not used on widgets: they don't apply to layered windows, and a never-activated popup showed them as a flat fill (FEAT-0006). The renderer draws the corners, since `DWMWA_WINDOW_CORNER_PREFERENCE` doesn't apply to layered windows either.
+DWM system backdrops are not used on widgets: they don't apply to layered windows, and a never-activated popup showed them as a flat fill (FEAT-0006). The renderer draws the panel's outline, whatever its shape ([specs/panel-shapes.md](specs/panel-shapes.md) §2), since `DWMWA_WINDOW_CORNER_PREFERENCE` doesn't apply to layered windows either.
 
 ### 5.2 Prototype spikes (M0), all **⚗ SPIKE**
 
@@ -888,6 +889,7 @@ text_mode   = "theme"          # theme | custom: widgets' main text (the text to
 text        = "#E6F1FF"        # the main text colour in custom mode
 label_mode  = "auto"           # auto | theme | custom: labels, units and captions (text_dim); auto is the main text dimmed
 label       = "#7A8BA8"        # the label text colour in custom mode
+panel_shape = "default"        # default (each skin's own) | rounded | circle | oval | hexagon | ... (specs/panel-shapes.md §1)
 widget_icons = "simple"        # simple | detailed | shaded | neon | hologram | duotone | glass | metal | mono (specs/elements.md §4.25)
 theme       = "dark"           # dark | light | system: Zenith's menus and the settings window; widgets keep their skin's palette
 animations  = true             # false: nothing moves. Windows' "Animation effects" off does the same
@@ -1372,6 +1374,7 @@ Arabic a skin chooses to show.
 - Thin scanline sweep on update. It's subtle and runs at most once per value change, and only in widgets whose value changes now and then (battery, volume, disk space, the calendar's day): one that changes every second would keep the frame clock running most of the time (§14), so System Monitor, Network and the clock have none (FEAT-0051).
 - Tabular numerals, so digits don't jitter.
 - A boot animation when a widget first appears: the corner brackets draw in, numbers count up and meters fill (450 ms; off with the animation switches). Built in the renderer for every skin ([specs/elements.md](specs/elements.md) §4.19).
+- A panel may have another shape: hexagons, cut corners, a notched top edge and more ([specs/panel-shapes.md](specs/panel-shapes.md)). Its brackets bend along the outline.
 - With no panel (the Transparent background) everything gets a soft dark halo, so the look stays readable over a light wallpaper ([specs/elements.md](specs/elements.md) §4.20).
 
 ### 13.4 Rendering optimisations that the look relies on

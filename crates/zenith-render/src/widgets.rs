@@ -106,8 +106,11 @@ pub struct Definition {
     /// The smallest an instance may be resized to, in DIPs: where nothing
     /// overlaps and no label is cut short (docs/specs/settings-app.md §4.2).
     pub min_size: (f32, f32),
-    /// The panel's corner radius in DIPs.
+    /// The panel's corner radius in DIPs, and its shape
+    /// (docs/specs/panel-shapes.md).
     pub radius: f32,
+    pub shape: zenith_core::shape::Shape,
+    pub flip: zenith_core::shape::Flip,
     pub sources: Vec<Source>,
     pub root: Element,
     pub on_click: Option<Action>,

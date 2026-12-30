@@ -288,13 +288,14 @@ impl LogsPage {
                 .selected_text(level_title(self.filter.lowest))
                 .show_ui(ui, |ui| {
                     crate::form::drag_list(ui);
-                    for level in [
+                    let all = [
                         Level::ERROR,
                         Level::WARN,
                         Level::INFO,
                         Level::DEBUG,
                         Level::TRACE,
-                    ] {
+                    ];
+                    for level in form::a_to_z(all, |level| level_title(*level)) {
                         ui.selectable_value(&mut self.filter.lowest, level, level_title(level));
                     }
                 });
@@ -481,7 +482,7 @@ fn levels(ui: &mut egui::Ui, state: Option<&State>, asks: &mut Vec<Message>) {
                     .selected_text(log_level_title(chosen))
                     .show_ui(ui, |ui| {
                         crate::form::drag_list(ui);
-                        for option in LogLevel::ALL {
+                        for option in form::a_to_z(LogLevel::ALL, |level| log_level_title(*level)) {
                             ui.selectable_value(&mut chosen, option, log_level_title(option));
                         }
                     });

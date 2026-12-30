@@ -102,6 +102,9 @@ piece, and a page uses them instead of laying a row out by hand
   meanwhile. Only when the pointer was moved onto it while nothing scrolled, so
   a slider that passes under the pointer while a page scrolls is left alone. A
   slider is `form::slider`, a number field `form::number`.
+- **A dropdown goes from A to Z** (CR-0011, `form::a_to_z`), whatever it holds.
+  Default, or the entry that stands for no choice (Each Skin's Own, Every
+  Category), stays on top; a list with headings is sorted under each.
 - **A long dropdown list can be dragged** like a page (`form::drag_list`); a
   click still picks.
 - A page's scroll bar has its own 12 points beside the cards, so it never
@@ -318,6 +321,11 @@ default on the Appearance page and per instance:
   Shaded, Neon, Hologram, Duotone, Glass, Metal or Monochrome
   ([elements.md](elements.md) §4.25; `SetAppearance` `widget-icons`). A
   widget's own Icon switch and Icon Colour stay on the Desktop page.
+- **Widget Shape** (owner, 2026-12-30, FEAT-0041), in the Widgets card: the
+  panel of every widget without a shape of its own — Each Skin's Own (the
+  default) or one of [panel-shapes.md](panel-shapes.md) §1 (`SetAppearance`
+  `panel-shape`). A widget's own Shape and Corner Radius are in its pane's
+  Panel Shape section on the Desktop page.
 - **Secondary colour** (`accent_alt`, DESIGN §4.4; owner, 2026-12-21):
   **Auto**, worked out from the accent by a harmony — Nova's Offset (the
   default), Complementary, Split-Complementary, Triadic, Analogous — with a
