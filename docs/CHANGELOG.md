@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: the Code Scroller's cursor can be a block, a bar, an underline, an outline or hidden, and the Console Runner has the last two as well (CR-0010)
 - Added: the Console Runner, a make-believe hacker's console that types commands and gets answers: nine collections, four colour schemes, your own collections from a template, and typing slips, Tab completion, scanlines, glow, flicker and glitch, each with a switch. Nothing it shows is ever run (FEAT-0077)
 - Added: packs carry the Console Runner collections their widgets play (FEAT-0077)
 - Fixed: text copied in another program can be pasted into every field in Settings, and text copied there can be pasted elsewhere (BUG-0010)

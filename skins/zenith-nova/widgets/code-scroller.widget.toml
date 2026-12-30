@@ -62,6 +62,20 @@ options = [
 ]
 
 [[setting]]
+key     = "cursor"
+type    = "choice"
+title   = "Cursor"
+when    = { motion = ["both", "typewriter"] }
+default = "block"
+options = [
+    { value = "block", name = "Block" },
+    { value = "bar", name = "Bar" },
+    { value = "underline", name = "Underline" },
+    { value = "outline", name = "Outline" },
+    { value = "hidden", name = "Hidden" },
+]
+
+[[setting]]
 key     = "start"
 type    = "choice"
 title   = "Start At"

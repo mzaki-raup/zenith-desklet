@@ -139,6 +139,8 @@ options = [
     { value = "block", name = "Block" },
     { value = "bar", name = "Bar" },
     { value = "underline", name = "Underline" },
+    { value = "outline", name = "Outline" },
+    { value = "hidden", name = "Hidden" },
 ]
 
 [[setting]]

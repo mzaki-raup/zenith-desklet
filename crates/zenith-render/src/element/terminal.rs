@@ -10,16 +10,16 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tiny_skia::{Color, Pixmap, Rect, Transform};
+use tiny_skia::{Color, Pixmap};
 use zenith_core::fonts::Role;
 use zenith_core::value::{Key, Table, Value};
 use zenith_core::widget::Setting;
 
 use super::code::{
-    BLINK, Colors, GLOW, Going, LABEL, Look, PAGE, Piece, Playing, Shade, blit, cell, paint_label,
-    paint_scanlines, parts, pictures, text,
+    BLINK, Colors, Cursor, GLOW, Going, LABEL, Look, PAGE, Piece, Playing, Shade, blit, cell,
+    paint_label, paint_scanlines, parts, pictures, text,
 };
-use super::{Frame, Px, glow_reach, solid};
+use super::{Frame, Px, glow_reach};
 use crate::text::{Face, Fonts};
 use crate::theme::{Theme, Token};
 
@@ -49,14 +49,6 @@ pub enum Palette {
     Amber,
     /// The accent and the secondary colour.
     Accent,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Cursor {
-    #[default]
-    Block,
-    Bar,
-    Underline,
 }
 
 /// Rows from a `Table` value with the columns `kind`, `text`, `spans`,
@@ -286,11 +278,7 @@ impl Terminal {
             };
         }
         if let Some(Setting::Text(cursor)) = value("cursor") {
-            self.cursor = match cursor.as_str() {
-                "bar" => Cursor::Bar,
-                "underline" => Cursor::Underline,
-                _ => Cursor::Block,
-            };
+            self.cursor = Cursor::named(&cursor);
         }
         for (name, field) in [
             ("blink", &mut self.blink),
@@ -908,17 +896,7 @@ impl Terminal {
         if !lit {
             return;
         }
-        let thin = (look.size * 0.14).round().max(1.0);
-        let (wide, high) = ((look.size * 0.55).round(), (look.step * 0.7).round());
-        let (x, y) = (x.round() + 1.0, (y + look.step * 0.15).round());
-        let block = match self.cursor {
-            Cursor::Block => Rect::from_xywh(x, y, wide, high),
-            Cursor::Bar => Rect::from_xywh(x, y, thin, high),
-            Cursor::Underline => Rect::from_xywh(x, y + high - thin, wide, thin),
-        };
-        if let Some(block) = block {
-            pixmap.fill_rect(block, &solid(color), Transform::identity(), None);
-        }
+        self.cursor.paint((x, y), f32::MAX, look, color, pixmap);
     }
 }
 

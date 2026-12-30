@@ -175,7 +175,7 @@ there with its cursor, which no longer blinks.
 | `answer_speed` | 2 to 200 lines a second | 25 |
 | `pause` | 0 to 30,000 ms between commands | 1,200 |
 | `colors` | Editor, Green Screen, Amber Screen, My Accent | Editor |
-| `cursor`, `blink` | Block, Bar, Underline; a switch | Block, on |
+| `cursor`, `blink` | Block, Bar, Underline, Outline, Hidden; a switch | Block, on |
 | `slips`, `tab_complete` | switches | on |
 | `scanlines`, `glow` | switches | on, off |
 | `flicker`, `glitch` | switches | off |

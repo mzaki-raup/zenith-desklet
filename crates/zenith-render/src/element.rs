@@ -32,7 +32,7 @@ mod spread;
 mod terminal;
 mod wireframe;
 
-pub use code::{Code, Motion, Playing};
+pub use code::{Code, Cursor, Motion, Playing};
 pub use dock::{
     CarriedOff, Click as DockClick, Dock, DockRow, Edge, Hover as DockHover, Mark as DockMark,
     Tint as DockTint, dock_rows,
@@ -44,7 +44,7 @@ pub use larger::{LARGEST, Larger};
 pub use lists::{Clicked, Column, Console, DataTable};
 pub use shapes::{Anim, Brackets, Chart, ChartStyle, Effect, Slice};
 pub use spread::{FolderCards, Opening, Spread};
-pub use terminal::{Cursor, Palette, Terminal};
+pub use terminal::{Palette, Terminal};
 pub use wireframe::{Shape, Wireframe};
 
 /// A distance: device-independent pixels, or a part of the parent's width
@@ -5569,9 +5569,9 @@ mod tests {
         }
     }
 
-    /// Where the first pixel from the left is, with a line of eight spaces
-    /// and three letters typed for `ms`.
-    fn first_pixel(skip_blank: bool, wrap: bool, text: &str, ms: u64) -> usize {
+    /// How far from the left every pixel is that shows something, with
+    /// `text` typed for `ms`.
+    fn typed_pixels(code: Code, text: &str, ms: u64) -> Vec<usize> {
         let mut fonts = Fonts::bundled();
         let mut scene = code_scene(
             &mut fonts,
@@ -5579,9 +5579,7 @@ mod tests {
                 motion: Motion::Typewriter,
                 typing: 10.0,
                 numbers: false,
-                skip_blank,
-                wrap,
-                ..Code::default()
+                ..code
             },
         );
         let Value::Table(table) = code_rows(0, 1, false) else {
@@ -5597,7 +5595,38 @@ mod tests {
         let all = &scene.layers.as_ref().expect("drawn").frame;
         let (wide, pixels) = (all.width() as usize, all.pixels());
         let shown = (0..pixels.len()).filter(|n| pixels[*n].alpha() > 0);
-        shown.map(|n| n % wide).min().expect("something shows")
+        shown.map(|n| n % wide).collect()
+    }
+
+    /// Where the first of them is.
+    fn first_pixel(skip_blank: bool, wrap: bool, text: &str, ms: u64) -> usize {
+        let code = Code {
+            skip_blank,
+            wrap,
+            ..Code::default()
+        };
+        let shown = typed_pixels(code, text, ms);
+        shown.into_iter().min().expect("something shows")
+    }
+
+    #[test]
+    fn the_cursor_has_the_form_that_is_set() {
+        let pixels = |name: &str| {
+            let mut code = Code::default();
+            code.follow(&|key| {
+                (key == "cursor").then(|| zenith_core::widget::Setting::Text(name.into()))
+            });
+            // Nothing is typed yet: all there is is the cursor.
+            typed_pixels(code, "abc", 0).len()
+        };
+        let [block, outline, bar, underline, hidden] =
+            ["block", "outline", "bar", "underline", "hidden"].map(pixels);
+        assert!(
+            block > outline && outline > bar && bar > underline,
+            "{block} {outline} {bar} {underline}"
+        );
+        assert!(underline > 0 && hidden == 0);
+        assert_eq!(pixels("another"), block);
     }
 
     #[test]

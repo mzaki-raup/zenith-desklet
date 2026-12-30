@@ -778,6 +778,7 @@ The user chooses files and folders in Settings, never a skin, as for the Log Scr
 | **Mode** | **Continuous**: at the end, start again from the top (or the next file in the folder) after a short gap. **One Round**: scroll to the end once and stop there. | Continuous |
 | **Motion** | **Type and Scroll** (owner, 2026-12-27: both at once): each line is typed while the page glides up. **Smooth Scroll**: lines glide up at an even pace. **Typewriter**: each line is typed out character by character, with a blinking cursor, then the view moves up a line. | Type and Scroll |
 | **Speed** | Scrolling: 30 to 1 800 lines a minute. Typing: 10 to 400 characters a second. A slider each with a number field. | 180 lines/min · 60 chars/s |
+| **Cursor** | Where it types: Block, Bar, Underline, Outline or Hidden (CR-0010) | Block |
 | **Review Pauses** | Off, or "human-like": dwell for a moment at blank lines, function and block starts and comments, as if reading; a small random variation in pace | Off |
 | **Start At** | Top, a random line, or where it stopped last time (saved with the instance when it pauses and when Zenith exits, not on every line) | Top |
 | **Language** | Auto (from the file's extension or name; without a known one, and for pasted text, from its first lines: a `#!` line, `<?xml`, or the words and marks a language is known by), a named language, or Plain | Auto |

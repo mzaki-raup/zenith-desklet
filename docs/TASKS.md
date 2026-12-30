@@ -1730,6 +1730,19 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Docs: spec · README · CHANGELOG · CHECKLIST
 - **Notes:** The owner tried it in the release on 2026-12-29: "All work". Gate 2026-12-29 (799 tests). The emblems are simplified outlines without their words, drawn after the pictures on Wikimedia Commons. The Emblems and Names (Prevention of Improper Use) Act 1963, as Wikipedia has it, forbids the flag for commercial purposes without a minister's permission. Whether an app that is given away or sold may show the flag and the emblems is the owner's to check before a release.
 
+### CR-0010 · The Code Scroller's cursor can be chosen
+- **State:** Completed · **Spec:** docs/DESIGN.md §7.5; docs/specs/code-scroller.md; docs/specs/console-runner.md §7 · **Milestone:** M3
+- **Branch:** feat/m3-skins-and-dock
+- **Source:** the owner, 2026-12-30: "make cursor for code scroller also can be change (block, bar, underline, etc)"
+- **Depends on:** FEAT-0077
+- [x] Spec: the setting and its choices
+- [x] Block, Bar, Underline, Outline and Hidden, drawn by one function for the Code Scroller and the Console Runner; Block stays the default
+- [x] Test: each form draws what it should, Hidden nothing; every golden image stays as it is
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — each cursor in both widgets
+- [x] Docs: DESIGN §7.5 · spec · CHANGELOG
+- **Notes:** Gate 2026-12-30: 822 tests. Tried by the owner 2026-12-30 ("Works"), asked whether the cursors look right; they did not say which they tried in which widget. The setting shows only while the motion types.
+
 ### FEAT-0077 · Console Runner: a make-believe hacker's console
 - **State:** In-Progress · **Spec:** docs/specs/console-runner.md; docs/DESIGN.md §7.6 · **Milestone:** M3
 - **Source:** owner request, 2026-12-29, for later: a Linux console that runs fake hacking commands, scripts and programs as a scroller does, 100 to 200 commands with fake server answers, sample collections to choose from, a template for the user's own, colours for syntax, commands and code, continuous or one loop, typing speed and answer delay, and "any other brilliant idea"

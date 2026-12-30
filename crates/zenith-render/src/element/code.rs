@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tiny_skia::{FillRule, Pixmap, Rect, Transform};
+use tiny_skia::{Color, FillRule, Pixmap, Rect, Transform};
 use zenith_core::fonts::Role;
 use zenith_core::value::{Key, Table, Value};
 use zenith_core::widget::Setting;
@@ -44,10 +44,72 @@ pub enum Motion {
     Typewriter,
 }
 
+/// What stands where the next letter is typed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cursor {
+    #[default]
+    Block,
+    Bar,
+    Underline,
+    Outline,
+    Hidden,
+}
+
+impl Cursor {
+    /// The one the `cursor` setting names.
+    pub(super) fn named(name: &str) -> Self {
+        match name {
+            "bar" => Self::Bar,
+            "underline" => Self::Underline,
+            "outline" => Self::Outline,
+            "hidden" => Self::Hidden,
+            _ => Self::Block,
+        }
+    }
+
+    /// Draws it on the line whose text so far ends at `x` and whose top is
+    /// `y`, unless it would reach below `bottom`.
+    pub(super) fn paint(
+        self,
+        (x, y): (f32, f32),
+        bottom: f32,
+        look: &Look,
+        color: Color,
+        pixmap: &mut Pixmap,
+    ) {
+        let thin = (look.size * 0.14).round().max(1.0);
+        let (wide, high) = ((look.size * 0.55).round(), (look.step * 0.7).round());
+        let (x, y) = (x.round() + 1.0, (y + look.step * 0.15).round());
+        if y + high > bottom {
+            return;
+        }
+        let under = (x, y + high - thin, wide, thin);
+        let bar = (x, y, thin, high);
+        let parts: &[(f32, f32, f32, f32)] = match self {
+            Self::Block => &[(x, y, wide, high)],
+            Self::Bar => &[bar],
+            Self::Underline => &[under],
+            Self::Outline => &[
+                bar,
+                (x + wide - thin, y, thin, high),
+                (x, y, wide, thin),
+                under,
+            ],
+            Self::Hidden => &[],
+        };
+        for (x, y, w, h) in parts {
+            if let Some(part) = Rect::from_xywh(*x, *y, *w, *h) {
+                pixmap.fill_rect(part, &solid(color), Transform::identity(), None);
+            }
+        }
+    }
+}
+
 /// Lines from a `Table` value with the columns `seq`, `number`, `text`,
 /// `spans` and `kind`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Code {
+    pub cursor: Cursor,
     pub bind: Option<Key>,
     pub motion: Motion,
     /// The page's pace, in lines a minute.
@@ -92,6 +154,7 @@ impl Default for Code {
             wrap: false,
             fade: true,
             pauses: false,
+            cursor: Cursor::Block,
             hover_pause: true,
             scanlines: false,
             glow: false,
@@ -125,6 +188,9 @@ impl Code {
         }
         if let Some(Setting::Text(from)) = value("type_from") {
             self.skip_blank = from != "column";
+        }
+        if let Some(Setting::Text(cursor)) = value("cursor") {
+            self.cursor = Cursor::named(&cursor);
         }
         for (name, field) in [
             ("numbers", &mut self.numbers),
@@ -996,16 +1062,9 @@ impl Code {
                 let right = if whole { f32::MAX } else { end };
                 blit(&piece.pixmap, right, pixmap, (x, y - look.pad), within);
                 if cursor && !whole {
-                    let block = Rect::from_xywh(
-                        (rect.x + end).round() + 1.0,
-                        (y as f32 + look.step * 0.15).round(),
-                        (look.size * 0.55).round(),
-                        (look.step * 0.7).round(),
-                    );
-                    if let Some(block) = block.filter(|b| b.bottom() <= rect.y + rect.h) {
-                        let color = frame.theme.color(Token::Accent);
-                        pixmap.fill_rect(block, &solid(color), Transform::identity(), None);
-                    }
+                    let color = frame.theme.color(Token::Accent);
+                    let at = (rect.x + end, y as f32);
+                    self.cursor.paint(at, rect.y + rect.h, &look, color, pixmap);
                 }
                 y += look.step as i32;
                 if !whole {
