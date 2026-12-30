@@ -28,3 +28,24 @@ Describe 'ConvertTo-FourCorePercent' {
     ConvertTo-FourCorePercent 0.047 60 | Should -BeLessThan 0.02
   }
 }
+
+# BUG-0012: Windows' CPU time read such a load as anything from nothing to
+# twice what it is.
+Describe 'Zenith.Cycles' {
+  It 'counts a load of short pieces for what it is' {
+    Initialize-CycleCount
+    $perSecond = [Zenith.Cycles]::PerSecond()
+    $me = Get-Process -Id $PID
+    $from = [Zenith.Cycles]::Of($me)
+    $worked, $cycles = [Zenith.Cycles]::Load(2000, 20, 3000)
+    $whole = ([Zenith.Cycles]::Of($me) - $from) / $perSecond
+    $worked | Should -BeGreaterThan 0.1
+    # The thread that worked, within 0.3 % of a 4-core PC; waking up costs it
+    # a little too.
+    $off = ConvertTo-FourCorePercent ($cycles / $perSecond - $worked) 3
+    [math]::Abs($off) | Should -BeLessThan 0.3
+    # None of it is missing from the whole process, which has PowerShell's
+    # own threads besides.
+    $whole | Should -BeGreaterThan ($worked * 0.95)
+  }
+}

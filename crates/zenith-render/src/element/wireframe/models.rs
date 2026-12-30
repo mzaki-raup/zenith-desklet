@@ -5,7 +5,7 @@
 use std::f32::consts::{PI, TAU};
 
 use super::coast::COAST;
-use super::{Drawing, Lines, Point, Shape, curve, emblems, landmarks, racer, ring};
+use super::{Drawing, Lines, Point, Shape, curve, emblems, flower, landmarks, racer, ring};
 use crate::theme::Ink;
 
 /// The longest a straight piece is once a shape is fitted, so a line's
@@ -53,6 +53,7 @@ pub(super) fn drawing(shape: Shape) -> Drawing {
         Shape::MalaccaEmblem => emblems::malacca_emblem(),
         Shape::SelangorEmblem => emblems::selangor_emblem(),
         Shape::FormulaOne => racer::formula_one(),
+        Shape::Hibiscus => flower::hibiscus(),
         // The seven solids are made beside the element.
         _ => Drawing::default(),
     }

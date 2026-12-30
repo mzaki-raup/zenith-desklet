@@ -56,6 +56,7 @@ options = [
     { value = "malacca_emblem", name = "Emblem of Malacca" },
     { value = "selangor_emblem", name = "Emblem of Selangor" },
     { value = "formula_one", name = "Formula One Car" },
+    { value = "hibiscus", name = "Hibiscus (Bunga Raya)" },
 ]
 
 # The solids have no colour of their own, so they are not asked.
@@ -76,7 +77,7 @@ when    = { shape = [
     "car", "twin_towers", "penang_bridge", "a_famosa", "kinabalu",
     "palace_of_justice", "istana_negara", "shah_alam_mosque", "federal_mosque", "al_azim_mosque",
     "eagle", "ground_station", "satellite_dish", "tiger", "flag",
-    "malaysia_emblem", "malacca_emblem", "selangor_emblem", "formula_one",
+    "malaysia_emblem", "malacca_emblem", "selangor_emblem", "formula_one", "hibiscus",
 ] }
 
 # How fast each shape turns: one setting a shape, each with the least and
@@ -544,6 +545,16 @@ unit    = " turns/min"
 when    = { shape = "formula_one" }
 
 [[setting]]
+key     = "hibiscus_speed"
+type    = "number"
+title   = "Speed"
+min     = 1
+max     = 60
+default = 3
+unit    = " turns/min"
+when    = { shape = "hibiscus" }
+
+[[setting]]
 key     = "place"
 type    = "switch"
 title   = "Location Dot"
@@ -972,6 +983,14 @@ when  = { shape = "formula_one" }
 type  = "wireframe"
 shape = "formula_one"
 speed = { setting = "formula_one_speed" }
+colors = { setting = "colours" }
+
+[[element]]
+in    = "shape"
+when  = { shape = "hibiscus" }
+type  = "wireframe"
+shape = "hibiscus"
+speed = { setting = "hibiscus_speed" }
 colors = { setting = "colours" }
 
 [[element]]

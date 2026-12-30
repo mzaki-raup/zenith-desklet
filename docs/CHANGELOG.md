@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: the hibiscus, Malaysia's Bunga Raya, among the Wireframe's shapes (FEAT-0100)
+- Fixed: the check of the performance budget counts processor cycles, because Windows' CPU time missed or doubled short work (BUG-0012)
 - Added: a Wireframe can be drawn in its object's real colours: the flag, the tiger, the emblems, the landmarks and 25 other shapes, under Colours in its settings (FEAT-0099)
 - Changed: with its icon and title hidden, a widget in a Notched panel no longer keeps an empty raised part: it becomes a thin step, and the content grows into the room (CR-0013)
 - Added: the Clock can have a title, shown or hidden and with a text of your own (FEAT-0098)

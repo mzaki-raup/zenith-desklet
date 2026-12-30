@@ -433,7 +433,7 @@ FEAT-0056).
 
 | Field | Meaning | Default |
 |---|---|---|
-| `shape` | One of the 46 below | — (needed) |
+| `shape` | One of the 47 below | — (needed) |
 | `speed` | Turns a minute, 0 to 60, or `{ setting = "name" }` for one of the widget's `number` settings (skin-format.md §4.5) | 5 |
 | `angle` | Where it starts, in degrees | 30 |
 | `thickness` | The lines' thickness in DIPs | 1.5 |
@@ -443,8 +443,8 @@ FEAT-0056).
 | `place` | Where the dot is: a latitude and a longitude as [skin-format.md](skin-format.md) §4.5 has them (`"2.9228° N, 101.6572° E"`), or `{ setting = "name" }` for a `place` setting | 0, 0 |
 | `dot_color` | | `accent_alt` |
 
-The shapes (the first seven FEAT-0056; the rest FEAT-0074, 0091, 0094 and 0095,
-chosen by the owner on 2026-12-29):
+The shapes (the first seven FEAT-0056; the rest FEAT-0074, 0091, 0094,
+0095 and 0100, chosen by the owner on 2026-12-29 and 30):
 
 | Kind | `shape` |
 |---|---|
@@ -452,7 +452,7 @@ chosen by the owner on 2026-12-29):
 | Space and sky | `planet` (made up, with mountains and craters), `earth`, `rocket`, `spaceship`, `satellite`, `ufo`, `jet`, `ground_station`, `satellite_dish` |
 | City | `building`, `skyline`, `bridge`, `radio_tower`, `wind_turbine`, `stadium` |
 | Landmarks of Malaysia | `twin_towers` (KLCC), `penang_bridge` (the first), `a_famosa`, `kinabalu`, `palace_of_justice`, `istana_negara`, `shah_alam_mosque`, `federal_mosque`, `al_azim_mosque` |
-| Malaysia | `tiger` (Malayan, the whole body), `flag`, `malaysia_emblem`, `malacca_emblem`, `selangor_emblem` |
+| Malaysia | `tiger` (Malayan, the whole body), `flag`, `malaysia_emblem`, `malacca_emblem`, `selangor_emblem`, `hibiscus` (the bunga raya, on its stem with two leaves) |
 | Figures and objects | `man`, `woman` (heads), `alien`, `robot`, `skull`, `exoskeleton` (a powered suit), `heart`, `car`, `formula_one` (a racing car of no team), `eagle` |
 
 - **How a shape is held:** points and lines made in the code
@@ -478,11 +478,11 @@ chosen by the owner on 2026-12-29):
   its strength and one at the front whole, in steps between (owner: accent,
   faint at the back). The colour is a token, so a widget's own accent
   colour is the shape's.
-- **Real colours** (owner, 2026-12-30, FEAT-0099): the 39 shapes that are of
+- **Real colours** (owner, 2026-12-30, FEAT-0099): the 40 shapes that are of
   something have a colour for each part, of the outline only; nothing is
   filled, and the far side is as faint as in the accent. The colours are the
   real ones where there is one thing to be like: the flag, the emblems, the
-  tiger, the Earth's land and sea, the landmarks (looked up on 2026-12-30:
+  tiger, the red hibiscus, the Earth's land and sea, the landmarks (looked up on 2026-12-30:
   gold domes on Istana Negara, turquoise on the Federal Territory Mosque,
   green roofs on Al-Azim, grey walls under sand-coloured domes on the Palace
   of Justice). Cars, aircraft, heads and other things of no one maker have

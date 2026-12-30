@@ -715,6 +715,7 @@ fn wireframes() {
     check("wireframe-aerials", wireframe_scene(36..40, 30.0));
     check("wireframe-emblems", wireframe_scene(40..45, 30.0));
     check("wireframe-racer", wireframe_scene(45..46, 30.0));
+    check("wireframe-flower", wireframe_scene(46..47, 30.0));
 }
 
 /// The first of them, a solid, keeps the accent.
@@ -727,6 +728,7 @@ fn wireframes_in_their_real_colours() {
         ("landmarks", 28..36),
         ("emblems", 36..44),
         ("racer", 44..46),
+        ("flower", 46..47),
     ] {
         let mut scene = wireframe_scene(shapes, 30.0);
         if let Kind::Group(group) = &mut scene.kind {

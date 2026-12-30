@@ -53,6 +53,69 @@ function ConvertTo-FourCorePercent([double]$CpuSeconds, [double]$WallSeconds) {
   $CpuSeconds / $WallSeconds / 4 * 100
 }
 
+# Counts a process' work in processor cycles. Windows' own CPU time grows in
+# steps of 15.6 ms, charged to whatever runs at that moment, so an app that
+# works for a millisecond or two a frame reads anything from nothing to
+# twice its cost (BUG-0012).
+function Initialize-CycleCount {
+  if ('Zenith.Cycles' -as [type]) { return }
+  Add-Type -TypeDefinition @'
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+namespace Zenith {
+  public static class Cycles {
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool QueryProcessCycleTime(IntPtr process, out ulong cycles);
+    [DllImport("kernel32.dll")]
+    static extern bool QueryThreadCycleTime(IntPtr thread, out ulong cycles);
+    [DllImport("kernel32.dll")]
+    static extern IntPtr GetCurrentThread();
+
+    public static double Of(Process process) {
+      ulong cycles;
+      if (!QueryProcessCycleTime(process.Handle, out cycles)) throw new System.ComponentModel.Win32Exception();
+      return cycles;
+    }
+
+    // How many this machine counts in a second of work: the most of ten
+    // short loops, as one that was interrupted counts fewer.
+    public static double PerSecond() {
+      double most = 0;
+      for (int n = 0; n < 10; n++) {
+        ulong from, to;
+        QueryThreadCycleTime(GetCurrentThread(), out from);
+        var watch = Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < 20) { }
+        double seconds = watch.Elapsed.TotalSeconds;
+        QueryThreadCycleTime(GetCurrentThread(), out to);
+        most = Math.Max(most, (to - from) / seconds);
+      }
+      return most;
+    }
+
+    // Works for about `micros` microseconds every `pause` milliseconds, on
+    // this thread, for `millis` milliseconds: the seconds it worked, and
+    // the cycles this thread was counted. For the test.
+    public static double[] Load(int micros, int pause, int millis) {
+      double worked = 0;
+      ulong from, to;
+      QueryThreadCycleTime(GetCurrentThread(), out from);
+      var all = Stopwatch.StartNew();
+      while (all.ElapsedMilliseconds < millis) {
+        var one = Stopwatch.StartNew();
+        while (one.Elapsed.TotalMilliseconds * 1000 < micros) { }
+        worked += one.Elapsed.TotalSeconds;
+        System.Threading.Thread.Sleep(pause);
+      }
+      QueryThreadCycleTime(GetCurrentThread(), out to);
+      return new double[] { worked, to - from };
+    }
+  }
+}
+'@
+}
+
 # The layout every run is measured with, so two runs measure the same thing
 # whatever the machine: no Battery widget, with or without a battery.
 $FixedLayout = @'
@@ -102,6 +165,8 @@ locked = false
 function Invoke-PerfSmoke {
   if (-not $Exe -or -not (Test-Path $Exe)) { throw "No executable at '$Exe'." }
   $full = (Resolve-Path $Exe).Path
+  Initialize-CycleCount
+  $perSecond = [Zenith.Cycles]::PerSecond()
   $data = Join-Path ([System.IO.Path]::GetDirectoryName($full)) ("perf-smoke-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 
   New-Item -ItemType Directory -Path $data | Out-Null
@@ -120,16 +185,16 @@ function Invoke-PerfSmoke {
     if (-not $p) { throw "The supervisor started no host within 5 s." }
     Start-Sleep -Seconds $Warm
     if ($p.HasExited) { throw "The host exited with code $($p.ExitCode) while settling." }
-    $p.Refresh(); $cpu0 = $p.TotalProcessorTime; $t0 = Get-Date
+    $cpu0 = [Zenith.Cycles]::Of($p); $t0 = Get-Date
     Start-Sleep -Seconds $Seconds
     if ($p.HasExited) { throw "The host exited with code $($p.ExitCode) while being measured." }
-    $p.Refresh(); $cpu1 = $p.TotalProcessorTime; $t1 = Get-Date
+    $cpu1 = [Zenith.Cycles]::Of($p); $t1 = Get-Date
 
     $proc = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess = $($p.Id)"
     $privateMb = [double]$proc.WorkingSetPrivate / 1MB
     $supProc = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess = $($sup.Id)"
     $supervisorPrivate = [double]$supProc.WorkingSetPrivate / 1MB
-    $cpuSeconds = ($cpu1 - $cpu0).TotalSeconds
+    $cpuSeconds = ($cpu1 - $cpu0) / $perSecond
     $cpuPct = ConvertTo-FourCorePercent $cpuSeconds ($t1 - $t0).TotalSeconds
 
     $startup = $null
@@ -158,7 +223,7 @@ function Invoke-PerfSmoke {
     Write-Host "::warning::perf-smoke: the host logged no first present, so startup was not measured."
   }
 
-  Write-Host ("perf-smoke: {0:N0} ms of CPU in {1} s, {2} logical processors here (Windows counts CPU time in 15.6 ms steps)" -f ($cpuSeconds * 1000), $Seconds, [Environment]::ProcessorCount)
+  Write-Host ("perf-smoke: {0:N0} ms of CPU in {1} s, {2} logical processors here (counted in processor cycles)" -f ($cpuSeconds * 1000), $Seconds, [Environment]::ProcessorCount)
   $failed = $false
   foreach ($r in $rows) {
     $verdict = Test-PerfBudget $r.Value $r.Budget $Margin

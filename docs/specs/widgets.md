@@ -57,7 +57,7 @@ anything else, so a skin never reaches a Windows call of its own.
 | Battery | 160 × 160 | `battery` (event-driven) | Charge as an arc and a figure, the state, the time left | falling: warn 0.2, crit 0.1 |
 | System Monitor | 320 × 200 | `cpu`, `memory`, `gpu` 1 s | Three segmented rings, the CPU history, RAM and GPU memory used and total | warn 0.75, crit 0.9 |
 | Disk Space | 300 × (76 + 34 per volume) | `disks` 30 s, `diskio` 1 s | Per volume: letter, label, free of total, a bar; read and write rates with their histories | bar: warn 0.85, crit 0.95 |
-| Wireframe | 200 × 200 | none | A shape's outline, turning: one of 46 (§5) | none |
+| Wireframe | 200 × 200 | none | A shape's outline, turning: one of 47 (§5) | none |
 | Log Scroller | 420 × 220 | `log`, as lines arrive | The lines of the logs the user chose, in time order, a colour bar for each source | by level: warn, crit |
 | Network | 300 × 160 | `network` 1 s | Down and up rates with their histories, totals, the adapters counted | none |
 

@@ -3,6 +3,7 @@
 
 mod coast;
 mod emblems;
+mod flower;
 mod landmarks;
 mod models;
 mod racer;
@@ -72,11 +73,13 @@ pub enum Shape {
     MalaccaEmblem,
     SelangorEmblem,
     FormulaOne,
+    /// Malaysia's bunga raya.
+    Hibiscus,
 }
 
 impl Shape {
     /// Every shape by the name a skin writes, in the order of the enum.
-    pub const ALL: [(&'static str, Self); 46] = [
+    pub const ALL: [(&'static str, Self); 47] = [
         ("globe", Self::Globe),
         ("cube", Self::Cube),
         ("pyramid", Self::Pyramid),
@@ -123,6 +126,7 @@ impl Shape {
         ("malacca_emblem", Self::MalaccaEmblem),
         ("selangor_emblem", Self::SelangorEmblem),
         ("formula_one", Self::FormulaOne),
+        ("hibiscus", Self::Hibiscus),
     ];
 
     /// Whether it has ground a dot can be on.
