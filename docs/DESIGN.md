@@ -958,7 +958,7 @@ channel   = "stable"           # stable | beta
 check     = "weekly"           # never | startup | daily | weekly
 ```
 
-What is read so far (`zenith-core::config`, FEAT-0025): `[fonts]`, `[appearance]`, `[snap]`, `[startup]`, `[recovery]` and `[logging]` with `[logging.categories]`. `[snap]` is used at once; the other three are read and checked, and acted on by start-with-Windows, the supervisor and logging as each is built. `[behaviour]`, `[privacy]` and `[update]` are known names, read when what uses them is built.
+What is read so far (`zenith-core::config`, FEAT-0025): `[fonts]`, `[appearance]`, `[snap]`, `[startup]`, `[recovery]`, `[logging]` with `[logging.categories]`, and `[privacy] allow_network` (FEAT-0101, [specs/network.md](specs/network.md)). `[snap]` is used at once; the other three are read and checked, and acted on by start-with-Windows, the supervisor and logging as each is built. `[behaviour]`, `[privacy]` and `[update]` are known names, read when what uses them is built.
 
 - A time is a whole number and a unit: `"500ms"`, `"5s"`, `"2m"`, `"1h"`. A size likewise: `"512KB"`, `"2MB"`.
 - Limits: `grid_size` 1–256 DIP; the gaps and `threshold` 0–256; `start_delay` up to 10 minutes; `max_restarts` 1–20; `crash_window` 10 s to 1 h; `hang_timeout` 5 s to 10 min; `max_file` 64 KB to 100 MB; `keep_files` 1–50; `keep_days` 1–365.
@@ -1169,7 +1169,7 @@ Every log line belongs to one category, written to its own rolling file in `logs
 
 **As built (FEAT-0029).**
 
-- Categories built: activity, error, render, config, supervisor, perf, provider and animation (FEAT-0029). fetch, skin, update and ipc arrive with what they log.
+- Categories built: activity, error, render, config, supervisor, perf, provider and animation (FEAT-0029), skin (M3) and fetch (FEAT-0101: one line a request, with the host alone, [specs/network.md](specs/network.md) §7). update and ipc arrive with what they log.
 - `[logging]` levels apply as soon as `config.toml` is read, in the host and the supervisor; logging starts with the defaults above until then. A category's own entry in `[logging.categories]` wins, then `level` if it is written, then the default. `level` never turns the animation log on; it needs `animation = "info"` or `"debug"`. A name of a category not built yet is ignored, with a `config` line. A change to the file needs a restart until Settings (M2) changes levels at runtime through the same call.
 - The animation log, per widget instance: the frame clock's start (info); each frame and its draw time (debug); its stop with the frame count, time, frames slower than a frame, the longest and average draw (info). It runs only while something animates, and writes nothing while off: no file appears.
 

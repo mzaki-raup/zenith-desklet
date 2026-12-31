@@ -15,6 +15,7 @@ enough to work from. For every area without one, DESIGN.md is the spec.
 | [skins-hold-the-look.md](skins-hold-the-look.md) | Skins hold the look (CR-0003): what is the skin's and what is the app's, the current skin, the copy made on the first change, switching with Keep My Layout, New, Duplicate, Rename and Delete, the first-run move |
 | [packs.md](packs.md) | Packs (FEAT-0048): the `.zdpack` file, what an export carries and leaves out, the checks before anything is written, the review dialog, extraction and cancel |
 | [scripts-and-permissions.md](scripts-and-permissions.md) | Scripts and permissions (FEAT-0047): a skin's scripted providers, what a script may call, the limits, what a skin must declare, and how the user approves it |
+| [network.md](network.md) | The network (FEAT-0101): the one fetcher, what it refuses, cancel, the Network switch, the `fetch` log and a script's `http_get` |
 | [hot-reload.md](hot-reload.md) | Hot reload of skins and `config.toml`: what is watched, from a save to the desktop, a broken edit, Zenith's own saves |
 | [dock.md](dock.md) | The Dock (FEAT-0053, FEAT-0059 to FEAT-0061): its items, place, pointer, magnification, icons and what an export leaves out |
 | [log-scroller.md](log-scroller.md) | The Log Scroller (FEAT-0052): its sources, lines, filters and highlights, the mouse, the feed's threads, approval and what a pack leaves out |

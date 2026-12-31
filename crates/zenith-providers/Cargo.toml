@@ -13,9 +13,18 @@ icu_calendar = { version = "2.4.0", default-features = false }
 # Log filters and line formats (ADR-039).
 regex-lite = "0.1.9"
 thiserror = "2.0.21"
+tracing = "0.1.44"
 # A Console Runner's collections.
 toml_edit = { version = "0.25.22", default-features = false, features = ["parse", "display"] }
+# HTTP for everything that asks the internet (docs/specs/network.md): blocking,
+# on a worker thread. No rustls, no ring, no bundled root list, no gzip.
+ureq = { version = "3.6.1", default-features = false }
 zenith-core = { path = "../zenith-core" }
+
+# TLS is Windows' own SChannel with the Windows certificate store (ADR-006).
+# Only there: elsewhere native-tls means OpenSSL, which stays out.
+[target.'cfg(windows)'.dependencies]
+ureq = { version = "3.6.1", default-features = false, features = ["native-tls-no-default"] }
 
 [lints]
 workspace = true

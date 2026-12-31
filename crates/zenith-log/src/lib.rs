@@ -59,10 +59,12 @@ pub enum Category {
     Animation,
     /// A skin's files: what is wrong with one, and what was ignored.
     Skin,
+    /// Each request to the internet: who asked, the host, what came of it.
+    Fetch,
 }
 
 impl Category {
-    pub const COUNT: usize = 9;
+    pub const COUNT: usize = 10;
     pub const ALL: [Category; Self::COUNT] = [
         Category::Activity,
         Category::Error,
@@ -73,6 +75,7 @@ impl Category {
         Category::Provider,
         Category::Animation,
         Category::Skin,
+        Category::Fetch,
     ];
 
     /// The file stem and the `tracing` target: `activity` → `activity.log`.
@@ -87,6 +90,7 @@ impl Category {
             Category::Provider => "provider",
             Category::Animation => "animation",
             Category::Skin => "skin",
+            Category::Fetch => "fetch",
         }
     }
 
@@ -108,7 +112,7 @@ impl Category {
     /// `named` for it, else `all` (`level`, when it was written), else its
     /// default. `all` never turns the animation log on, which is too
     /// chatty to come on with the rest; it needs its own entry. Names of
-    /// categories not built yet (`fetch`, `dock`...) are left out of the
+    /// categories not built yet (`update`, `ipc`...) are left out of the
     /// answer and returned, to be ignored until they exist.
     pub fn levels<'a>(
         all: Option<LevelFilter>,
@@ -610,10 +614,10 @@ mod tests {
         assert_eq!(level(&levels, Category::Animation), L::OFF);
         // Animation by name; a category not built yet is handed back.
         let (levels, unknown) =
-            Category::levels(None, [("animation", L::DEBUG), ("fetch", L::INFO)]);
+            Category::levels(None, [("animation", L::DEBUG), ("update", L::INFO)]);
         assert_eq!(level(&levels, Category::Animation), L::DEBUG);
         assert_eq!(level(&levels, Category::Render), L::WARN);
-        assert_eq!(unknown, ["fetch"]);
+        assert_eq!(unknown, ["update"]);
     }
 
     #[test]

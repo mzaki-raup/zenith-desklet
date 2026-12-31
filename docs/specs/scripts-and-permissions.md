@@ -178,17 +178,17 @@ them.
 
 ### 4.5 `http_get`
 
-Built in this item (owner, 2026-12-25): the rules. Not built: the fetch,
-which arrives in M4 with the HTTP client (ADR-006).
+Built in FEAT-0047 (owner, 2026-12-25): the rules. The fetch itself came
+in M4 with the fetcher (FEAT-0101, [network.md](network.md) §4.4).
 
 - The URL must parse, be `https`, have no user or password part, use port
   443 or none, and its host must equal a listed and approved host, compared
   in lower case. An IP address is refused unless listed as such.
 - A refused URL is a script error of that sample, naming the host.
-- An allowed URL answers the error "the network arrives in milestone M4"
-  until the client exists. Behind it is a trait (`Fetch`) the host hands
-  the sandbox; M4 gives it the real one, with the 10 s timeout, the 64 KiB
-  body limit, no redirects to another host, and the `fetch` log category.
+- An allowed URL is fetched by the host's fetcher: 10 s, 64 KiB at most,
+  no redirect followed, one `fetch` log line. Only a 2xx answer is handed
+  to the script, as text; anything else is a script error of that sample
+  ("the server answered 404", "the network is switched off").
 
 ### 4.6 Hot reload
 
@@ -281,6 +281,5 @@ All of it but the fetch (2026-12-26, FEAT-0047):
 - **Hot reload:** a changed script or `skin.toml` starts that skin's
   scripted providers again.
 
-Not built: `http_get`'s fetch. Its rules are checked (HTTPS, a host both
-listed and approved), and then it answers "the network arrives in milestone
-M4" (§4.5).
+`http_get` fetches since FEAT-0101 (2026-12-31), by tests against a local
+server; a real HTTPS request from a script was not made in the app.

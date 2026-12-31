@@ -2099,19 +2099,19 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - **Notes:** Gate green 2026-12-31, 853 tests. Not looked at in the running app: nothing built yet logs an address, a coordinate or a query. Fixed 2026-12-31: both new tests failed first, with the address, the coordinates and the query in the files. A Log Scroller that shows Zenith's own log gets its lines before the log thread, so it masks them itself. `redact` is applied wherever the levels are, at the start and when `config.toml` changes. Nothing built so far logs an address, a coordinate or a URL, so nothing has leaked; it must be fixed before M4's network and location providers log any. Export Logs already redacts on the way into the zip. Placed in M4, first in its order, by the owner on 2026-12-31.
 
 ### FEAT-0101 · The shared fetcher, the Network switch and the `fetch` log
-- **State:** Pending · **Spec:** docs/DESIGN.md §3, §6.5, §12; .claude/rules/threads-and-scheduling.md (HTTP); ADR-006 · **Milestone:** M4
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §3, §6.5, §12; .claude/rules/threads-and-scheduling.md (HTTP); ADR-006 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** BUG-0002
-- [ ] Spec first: `docs/specs/network.md`; an ADR for `ureq` with Windows' TLS
-- [ ] One blocking fetcher on the worker pool: HTTPS only, a 10 s timeout, a size limit, `ZenithDesklet/<version>` as User-Agent, cancellable, retried with backoff and then left to the next sample
-- [ ] A Network switch: off, nothing is sent and each network widget says so
-- [ ] Every fetch logged under `fetch`, its query string masked
-- [ ] A script's `http_get` fetches through it, under the rules it already checks
-- [ ] Test: a local test server: `http://` refused, a slow answer given up, an oversize one cut off, nothing sent with Network off, a cancel that stops; no outside service
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Spec first: `docs/specs/network.md`; ADR-006, which chose `ureq` with Windows' TLS, accepted with what was built
+- [x] One blocking fetcher on the worker pool: HTTPS only, a 10 s timeout, a size limit, `ZenithDesklet/<version>` as User-Agent, cancellable; a failure is retried by the scheduler's backoff, not here
+- [x] A Network switch, `[privacy] allow_network`, followed while Zenith runs: off, nothing is sent (its place in Settings is FEAT-0102's page)
+- [x] Every fetch logged under `fetch`: who asked and the host alone, never the path or the query
+- [x] A script's `http_get` fetches through it, under the rules it already checks
+- [x] Test: a local test server: `http://` refused, a slow answer given up, an oversize one refused whole, nothing sent with Network off, a cancel that stops; no outside service
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — Network off and on with a network widget shown; `fetch.log` after it
-- [ ] Docs: spec · DESIGN · DECISIONS · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 1. `ureq` is not a dependency yet; `deny.toml` already expects `native-tls`.
+- [x] Docs: spec · DESIGN · DECISIONS · CHANGELOG · GOTCHAS
+- **Notes:** Exit criterion 1. Built 2026-12-31. Gate green, 864 tests. Tried once outside the tests, from a scratch program on this PC: `https://example.com/` answered 200, a site with an expired certificate was refused ("a secure connection could not be made") and an `http://` address was refused, so Windows' TLS and its certificate check work. The App box waits for the first network widget (Weather, FEAT-0103): until then nothing but a skin's script fetches. `ureq` 3.6.1, TLS on Windows only. An oversize answer is refused whole, not cut: half a JSON is worse than none. A test of `http_get` expected "milestone M4" and now expects "the network is switched off", with the test's fetcher off so that no test asks an outside service. Open question in the spec (§10): an approved host that resolves into the user's own network.
 
 ### FEAT-0102 · The location setting and the Data & Privacy page
 - **State:** Pending · **Spec:** docs/DESIGN.md §6.5, §7.4, §8.3, §9 · **Milestone:** M4

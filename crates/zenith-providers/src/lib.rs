@@ -20,6 +20,7 @@ pub mod disks;
 pub mod gpu;
 pub mod logs;
 pub mod memory;
+pub mod net;
 pub mod network;
 pub mod runner;
 pub mod time;

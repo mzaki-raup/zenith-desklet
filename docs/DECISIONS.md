@@ -117,7 +117,7 @@ shared by `(type, params)` (DESIGN §1, §3, §4, §13.4).
 
 ## ADR-006 · TLS through Windows' SChannel
 
-**Status:** Proposed · **Milestone:** M4
+**Status:** Accepted 2026-12-31 (FEAT-0101) · **Milestone:** M4
 
 **Context.** Weather, feeds, IP lookups, JAKIM prayer times (ADR-016) and the
 update check need HTTPS. A
@@ -127,6 +127,8 @@ C-bound OpenSSL breaks the static portable build.
 OmniToaster does. `deny.toml` bans `openssl-sys`.
 
 **Consequences.** Certificate handling follows Windows' trust store.
+
+**As built (FEAT-0101, 2026-12-31).** `ureq` 3.6.1 without its default features (no rustls, no ring, no bundled root list, no gzip), with `native-tls-no-default` on Windows only, in `zenith-providers`: on another system `native-tls` would mean OpenSSL, so there the crate builds without TLS and the platform-neutral crates stay buildable. The agent is told `TlsProvider::NativeTls` and `RootCerts::PlatformVerifier` by hand; ureq picks neither by itself. One fetcher holds every rule ([specs/network.md](specs/network.md)).
 
 ---
 

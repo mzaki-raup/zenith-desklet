@@ -9,8 +9,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use zenith_core::bus::Bus;
 use zenith_core::provider::{Provider, ProviderError, SampleCtx};
 use zenith_core::value::{Key, Value};
+use zenith_providers::net::{Cancel, Net, Request};
 use zenith_skin::ScriptFile;
 use zenith_skin::script::{self, Script, ScriptHost};
+
+/// The largest answer `http_get` takes (scripts-and-permissions.md §4.5).
+const MAX_BODY: u64 = 64 * 1024;
 
 /// What a script of one skin may reach.
 pub struct Fns {
@@ -24,6 +28,7 @@ pub struct Fns {
     /// The providers whose values `value()` gives: listed, and approved
     /// where sensitive.
     pub readable: Vec<String>,
+    pub net: Arc<Net>,
 }
 
 impl ScriptHost for Fns {
@@ -52,8 +57,21 @@ impl ScriptHost for Fns {
 
     fn http_get(&self, url: &str) -> Result<String, String> {
         script::check_url(url, &self.hosts)?;
-        // The client is ADR-006's, in M4.
-        Err("the network arrives in milestone M4".to_owned())
+        // No redirect: it could lead to a host that was not approved
+        // (docs/specs/network.md §4.4).
+        let request = Request {
+            max_bytes: MAX_BODY,
+            redirects: 0,
+            ..Request::new(&self.name, url)
+        };
+        let answer = self
+            .net
+            .get(&request, &Cancel::new())
+            .map_err(|e| e.to_string())?;
+        if !(200..300).contains(&answer.status) {
+            return Err(format!("the server answered {}", answer.status));
+        }
+        Ok(String::from_utf8_lossy(&answer.body).into_owned())
     }
 
     fn log(&self, line: &str) {
@@ -164,6 +182,12 @@ mod tests {
             assets: std::env::temp_dir().join("zenith-no-such-assets"),
             hosts: vec!["api.example.com".into()],
             readable: readable.iter().map(|name| (*name).to_owned()).collect(),
+            // Off, so that no test asks anything outside this PC.
+            net: {
+                let net = Net::new();
+                net.set_allowed(false);
+                Arc::new(net)
+            },
         };
         let file = ScriptFile {
             name: "mine/up".into(),
@@ -248,7 +272,8 @@ mod tests {
         let (mut p, _) = provider("let x = ;", &[]);
         assert!(sample(&mut p).is_err());
         assert!(sample(&mut p).is_err());
-        // A host that is not listed is refused; a listed one is not there yet.
+        // A host that is not listed is refused; a listed one goes to the
+        // fetcher, which is switched off here.
         let (mut p, _) = provider("#{ a: http_get(\"https://evil.example.com/\") }", &[]);
         assert!(
             sample(&mut p)
@@ -261,7 +286,7 @@ mod tests {
             sample(&mut p)
                 .expect_err("refused")
                 .0
-                .contains("milestone M4")
+                .contains("the network is switched off")
         );
     }
 }

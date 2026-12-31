@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: one fetcher for everything Zenith asks of the internet: HTTPS only, 10 seconds, a size limit, and `[privacy] allow_network = false` in `config.toml` stops all of it at once; each request is one line in the new `fetch.log`, with the host alone (FEAT-0101)
+- Added: a skin's script can fetch with `http_get` from the hosts you approved (FEAT-0101)
 - Fixed: with `redact` on, the log files, a crash report's log lines and a Log Scroller on Zenith's own log mask public IP addresses, coordinates and URL query strings; before, only Export Logs did (BUG-0002)
 - Docs: milestone M4 started: its nine exit criteria in the roadmap, its items under task version v0.0.5
 - Docs: milestone M3 is closed; the checks not made are named in the ledger

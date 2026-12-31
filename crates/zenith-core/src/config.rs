@@ -1,6 +1,6 @@
 //! `config.toml` in the data folder (DESIGN §8.3): `[fonts]`,
-//! `[appearance]`, `[snap]`, `[startup]`, `[recovery]` and `[logging]` are
-//! read and checked; `[appearance]` (from the tray and the settings
+//! `[appearance]`, `[snap]`, `[startup]`, `[recovery]`, `[logging]` and
+//! `[privacy] allow_network` are read and checked; `[appearance]` (from the tray and the settings
 //! window) and `[startup] start_with_windows` are written. `[behaviour]`,
 //! `[privacy]` and `[update]` arrive with what uses them.
 //!
@@ -778,6 +778,23 @@ impl LogLevel {
     }
 }
 
+/// `[privacy]` (DESIGN §8.3). The public IP and the location arrive with
+/// what uses them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Privacy {
+    /// Off: nothing is sent to the internet, by anything
+    /// (docs/specs/network.md).
+    pub allow_network: bool,
+}
+
+impl Default for Privacy {
+    fn default() -> Self {
+        Self {
+            allow_network: true,
+        }
+    }
+}
+
 /// `[logging]` and `[logging.categories]` (DESIGN §12).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Logging {
@@ -818,6 +835,7 @@ pub struct Loaded {
     pub startup: Startup,
     pub recovery: Recovery,
     pub logging: Logging,
+    pub privacy: Privacy,
     /// `[skin] current`: the id of the current skin; unwritten, the
     /// built-in one.
     pub skin: Option<String>,
@@ -869,6 +887,7 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
     let mut startup = Startup::default();
     let mut recovery = Recovery::default();
     let mut logging = Logging::default();
+    let mut privacy = Privacy::default();
     if let Some(table) = section(&doc, "snap", &file, &text, &mut warnings) {
         let mut s = Reader::new(table, "snap", &file, &text, &mut warnings);
         s.bool("grid", &mut snap.grid);
@@ -911,6 +930,11 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
         s.categories(&mut logging.categories);
         s.unknown();
     }
+    if let Some(table) = section(&doc, "privacy", &file, &text, &mut warnings) {
+        // Its other keys are not read yet, so none is called unknown.
+        let mut s = Reader::new(table, "privacy", &file, &text, &mut warnings);
+        s.bool("allow_network", &mut privacy.allow_network);
+    }
     let mut skin = None;
     if let Some(table) = section(&doc, "skin", &file, &text, &mut warnings) {
         let mut s = Reader::new(table, "skin", &file, &text, &mut warnings);
@@ -941,6 +965,7 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
         startup,
         recovery,
         logging,
+        privacy,
         skin,
         warnings,
     })
@@ -2098,6 +2123,10 @@ redact = false
 animation = "off"
 perf = "trace"
 
+[privacy]
+allow_network = false
+public_ip = false
+
 [behaviour]
 pause_fullscreen = true
 "#,
@@ -2149,6 +2178,14 @@ pause_fullscreen = true
                 ]),
             }
         );
+        assert!(!loaded.privacy.allow_network);
+        // A key of `[privacy]` that is not read yet is no mistake.
+        assert!(
+            !loaded.warnings.iter().any(|w| w.contains("public_ip")),
+            "{:?}",
+            loaded.warnings
+        );
+        assert!(Loaded::default().privacy.allow_network);
     }
 
     #[test]

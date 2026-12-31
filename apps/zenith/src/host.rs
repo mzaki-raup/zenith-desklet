@@ -456,6 +456,9 @@ struct HostApp {
     /// The running log, and `[logging]` as the Logs page changes it.
     log: zenith_log::LogHandle,
     logging: Logging,
+    /// Everything asked of the internet goes through it; `[privacy]
+    /// allow_network` switches it (docs/specs/network.md).
+    net: Arc<zenith_providers::net::Net>,
     start_with_windows: StartWithWindows,
     /// `session/state.toml`.
     state_file: PathBuf,
@@ -1397,6 +1400,7 @@ impl HostApp {
                 .join("assets"),
             hosts: granted.network,
             readable,
+            net: Arc::clone(&self.net),
         };
         Ok(Box::new(crate::scripts::ScriptProvider::new(file, fns)))
     }
@@ -1693,6 +1697,9 @@ impl HostApp {
             },
             recovery: self.recovery,
             logging: self.logging.clone(),
+            privacy: config::Privacy {
+                allow_network: self.net.allowed(),
+            },
             skin: None,
             warnings: Vec::new(),
         }
@@ -1918,6 +1925,16 @@ impl HostApp {
         if self.logging != new.logging {
             self.logging = new.logging;
             crate::startup::apply_log_levels(&self.log, &self.logging, false);
+            applied += 1;
+        }
+        if self.net.allowed() != new.privacy.allow_network {
+            self.net.set_allowed(new.privacy.allow_network);
+            let now = if new.privacy.allow_network {
+                "on"
+            } else {
+                "off"
+            };
+            tracing::info!(target: "activity", "the network was switched {now} in config.toml");
             applied += 1;
         }
         self.from_file = false;
@@ -4683,6 +4700,11 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         recovery: loaded.recovery,
         log: log.clone(),
         logging: loaded.logging.clone(),
+        net: {
+            let net = zenith_providers::net::Net::new();
+            net.set_allowed(loaded.privacy.allow_network);
+            Arc::new(net)
+        },
         start_with_windows,
         state_file: state_file.clone(),
         volume: audio::Control::default(),
