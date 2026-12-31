@@ -23,7 +23,7 @@ cache and no retry of its own.
 ## 3. Surfaces
 
 None of its own. The Network switch is on Settings → Data & Privacy
-(FEAT-0102); until that page exists it is `[privacy] allow_network` in
+([location.md](location.md) §3) and is `[privacy] allow_network` in
 `config.toml`, followed while Zenith runs (hot reload). A widget whose
 source could not be asked says so, as for any failed source.
 
@@ -49,11 +49,17 @@ kept and none are sent.
 In this order, each with its own error:
 
 1. Network is switched off: nothing is resolved, connected or sent.
-2. The request was cancelled.
-3. The address is not `https://`.
-4. The answer is longer than `max_bytes`: reading stops there and the part
+2. The asker is a service switched off in Data & Privacy (`[privacy] off`,
+   [location.md](location.md) §4.4): the same.
+3. The request was cancelled.
+4. The address is not `https://`.
+5. The answer is longer than `max_bytes`: reading stops there and the part
    read is thrown away. A cut answer is never handed on as if it were whole.
-5. The time is up.
+6. The time is up.
+
+The fetcher keeps the last request of each asker (the host, when, and
+what came of it; 32 askers at most, in memory only) for the Services
+table of Data & Privacy.
 
 A redirect to an `http://` address is refused by the client. A status that
 is not a success is not an error of the fetcher: the caller gets the status

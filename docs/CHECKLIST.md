@@ -134,7 +134,7 @@ Smaller checks not made are in the ledger items' notes under v0.0.4 ("Closed by 
 |---|---|---|
 | Weather, Feed ticker, IPs, World Map | Pending | |
 | Prayer Times | Pending | |
-| Privacy page | Pending | |
+| Privacy page | Completed | FEAT-0102 (2026-12-31): the location setting and the Data & Privacy page built and tested, gate green; the owner tried it and said "All work" |
 | Updater | Pending | |
 
 ## M5 — Polish → v1.0

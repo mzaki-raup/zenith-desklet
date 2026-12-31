@@ -166,6 +166,8 @@ enum Save {
     Startup(Startup),
     /// `[recovery]`, as the page left it.
     Recovery(Recovery),
+    /// `[privacy]`, as the page left it.
+    Privacy(config::Privacy),
     /// `[logging.categories]`: one category's level.
     LogLevel(String, LogLevel),
     /// An action on the Skins page, after whatever is still to be saved.
@@ -459,6 +461,11 @@ struct HostApp {
     /// Everything asked of the internet goes through it; `[privacy]
     /// allow_network` switches it (docs/specs/network.md).
     net: Arc<zenith_providers::net::Net>,
+    /// `[privacy]` as the Data & Privacy page changes it.
+    privacy: config::Privacy,
+    /// Where the PC is, and the search for a place
+    /// (docs/specs/location.md).
+    location: crate::location::Location,
     start_with_windows: StartWithWindows,
     /// `session/state.toml`.
     state_file: PathBuf,
@@ -617,6 +624,8 @@ impl App for HostApp {
         }
         self.arriving = None;
         self.show_desktop_backdrop();
+        // Nobody is asked unless the user chose Windows or the service.
+        self.location.follow(&self.privacy);
         // The log line was written where the font was replaced; this is
         // the part the user sees (DESIGN §13.2), once however many widgets
         // ask.
@@ -889,6 +898,9 @@ impl App for HostApp {
                     .take();
                 if let Some((asked, picture)) = desktop {
                     self.desktop_backdrop_made(asked, picture);
+                }
+                if self.location.take() {
+                    self.send_privacy();
                 }
             }
             AppEvent::DisplayChanged => {
@@ -1697,9 +1709,7 @@ impl HostApp {
             },
             recovery: self.recovery,
             logging: self.logging.clone(),
-            privacy: config::Privacy {
-                allow_network: self.net.allowed(),
-            },
+            privacy: self.privacy.clone(),
             skin: None,
             warnings: Vec::new(),
         }
@@ -1927,14 +1937,16 @@ impl HostApp {
             crate::startup::apply_log_levels(&self.log, &self.logging, false);
             applied += 1;
         }
-        if self.net.allowed() != new.privacy.allow_network {
-            self.net.set_allowed(new.privacy.allow_network);
-            let now = if new.privacy.allow_network {
-                "on"
-            } else {
-                "off"
-            };
-            tracing::info!(target: "activity", "the network was switched {now} in config.toml");
+        if self.privacy != new.privacy {
+            if self.privacy.allow_network != new.privacy.allow_network {
+                let now = if new.privacy.allow_network {
+                    "on"
+                } else {
+                    "off"
+                };
+                tracing::info!(target: "activity", "the network was switched {now} in config.toml");
+            }
+            self.apply_privacy(new.privacy);
             applied += 1;
         }
         self.from_file = false;
@@ -3298,6 +3310,19 @@ impl HostApp {
                 Inbound::Message(Message::SetFonts(change)) => self.set_fonts(change),
                 Inbound::Message(Message::SetStartup(change)) => self.set_startup(change),
                 Inbound::Message(Message::SetRecovery(change)) => self.set_recovery(change),
+                Inbound::Message(Message::SetPrivacy(change)) => self.set_privacy(change),
+                Inbound::Message(Message::AskPrivacy) => self.send_privacy(),
+                Inbound::Message(Message::FindPlace { query }) => {
+                    // The words are not logged: they may be where the user lives.
+                    tracing::info!(target: "activity", "settings: a place search");
+                    self.location.find(query);
+                    self.send_privacy();
+                }
+                Inbound::Message(Message::Locate) => {
+                    tracing::info!(target: "activity", "settings: find the location now");
+                    self.location.follow(&self.privacy);
+                    self.send_privacy();
+                }
                 Inbound::Message(Message::SetLogLevels { category, level }) => {
                     self.set_log_level(category, level);
                 }
@@ -4130,6 +4155,65 @@ impl HostApp {
         self.send_settings_state();
     }
 
+    /// One edit on the Data & Privacy page: applied, saved and told back.
+    fn set_privacy(&mut self, change: ipc::PrivacyChange) {
+        // A place's `Debug` does not say where it is.
+        tracing::info!(target: "activity", "settings: {change:?}");
+        let mut privacy = self.privacy.clone();
+        match change {
+            ipc::PrivacyChange::AllowNetwork(on) => privacy.allow_network = on,
+            ipc::PrivacyChange::PublicIp(on) => privacy.public_ip = on,
+            ipc::PrivacyChange::Location(source) => privacy.location = source,
+            ipc::PrivacyChange::ManualLocation(place) => privacy.manual_location = place,
+            ipc::PrivacyChange::Service(name, on) => {
+                privacy.off.retain(|off| *off != name);
+                let known = zenith_providers::net::SERVICES
+                    .iter()
+                    .any(|service| service.name == name);
+                if !on && known {
+                    privacy.off.push(name);
+                }
+            }
+        }
+        if privacy != self.privacy {
+            self.apply_privacy(privacy);
+            if !self.from_file
+                && self
+                    .saver
+                    .send
+                    .try_send(Save::Privacy(self.privacy.clone()))
+                    .is_err()
+            {
+                tracing::error!(
+                    target: "error",
+                    "[privacy] was not saved: earlier changes are still being written"
+                );
+            }
+        }
+        self.send_privacy();
+    }
+
+    /// Makes `privacy` what counts: the fetcher's switches at once, and
+    /// the place asked for anew if its source or the manual place changed.
+    fn apply_privacy(&mut self, privacy: config::Privacy) {
+        self.net.set_allowed(privacy.allow_network);
+        self.net.set_off(&privacy.off);
+        let moved = (self.privacy.location, &self.privacy.manual_location)
+            != (privacy.location, &privacy.manual_location);
+        self.privacy = privacy;
+        if moved {
+            self.location.follow(&self.privacy);
+        }
+    }
+
+    /// Tells the settings window what its Data & Privacy page shows.
+    fn send_privacy(&self) {
+        if self.settings.connected() {
+            let info = self.location.info(&self.privacy);
+            self.settings.send(Message::Privacy(Box::new(info)));
+        }
+    }
+
     /// Something the user has to see, as a notification from the tray
     /// icon.
     fn notify(&self, text: &str) {
@@ -4683,6 +4767,9 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         })
         .ok()
     };
+    let net = Arc::new(zenith_providers::net::Net::new());
+    net.set_allowed(loaded.privacy.allow_network);
+    net.set_off(&loaded.privacy.off);
     let app = HostApp {
         consoles: Consoles::new(data, &bus),
         bus,
@@ -4700,11 +4787,15 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         recovery: loaded.recovery,
         log: log.clone(),
         logging: loaded.logging.clone(),
-        net: {
-            let net = zenith_providers::net::Net::new();
-            net.set_allowed(loaded.privacy.allow_network);
-            Arc::new(net)
-        },
+        location: crate::location::Location::new(
+            Arc::clone(&net),
+            zenith_platform_win::location::ask,
+            || {
+                widget::notify_settings();
+            },
+        ),
+        net,
+        privacy: loaded.privacy.clone(),
         start_with_windows,
         state_file: state_file.clone(),
         volume: audio::Control::default(),
@@ -5141,6 +5232,14 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                             ),
                             Err(e) => {
                                 tracing::error!(target: "error", "the log level was not saved: {e}");
+                            }
+                        }
+                    }
+                    Ok(Save::Privacy(privacy)) => {
+                        match config::save_privacy(&files.config, &privacy) {
+                            Ok(()) => tracing::info!(target: "config", "saved [privacy]"),
+                            Err(e) => {
+                                tracing::error!(target: "error", "[privacy] was not saved: {e}");
                             }
                         }
                     }

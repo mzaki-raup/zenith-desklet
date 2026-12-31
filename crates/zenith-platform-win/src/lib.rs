@@ -20,6 +20,7 @@ pub mod icons;
 pub mod image;
 pub mod instance;
 pub mod ipc;
+pub mod location;
 pub mod metrics;
 pub mod process;
 pub mod shell;

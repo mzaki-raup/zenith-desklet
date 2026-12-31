@@ -2114,18 +2114,18 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - **Notes:** Exit criterion 1. Built 2026-12-31. Gate green, 864 tests. Tried once outside the tests, from a scratch program on this PC: `https://example.com/` answered 200, a site with an expired certificate was refused ("a secure connection could not be made") and an `http://` address was refused, so Windows' TLS and its certificate check work. The App box waits for the first network widget (Weather, FEAT-0103): until then nothing but a skin's script fetches. `ureq` 3.6.1, TLS on Windows only. An oversize answer is refused whole, not cut: half a JSON is worse than none. A test of `http_get` expected "milestone M4" and now expects "the network is switched off", with the test's fetcher off so that no test asks an outside service. Open question in the spec (§10): an approved host that resolves into the user's own network.
 
 ### FEAT-0102 · The location setting and the Data & Privacy page
-- **State:** Pending · **Spec:** docs/DESIGN.md §6.5, §7.4, §8.3, §9 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/location.md; docs/DESIGN.md §6.5, §7.4, §8.3, §9; ADR-057 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** FEAT-0101
-- [ ] Spec first: the shared `location` setting (manual, Windows, by IP) and the page
-- [ ] Manual by default: a place typed as coordinates or found by city search; Windows Location and IP geolocation only once turned on, through `zenith-platform-win`
-- [ ] Data & Privacy: Network, public IP, the location source, each service on or off, what was last asked of whom
-- [ ] The place is rounded in logs, never written whole, and left out of a pack unless Include is ticked
-- [ ] Test: the default asks nobody; a place is masked in a log line and absent from an export; a malformed answer is "unavailable"
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — each source chosen in turn; the page in both themes
-- [ ] Docs: spec · settings-app.md · DESIGN · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 3. Windows' own location consent is the user's to give in Windows; Zenith only asks after its own switch.
+- [x] Spec first: the shared `location` setting (manual, Windows, by IP) and the page
+- [x] Manual by default: a place typed as coordinates or found by city search; Windows Location and IP geolocation only once turned on, through `zenith-platform-win`
+- [x] Data & Privacy: Network, public IP, the location source, each service on or off, what was last asked of whom
+- [x] The place is rounded in logs, never written whole, and left out of a pack unless Include is ticked
+- [x] Test: the default asks nobody; a place is masked in a log line and absent from an export; a malformed answer is "unavailable"
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] App: `--data-dir ./tmp-data` — each source chosen in turn; the page in both themes
+- [x] Docs: spec · settings-app.md · DESIGN · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 3. Windows' own location consent is the user's to give in Windows; Zenith only asks after its own switch. Built 2026-12-31; gate green, 880 tests. The owner tried the page in the release and said "All work" (2026-12-31); I did not see it myself, and which sources and themes were tried was not said. The release started with nobody asked: no `fetch.log`, no `[privacy]` in its `config.toml`. In the tests the search (Open-Meteo), GeoJS and Windows Location have recorded or made-up answers only. Stricter than filed: no line of Zenith's own carries the place at all (a place's `Debug` prints `Place(..)`), so nothing is left to round; BUG-0002's masking stays as the second guard. A found place is kept in memory only and is not asked again on a timer (Find Now, or a restart). No widget reads the place yet: Weather (FEAT-0103) is the first. The IP service, GeoJS, is my choice and the owner's to confirm (ADR-057).
 
 ### FEAT-0103 · Weather widget
 - **State:** Pending · **Spec:** docs/DESIGN.md §7 · **Milestone:** M4

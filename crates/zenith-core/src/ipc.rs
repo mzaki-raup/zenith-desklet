@@ -14,8 +14,9 @@ use std::time::{Duration, Instant};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
 use crate::config::{
-    AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, LogLevel, Motion,
-    OPACITY, Recovery, Rgb, SecondaryMode, Startup, TextMode, WidgetIcons,
+    AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, LocationSource,
+    LogLevel, Motion, OPACITY, Place, Privacy, Recovery, Rgb, SecondaryMode, Startup, TextMode,
+    WidgetIcons,
 };
 use crate::entrance::{Easing, Entrance};
 use crate::fonts::{EmojiStyle, FontId, InstanceFonts, Role, UserFonts};
@@ -144,8 +145,92 @@ pub enum Message {
         id: String,
     },
     Logs(Box<LogsInfo>),
+    /// One edit to `[privacy]` on the Data & Privacy page.
+    SetPrivacy(PrivacyChange),
+    /// The Data & Privacy page opened: answered with [`Message::Privacy`].
+    AskPrivacy,
+    /// Search for places called `query` (docs/specs/location.md §4.3).
+    FindPlace {
+        query: String,
+    },
+    /// Ask the location source where the PC is, again.
+    Locate,
+    /// What the Data & Privacy page shows, after `AskPrivacy`, a change, a
+    /// search and an answer about the place.
+    Privacy(Box<PrivacyInfo>),
     /// Zenith was exited on purpose: the window closes too.
     Exit,
+}
+
+/// The longest words a place search takes.
+pub const FIND_PLACE_MAX: usize = 80;
+/// The most answers a place search shows.
+pub const PLACES_MAX: usize = 10;
+
+/// One edit on the Data & Privacy page.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PrivacyChange {
+    AllowNetwork(bool),
+    PublicIp(bool),
+    Location(LocationSource),
+    /// The place the user set, or none.
+    ManualLocation(Option<Place>),
+    /// The service called this, on or off.
+    Service(String, bool),
+}
+
+/// Where the PC is, as far as Zenith knows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Whereabouts {
+    /// Manual, and no place set.
+    #[default]
+    NotSet,
+    /// The source was asked and has not answered.
+    Asking,
+    Known(Place),
+    /// The source could not say, and why.
+    Failed(String),
+}
+
+/// One answer of a place search.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlaceFound {
+    pub place: Place,
+    /// Its region and country, as far as the service said.
+    pub region: String,
+}
+
+/// The place search, as the page shows it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum PlaceSearch {
+    #[default]
+    None,
+    Asking,
+    /// What was found; never empty.
+    Found(Vec<PlaceFound>),
+    Failed(String),
+}
+
+/// A service that asks the internet, as the page lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServiceInfo {
+    /// Its name in `[privacy] off` and in `fetch.log`.
+    pub name: String,
+    pub title: String,
+    pub host: String,
+    pub on: bool,
+    /// When it was last asked and what came of it, ready to show; empty
+    /// if it was not asked since Zenith started.
+    pub last: String,
+}
+
+/// What the Data & Privacy page shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PrivacyInfo {
+    pub privacy: Privacy,
+    pub place: Whereabouts,
+    pub search: PlaceSearch,
+    pub services: Vec<ServiceInfo>,
 }
 
 /// An edit to one instance, as its menu or the Desktop page's row makes it.
@@ -1464,6 +1549,77 @@ fn encode(message: &Message) -> String {
             doc["notes"] = value(states.iter().map(|(_, why)| why).collect::<Array>());
             "logs"
         }
+        Message::SetPrivacy(change) => {
+            let (name, to) = match change {
+                PrivacyChange::AllowNetwork(on) => ("allow_network", Value::from(*on)),
+                PrivacyChange::PublicIp(on) => ("public_ip", Value::from(*on)),
+                PrivacyChange::Location(source) => ("location", Value::from(source.as_str())),
+                PrivacyChange::ManualLocation(Some(place)) => {
+                    ("manual_location", Value::InlineTable(place_table(place)))
+                }
+                PrivacyChange::ManualLocation(None) => ("manual_location", Value::from(false)),
+                PrivacyChange::Service(service, on) => {
+                    doc["service"] = value(service.as_str());
+                    ("service", Value::from(*on))
+                }
+            };
+            doc["set"] = value(name);
+            doc["to"] = value(to);
+            "set-privacy"
+        }
+        Message::AskPrivacy => "ask-privacy",
+        Message::FindPlace { query } => {
+            doc["query"] = value(query.chars().take(FIND_PLACE_MAX).collect::<String>());
+            "find-place"
+        }
+        Message::Locate => "locate",
+        Message::Privacy(info) => {
+            doc["allow_network"] = value(info.privacy.allow_network);
+            doc["public_ip"] = value(info.privacy.public_ip);
+            doc["location"] = value(info.privacy.location.as_str());
+            if let Some(place) = &info.privacy.manual_location {
+                doc["manual_location"] = value(place_table(place));
+            }
+            doc["off"] = value(info.privacy.off.iter().collect::<Array>());
+            let (state, why) = match &info.place {
+                Whereabouts::NotSet => ("not-set", ""),
+                Whereabouts::Asking => ("asking", ""),
+                Whereabouts::Known(place) => {
+                    doc["place"] = value(place_table(place));
+                    ("known", "")
+                }
+                Whereabouts::Failed(why) => ("failed", why.as_str()),
+            };
+            doc["place_state"] = value(state);
+            doc["place_note"] = value(why);
+            let (state, why) = match &info.search {
+                PlaceSearch::None => ("none", ""),
+                PlaceSearch::Asking => ("asking", ""),
+                PlaceSearch::Found(found) => {
+                    let found = found.iter().take(PLACES_MAX).map(|found| {
+                        let mut one = place_table(&found.place);
+                        one.insert("region", Value::from(found.region.as_str()));
+                        one
+                    });
+                    doc["found"] = value(found.collect::<Array>());
+                    ("found", "")
+                }
+                PlaceSearch::Failed(why) => ("failed", why.as_str()),
+            };
+            doc["search_state"] = value(state);
+            doc["search_note"] = value(why);
+            let services = info.services.iter().map(|service| {
+                let mut one = toml_edit::InlineTable::new();
+                one.insert("name", Value::from(service.name.as_str()));
+                one.insert("title", Value::from(service.title.as_str()));
+                one.insert("host", Value::from(service.host.as_str()));
+                one.insert("on", Value::from(service.on));
+                one.insert("last", Value::from(service.last.as_str()));
+                one
+            });
+            doc["services"] = value(services.collect::<Array>());
+            "privacy"
+        }
         Message::Exit => "exit",
     };
     // `kind` first, so a message reads well in a log.
@@ -1534,6 +1690,128 @@ fn font_id(item: Option<&Item>) -> Result<FontId, IpcError> {
         .ok_or_else(|| {
             IpcError::Bad("a font that isn't default, bundled:<id> or system:<Family>".into())
         })
+}
+
+/// A place as a message carries it.
+fn place_table(place: &Place) -> toml_edit::InlineTable {
+    let mut table = toml_edit::InlineTable::new();
+    table.insert("name", Value::from(place.name.as_str()));
+    table.insert("lat", Value::from(place.lat));
+    table.insert("lon", Value::from(place.lon));
+    table
+}
+
+/// The place a message carries under `item`, if it is one on the earth.
+fn place_of(item: Option<&Item>) -> Option<Place> {
+    let table = item?.as_inline_table()?;
+    let number = |key: &str| {
+        let value = table.get(key)?;
+        value
+            .as_float()
+            .or_else(|| value.as_integer().map(|n| n as f64))
+    };
+    let name = table
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    Place::new(name, number("lat")?, number("lon")?)
+}
+
+/// The text under `key`, empty if there is none.
+fn text_or_empty(table: &Table, key: &str) -> String {
+    table
+        .get(key)
+        .and_then(Item::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// What a `privacy` message carries.
+fn privacy_of(root: &Table) -> Result<PrivacyInfo, IpcError> {
+    let names = |key: &str| -> Vec<String> {
+        let array = root.get(key).and_then(Item::as_array);
+        array
+            .map(|array| {
+                array
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let privacy = Privacy {
+        allow_network: boolean(root, "allow_network")?,
+        public_ip: boolean(root, "public_ip")?,
+        location: root
+            .get("location")
+            .and_then(Item::as_str)
+            .and_then(LocationSource::parse)
+            .ok_or_else(|| missing("location"))?,
+        manual_location: place_of(root.get("manual_location")),
+        off: names("off"),
+    };
+    let place = match text_or_empty(root, "place_state").as_str() {
+        "not-set" => Whereabouts::NotSet,
+        "asking" => Whereabouts::Asking,
+        "known" => Whereabouts::Known(place_of(root.get("place")).ok_or_else(|| missing("place"))?),
+        "failed" => Whereabouts::Failed(text_or_empty(root, "place_note")),
+        _ => return Err(missing("place_state")),
+    };
+    let inline = |key: &str| -> Vec<&toml_edit::InlineTable> {
+        let array = root.get(key).and_then(Item::as_array);
+        array
+            .map(|array| array.iter().filter_map(Value::as_inline_table).collect())
+            .unwrap_or_default()
+    };
+    let search = match text_or_empty(root, "search_state").as_str() {
+        "none" => PlaceSearch::None,
+        "asking" => PlaceSearch::Asking,
+        "found" => {
+            let found: Vec<PlaceFound> = inline("found")
+                .into_iter()
+                .take(PLACES_MAX)
+                .filter_map(|one| {
+                    let number = |key: &str| one.get(key).and_then(Value::as_float);
+                    let text = |key: &str| one.get(key).and_then(Value::as_str).unwrap_or_default();
+                    Some(PlaceFound {
+                        place: Place::new(text("name"), number("lat")?, number("lon")?)?,
+                        region: text("region").to_string(),
+                    })
+                })
+                .collect();
+            if found.is_empty() {
+                return Err(missing("found"));
+            }
+            PlaceSearch::Found(found)
+        }
+        "failed" => PlaceSearch::Failed(text_or_empty(root, "search_note")),
+        _ => return Err(missing("search_state")),
+    };
+    let services = inline("services")
+        .into_iter()
+        .map(|one| {
+            let text = |key: &str| {
+                one.get(key)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            ServiceInfo {
+                name: text("name"),
+                title: text("title"),
+                host: text("host"),
+                on: one.get("on").and_then(Value::as_bool).unwrap_or(true),
+                last: text("last"),
+            }
+        })
+        .collect();
+    Ok(PrivacyInfo {
+        privacy,
+        place,
+        search,
+        services,
+    })
 }
 
 fn missing(key: &str) -> IpcError {
@@ -2557,6 +2835,38 @@ fn decode(text: &str) -> Result<Message, IpcError> {
             reason: string(root, "reason")?,
         },
         "focus" => Message::Focus,
+        "ask-privacy" => Message::AskPrivacy,
+        "locate" => Message::Locate,
+        "find-place" => Message::FindPlace {
+            query: string(root, "query")?
+                .chars()
+                .take(FIND_PLACE_MAX)
+                .collect(),
+        },
+        "privacy" => Message::Privacy(Box::new(privacy_of(root)?)),
+        "set-privacy" => {
+            let to = root.get("to");
+            let on = || to.and_then(Item::as_bool).ok_or_else(|| missing("to"));
+            Message::SetPrivacy(match string(root, "set")?.as_str() {
+                "allow_network" => PrivacyChange::AllowNetwork(on()?),
+                "public_ip" => PrivacyChange::PublicIp(on()?),
+                "location" => PrivacyChange::Location(
+                    to.and_then(Item::as_str)
+                        .and_then(LocationSource::parse)
+                        .ok_or_else(|| missing("to"))?,
+                ),
+                "manual_location" => match to.and_then(Item::as_bool) {
+                    Some(_) => PrivacyChange::ManualLocation(None),
+                    None => PrivacyChange::ManualLocation(Some(
+                        place_of(to).ok_or_else(|| missing("to"))?,
+                    )),
+                },
+                "service" => PrivacyChange::Service(string(root, "service")?, on()?),
+                other => {
+                    return Err(IpcError::Bad(format!("unknown privacy setting `{other}`")));
+                }
+            })
+        }
         "edit" => Message::Edit {
             id: string(root, "id")?,
         },
@@ -2820,6 +3130,53 @@ pub fn samples() -> Vec<Message> {
             category: "animation".into(),
             level: LogLevel::Debug,
         },
+        Message::SetPrivacy(PrivacyChange::AllowNetwork(false)),
+        Message::SetPrivacy(PrivacyChange::PublicIp(true)),
+        Message::SetPrivacy(PrivacyChange::Location(LocationSource::Windows)),
+        Message::SetPrivacy(PrivacyChange::ManualLocation(Place::new(
+            "Putrajaya",
+            2.9228,
+            101.6572,
+        ))),
+        Message::SetPrivacy(PrivacyChange::ManualLocation(None)),
+        Message::SetPrivacy(PrivacyChange::Service("places".into(), false)),
+        Message::AskPrivacy,
+        Message::Locate,
+        Message::FindPlace {
+            query: "Kuala Lumpur".into(),
+        },
+        Message::Privacy(Box::default()),
+        Message::Privacy(Box::new(PrivacyInfo {
+            privacy: Privacy {
+                allow_network: false,
+                public_ip: true,
+                location: LocationSource::Ip,
+                manual_location: Place::new("Putrajaya", 2.9228, 101.6572),
+                off: vec!["places".into()],
+            },
+            place: Whereabouts::Known(Place::new("", -33.0, 151.0).expect("on the earth")),
+            search: PlaceSearch::Found(vec![PlaceFound {
+                place: Place::new("Kuala Lumpur", 3.1412, 101.68653).expect("on the earth"),
+                region: "Kuala Lumpur, Malaysia".into(),
+            }]),
+            services: vec![ServiceInfo {
+                name: "places".into(),
+                title: "Place Search".into(),
+                host: "geocoding-api.open-meteo.com".into(),
+                on: false,
+                last: "14:02 — answered".into(),
+            }],
+        })),
+        Message::Privacy(Box::new(PrivacyInfo {
+            place: Whereabouts::Failed("Windows has location switched off".into()),
+            search: PlaceSearch::Failed("nothing was found".into()),
+            ..PrivacyInfo::default()
+        })),
+        Message::Privacy(Box::new(PrivacyInfo {
+            place: Whereabouts::Asking,
+            search: PlaceSearch::Asking,
+            ..PrivacyInfo::default()
+        })),
         Message::Change {
             id: "clock#1".into(),
             change: Change::Font(

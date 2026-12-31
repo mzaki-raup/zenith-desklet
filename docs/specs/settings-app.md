@@ -42,7 +42,8 @@ Skins, Import / Export ([packs.md](packs.md)), Data & Privacy, Updates (M4) and 
 are listed too and show one sentence saying which milestone brings them
 (owner, 2026-12-20). They hold no controls. Since CR-0003 (2026-12-25) the
 Skins page is built: [skins-hold-the-look.md](skins-hold-the-look.md) §3,
-§4.5 and §4.6 are its spec.
+§4.5 and §4.6 are its spec. Since FEAT-0102 (2026-12-31) Data & Privacy is
+built: [location.md](location.md) §3 is its spec.
 
 A status line along the bottom: *Connected*, or *Not connected to Zenith —
 reconnecting…* while the host is down. While not connected every control

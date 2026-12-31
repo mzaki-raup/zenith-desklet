@@ -57,6 +57,7 @@ const HEADER_INDENT: f32 = 8.0;
 pub(crate) mod icon {
     pub const FOLDER: &str = "\u{f07c}";
     pub const REFRESH: &str = "\u{f021}";
+    pub const SEARCH: &str = "\u{f002}";
     pub const REPORT: &str = "\u{f15c}";
     pub const PAUSE: &str = "\u{f04c}";
     pub const RESUME: &str = "\u{f04b}";

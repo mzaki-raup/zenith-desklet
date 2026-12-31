@@ -55,6 +55,9 @@ pub struct Shared {
     /// The answer to the Log Scroller dialog's last ask, until it has
     /// taken it.
     pub logs: Option<LogsInfo>,
+    /// The newest answer for the Data & Privacy page, until it has taken
+    /// it.
+    pub privacy: Option<zenith_core::ipc::PrivacyInfo>,
     /// Where to send a message while connected.
     outbox: Option<SyncSender<Message>>,
 }
@@ -230,6 +233,7 @@ fn read_until_gone(
             Message::Edit { id } => window.set(|s| s.edit = Some(id)),
             Message::Exit => return true,
             Message::Logs(logs) => window.set(|s| s.logs = Some(*logs)),
+            Message::Privacy(info) => window.set(|s| s.privacy = Some(*info)),
             Message::Refused { reason } => {
                 tracing::warn!(target: "activity", "settings: Zenith refused a change: {reason}");
                 window.set(|s| s.refused = Some(reason));
@@ -260,6 +264,10 @@ fn read_until_gone(
             | Message::Add { .. }
             | Message::Gallery
             | Message::AskLogs { .. }
+            | Message::SetPrivacy(_)
+            | Message::AskPrivacy
+            | Message::FindPlace { .. }
+            | Message::Locate
             | Message::ImportBackdrop { .. }
             | Message::Skin(_)
             | Message::Pack(_) => {

@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: Settings → Data & Privacy: the Network switch, the public IP switch, where your place comes from (the one you set, Windows Location or your IP address), a search for a town by name, and every service Zenith can ask with its own switch and when it was last asked (FEAT-0102)
+- Added: location is Manual at first, so a fresh copy asks nobody where it is; the place never reaches a log, and a backup carries it only with Include Paths ticked (FEAT-0102)
 - Added: one fetcher for everything Zenith asks of the internet: HTTPS only, 10 seconds, a size limit, and `[privacy] allow_network = false` in `config.toml` stops all of it at once; each request is one line in the new `fetch.log`, with the host alone (FEAT-0101)
 - Added: a skin's script can fetch with `http_get` from the hosts you approved (FEAT-0101)
 - Fixed: with `redact` on, the log files, a crash report's log lines and a Log Scroller on Zenith's own log mask public IP addresses, coordinates and URL query strings; before, only Export Logs did (BUG-0002)

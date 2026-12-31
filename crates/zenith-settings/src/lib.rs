@@ -21,6 +21,7 @@ mod packs;
 mod pages;
 mod place;
 mod preview;
+mod privacy;
 mod skins;
 mod startup;
 mod widgets;
@@ -255,6 +256,7 @@ pub fn run(options: Options) -> Result<(), String> {
                 start_theme: theme,
                 desktop: DesktopPage::new(),
                 startup: StartupPage::new(list_crashes, open_crash),
+                privacy: privacy::PrivacyPage::default(),
                 skins: skins::SkinsPage::default(),
                 logs: LogsPage::new(logs_dir, export_logs, open_folder),
                 collections,
@@ -278,6 +280,7 @@ struct SettingsApp {
     start_theme: AppTheme,
     desktop: DesktopPage,
     startup: StartupPage,
+    privacy: privacy::PrivacyPage,
     skins: skins::SkinsPage,
     logs: LogsPage,
     collections: Collections,
@@ -564,6 +567,19 @@ impl eframe::App for SettingsApp {
                     ui,
                     state.as_deref().filter(|_| connected),
                     refused.as_deref(),
+                    &mut startup,
+                );
+            } else if self.page == Page::DataPrivacy {
+                let arrived = self
+                    .shared
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .privacy
+                    .take();
+                self.privacy.ui(
+                    ui,
+                    connected.then_some(self.connection),
+                    arrived,
                     &mut startup,
                 );
             } else if self.page == Page::ImportExport {

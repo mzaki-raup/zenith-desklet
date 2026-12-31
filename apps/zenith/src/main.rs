@@ -22,6 +22,7 @@ mod dock;
 mod folder;
 mod host;
 mod icon_packs;
+mod location;
 mod logs;
 mod providers;
 mod reload;

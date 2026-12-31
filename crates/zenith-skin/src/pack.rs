@@ -1033,6 +1033,16 @@ fn drop_code_paths(doc: &mut toml_edit::DocumentMut) {
     });
 }
 
+/// Takes `[privacy] manual_location` out of a `config.toml`.
+fn drop_manual_location(doc: &mut toml_edit::DocumentMut) {
+    if let Some(privacy) = doc
+        .get_mut("privacy")
+        .and_then(toml_edit::Item::as_table_like_mut)
+    {
+        privacy.remove("manual_location");
+    }
+}
+
 /// Leaves out of a layout every place on the earth, which may be where the
 /// user lives, whatever a skin calls the setting that holds it.
 fn drop_places(doc: &mut toml_edit::DocumentMut) {
@@ -1336,7 +1346,22 @@ fn write_pack(part: &Path, from: &ExportFrom<'_>, ids: &[String]) -> io::Result<
         )?;
     }
     if from.kind == Kind::Settings {
-        pack.add_file(config::CONFIG_FILE, &from.data.join(config::CONFIG_FILE))?;
+        let file = from.data.join(config::CONFIG_FILE);
+        // Where the user is stays at home unless it was asked for
+        // (docs/specs/location.md §7).
+        let without_place = (!from.paths)
+            .then(|| edited(&file, drop_manual_location))
+            .flatten();
+        match without_place {
+            Some(text) => pack.add(config::CONFIG_FILE, text.as_bytes())?,
+            None if from.paths => pack.add_file(config::CONFIG_FILE, &file)?,
+            // It could not be read to take the place out: it stays out whole.
+            None if file.is_file() => pack.left_out.push(format!(
+                "{}: it could not be read, so it was left out",
+                config::CONFIG_FILE
+            )),
+            None => {}
+        }
     }
     pack.zip.finish().map_err(io::Error::other)?;
     Ok(pack.left_out)
@@ -2133,6 +2158,32 @@ items = [
             assert_eq!(packed.contains("2.9228"), paths);
             assert!(packed.contains("Home"));
         }
+    }
+
+    #[test]
+    fn the_place_the_user_set_goes_into_a_backup_only_when_asked() {
+        let from = home("my-place-from");
+        fs::write(
+            from.join(config::CONFIG_FILE),
+            "[skin]\ncurrent = \"mine\"\n\n[privacy]\nlocation = \"manual\"\nmanual_location = { name = \"Putrajaya\", lat = 2.9228, lon = 101.6572 }\n\n[snap]\ngrid = false\n",
+        )
+        .expect("written");
+        for paths in [false, true] {
+            let pack = exported(&from, Kind::Settings, false, paths);
+            let mut zip =
+                zip::ZipArchive::new(File::open(&pack.file).expect("there")).expect("zip");
+            let mut entry = zip.by_name(config::CONFIG_FILE).expect("a config");
+            let mut packed = String::new();
+            entry.read_to_string(&mut packed).expect("reads");
+            assert_eq!(packed.contains("2.9228"), paths, "{packed}");
+            assert_eq!(packed.contains("Putrajaya"), paths, "{packed}");
+            assert!(packed.contains("location = \"manual\""), "{packed}");
+            assert!(packed.contains("grid = false"), "{packed}");
+            drop(entry);
+            drop(zip);
+            fs::remove_file(&pack.file).expect("removed");
+        }
+        fs::remove_dir_all(&from).expect("removed");
     }
 
     #[test]

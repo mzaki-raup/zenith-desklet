@@ -7,9 +7,9 @@
 //! failure and the scheduler's backoff is the retry.
 
 use std::io::Read;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
@@ -80,6 +80,8 @@ pub struct Response {
 pub enum NetError {
     #[error("the network is switched off")]
     Off,
+    #[error("the service is switched off in Data & Privacy")]
+    ServiceOff,
     #[error("the request was cancelled")]
     Cancelled,
     #[error("only https:// addresses are fetched")]
@@ -94,10 +96,50 @@ pub enum NetError {
     Failed(String),
 }
 
+/// Something that asks the internet, as Data & Privacy lists it
+/// (docs/specs/location.md §4.4). Its name is the `who` of its requests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Service {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub host: &'static str,
+}
+
+/// Every service this version has, in the order the page lists them.
+pub const SERVICES: [Service; 2] = [
+    Service {
+        name: crate::location::SEARCH,
+        title: "Place Search",
+        host: "geocoding-api.open-meteo.com",
+    },
+    Service {
+        name: crate::location::BY_IP,
+        title: "Location by IP Address",
+        host: "get.geojs.io",
+    },
+];
+
+/// The last request somebody made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asked {
+    pub who: String,
+    pub host: String,
+    pub when: SystemTime,
+    /// `answered` for a 2xx, else what went wrong.
+    pub outcome: String,
+}
+
+/// How many askers the record keeps.
+const ASKED_MAX: usize = 32;
+
 /// The fetcher. One for the process, shared.
 pub struct Net {
     agent: ureq::Agent,
     allowed: AtomicBool,
+    /// `[privacy] off`: the askers that are refused.
+    off: Mutex<Vec<String>>,
+    /// The last request of each asker, the newest last.
+    asked: Mutex<Vec<Asked>>,
     /// Whether `http://` is fetched too: a test's own server only.
     plain: bool,
 }
@@ -134,8 +176,40 @@ impl Net {
         Self {
             agent,
             allowed: AtomicBool::new(true),
+            off: Mutex::new(Vec::new()),
+            asked: Mutex::new(Vec::new()),
             plain,
         }
+    }
+
+    /// `[privacy] off`: requests by these askers are refused from now on,
+    /// before anything is resolved or sent.
+    pub fn set_off(&self, names: &[String]) {
+        *self.off.lock().unwrap_or_else(|e| e.into_inner()) = names.to_vec();
+    }
+
+    fn is_off(&self, who: &str) -> bool {
+        let off = self.off.lock().unwrap_or_else(|e| e.into_inner());
+        off.iter().any(|name| name == who)
+    }
+
+    /// The last request of each asker since the start, the newest last.
+    pub fn asked(&self) -> Vec<Asked> {
+        self.asked.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn record(&self, who: &str, host: &str, outcome: String) {
+        let mut asked = self.asked.lock().unwrap_or_else(|e| e.into_inner());
+        asked.retain(|one| one.who != who);
+        if asked.len() >= ASKED_MAX {
+            asked.remove(0);
+        }
+        asked.push(Asked {
+            who: who.to_owned(),
+            host: host.to_owned(),
+            when: SystemTime::now(),
+            outcome,
+        });
     }
 
     /// `[privacy] allow_network`: with `false`, every fetch from now on is
@@ -169,12 +243,21 @@ impl Net {
                 tracing::warn!(target: "fetch", "{who}: GET {host} failed after {ms} ms: {e}")
             }
         }
+        let outcome = match &result {
+            Ok(r) if (200..300).contains(&r.status) => "answered".to_owned(),
+            Ok(r) => format!("the server answered {}", r.status),
+            Err(e) => e.to_string(),
+        };
+        self.record(who, host, outcome);
         result
     }
 
     fn fetch(&self, request: &Request<'_>, cancel: &Cancel) -> Result<Response, NetError> {
         if !self.allowed() {
             return Err(NetError::Off);
+        }
+        if self.is_off(request.who) {
+            return Err(NetError::ServiceOff);
         }
         if cancel.is_cancelled() {
             return Err(NetError::Cancelled);
@@ -260,7 +343,7 @@ fn secure_failed() -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod testing {
     use super::*;
     use std::io::Write;
     use std::net::{TcpListener, TcpStream};
@@ -268,7 +351,7 @@ mod tests {
 
     /// A server on this PC that hands each connection, with the request it
     /// read, to `answer`. Gives its address and every request it got.
-    fn server(
+    pub(crate) fn server(
         answer: impl Fn(&mut TcpStream, &str) + Send + 'static,
     ) -> (String, mpsc::Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -295,7 +378,7 @@ mod tests {
         (address, requests)
     }
 
-    fn reply(stream: &mut TcpStream, status: &str, extra: &str, body: &[u8]) {
+    pub(crate) fn reply(stream: &mut TcpStream, status: &str, extra: &str, body: &[u8]) {
         let head = format!(
             "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n",
             body.len()
@@ -304,9 +387,17 @@ mod tests {
         let _ = stream.write_all(body);
     }
 
-    fn test_net() -> Net {
+    pub(crate) fn test_net() -> Net {
         Net::build(true)
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::{reply, server, test_net};
+    use super::*;
+    use std::io::Write;
+    use std::net::TcpListener;
 
     #[test]
     fn an_answer_comes_back_with_its_status_and_we_say_who_we_are() {
@@ -365,6 +456,38 @@ mod tests {
         assert!(
             net.get(&Request::new("test", &address), &Cancel::new())
                 .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_service_switched_off_sends_nothing_and_the_last_request_is_kept() {
+        let (address, requests) = server(|s, _| reply(s, "200 OK", "", b"hello"));
+        let net = test_net();
+        net.set_off(&["weather".to_owned()]);
+        let got = net.get(&Request::new("weather", &address), &Cancel::new());
+        assert_eq!(got, Err(NetError::ServiceOff));
+        assert!(requests.recv_timeout(Duration::from_millis(300)).is_err());
+        // Another asker is not held up, and each asker has one line.
+        assert!(
+            net.get(&Request::new("feeds", &address), &Cancel::new())
+                .is_ok()
+        );
+        net.set_off(&[]);
+        assert!(
+            net.get(&Request::new("weather", &address), &Cancel::new())
+                .is_ok()
+        );
+        let asked = net.asked();
+        let seen: Vec<_> = asked
+            .iter()
+            .map(|one| (one.who.as_str(), one.host.as_str(), one.outcome.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("feeds", "127.0.0.1", "answered"),
+                ("weather", "127.0.0.1", "answered")
+            ]
         );
     }
 

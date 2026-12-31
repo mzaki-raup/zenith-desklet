@@ -12,6 +12,8 @@ publish.workspace = true
 icu_calendar = { version = "2.4.0", default-features = false }
 # Log filters and line formats (ADR-039).
 regex-lite = "0.1.9"
+# The answers of the services asked (ADR-057). No float tricks, no order kept.
+serde_json = { version = "1.0.157", default-features = false, features = ["std"] }
 thiserror = "2.0.21"
 tracing = "0.1.44"
 # A Console Runner's collections.

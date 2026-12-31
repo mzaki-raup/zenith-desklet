@@ -103,6 +103,7 @@
 | **Worker pool** (2 threads, started with the first blocking provider) | Network fetches (weather, feeds, public IP, JAKIM prayer times), disk scans, Event Log reads. |
 | **Backdrop thread** (`backdrop`) | Makes each widget's acrylic, Mica or picture panel: reads the wallpaper behind it or decodes the picture, blurs or covers and tints it, publishes it on the bus. Only the newest job per widget is done; it waits for jobs and does nothing in between (§5.1, ADR-021). The settings process opens Windows' Open dialog on a short-lived `file-dialog` thread. |
 | **Watch thread** (`watch`) | Waits on Windows' change notification for `skins/` and `config.toml` (ADR-034, [specs/hot-reload.md](specs/hot-reload.md)), reads what changed after 200 ms of quiet, and wakes the UI thread. Never polls. |
+| **Location threads** (`location`, `place-search`) | One a question: Windows or the IP service asked where the PC is, or a place searched for by name. Each ends with its answer; a newer question drops the one before ([specs/location.md](specs/location.md) §6). Never started while the source is Manual and nothing is searched. |
 | **Drives thread** (`drives`) | Asks every drive for its letter, for Disk Space's starting size, and ends. The UI thread uses the letters found last; only its first question waits, 250 ms at most. |
 | **IPC threads** (`settings-ipc`, `settings-ipc-out`) | The named-pipe server for the settings process (ADR-031): one waits for the window and reads, one writes what the UI thread queues and the widget snapshots a pacer lets out (at most 10 a second per widget, only the newest kept), so a window that stops reading never stalls the widgets. Config edits, live preview and "identify widget" flashes. The settings process has the same pair: `settings-pipe` reads, and `settings-pipe-out`, one per connection, writes what the window sends. |
 
@@ -951,14 +952,15 @@ perf      = "info"
 allow_network    = true
 public_ip        = false
 location         = "manual"    # manual | windows | ip
-manual_location  = { name = "Kuala Lumpur", lat = 3.139, lon = 101.687 }
+manual_location  = { name = "Kuala Lumpur", lat = 3.139, lon = 101.687 }   # absent until set
+off              = []          # services switched off, by name (specs/location.md §4.4)
 
 [update]
 channel   = "stable"           # stable | beta
 check     = "weekly"           # never | startup | daily | weekly
 ```
 
-What is read so far (`zenith-core::config`, FEAT-0025): `[fonts]`, `[appearance]`, `[snap]`, `[startup]`, `[recovery]`, `[logging]` with `[logging.categories]`, and `[privacy] allow_network` (FEAT-0101, [specs/network.md](specs/network.md)). `[snap]` is used at once; the other three are read and checked, and acted on by start-with-Windows, the supervisor and logging as each is built. `[behaviour]`, `[privacy]` and `[update]` are known names, read when what uses them is built.
+What is read so far (`zenith-core::config`, FEAT-0025): `[fonts]`, `[appearance]`, `[snap]`, `[startup]`, `[recovery]`, `[logging]` with `[logging.categories]`, and `[privacy]` (FEAT-0101, [specs/network.md](specs/network.md); FEAT-0102, [specs/location.md](specs/location.md)). `[snap]` is used at once; the other three are read and checked, and acted on by start-with-Windows, the supervisor and logging as each is built. `[behaviour]` and `[update]` are known names, read when what uses them is built.
 
 - A time is a whole number and a unit: `"500ms"`, `"5s"`, `"2m"`, `"1h"`. A size likewise: `"512KB"`, `"2MB"`.
 - Limits: `grid_size` 1–256 DIP; the gaps and `threshold` 0–256; `start_delay` up to 10 minutes; `max_restarts` 1–20; `crash_window` 10 s to 1 h; `hang_timeout` 5 s to 10 min; `max_file` 64 KB to 100 MB; `keep_files` 1–50; `keep_days` 1–365.

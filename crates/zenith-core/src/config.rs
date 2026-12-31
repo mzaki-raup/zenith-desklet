@@ -1,8 +1,8 @@
 //! `config.toml` in the data folder (DESIGN §8.3): `[fonts]`,
 //! `[appearance]`, `[snap]`, `[startup]`, `[recovery]`, `[logging]` and
-//! `[privacy] allow_network` are read and checked; `[appearance]` (from the tray and the settings
-//! window) and `[startup] start_with_windows` are written. `[behaviour]`,
-//! `[privacy]` and `[update]` arrive with what uses them.
+//! `[privacy]` are read and checked; `[appearance]` (from the tray and the settings
+//! window) and `[startup] start_with_windows` are written. `[behaviour]`
+//! and `[update]` arrive with what uses them.
 //!
 //! The file is the user's: it is edited in place with `toml_edit`, so a
 //! comment or a key this code doesn't know stays where it was.
@@ -778,19 +778,105 @@ impl LogLevel {
     }
 }
 
-/// `[privacy]` (DESIGN §8.3). The public IP and the location arrive with
-/// what uses them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Who says where the user is (docs/specs/location.md §4.2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LocationSource {
+    /// The place the user typed or picked: nobody is asked.
+    #[default]
+    Manual,
+    /// Windows' Location API.
+    Windows,
+    /// A service that places the PC's public address.
+    Ip,
+}
+
+impl LocationSource {
+    pub const ALL: [Self; 3] = [Self::Manual, Self::Windows, Self::Ip];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Manual => "manual",
+            Self::Windows => "windows",
+            Self::Ip => "ip",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|source| source.as_str() == text)
+    }
+}
+
+/// The longest name a place has.
+pub const PLACE_NAME_MAX: usize = 80;
+
+/// A place on the earth and what it is called. Its `Debug` says nothing
+/// of where it is, so that no log line can carry it by accident
+/// (docs/specs/location.md §7).
+#[derive(Clone, PartialEq)]
+pub struct Place {
+    /// Empty when nobody said.
+    pub name: String,
+    /// Degrees; north and east are more than 0.
+    pub lat: f64,
+    pub lon: f64,
+}
+
+impl Place {
+    /// The place, if it is on the earth; its name cut to
+    /// [`PLACE_NAME_MAX`] characters.
+    pub fn new(name: &str, lat: f64, lon: f64) -> Option<Self> {
+        let on_earth =
+            lat.is_finite() && lon.is_finite() && lat.abs() <= 90.0 && lon.abs() <= 180.0;
+        on_earth.then(|| Self {
+            name: name.trim().chars().take(PLACE_NAME_MAX).collect(),
+            lat,
+            lon,
+        })
+    }
+
+    /// `3.139° N, 101.687° E`: what a person reads, and what
+    /// [`crate::place::parse`] reads back.
+    pub fn coordinates(&self) -> String {
+        let (ns, ew) = (
+            if self.lat < 0.0 { 'S' } else { 'N' },
+            if self.lon < 0.0 { 'W' } else { 'E' },
+        );
+        format!("{:.4}° {ns}, {:.4}° {ew}", self.lat.abs(), self.lon.abs())
+    }
+}
+
+// Never NaN: `new` takes only numbers on the earth.
+impl Eq for Place {}
+
+impl std::fmt::Debug for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Place(..)")
+    }
+}
+
+/// `[privacy]` (DESIGN §8.3, docs/specs/location.md §4.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Privacy {
     /// Off: nothing is sent to the internet, by anything
     /// (docs/specs/network.md).
     pub allow_network: bool,
+    /// On: the public address may be looked up (FEAT-0106).
+    pub public_ip: bool,
+    pub location: LocationSource,
+    /// The place the user set, if any.
+    pub manual_location: Option<Place>,
+    /// The services switched off, by name, in the order of the file.
+    pub off: Vec<String>,
 }
 
 impl Default for Privacy {
     fn default() -> Self {
         Self {
             allow_network: true,
+            public_ip: false,
+            location: LocationSource::Manual,
+            manual_location: None,
+            off: Vec::new(),
         }
     }
 }
@@ -931,9 +1017,13 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
         s.unknown();
     }
     if let Some(table) = section(&doc, "privacy", &file, &text, &mut warnings) {
-        // Its other keys are not read yet, so none is called unknown.
         let mut s = Reader::new(table, "privacy", &file, &text, &mut warnings);
         s.bool("allow_network", &mut privacy.allow_network);
+        s.bool("public_ip", &mut privacy.public_ip);
+        s.location(&mut privacy.location);
+        s.manual_location(&mut privacy.manual_location);
+        s.names("off", &mut privacy.off);
+        s.unknown();
     }
     let mut skin = None;
     if let Some(table) = section(&doc, "skin", &file, &text, &mut warnings) {
@@ -1033,6 +1123,66 @@ impl<'a> Reader<'a> {
         match item.as_bool() {
             Some(on) => *into = on,
             None => self.warn(item, format!("{key} is not true or false; using {into}")),
+        }
+    }
+
+    /// `location`: who says where the user is.
+    fn location(&mut self, into: &mut LocationSource) {
+        let Some(item) = self.get("location") else {
+            return;
+        };
+        match item.as_str().and_then(LocationSource::parse) {
+            Some(source) => *into = source,
+            None => self.warn(
+                item,
+                format!(
+                    "location is not manual, windows or ip; using {}",
+                    into.as_str()
+                ),
+            ),
+        }
+    }
+
+    /// `manual_location = { name, lat, lon }`. What is wrong with it is
+    /// said without the numbers, which may be where the user lives.
+    fn manual_location(&mut self, into: &mut Option<Place>) {
+        let Some(item) = self.get("manual_location") else {
+            return;
+        };
+        let number = |key: &str| {
+            let value = item.get(key)?;
+            value
+                .as_float()
+                .or_else(|| value.as_integer().map(|n| n as f64))
+        };
+        let name = item.get("name").and_then(Item::as_str).unwrap_or_default();
+        match (number("lat"), number("lon")) {
+            (Some(lat), Some(lon)) => match Place::new(name, lat, lon) {
+                Some(place) => *into = Some(place),
+                None => self.warn(
+                    item,
+                    "manual_location is not on the earth (lat within 90, lon within 180); no place is set".into(),
+                ),
+            },
+            _ => self.warn(
+                item,
+                "manual_location needs lat and lon as numbers; no place is set".into(),
+            ),
+        }
+    }
+
+    /// A list of names, such as `off = ["places"]`.
+    fn names(&mut self, key: &'static str, into: &mut Vec<String>) {
+        let Some(item) = self.get(key) else { return };
+        let names = item.as_array().map(|array| {
+            array
+                .iter()
+                .map(|value| value.as_str().map(str::to_string))
+                .collect::<Option<Vec<String>>>()
+        });
+        match names {
+            Some(Some(names)) => *into = names,
+            _ => self.warn(item, format!("{key} is not a list of names; using none")),
         }
     }
 
@@ -1821,6 +1971,32 @@ pub fn save_startup(path: &Path, startup: &Startup) -> Result<(), ConfigError> {
     )
 }
 
+/// Writes `[privacy]` as the Data & Privacy page left it into `path`, and
+/// leaves the rest of the file as it was. No place set takes
+/// `manual_location` out of the file.
+pub fn save_privacy(path: &Path, privacy: &Privacy) -> Result<(), ConfigError> {
+    let mut off = toml_edit::Array::new();
+    off.extend(privacy.off.iter().map(String::as_str));
+    let mut values = vec![
+        ("allow_network", Value::from(privacy.allow_network)),
+        ("public_ip", Value::from(privacy.public_ip)),
+        ("location", Value::from(privacy.location.as_str())),
+        ("off", Value::Array(off)),
+    ];
+    if let Some(place) = &privacy.manual_location {
+        let mut table = toml_edit::InlineTable::new();
+        table.insert("name", Value::from(place.name.as_str()));
+        table.insert("lat", Value::from(place.lat));
+        table.insert("lon", Value::from(place.lon));
+        values.push(("manual_location", Value::InlineTable(table)));
+    }
+    save_values(path, "privacy", values)?;
+    if privacy.manual_location.is_none() {
+        remove_value(path, "privacy", "manual_location")?;
+    }
+    Ok(())
+}
+
 /// Writes `[recovery]` as the Startup & Recovery page left it — Auto-Restart,
 /// the restarts before giving up and the hang timeout — into `path`, and
 /// leaves the rest of the file as it was.
@@ -1906,6 +2082,26 @@ fn save_values(path: &Path, section: &str, values: Vec<(&str, Value)>) -> Result
     }
     // Written beside the file and renamed over it, so a crash mid-write
     // leaves the old file whole.
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, doc.to_string())
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .map_err(|source| ConfigError::Write { file, source })
+}
+
+/// Takes `[section] key` out of `path`, if it is there.
+fn remove_value(path: &Path, section: &str, key: &str) -> Result<(), ConfigError> {
+    let file = file_name(path);
+    let Some(text) = read(path)? else {
+        return Ok(());
+    };
+    let mut doc: DocumentMut = text.parse().map_err(|e| malformed(&file, &text, &e))?;
+    let had = doc
+        .get_mut(section)
+        .and_then(Item::as_table_like_mut)
+        .is_some_and(|table| table.remove(key).is_some());
+    if !had {
+        return Ok(());
+    }
     let tmp = path.with_extension("toml.tmp");
     std::fs::write(&tmp, doc.to_string())
         .and_then(|()| std::fs::rename(&tmp, path))
@@ -2125,7 +2321,10 @@ perf = "trace"
 
 [privacy]
 allow_network = false
-public_ip = false
+public_ip = true
+location = "ip"
+manual_location = { name = "Kuala Lumpur", lat = 3.139, lon = 101.687 }
+off = ["places"]
 
 [behaviour]
 pause_fullscreen = true
@@ -2179,6 +2378,13 @@ pause_fullscreen = true
             }
         );
         assert!(!loaded.privacy.allow_network);
+        assert!(loaded.privacy.public_ip);
+        assert_eq!(loaded.privacy.location, LocationSource::Ip);
+        assert_eq!(
+            loaded.privacy.manual_location,
+            Place::new("Kuala Lumpur", 3.139, 101.687)
+        );
+        assert_eq!(loaded.privacy.off, ["places"]);
         // A key of `[privacy]` that is not read yet is no mistake.
         assert!(
             !loaded.warnings.iter().any(|w| w.contains("public_ip")),
@@ -2798,6 +3004,72 @@ pause_fullscreen = true
                 crash_window: Duration::from_secs(180),
                 ..recovery
             }
+        );
+    }
+
+    #[test]
+    fn privacy_is_saved_keeping_the_rest_and_read_back() {
+        let (_dir, file) = scratch("privacy");
+        fs::write(
+            &file,
+            "[privacy]\nallow_network = true # the switch\n\n[startup]\nstart_delay = \"5s\"\n",
+        )
+        .unwrap();
+        let privacy = Privacy {
+            allow_network: false,
+            public_ip: true,
+            location: LocationSource::Windows,
+            manual_location: Place::new("  Putrajaya ", 2.9228, 101.6572),
+            off: vec!["places".into()],
+        };
+        save_privacy(&file, &privacy).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(
+            text.contains("allow_network = false # the switch"),
+            "{text}"
+        );
+        assert!(text.contains("start_delay = \"5s\""), "{text}");
+        let loaded = load(&file).unwrap();
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        assert_eq!(loaded.privacy, privacy);
+        assert_eq!(
+            loaded.privacy.manual_location.as_ref().unwrap().name,
+            "Putrajaya"
+        );
+        // No place set: the key leaves the file.
+        let cleared = Privacy {
+            manual_location: None,
+            ..privacy
+        };
+        save_privacy(&file, &cleared).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("manual_location"), "{text}");
+        assert_eq!(load(&file).unwrap().privacy, cleared);
+    }
+
+    #[test]
+    fn a_place_off_the_earth_is_not_set_and_the_warning_does_not_say_where() {
+        let loaded = load_text(
+            "bad-place",
+            "[privacy]\nlocation = \"moon\"\nmanual_location = { name = \"X\", lat = 91.5, lon = 101.6572 }\noff = \"places\"\n",
+        )
+        .unwrap();
+        assert_eq!(loaded.privacy, Privacy::default());
+        assert_eq!(loaded.warnings.len(), 3, "{:?}", loaded.warnings);
+        assert!(
+            loaded
+                .warnings
+                .iter()
+                .all(|w| !w.contains("101.6572") && !w.contains("91.5")),
+            "{:?}",
+            loaded.warnings
+        );
+        let place = Place::new("Home", -2.5, -101.25).unwrap();
+        assert_eq!(format!("{place:?}"), "Place(..)");
+        assert_eq!(place.coordinates(), "2.5000° S, 101.2500° W");
+        assert_eq!(
+            crate::place::parse(&place.coordinates()),
+            Some((-2.5, -101.25))
         );
     }
 

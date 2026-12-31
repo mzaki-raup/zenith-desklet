@@ -69,7 +69,7 @@ impl Page {
                 "Export a skin, a skin with your layout or all settings as a pack, and import one after a review of what is in it."
             }
             Self::DataPrivacy => {
-                "Coming later (milestone M4): network, public IP and location switches, feeds, weather units and prayer times."
+                "What Zenith asks of the internet, of whom, and where your place comes from."
             }
             Self::Updates => {
                 "Coming later (milestone M4): the version you have, release notes, Check Now and Install and Restart."

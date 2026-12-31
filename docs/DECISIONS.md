@@ -1983,3 +1983,37 @@ to nine tenths of its time. In the app the Earth went from 1.72 % of a 4-core
 PC to 0.82 %, the planet from 1.70 % to 0.85 %. Every Wireframe picture changes
 a little at its edges, also the one behind Uptime's dial; the golden images were
 made again.
+---
+
+## ADR-057 · Where the place comes from: Open-Meteo's search, Windows Location, GeoJS
+
+**Status:** Accepted 2026-12-31 (the IP service is the owner's to confirm) · **Milestone:** M4 · **Date:** 2026-12-31
+
+**Context.** FEAT-0102 needs a search for a place by name, and two ways to
+find the PC without the user typing: DESIGN §7.4 names the Windows Location
+API and "IP geolocation" without choosing a service. The answers are JSON,
+and nothing in the workspace read JSON yet.
+
+**Decision.**
+
+- **Search:** Open-Meteo's geocoding (`geocoding-api.open-meteo.com`), as
+  DESIGN §7 already says for Weather. No key; free for non-commercial use;
+  place names are GeoNames', credited on the page.
+- **Windows:** `Windows.Devices.Geolocation`, in `zenith-platform-win`
+  (`windows` features `Devices_Geolocation`, `Foundation`). Zenith asks for
+  access and reads one position; it never opens or changes Windows' consent.
+- **By IP:** GeoJS, `https://get.geojs.io/v1/ip/geo.json`. HTTPS only, no
+  key, no rate limit stated, and it says it keeps no access logs. Passed
+  over: ip-api.com (its free tier is `http://`, which the fetcher refuses),
+  ipapi.co and ipwho.is (limits, and nothing said about logs), services
+  that need an account (a key would have to be kept).
+- **JSON:** `serde_json` in `zenith-providers`, without default features
+  but `std`. MIT or Apache-2.0; `serde` was in the lock file already.
+- All three are off until the user chose them; Manual is the default
+  ([specs/location.md](specs/location.md)).
+
+**Consequences.** Two more hosts Zenith may ask, each named on Data &
+Privacy with its own switch. GeoJS runs behind Cloudflare and takes its
+places from MaxMind's GeoLite: right to a city at best. Changing the
+service is one address and one parser. Two short-lived threads, `location`
+and `place-search` (DESIGN §3).
