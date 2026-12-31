@@ -378,6 +378,20 @@ mod tests {
     }
 
     #[test]
+    fn the_tail_in_a_report_is_masked_as_the_log_files_are() {
+        let c = ctx(r"D:\Apps\Zenith\ZenithDeskletData", r"D:\Apps\Zenith");
+        c.tail.push(
+            "2026-12-14T10:00:00.000+08:00 INFO  fetch public ip 203.0.113.7 at 3.1390, 101.6869",
+        );
+        let text = report_text(&c, "boom", "main.rs:1:1", "main", "");
+        assert!(text.contains("public ip <ip> at 3.1, 101.7"), "{text}");
+        assert!(
+            !text.contains("203.0.113.7") && !text.contains("101.6869"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn the_report_carries_the_facts_and_the_tail_redacted() {
         let c = ctx(r"D:\Apps\Zenith\ZenithDeskletData", r"D:\Apps\Zenith");
         c.tail.push(r"2026-12-14T10:00:00.000+08:00 INFO  activity loaded D:\Apps\Zenith\ZenithDeskletData\config.toml");

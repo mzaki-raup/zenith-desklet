@@ -76,6 +76,7 @@ pub fn start(data_dir: Option<&Path>) -> Result<Started, String> {
 /// Writes each log category at the level `config.toml`'s `[logging]` asks
 /// for (DESIGN §12.1), from now until the process ends. Logging starts
 /// before the file is read, so the defaults hold until this is called.
+/// It also masks the lines, or not, as `redact` says (DESIGN §12.4).
 /// `report` logs what differs from the defaults; one process says it.
 pub fn apply_log_levels(log: &LogHandle, logging: &Logging, report: bool) {
     let filter = |level: LogLevel| match level {
@@ -94,6 +95,7 @@ pub fn apply_log_levels(log: &LogHandle, logging: &Logging, report: bool) {
             .map(|(name, &level)| (name.as_str(), filter(level))),
     );
     log.set_levels(&levels);
+    log.set_redact(logging.redact);
     if !report {
         return;
     }

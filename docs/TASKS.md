@@ -2077,16 +2077,103 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Docs: spec · DESIGN §4.5, §5.1, §13 · README · CHANGELOG · CHECKLIST
 - **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: dragging by the shape and its empty corners, the preview in Settings, and each shape over every background. Not made: dragging by the shape and clicking its empty corners. The owner said to take it as passed, 2026-12-30. Checked by Claude in the release, 2026-12-30: shapes and flips came back after a restart, and `layout.toml` was the same after the next one. 150 % by Claude with the owner's OK, 2026-12-30: Circle, Notched, Hexagon, Leaf and Shield on Clock, Volume, System Monitor and Calendar, sharp and nothing cut off, and each back at its size and place at 100 %. The preview in Settings was not checked. Gate 2026-12-30: 829 tests, and 834 with FEAT-0096. Waiting for the owner: everything in the running app. Possible because each widget is a window with per-pixel transparency. The hard part is content fit. The owner's rule (2026-12-22): on choosing a shape the content follows it, rearranged to what the shape allows, not merely shrunk into a rectangle inside it. Layout today is rectangular, so this needs a shape-aware pass in `zenith-render`'s layout, done on a shape or size change only, never per frame. A triangle still leaves under half its box, so text-heavy widgets need a larger size there; that is why triangles come second. The owner placed it in M3 and answered on 2026-12-30: all the shapes proposed, set app-wide and per widget, a skin may start with one that the user can change, and lines of text follow the outline row by row while the calendar keeps one grid.
 
-## Backlog
+## v0.0.5 — In-Progress
 
-Milestones M1–M5 are filed with `/milestone M<n> start` when they begin; an
-item already here moves under that milestone's task version instead of being
-filed again.
+Milestone M4 — network and location widgets and the updater
+([ROADMAP.md](ROADMAP.md#m4--network-and-location-widgets--updater--3-weeks)).
+Filed 2026-12-31 with the owner's answers: the nine exit criteria, this build
+order, the updater tried against a local signed test release (switching real
+releases on stays FEAT-0014, when the owner chooses), and no JAKIM data bundled.
+Branch for every item: `feat/m4-network-and-updater`. The items are in build
+order; BUG-0002 and FEAT-0093 moved here from the backlog.
+
+### BUG-0002 · `[logging] redact` is read and never applied to the log files
+- **State:** Completed · **Spec:** docs/DESIGN.md §12.4; .claude/rules/security.md (Logs and crash reports) · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** found while building Export Logs (FEAT-0037), 2026-12-23
+- [x] Reproduce: a test that logs a public IP, coordinates and a URL with a query with `redact = true` and reads them unmasked from the file
+- [x] Fix: the log thread masks each line with `zenith_log::redact_line` while `redact` is on, off the callers' threads; `redact = false` leaves lines as they are
+- [x] The crash report's log tail is masked the same way
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Docs: DESIGN §12.4 · GOTCHAS · CHANGELOG
+- **Notes:** Gate green 2026-12-31, 853 tests. Not looked at in the running app: nothing built yet logs an address, a coordinate or a query. Fixed 2026-12-31: both new tests failed first, with the address, the coordinates and the query in the files. A Log Scroller that shows Zenith's own log gets its lines before the log thread, so it masks them itself. `redact` is applied wherever the levels are, at the start and when `config.toml` changes. Nothing built so far logs an address, a coordinate or a URL, so nothing has leaked; it must be fixed before M4's network and location providers log any. Export Logs already redacts on the way into the zip. Placed in M4, first in its order, by the owner on 2026-12-31.
+
+### FEAT-0101 · The shared fetcher, the Network switch and the `fetch` log
+- **State:** Pending · **Spec:** docs/DESIGN.md §3, §6.5, §12; .claude/rules/threads-and-scheduling.md (HTTP); ADR-006 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Depends on:** BUG-0002
+- [ ] Spec first: `docs/specs/network.md`; an ADR for `ureq` with Windows' TLS
+- [ ] One blocking fetcher on the worker pool: HTTPS only, a 10 s timeout, a size limit, `ZenithDesklet/<version>` as User-Agent, cancellable, retried with backoff and then left to the next sample
+- [ ] A Network switch: off, nothing is sent and each network widget says so
+- [ ] Every fetch logged under `fetch`, its query string masked
+- [ ] A script's `http_get` fetches through it, under the rules it already checks
+- [ ] Test: a local test server: `http://` refused, a slow answer given up, an oversize one cut off, nothing sent with Network off, a cancel that stops; no outside service
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — Network off and on with a network widget shown; `fetch.log` after it
+- [ ] Docs: spec · DESIGN · DECISIONS · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 1. `ureq` is not a dependency yet; `deny.toml` already expects `native-tls`.
+
+### FEAT-0102 · The location setting and the Data & Privacy page
+- **State:** Pending · **Spec:** docs/DESIGN.md §6.5, §7.4, §8.3, §9 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Depends on:** FEAT-0101
+- [ ] Spec first: the shared `location` setting (manual, Windows, by IP) and the page
+- [ ] Manual by default: a place typed as coordinates or found by city search; Windows Location and IP geolocation only once turned on, through `zenith-platform-win`
+- [ ] Data & Privacy: Network, public IP, the location source, each service on or off, what was last asked of whom
+- [ ] The place is rounded in logs, never written whole, and left out of a pack unless Include is ticked
+- [ ] Test: the default asks nobody; a place is masked in a log line and absent from an export; a malformed answer is "unavailable"
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each source chosen in turn; the page in both themes
+- [ ] Docs: spec · settings-app.md · DESIGN · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 3. Windows' own location consent is the user's to give in Windows; Zenith only asks after its own switch.
+
+### FEAT-0103 · Weather widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Depends on:** FEAT-0102
+- [ ] Spec first: the keys, the widget, units
+- [ ] `weather` provider on Open-Meteo: now and five days; city search by its geocoding; never more often than every 15 minutes
+- [ ] Offline: the cached values, marked with their age; every field checked
+- [ ] The widget in Zenith Nova, with icons from the icon set and units in Settings
+- [ ] Test: recorded answers as fixtures; a missing field marks that value unavailable; the 15-minute floor; golden images at 1.0, 1.5 and 2.0
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a city searched and shown; the cable out and the stale mark; idle CPU
+- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 4.
+
+### FEAT-0104 · Prayer Times widget, and JAKIM's Hijri date on the Calendar
+- **State:** Pending · **Spec:** docs/DESIGN.md §7.4; ADR-016 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Depends on:** FEAT-0102
+- [ ] Spec first: zones, methods, the fallback function, what the widget says
+- [ ] Calculation: the methods of DESIGN §7, both Asr schools, high-latitude rules; JAKIM preset 18.0° and 18.0°
+- [ ] JAKIM e-Solat for a Malaysian zone, a month at a time, cached under `cache/prayer/`; the six-step fallback in one function, each step logged and labelled on the widget
+- [ ] The widget: the next prayer with a countdown, today's list, the source; no sound
+- [ ] The Calendar shows JAKIM's Hijri date when JAKIM is the source
+- [ ] Test: against JAKIM's published tables for several zones (within three minutes) and reference tables for cities elsewhere, both Asr schools; each fallback step; a range never crosses 31 December; recorded answers as fixtures
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a Malaysian zone and a city elsewhere; the label after the network is cut; midnight re-plan
+- [ ] Docs: spec · DESIGN §7.4 · README · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 5. Nothing of JAKIM's is bundled (owner, 2026-12-31), so step 4 finds nothing.
+
+### FEAT-0105 · World Map widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7; docs/specs/elements.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Depends on:** FEAT-0102
+- [ ] Spec first: the `map` element and the widget
+- [ ] An equirectangular map from the Natural Earth coastline already in the repository, in the static layer
+- [ ] A blinking dot in the secondary colour with signal rings at the place; the day/night line, moved once a minute
+- [ ] The frame clock runs only for the dot, and stops with animations off or hidden
+- [ ] Test: a place lands on its pixel; the terminator at an equinox and a solstice; golden images; the static layer is not rebuilt for the dot
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the map on the desktop with a manual place; CPU while the dot blinks and hidden
+- [ ] Docs: spec · DESIGN §7, §14 · README · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 6. Its title follows FEAT-0093's rule.
 
 ### FEAT-0093 · Follow My Location for the Wireframe's dot
 - **State:** Pending · **Spec:** docs/specs/elements.md §4.22; docs/DESIGN.md §6.5, §7.4 · **Milestone:** M4
 - **Source:** the owner, 2026-12-29: "Yes, file it for M4", and "if location detection enable, please change the title to location detected, and still user can custom put it"
-- **Depends on:** FEAT-0092; M4's shared location setting, which Weather, Prayer Times and World Map use too
+- **Depends on:** FEAT-0092, FEAT-0102, FEAT-0105
 - [ ] Spec: the switch, where the name of the place comes from, and what is shown while it is not known
 - [ ] **Follow My Location** on Planet and Earth, off at first; the dot goes where the shared location is; with location off, or not known, the Coordinates box counts
 - [ ] The title is the name of the place that was found while Title Text is empty; the user's own words always win
@@ -2094,6 +2181,55 @@ filed again.
 - [ ] Nothing is asked of Windows or a service until the user turned location on in Data & Privacy; the place never reaches a log or, unless ticked, a pack
 - [ ] Test · Gate · App · Docs
 - **Notes:** The Windows Location API gives a place, not its name. Proposed: the nearest town from a small list that comes with Zenith, so no other service is told where the user is; the list needs the owner's word (a download, Natural Earth's populated places or GeoNames).
+
+### FEAT-0106 · Local and Public IP widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Depends on:** FEAT-0101
+- [ ] Spec first: the keys and the table
+- [ ] `ip.local` from `GetAdaptersAddresses`, again on a network change, not polled
+- [ ] `ip.public`, off until enabled, from an endpoint the user can change; its answer checked as an address
+- [ ] Test: an answer that is not an address is unavailable; public IP off sends nothing; the address is masked in logs
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the table with a network change; public IP enabled and off again
+- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 6.
+
+### FEAT-0107 · Feed ticker widget
+- **State:** Pending · **Spec:** docs/DESIGN.md §7 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Depends on:** FEAT-0101
+- [ ] Spec first: the feed list, ticker and cards, an ADR for `feed-rs`
+- [ ] `feed` provider: RSS and Atom addresses the user added, caching headers kept, a size limit
+- [ ] A ticker or a card list; titles of any length end in "…"; the frame clock runs only while the ticker moves
+- [ ] A click opens the link through the confirmed-action function, once per domain; only http and https
+- [ ] Test: broken, huge and hostile feeds do no harm; a `javascript:` link is refused; conditional requests; golden images
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — two feeds, a click, a broken address; CPU while it moves and hidden
+- [ ] Docs: spec · DESIGN §7, §14 · DECISIONS · README · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 7.
+
+### FEAT-0108 · The updater
+- **State:** Pending · **Spec:** docs/DESIGN.md §10, §11.3; docs/specs/ci-cd-and-releases.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Depends on:** FEAT-0101
+- [ ] Spec first: `docs/specs/updater.md`; ADRs for the minisign verifier and SHA-256
+- [ ] Check: the manifest of the forge the exe was built for (the update-source marker), on a worker thread, with an Updates page in Settings and the `update` log
+- [ ] Download into `update/`, then SHA-256 and the minisign signature against the key in the exe; either wrong, it is rejected
+- [ ] Apply through the supervisor: rename, move, `--post-update`, `.old` removed after 30 s of heartbeats
+- [ ] Rollback when the new version crash-loops or never beats; that version is not offered again
+- [ ] Migrations by `config.format` and `layout.format`, with a backup first
+- [ ] Test: a wrong hash, a wrong signature and a short file are rejected; the swap and the rollback with the test host; a migration leaves its backup; where every file lands
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a local signed test release found, verified, applied and rolled back
+- [ ] Docs: spec · DESIGN §10 · DECISIONS · README · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 8. Tried against a local test release signed with a test key (owner, 2026-12-31); a real release is FEAT-0014.
+
+## Backlog
+
+Milestones M1–M5 are filed with `/milestone M<n> start` when they begin; an
+item already here moves under that milestone's task version instead of being
+filed again.
 
 ### FEAT-0078 · Matrix Rain widget
 - **State:** Pending · **Spec:** docs/DESIGN.md §7.1 · **Milestone:** M5
@@ -2226,16 +2362,6 @@ filed again.
 - [ ] App: `--data-dir ./tmp-data` — in two accents, on each background, idle cost
 - [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
 - **Notes:** Drawn only when a shown number changes.
-
-### BUG-0002 · `[logging] redact` is read and never applied to the log files
-- **State:** Pending · **Spec:** docs/DESIGN.md §12.4; .claude/rules/security.md (Logs and crash reports) · **Milestone:** M4 (proposed)
-- **Source:** found while building Export Logs (FEAT-0037), 2026-12-23
-- [ ] Reproduce: a test that logs a public IP, coordinates and a URL with a query with `redact = true` and reads them unmasked from the file
-- [ ] Fix: the log thread masks each line with `zenith_log::redact_line` while `redact` is on, off the callers' threads; `redact = false` leaves lines as they are
-- [ ] The crash report's log tail is masked the same way
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] Docs: DESIGN §12.4 · GOTCHAS · CHANGELOG
-- **Notes:** Nothing built so far logs an address, a coordinate or a URL, so nothing has leaked; it must be fixed before M4's network and location providers log any. Export Logs already redacts on the way into the zip. The milestone is a proposal: the owner places it.
 
 ### FEAT-0014 · Forgejo's release secrets work on the first release run
 - **State:** Pending · **Spec:** docs/specs/ci-cd-and-releases.md §8–§9 · **Milestone:** M4

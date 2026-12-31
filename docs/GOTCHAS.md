@@ -202,6 +202,7 @@ OmniToaster file or id, that is where it was learned.
 - **A setting read from `config.toml` is not a setting that does anything.** `[startup] show_cached_values` was parsed, defaulted and round-trip tested from M1 on, and nothing read it: the cached values were restored whenever `restore_session` was on. It surfaced only when the Startup & Recovery page was about to offer it as a switch (FEAT-0036). Before a page exposes a key, grep for where the key *acts*, not where it is parsed.
 
 ## Logging
+- **A setting that is read is not a setting that is applied.** `[logging] redact` was parsed, defaulted to on and shown in the docs for two milestones while no line was ever masked; only the export did it. A test must look at what lands in the file, with the setting on and off (BUG-0002).
 - **`error.log` repeats every warning and error its category's file already has.** Anything that reads all the logs together — the Logs page, a count of errors — sees each twice unless it drops the second copy. The Logs page tells a copy by its time, category and text (FEAT-0037).
 - **A log file's size and time in a folder listing stand still while the app has it open.** `perf.log` showed an hour-old time with fresh lines in it. Read the file, don't judge by `LastWriteTime` (FEAT-0022).
 - **Dropping a `tracing-appender` guard is not a flush you can rely on.** It waits about 1.1 s and returns silently; a self-test that read the log right after failed 4 runs in 20 under load. Wait for the line with a bounded loop.

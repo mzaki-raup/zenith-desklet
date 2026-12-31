@@ -112,6 +112,20 @@ The spec is [specs/settings-app.md](specs/settings-app.md).
 - [ ] Updater: manifest, SHA-256 plus minisign verification, apply through the supervisor, rollback if the new version crash-loops, migrations.
 - [ ] `fetch` and `update` log categories with redaction.
 
+**Exit criteria** (confirmed by the owner, 2026-12-31), each on a release build with `--data-dir ./tmp-data`:
+
+1. Network rules: every request is HTTPS with a timeout, on a worker thread, and logged under `fetch`. With Network switched off in Data & Privacy nothing is sent.
+2. Redaction: with `redact` on, public IPs, coordinates and URL query strings are masked in the log files and in crash reports (BUG-0002).
+3. Location: manual by default; Windows or an IP service is asked only after the user turned it on. The place never reaches a log, and reaches a pack only with Include ticked.
+4. Weather: city search, the weather now and a five-day strip, never fetched more often than every 15 minutes; offline it shows the cached values marked as stale.
+5. Prayer Times: JAKIM's times for a Malaysian zone, each fallback step labelled on the widget; calculated times within three minutes of JAKIM's published tables for several zones and matching reference tables for cities elsewhere, for both Asr schools. The Calendar shows JAKIM's Hijri date.
+6. World Map and IP: the map shows the blinking dot, its signal rings and the day/night line, and Follow My Location works on Planet and Earth (FEAT-0093). Local IPs refresh on a network change; the public IP is off until enabled.
+7. Feed ticker: feeds the user added scroll as a ticker or a card list; a click opens the link after one confirmation per domain; a broken feed shows an error and never crashes the widget.
+8. Updater: a signed test manifest is found, downloaded and verified; a wrong hash or signature is rejected; the supervisor swaps the exe and rolls back when the new version crash-loops; a config migration makes a backup first. Tried against a local signed test release; switching real releases on is FEAT-0014, when the owner chooses.
+9. Budget and gate: the fixed six-widget layout still meets M1's idle budget, `--self-test` covers the new providers without the network, and the gate is green on both forges.
+
+Build order: BUG-0002; the fetcher, the location setting and the Data & Privacy page; Weather; Prayer Times with the Hijri date; World Map and Follow My Location; IP; Feed ticker; the updater.
+
 ### M5 — Polish → v1.0 (≈ 2–3 weeks)
 - [ ] Suggested extras, top-priority first: **Now Playing, Top Processes, World Clocks, Ping, Sunrise/Moon, Pomodoro**. Then the **HUD Cockpit** composite. Then the others of DESIGN §7.1, among them the eleven of 2026-12-29 (FEAT-0078 to FEAT-0088), in the order the owner chooses.
 - [ ] Battery-saver mode, pause while a full-screen app runs, multi-monitor hot-plug handling.
@@ -140,8 +154,8 @@ Get **one** value flowing end to end (CPU % shown as text) before adding any mor
 
 ## Open questions
 
-1–17 are answered (1–11 on 2026-12-13, 12–16 on 2026-12-16, 17 on 2026-12-20), each answer recorded in the document
-it changes; 18 was answered on 2026-12-23. **19 is waiting on the owner** (asked 2026-12-23, for CR-0003).
+1–21 are answered: 1–17 (1–11 on 2026-12-13, 12–16 on 2026-12-16, 17 on 2026-12-20), each answer recorded in the document
+it changes; 18 on 2026-12-23, 19 and 20 on 2026-12-25, 21 on 2026-12-31.
 
 1. ~~**SitDeck.**~~ Answered: every widget is a live, multi-source, interactive card ([PROPOSAL §8](PROPOSAL.md#8-inspiration-notes), [DESIGN §7](DESIGN.md#7-widget-catalogue)). No SitDeck widget, layout or style is copied.
 2. ~~**Neon Space.**~~ Answered: an original neon/HUD skin, Zenith Nova; nothing of *Neon Space* is reused.
@@ -163,3 +177,4 @@ it changes; 18 was answered on 2026-12-23. **19 is waiting on the owner** (asked
 18. ~~**Does a skin hold the layout?**~~ Answered 2026-12-23: yes — a skin holds which widgets are placed and where as well as the look, so switching skins rearranges the desktop, with a "Keep My Layout" choice when switching (CR-0003).
 19. ~~**Is an imported skin read-only like the built-in one?**~~ Answered 2026-12-25: both through a copy — an imported skin and the built-in one stay read-only, and changing either makes the user's own copy, so an update and the permission approvals stay tied to what was imported (CR-0003).
 20. ~~**M3 exit criteria and order.**~~ Answered 2026-12-25: the ten criteria under M3; the skin format is built first, then skins holding the look, Rhai, packs, the new elements, the scrollers, the dock and safe mode.
+21. ~~**M4 exit criteria and order.**~~ Answered 2026-12-31: the nine criteria under M4 and its build order; the updater is tried against a local signed test release, and no JAKIM data is bundled.

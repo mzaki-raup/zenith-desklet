@@ -17,7 +17,7 @@ use std::collections::VecDeque;
 use std::fmt::{self, Write as _};
 use std::io;
 use std::path::Path;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -201,22 +201,41 @@ type Listeners = Arc<Mutex<Vec<SyncSender<(Category, String)>>>>;
 const LISTENER_LINES: usize = 1024;
 
 /// The last lines logged, kept in memory for a crash report.
-#[derive(Clone, Default)]
-pub struct Tail(Arc<Mutex<VecDeque<String>>>);
+#[derive(Clone)]
+pub struct Tail {
+    lines: Arc<Mutex<VecDeque<String>>>,
+    /// Whether [`Tail::lines`] masks them, as the log files are.
+    redact: Arc<AtomicBool>,
+}
+
+impl Default for Tail {
+    fn default() -> Self {
+        Self {
+            lines: Arc::default(),
+            redact: Arc::new(AtomicBool::new(true)),
+        }
+    }
+}
 
 impl Tail {
     fn push(&self, line: &str) {
-        let mut lines = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
         if lines.len() == CRASH_TAIL_LINES {
             lines.pop_front();
         }
         lines.push_back(line.to_owned());
     }
 
-    /// The lines, oldest first.
+    /// The lines, oldest first, masked while `[logging] redact` is on
+    /// (DESIGN §12.4): they are kept as they were logged and masked here,
+    /// when a report asks for them.
     pub fn lines(&self) -> Vec<String> {
-        let lines = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        lines.iter().cloned().collect()
+        let lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.redact.load(Ordering::Relaxed) {
+            lines.iter().map(|line| redact_line(line)).collect()
+        } else {
+            lines.iter().cloned().collect()
+        }
     }
 }
 
@@ -247,7 +266,8 @@ impl LogHandle {
     }
 
     /// Every line logged from now on, with its category, until the receiver
-    /// is dropped.
+    /// is dropped. The lines come as they were logged: one who shows them
+    /// masks them with [`redact_line`] while [`LogHandle::redacts`].
     pub fn listen(&self) -> mpsc::Receiver<(Category, String)> {
         let (tx, rx) = mpsc::sync_channel(LISTENER_LINES);
         self.listeners
@@ -264,6 +284,17 @@ impl LogHandle {
             self.levels.0[c as usize].store(level_code(levels[c as usize]), Ordering::Relaxed);
         }
         tracing::callsite::rebuild_interest_cache();
+    }
+
+    /// Masks what DESIGN §12.4 names in every line written from now on, or
+    /// stops doing so (`[logging] redact`). On until told otherwise.
+    pub fn set_redact(&self, on: bool) {
+        self.tail.redact.store(on, Ordering::Relaxed);
+    }
+
+    /// Whether lines are masked on their way into the files.
+    pub fn redacts(&self) -> bool {
+        self.tail.redact.load(Ordering::Relaxed)
     }
 
     /// The level `category` is written at now.
@@ -303,17 +334,18 @@ pub fn build(
     writer::delete_old_logs(logs_dir, config.keep_days)?;
     let (tx, rx) = mpsc::sync_channel(config.channel_capacity);
     let dropped = Arc::new(AtomicU64::new(0));
+    let tail = Tail::default();
     let w = writer::Writer::new(
         logs_dir.to_path_buf(),
         config.max_file,
         config.keep_files,
         Arc::clone(&dropped),
         Arc::clone(&offset),
+        Arc::clone(&tail.redact),
     );
     std::thread::Builder::new()
         .name("zenith-log".into())
         .spawn(move || w.run(rx))?;
-    let tail = Tail::default();
     let levels = Arc::new(Levels::new(&config.levels));
     let handle = LogHandle {
         tx: tx.clone(),
@@ -655,6 +687,41 @@ mod tests {
         }
         // The newest line is in the live file.
         assert!(read(&dir, "activity.log").contains("line number 039"));
+    }
+
+    #[test]
+    fn the_files_mask_addresses_coordinates_and_queries_while_redact_is_on() {
+        let dir = scratch("redact");
+        with_logger(&dir, LogConfig::default(), || {
+            info!(target: "activity", "public ip 203.0.113.7 at 3.1390, 101.6869");
+            warn!(target: "provider", "GET https://example.com/feed?token=abc123 failed");
+        });
+        let all =
+            read(&dir, "activity.log") + &read(&dir, "provider.log") + &read(&dir, "error.log");
+        assert!(all.contains("public ip <ip> at 3.1, 101.7"), "{all}");
+        assert!(
+            all.contains("https://example.com/feed?<redacted> failed"),
+            "{all}"
+        );
+        for secret in ["203.0.113.7", "3.1390", "101.6869", "abc123"] {
+            assert!(!all.contains(secret), "{secret} is in the files: {all}");
+        }
+    }
+
+    #[test]
+    fn with_redact_off_lines_are_written_as_they_were_logged() {
+        let dir = scratch("redact-off");
+        let (layer, handle) = build(&dir, LogConfig::default(), utc()).unwrap();
+        assert!(handle.redacts());
+        handle.set_redact(false);
+        let subscriber = tracing_subscriber::registry().with(layer);
+        tracing::subscriber::with_default(subscriber, || {
+            info!(target: "activity", "public ip 203.0.113.7 at 3.1390, 101.6869");
+        });
+        assert!(handle.flush(Duration::from_secs(5)));
+        let line = "public ip 203.0.113.7 at 3.1390, 101.6869";
+        assert!(read(&dir, "activity.log").contains(line));
+        assert!(handle.tail().lines()[0].ends_with(line));
     }
 
     #[test]

@@ -1198,7 +1198,7 @@ Plain text, one line per event, easy to read in Notepad and easy to parse:
 
 With `redact = true` (default), log lines mask public IP addresses, coordinates (rounded to 1 decimal), URL query strings and anything a provider marks as sensitive. Nothing is ever uploaded. "Export logs" builds a zip of the redacted files for the user to attach to a bug report.
 
-**As built (FEAT-0037).** Export Logs redacts every line on its way into the zip, whatever `redact` is set to (`zenith_log::redact_line`, then the data folder, the exe's folder and the user's profile folder). The log files themselves are not masked yet: nothing built so far logs an address, a coordinate or a URL, and `redact` is read without being applied (BUG-0002, to be fixed before M4's network providers log any).
+**As built (FEAT-0037).** Export Logs redacts every line on its way into the zip, whatever `redact` is set to (`zenith_log::redact_line`, then the data folder, the exe's folder and the user's profile folder). Since BUG-0002 the log files are masked too while `redact` is on: the log thread passes each line through `redact_line` on its way into its file, so no caller pays for it. The lines a crash report carries are kept as logged and masked when the report is written, and a Log Scroller that shows Zenith's own log masks what it shows. `redact = false` leaves all three as they were logged; a change to it in `config.toml` counts from the next line.
 
 ### 12.5 Viewing logs
 

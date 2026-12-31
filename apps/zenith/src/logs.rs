@@ -606,7 +606,8 @@ fn follow(kind: &Kind, lines: usize, out: Out, log: &zenith_log::LogHandle) -> i
     match kind.clone() {
         Kind::Zenith { category } => {
             let heard = log.listen();
-            thread.spawn(move || follow_zenith(category.as_deref(), &heard, &woken, &out))?;
+            let log = log.clone();
+            thread.spawn(move || follow_zenith(category.as_deref(), &heard, &log, &woken, &out))?;
         }
         Kind::EventLog { channel } => {
             let stopper = Stopper::new()?;
@@ -632,6 +633,7 @@ fn follow(kind: &Kind, lines: usize, out: Out, log: &zenith_log::LogHandle) -> i
 fn follow_zenith(
     category: Option<&str>,
     heard: &std::sync::mpsc::Receiver<(zenith_log::Category, String)>,
+    log: &zenith_log::LogHandle,
     woken: &Receiver<()>,
     out: &Out,
 ) {
@@ -655,6 +657,12 @@ fn follow_zenith(
                     continue;
                 }
                 let text = format!("{} {} {}", line.stamp, line.level, line.text);
+                // Shown as the file has it (DESIGN §12.4).
+                let text = if log.redacts() {
+                    zenith_log::redact_line(&text)
+                } else {
+                    text
+                };
                 if !out.say(Said::Raw(text)) {
                     return;
                 }

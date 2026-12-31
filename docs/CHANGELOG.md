@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Fixed: with `redact` on, the log files, a crash report's log lines and a Log Scroller on Zenith's own log mask public IP addresses, coordinates and URL query strings; before, only Export Logs did (BUG-0002)
+- Docs: milestone M4 started: its nine exit criteria in the roadmap, its items under task version v0.0.5
 - Docs: milestone M3 is closed; the checks not made are named in the ledger
 - Changed: the Wireframe's lines are drawn by Zenith itself, finer and in less time (BUG-0013)
 - Changed: a Solid panel over a light wallpaper lets less of it through, so labels stay readable; a widget with its own Background Opacity keeps that (CR-0014)

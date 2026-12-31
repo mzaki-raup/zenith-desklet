@@ -10,7 +10,7 @@ and a macOS-style app dock — and keeps all of its data in a
 `ZenithDeskletData/` folder next to the executable.
 
 **Status (2026-12-31): M0 to M3 are done; M4 — network and location widgets
-and the updater — is next.** M3 brought skins, scripting, packs and the dock:
+and the updater — is under way** on the branch `feat/m4-network-and-updater`. M3 brought skins, scripting, packs and the dock:
 the built-in widgets are drawn from the skin's TOML files, and
 a skin folder you put under `ZenithDeskletData/skins/` is read at start
 ([the format](docs/specs/skin-format.md)), and an edit to a skin's file or
@@ -29,7 +29,7 @@ what is in it ([how](docs/specs/packs.md)). Nothing is released yet.
 | M1 | The engine, seven system widgets, session restore, Start with Windows, the supervisor | Done; the checks not made are listed in [docs/CHECKLIST.md](docs/CHECKLIST.md) |
 | M2 | The settings app | Done; the checks not made are listed in [docs/CHECKLIST.md](docs/CHECKLIST.md) |
 | M3 | Skin format, scripting, import and export, the dock | Done; the checks not made are listed in [docs/CHECKLIST.md](docs/CHECKLIST.md) |
-| M4 | Network and location widgets, the updater | Next |
+| **M4** | **Network and location widgets, the updater** | **In progress** |
 | M5 | Polish to v1.0 | Planned |
 
 What runs today (`ZenithDesklet.exe`):

@@ -5,7 +5,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender};
 use std::time::{Duration, SystemTime};
 
@@ -29,6 +29,8 @@ pub(crate) struct Writer {
     files: [Option<(File, u64)>; Category::COUNT],
     dropped: Arc<AtomicU64>,
     offset: OffsetSource,
+    /// Whether each line is masked on its way into its file (DESIGN §12.4).
+    redact: Arc<AtomicBool>,
 }
 
 impl Writer {
@@ -38,6 +40,7 @@ impl Writer {
         keep_files: usize,
         dropped: Arc<AtomicU64>,
         offset: OffsetSource,
+        redact: Arc<AtomicBool>,
     ) -> Self {
         Self {
             dir,
@@ -46,6 +49,7 @@ impl Writer {
             files: Default::default(),
             dropped,
             offset,
+            redact,
         }
     }
 
@@ -57,7 +61,11 @@ impl Writer {
                     self.note_dropped();
                     // A log file that can't be written has nowhere to report
                     // it; the next line tries again.
-                    let _ = self.write(category, &text);
+                    let _ = if self.redact.load(Ordering::Relaxed) {
+                        self.write(category, &crate::redact_line(&text))
+                    } else {
+                        self.write(category, &text)
+                    };
                 }
                 Msg::Flush(ack) => {
                     self.note_dropped();

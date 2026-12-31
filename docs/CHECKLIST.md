@@ -128,7 +128,7 @@ Last updated: 2026-12-25
 Smaller checks not made are in the ledger items' notes under v0.0.4 ("Closed by the owner with M3"); no criterion asks for them.
 
 ## M4 — Network and location widgets + updater
-> **Exit criteria:** to be confirmed when M4 starts.
+> **Exit criteria:** the nine in [ROADMAP.md](ROADMAP.md#m4--network-and-location-widgets--updater--3-weeks), confirmed by the owner on 2026-12-31. Started 2026-12-31 on `feat/m4-network-and-updater`, from `main`; items BUG-0002, FEAT-0093 and FEAT-0101 to FEAT-0108 under task version v0.0.5, the log redaction first.
 
 | Item | State | Notes |
 |---|---|---|
