@@ -279,6 +279,52 @@ pub(crate) mod pigment {
     /// Monochrome's White and Black.
     pub const FLAT_WHITE: [u8; 3] = [240, 246, 252];
     pub const FLAT_BLACK: [u8; 3] = [12, 14, 18];
+
+    /// What the weather's drawings are painted with in their own colours
+    /// (docs/specs/elements.md §4.25).
+    pub mod sky {
+        /// One thing's colours: where the light falls on it, the thing
+        /// itself, and its shaded side.
+        #[derive(Clone, Copy, PartialEq)]
+        pub struct Tint {
+            pub light: [f32; 3],
+            pub base: [f32; 3],
+            pub dark: [f32; 3],
+        }
+
+        const fn hex(rgb: u32) -> [f32; 3] {
+            [
+                ((rgb >> 16) & 255) as f32 / 255.0,
+                ((rgb >> 8) & 255) as f32 / 255.0,
+                (rgb & 255) as f32 / 255.0,
+            ]
+        }
+
+        const fn tint(light: u32, base: u32, dark: u32) -> Tint {
+            Tint {
+                light: hex(light),
+                base: hex(base),
+                dark: hex(dark),
+            }
+        }
+
+        pub const SUN: Tint = tint(0xFFF0A0, 0xFFC02E, 0xF58A12);
+        pub const MOON: Tint = tint(0xFFF8D6, 0xF3DD8E, 0xC9A64E);
+        pub const CLOUD: Tint = tint(0xFFFFFF, 0xE4ECF6, 0xA7B8CE);
+        /// A cloud that rains.
+        pub const GLOOM: Tint = tint(0xC9D5E4, 0x93A5BD, 0x5C6F89);
+        pub const RAIN: Tint = tint(0x9AD6FF, 0x3BA0FF, 0x1B63D6);
+        pub const SNOW: Tint = tint(0xFFFFFF, 0xC4E6FF, 0x8FBFE8);
+        pub const BOLT: Tint = tint(0xFFF5A8, 0xFFD323, 0xF08A0C);
+        /// Fog, wind, and what is neither warm nor wet.
+        pub const MIST: Tint = tint(0xEEF3F9, 0xBFCBDB, 0x8C9CB3);
+        /// What has risen in a thermometer.
+        pub const HEAT: Tint = tint(0xFF9C8C, 0xFF5446, 0xC9281F);
+        /// Dust in the air.
+        pub const DUST: Tint = tint(0xF6E3C0, 0xD9B07A, 0xA67C45);
+        /// An umbrella.
+        pub const SHADE: Tint = tint(0xDDB0FF, 0xA55EFF, 0x6A2FC9);
+    }
 }
 
 /// What a part of a real thing is painted with, whatever the accent

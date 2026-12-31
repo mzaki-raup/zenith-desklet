@@ -806,6 +806,31 @@ impl LocationSource {
     }
 }
 
+/// The units every Weather widget shows (docs/specs/weather.md §3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Units {
+    /// °C and km/h.
+    #[default]
+    Metric,
+    /// °F and mph.
+    Imperial,
+}
+
+impl Units {
+    pub const ALL: [Self; 2] = [Self::Metric, Self::Imperial];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Metric => "metric",
+            Self::Imperial => "imperial",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|units| units.as_str() == text)
+    }
+}
+
 /// The longest name a place has.
 pub const PLACE_NAME_MAX: usize = 80;
 
@@ -867,6 +892,7 @@ pub struct Privacy {
     pub manual_location: Option<Place>,
     /// The services switched off, by name, in the order of the file.
     pub off: Vec<String>,
+    pub weather_units: Units,
 }
 
 impl Default for Privacy {
@@ -877,6 +903,7 @@ impl Default for Privacy {
             location: LocationSource::Manual,
             manual_location: None,
             off: Vec::new(),
+            weather_units: Units::Metric,
         }
     }
 }
@@ -1023,6 +1050,7 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
         s.location(&mut privacy.location);
         s.manual_location(&mut privacy.manual_location);
         s.names("off", &mut privacy.off);
+        s.weather_units(&mut privacy.weather_units);
         s.unknown();
     }
     let mut skin = None;
@@ -1123,6 +1151,23 @@ impl<'a> Reader<'a> {
         match item.as_bool() {
             Some(on) => *into = on,
             None => self.warn(item, format!("{key} is not true or false; using {into}")),
+        }
+    }
+
+    /// `weather_units`: metric or imperial.
+    fn weather_units(&mut self, into: &mut Units) {
+        let Some(item) = self.get("weather_units") else {
+            return;
+        };
+        match item.as_str().and_then(Units::parse) {
+            Some(units) => *into = units,
+            None => self.warn(
+                item,
+                format!(
+                    "weather_units is not metric or imperial; using {}",
+                    into.as_str()
+                ),
+            ),
         }
     }
 
@@ -1982,6 +2027,7 @@ pub fn save_privacy(path: &Path, privacy: &Privacy) -> Result<(), ConfigError> {
         ("public_ip", Value::from(privacy.public_ip)),
         ("location", Value::from(privacy.location.as_str())),
         ("off", Value::Array(off)),
+        ("weather_units", Value::from(privacy.weather_units.as_str())),
     ];
     if let Some(place) = &privacy.manual_location {
         let mut table = toml_edit::InlineTable::new();
@@ -3021,6 +3067,7 @@ pause_fullscreen = true
             location: LocationSource::Windows,
             manual_location: Place::new("  Putrajaya ", 2.9228, 101.6572),
             off: vec!["places".into()],
+            weather_units: Units::Imperial,
         };
         save_privacy(&file, &privacy).unwrap();
         let text = fs::read_to_string(&file).unwrap();

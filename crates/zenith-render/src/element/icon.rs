@@ -4,7 +4,9 @@
 
 use tiny_skia::{LineCap, LineJoin, PathBuilder, Pixmap, Stroke, Transform};
 use zenith_core::config::{Rgb, WidgetIcons};
+use zenith_core::value::Key;
 
+use super::sky::{self, SkyLook};
 use super::{Frame, Px, icon_art, push_arc, solid};
 use crate::theme::{Token, own_colour};
 
@@ -29,10 +31,74 @@ pub enum Glyph {
     Console,
     /// The sign of a power button.
     Uptime,
+    // The sky (docs/specs/weather.md §5).
+    Sun,
+    Moon,
+    CloudSun,
+    CloudMoon,
+    Cloud,
+    Fog,
+    /// A sun over dust in the air.
+    Haze,
+    Drizzle,
+    Rain,
+    /// Rain and snow together.
+    Sleet,
+    Snow,
+    /// A cloud with lightning.
+    Storm,
+    Thermometer,
+    /// A drop.
+    Humidity,
+    Wind,
+    Umbrella,
+    Sunrise,
+    Sunset,
 }
 
 impl Glyph {
-    pub const ALL: [Self; 14] = [
+    /// Every glyph by the name a widget file and a value have for it.
+    pub const NAMES: [(&'static str, Self); 32] = [
+        ("cpu", Self::Cpu),
+        ("memory", Self::Memory),
+        ("gpu", Self::Gpu),
+        ("download", Self::Download),
+        ("upload", Self::Upload),
+        ("drive", Self::Drive),
+        ("volume", Self::Volume),
+        ("calendar", Self::Calendar),
+        ("clock", Self::Clock),
+        ("battery", Self::Battery),
+        ("log", Self::Log),
+        ("code", Self::Code),
+        ("console", Self::Console),
+        ("uptime", Self::Uptime),
+        ("sun", Self::Sun),
+        ("moon", Self::Moon),
+        ("cloud-sun", Self::CloudSun),
+        ("cloud-moon", Self::CloudMoon),
+        ("cloud", Self::Cloud),
+        ("fog", Self::Fog),
+        ("haze", Self::Haze),
+        ("drizzle", Self::Drizzle),
+        ("rain", Self::Rain),
+        ("sleet", Self::Sleet),
+        ("snow", Self::Snow),
+        ("storm", Self::Storm),
+        ("thermometer", Self::Thermometer),
+        ("humidity", Self::Humidity),
+        ("wind", Self::Wind),
+        ("umbrella", Self::Umbrella),
+        ("sunrise", Self::Sunrise),
+        ("sunset", Self::Sunset),
+    ];
+
+    pub fn named(name: &str) -> Option<Self> {
+        let found = Self::NAMES.iter().find(|(known, _)| *known == name);
+        found.map(|(_, glyph)| *glyph)
+    }
+
+    pub const ALL: [Self; 32] = [
         Self::Cpu,
         Self::Memory,
         Self::Gpu,
@@ -47,18 +113,43 @@ impl Glyph {
         Self::Code,
         Self::Console,
         Self::Uptime,
+        Self::Sun,
+        Self::Moon,
+        Self::CloudSun,
+        Self::CloudMoon,
+        Self::Cloud,
+        Self::Fog,
+        Self::Haze,
+        Self::Drizzle,
+        Self::Rain,
+        Self::Sleet,
+        Self::Snow,
+        Self::Storm,
+        Self::Thermometer,
+        Self::Humidity,
+        Self::Wind,
+        Self::Umbrella,
+        Self::Sunrise,
+        Self::Sunset,
     ];
 }
 
 /// A line drawing, as large as fits in the middle of its area.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Icon {
+    /// What it draws while it follows no value.
     pub glyph: Glyph,
+    /// The key whose text names the glyph to draw (§4.25); the icon is
+    /// then drawn with the values and not with the static layer.
+    pub bind: Option<Key>,
     pub color: Token,
     /// The user's own colour, in place of the token's.
     pub own: Option<Rgb>,
     /// The line's thickness in DIPs.
     pub thickness: f32,
+    /// One of the weather's in its own colours, in this look; any other
+    /// glyph is drawn as without it.
+    pub sky: Option<SkyLook>,
 }
 
 /// Every glyph is drawn on a grid of this many units a side, its lines'
@@ -194,6 +285,13 @@ impl Pen {
                 self.line(&[(6.0, 10.5), (6.0, 13.5)]);
                 self.line(&[(10.0, 10.5), (10.0, 13.5)]);
             }
+            // The sky is drawn once, for every look.
+            _ => {
+                let place = Transform::from_row(self.unit, 0.0, 0.0, self.unit, self.x, self.y);
+                if let Some(lines) = icon_art::lines(glyph).and_then(|l| l.transform(place)) {
+                    self.path.push_path(&lines);
+                }
+            }
         }
     }
 }
@@ -202,13 +300,15 @@ impl Icon {
     pub fn new(glyph: Glyph) -> Self {
         Self {
             glyph,
+            bind: None,
             color: Token::Accent,
             own: None,
             thickness: 1.25,
+            sky: None,
         }
     }
 
-    pub(super) fn paint(&self, rect: Px, frame: &Frame<'_>, pixmap: &mut Pixmap) {
+    pub(super) fn paint(&self, glyph: Glyph, rect: Px, frame: &Frame<'_>, pixmap: &mut Pixmap) {
         let side = rect.w.min(rect.h);
         let color = match self.own {
             Some(own) => own_colour(own),
@@ -218,23 +318,21 @@ impl Icon {
             rect.x + (rect.w - side) / 2.0,
             rect.y + (rect.h - side) / 2.0,
         );
+        let area = Px {
+            x,
+            y,
+            w: side,
+            h: side,
+        };
+        let thickness = self.thickness * frame.scale;
+        if let Some(look) = self.sky
+            && sky::paint(glyph, look, area, thickness, color.alpha(), pixmap)
+        {
+            return;
+        }
         if frame.theme.icons != WidgetIcons::Simple {
-            let area = Px {
-                x,
-                y,
-                w: side,
-                h: side,
-            };
             let colors = (color, frame.theme.accent_alt);
-            let thickness = self.thickness * frame.scale;
-            icon_art::paint(
-                self.glyph,
-                frame.theme.icons,
-                area,
-                thickness,
-                colors,
-                pixmap,
-            );
+            icon_art::paint(glyph, frame.theme.icons, area, thickness, colors, pixmap);
             return;
         }
         let mut pen = Pen {
@@ -243,7 +341,7 @@ impl Icon {
             y,
             unit: side / GRID,
         };
-        pen.draw(self.glyph);
+        pen.draw(glyph);
         let stroke = Stroke {
             // No thicker than what keeps a line inside the area.
             width: (self.thickness * frame.scale).min(3.0 * pen.unit),
@@ -254,5 +352,34 @@ impl Icon {
         if let Some(path) = pen.path.finish() {
             pixmap.stroke_path(&path, &solid(color), &stroke, Transform::identity(), None);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_glyph_has_one_name_and_lines_to_draw() {
+        assert_eq!(Glyph::NAMES.map(|(_, glyph)| glyph), Glyph::ALL);
+        for (n, (name, glyph)) in Glyph::NAMES.into_iter().enumerate() {
+            assert_eq!(Glyph::named(name), Some(glyph));
+            assert!(Glyph::NAMES[..n].iter().all(|(other, _)| *other != name));
+            let mut pen = Pen {
+                path: PathBuilder::new(),
+                x: 0.0,
+                y: 0.0,
+                unit: 1.0,
+            };
+            pen.draw(glyph);
+            let bounds = pen.path.finish().expect(name).bounds();
+            // Inside the grid, the handles of its curves too.
+            let inside = bounds.left() >= 1.0
+                && bounds.top() >= 1.0
+                && bounds.right() <= 23.0
+                && bounds.bottom() <= 23.0;
+            assert!(inside, "{name}: {bounds:?}");
+        }
+        assert_eq!(Glyph::named("sunshine"), None);
     }
 }

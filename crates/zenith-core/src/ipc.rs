@@ -16,7 +16,7 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 use crate::config::{
     AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, LocationSource,
     LogLevel, Motion, OPACITY, Place, Privacy, Recovery, Rgb, SecondaryMode, Startup, TextMode,
-    WidgetIcons,
+    Units, WidgetIcons,
 };
 use crate::entrance::{Easing, Entrance};
 use crate::fonts::{EmojiStyle, FontId, InstanceFonts, Role, UserFonts};
@@ -177,6 +177,7 @@ pub enum PrivacyChange {
     ManualLocation(Option<Place>),
     /// The service called this, on or off.
     Service(String, bool),
+    WeatherUnits(Units),
 }
 
 /// Where the PC is, as far as Zenith knows.
@@ -1562,6 +1563,9 @@ fn encode(message: &Message) -> String {
                     doc["service"] = value(service.as_str());
                     ("service", Value::from(*on))
                 }
+                PrivacyChange::WeatherUnits(units) => {
+                    ("weather_units", Value::from(units.as_str()))
+                }
             };
             doc["set"] = value(name);
             doc["to"] = value(to);
@@ -1581,6 +1585,7 @@ fn encode(message: &Message) -> String {
                 doc["manual_location"] = value(place_table(place));
             }
             doc["off"] = value(info.privacy.off.iter().collect::<Array>());
+            doc["weather_units"] = value(info.privacy.weather_units.as_str());
             let (state, why) = match &info.place {
                 Whereabouts::NotSet => ("not-set", ""),
                 Whereabouts::Asking => ("asking", ""),
@@ -1750,6 +1755,11 @@ fn privacy_of(root: &Table) -> Result<PrivacyInfo, IpcError> {
             .ok_or_else(|| missing("location"))?,
         manual_location: place_of(root.get("manual_location")),
         off: names("off"),
+        weather_units: root
+            .get("weather_units")
+            .and_then(Item::as_str)
+            .and_then(Units::parse)
+            .ok_or_else(|| missing("weather_units"))?,
     };
     let place = match text_or_empty(root, "place_state").as_str() {
         "not-set" => Whereabouts::NotSet,
@@ -2862,6 +2872,11 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     )),
                 },
                 "service" => PrivacyChange::Service(string(root, "service")?, on()?),
+                "weather_units" => PrivacyChange::WeatherUnits(
+                    to.and_then(Item::as_str)
+                        .and_then(Units::parse)
+                        .ok_or_else(|| missing("to"))?,
+                ),
                 other => {
                     return Err(IpcError::Bad(format!("unknown privacy setting `{other}`")));
                 }
@@ -3140,6 +3155,7 @@ pub fn samples() -> Vec<Message> {
         ))),
         Message::SetPrivacy(PrivacyChange::ManualLocation(None)),
         Message::SetPrivacy(PrivacyChange::Service("places".into(), false)),
+        Message::SetPrivacy(PrivacyChange::WeatherUnits(Units::Imperial)),
         Message::AskPrivacy,
         Message::Locate,
         Message::FindPlace {
@@ -3153,6 +3169,7 @@ pub fn samples() -> Vec<Message> {
                 location: LocationSource::Ip,
                 manual_location: Place::new("Putrajaya", 2.9228, 101.6572),
                 off: vec!["places".into()],
+                weather_units: Units::Imperial,
             },
             place: Whereabouts::Known(Place::new("", -33.0, 151.0).expect("on the earth")),
             search: PlaceSearch::Found(vec![PlaceFound {

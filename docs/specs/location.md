@@ -22,7 +22,8 @@ that leaves the PC.
 
 ## 3. Surfaces
 
-Settings → **Data & Privacy**, three cards:
+Settings → **Data & Privacy**, three cards, and a fourth, **Weather**, with
+the units of every Weather widget ([weather.md](weather.md) §3):
 
 - **Network.** *Allow Network* (on at first): off, nothing is sent, by
   anything. *Look Up My Public IP Address* (off at first): the switch the
@@ -97,7 +98,9 @@ requests and its line in `fetch.log`:
 | Name | Title | Host |
 |---|---|---|
 | `places` | Place Search | `geocoding-api.open-meteo.com` |
+| `air` | Air Quality | `air-quality-api.open-meteo.com` (ADR-059; [weather.md](weather.md) §4) |
 | `location` | Location by IP Address | `get.geojs.io` |
+| `weather` | Weather | `api.open-meteo.com` |
 
 Each later widget adds its row. A service named in `off` is refused by the
 fetcher before anything is sent ("the service is switched off in Data &

@@ -55,8 +55,14 @@ the keys it binds. It never reads a provider, a file or a setting.
 | `size` | Text size in DIPs | 14 |
 | `align` | `start`, `center`, `end`, inside its rect; vertically it is centred | `start` |
 | `color` | | `text` |
+| `lcd` | `true`, or `{ setting = "…" }` naming a switch: drawn as the digits of a liquid-crystal display (FEAT-0109) | `false` |
 
 - A text with a field is laid out with tabular digits (DESIGN §13.2).
+- With `lcd` each character is seven bars `size` high, leaning a little: the
+  lit ones in the text's colour, the others faintly there. A colon and a
+  point are dots; a letter is smaller and as near as seven bars come to it;
+  anything else is room. Every digit is as wide as every other, and a line
+  too wide for its rect is made smaller, never cut.
 - With no `w` it is as wide as its text. With a `w`, a text that doesn't fit
   is cut with an ellipsis; nothing is ever drawn outside the rect.
 - A field whose value is unavailable or not there yet shows `--`, and the
@@ -148,6 +154,7 @@ never a panic.
 | `rate` | Number (bytes per second) | as `bytes`, with `/s` |
 | `duration` | Number (seconds) | `45s`, `12m 05s`, `3h 07m`, `2d 4h` |
 | `time` | Time | Windows' time format, as the clock |
+| `minute` | Time | The same without its seconds: `19:08`, `7:08 PM` (FEAT-0103) |
 | `date` | Time | Windows' short date. A date pattern may also hold `ddd` / `dddd` and `MMM` / `MMMM`: the day's and the month's name, short or full, in English |
 | `row N name` | Table | The cell of row N, from 0, in the column `name`, as with no spec; nothing if the table has no such row or column |
 
@@ -630,14 +637,18 @@ at once where it is, so that the user sees the choice.
 A small line drawing, never a filled one, that says what a widget or a part
 of it is about (owner, 2026-12-27, FEAT-0058). It is drawn as strokes on a
 grid of 24, so it is sharp at every size and scale and needs no font or
-picture. It shows no value (`bind` is an error) and is part of the static
-layer: it costs nothing once drawn.
+picture. It is part of the static layer: it costs nothing once drawn. With
+a `bind` it follows a value instead (FEAT-0103): the value's text is the
+name of the glyph to draw, an unknown name or no value draws nothing, and
+the icon is drawn with the values, again only when the name changes.
 
 | Field | Default | |
 |---|---|---|
-| `name` | required | `cpu`, `memory`, `gpu`, `download`, `upload`, `drive`, `volume`, `calendar`, `clock`, `battery`, `log`, `code`, `console` or `uptime` |
+| `name` | required without `bind` | `cpu`, `memory`, `gpu`, `download`, `upload`, `drive`, `volume`, `calendar`, `clock`, `battery`, `log`, `code`, `console`, `uptime`; and for the weather `sun`, `moon`, `cloud-sun`, `cloud-moon`, `cloud`, `fog`, `haze`, `drizzle`, `rain`, `sleet`, `snow`, `storm`, `thermometer`, `humidity`, `wind`, `umbrella`, `sunrise` or `sunset` |
+| `bind` | none | A key whose text names the glyph |
 | `color` | `accent` | A theme token, or `{ setting = "…" }` naming a `color` setting ([skin-format.md](skin-format.md) §4.5) |
 | `thickness` | 1.25 | The line, in DIPs; thinner where the icon is very small |
+| `look` | none | For a glyph of the weather: `colour`, `lines`, `glass` or `neon`, painted in its own colours whatever the icon's colour and the Appearance page's look ([weather.md](weather.md) §5); or `{ setting = "…" }` naming a `choice`, where any other value is no look. Another glyph is drawn as without it |
 
 It is as large as fits in the middle of its area, and square.
 

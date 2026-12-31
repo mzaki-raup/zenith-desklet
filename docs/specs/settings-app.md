@@ -43,7 +43,9 @@ are listed too and show one sentence saying which milestone brings them
 (owner, 2026-12-20). They hold no controls. Since CR-0003 (2026-12-25) the
 Skins page is built: [skins-hold-the-look.md](skins-hold-the-look.md) §3,
 §4.5 and §4.6 are its spec. Since FEAT-0102 (2026-12-31) Data & Privacy is
-built: [location.md](location.md) §3 is its spec.
+built: [location.md](location.md) §3 is its spec. Since FEAT-0103 it has
+a Weather card, and a widget's place setting has **Find a Place…**, a
+dialog with the same search ([weather.md](weather.md) §3).
 
 A status line along the bottom: *Connected*, or *Not connected to Zenith —
 reconnecting…* while the host is down. While not connected every control
@@ -106,6 +108,13 @@ piece, and a page uses them instead of laying a row out by hand
 - **A dropdown goes from A to Z** (CR-0011, `form::a_to_z`), whatever it holds.
   Default, or the entry that stands for no choice (Each Skin's Own, Every
   Category), stays on top; a list with headings is sorted under each.
+- **So does every list the user does not order** (CR-0015; owner,
+  2026-12-31): the gallery's cards, Your Widgets (by name, a number at the
+  end as a number: Clock 2 before Clock 10), the Skins table, the services
+  of Data & Privacy and the Logs page's category boxes. Left as they are:
+  what the user orders by hand (dock items, a play list, log sources and
+  rules), what has an order of its own (time, a search's results, the
+  pages, sizes) and a row of two or three radio buttons.
 - **A long dropdown list can be dragged** like a page (`form::drag_list`); a
   click still picks.
 - A page's scroll bar has its own 12 points beside the cards, so it never
@@ -442,8 +451,8 @@ default on the Appearance page and per instance:
   characters, any script, `layout::valid_name`; Enter or Save keeps it,
   Escape or Cancel doesn't), Duplicate and Remove (asks; No is the default).
   Hidden (closed) instances are listed too, with **Show** (`Change` `show`).
-  The list is one table as wide as the page (CR-0004), in the gallery's
-  order of types: **Name**, **Type**, **State** (Shown or Hidden) and the
+  The list is one table as wide as the page (CR-0004), from A to Z by
+  name (CR-0015): **Name**, **Type**, **State** (Shown or Hidden) and the
   row's actions as icons — Show (greyed while it is on the desktop),
   Rename, Duplicate (greyed at the limit) and Remove. With no instance at
   all the table says so.

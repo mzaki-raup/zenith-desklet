@@ -244,11 +244,17 @@ color  = "text"
 role   = "widget_display"
 align  = "center"
 
+# The lines stay together beside the middle of the rings, however tall the
+# widget is made: the room over and under them is shared.
 [[element]]
 id   = "facts"
 in   = "main"
 type = "column"
 gap  = 3
+
+[[element]]
+in   = "facts"
+type = "column"
 
 [[element]]
 in     = "facts"
@@ -298,6 +304,10 @@ h     = 5
 bind  = "uptime.progress"
 color = "accent"
 glow  = { radius = 4, strength = 0.5 }
+
+[[element]]
+in   = "facts"
+type = "column"
 
 # Over everything, a thin line crosses the widget once a minute.
 [[element]]

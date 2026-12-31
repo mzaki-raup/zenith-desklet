@@ -128,10 +128,16 @@ What is planned, and how far it has got, is in
 - **Any widget, up to five times**, each copy with its own settings: several
   log scrollers watching different logs, weather for several cities, a dock
   per monitor.
-- **Weather, now and ahead:** the current conditions and temperature with a
-  five-day forecast strip, from Open-Meteo with no account or key. Pick a
-  city by name, or let Windows or your IP address place you if you switch
-  that on; the last forecast is kept for when you are offline.
+- **Weather, now and ahead:** the sky drawn in its own colours (or as
+  coloured lines, glass, neon or one colour), the temperature,
+  what it feels like, humidity, wind, the chance of rain, sunrise and
+  sunset, the next five days, and haze when the air is dusty, from
+  Open-Meteo with no account or key
+  (weather data by [Open-Meteo.com](https://open-meteo.com/), CC BY 4.0).
+  It follows the place you set in Settings → Data & Privacy, or a town of
+  its own, so two widgets can show two cities. Metric or imperial is
+  chosen once. The last forecast is kept and marked with its age for when
+  you are offline.
 - **Modern Windows looks:** solid, transparent, acrylic, Mica or image
   backgrounds, one accent colour (or the Windows accent) for every line,
   graph, meter and outline, and an original neon/HUD built-in skin.

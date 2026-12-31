@@ -9,12 +9,12 @@ use tiny_skia::{
 use zenith_core::config::WidgetIcons;
 
 use super::icon::{GRID, Glyph};
-use super::{Px, push_arc, rounded_rect, solid};
+use super::{Px, arc_on, push_arc, rounded_rect, solid};
 use crate::theme::pigment::{DARK, LIGHT};
 
 /// An icon with fewer pixels a side than this has no small details: they
 /// would only blur it.
-const DETAILS_FROM: f32 = 24.0;
+pub(super) const DETAILS_FROM: f32 = 24.0;
 
 /// A glyph on the grid.
 #[derive(Default)]
@@ -31,7 +31,7 @@ struct Art {
     fine: PathBuilder,
 }
 
-fn line(path: &mut PathBuilder, points: &[(f32, f32)]) {
+pub(super) fn line(path: &mut PathBuilder, points: &[(f32, f32)]) {
     for (n, &(x, y)) in points.iter().enumerate() {
         if n == 0 {
             path.move_to(x, y);
@@ -51,6 +51,124 @@ fn boxed(path: &mut PathBuilder, (l, t): (f32, f32), (r, b): (f32, f32), corner:
     if let Some(shape) = rounded_rect(l, t, r - l, b - t, corner) {
         path.push_path(&shape);
     }
+}
+
+/// Where a shape drawn on the grid is put: moved right and down by the
+/// first two, after being made the third times as large.
+#[derive(Clone, Copy)]
+pub(super) struct Put(pub f32, pub f32, pub f32);
+
+/// As it is drawn.
+pub(super) const WHOLE: Put = Put(0.0, 0.0, 1.0);
+/// A cloud with room under it for what falls from it.
+pub(super) const RAISED: Put = Put(1.8, -2.5, 0.85);
+/// A cloud low and to the left, the sun or the moon behind it.
+const BESIDE: Put = Put(0.5, 4.6, 0.78);
+
+impl Put {
+    pub(super) fn arc(
+        self,
+        path: &mut PathBuilder,
+        (cx, cy): (f32, f32),
+        r: f32,
+        turn: (f32, f32),
+    ) {
+        let Self(dx, dy, k) = self;
+        let joined = !path.is_empty();
+        arc_on(path, (dx + k * cx, dy + k * cy), k * r, turn, joined);
+    }
+
+    /// Three rounds on a flat foot, from 2.5 to 21.5 across and 5 to 18.5
+    /// down. Each arc ends where it meets the next round.
+    pub(super) fn cloud(self, body: &mut PathBuilder) {
+        let mut cloud = PathBuilder::new();
+        self.arc(&mut cloud, (7.0, 14.0), 4.5, (90.0, 271.2));
+        self.arc(&mut cloud, (12.5, 10.5), 5.5, (190.5, 360.3));
+        self.arc(&mut cloud, (17.5, 14.5), 4.0, (277.2, 450.0));
+        cloud.close();
+        push(body, cloud);
+    }
+
+    /// A round with a smaller one bitten out of its right top.
+    pub(super) fn moon(self, body: &mut PathBuilder) {
+        let mut moon = PathBuilder::new();
+        self.arc(&mut moon, (11.5, 12.5), 8.5, (9.93, 260.07));
+        self.arc(&mut moon, (15.5, 8.5), 7.0, (218.65, 51.35));
+        moon.close();
+        push(body, moon);
+    }
+}
+
+pub(super) fn push(onto: &mut PathBuilder, shape: PathBuilder) {
+    if let Some(shape) = shape.finish() {
+        onto.push_path(&shape);
+    }
+}
+
+/// Where a sun over haze has its rays: up and to its sides.
+pub(super) const HAZE_RAYS: [f32; 5] = [180.0, 225.0, 270.0, 315.0, 0.0];
+
+/// A wavy line at `y` from `from` to `to`, up first, a bend every four.
+pub(super) fn wave(path: &mut PathBuilder, (from, to): (f32, f32), y: f32) {
+    path.move_to(from, y);
+    let (mut x, mut bend) = (from, -1.3);
+    while x + 0.01 < to {
+        let next = (x + 4.0).min(to);
+        path.quad_to((x + next) / 2.0, y + bend, next, y);
+        (x, bend) = (next, -bend);
+    }
+}
+
+/// Lines out from (`cx`, `cy`), from `near` to `far` of it, at each of
+/// `angles`.
+pub(super) fn rays(
+    path: &mut PathBuilder,
+    (cx, cy): (f32, f32),
+    (near, far): (f32, f32),
+    angles: &[f32],
+) {
+    for angle in angles {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let at = |r: f32| (cx + r * cos, cy + r * sin);
+        line(path, &[at(near), at(far)]);
+    }
+}
+
+/// A snowflake: three lines through (`x`, `y`).
+pub(super) fn flake(path: &mut PathBuilder, (x, y): (f32, f32)) {
+    for angle in [30.0_f32, 90.0, 150.0] {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let (dx, dy) = (1.5 * cos, 1.5 * sin);
+        line(path, &[(x - dx, y - dy), (x + dx, y + dy)]);
+    }
+}
+
+/// Half a sun on the horizon and an arrow over it, from `tail` to `head`.
+fn horizon(body: &mut PathBuilder, legs: &mut PathBuilder, tail: f32, head: f32) {
+    push_arc(body, 12.0, 17.0, 5.0, 180.0, 360.0);
+    body.close();
+    line(legs, &[(2.0, 17.0), (22.0, 17.0)]);
+    line(legs, &[(7.5, 20.5), (16.5, 20.5)]);
+    rays(
+        legs,
+        (12.0, 17.0),
+        (7.3, 9.3),
+        &[205.0, 245.0, 295.0, 335.0],
+    );
+    line(legs, &[(12.0, tail), (12.0, head)]);
+    let wing = head + (tail - head).signum() * 2.6;
+    line(legs, &[(9.4, wing), (12.0, head), (14.6, wing)]);
+}
+
+/// The lines of `glyph` for the Simple look, on the grid: all of it but
+/// its small details.
+pub(super) fn lines(glyph: Glyph) -> Option<Path> {
+    let art = Art::of(glyph, false);
+    let mut all = PathBuilder::new();
+    for shape in [art.body, art.part, art.legs, art.line] {
+        push(&mut all, shape);
+    }
+    all.finish()
 }
 
 impl Art {
@@ -242,6 +360,142 @@ impl Art {
                 line(on, &[(12.0, 5.8), (12.0, 11.8)]);
                 push_arc(fine, 12.0, 12.0, 8.3, -60.0, 20.0);
             }
+            Glyph::Sun => {
+                body.push_circle(12.0, 12.0, 4.4);
+                let round = [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0];
+                rays(legs, (12.0, 12.0), (7.4, 10.0), &round);
+                push_arc(fine, 12.0, 12.0, 2.4, 190.0, 260.0);
+            }
+            Glyph::Moon => {
+                WHOLE.moon(body);
+                for (x, y) in [(16.0, 7.0), (19.5, 11.0)] {
+                    fine.push_circle(x, y, 0.5);
+                }
+            }
+            Glyph::CloudSun => {
+                BESIDE.cloud(body);
+                body.push_circle(16.0, 7.6, 3.0);
+                // None where the cloud is.
+                rays(
+                    legs,
+                    (16.0, 7.6),
+                    (4.8, 6.0),
+                    &[225.0, 270.0, 315.0, 0.0, 45.0],
+                );
+            }
+            Glyph::CloudMoon => {
+                BESIDE.cloud(body);
+                Put(11.75, 0.4, 0.5).moon(body);
+            }
+            Glyph::Cloud => {
+                WHOLE.cloud(body);
+                push_arc(fine, 12.5, 10.5, 3.4, 200.0, 270.0);
+            }
+            Glyph::Fog => {
+                RAISED.cloud(body);
+                line(legs, &[(4.0, 16.8), (20.0, 16.8)]);
+                line(legs, &[(7.0, 20.3), (17.0, 20.3)]);
+            }
+            Glyph::Haze => {
+                body.push_circle(12.0, 8.6, 3.6);
+                rays(legs, (12.0, 8.6), (5.6, 7.6), &HAZE_RAYS);
+                wave(legs, (4.0, 20.0), 15.8);
+                wave(legs, (6.0, 18.0), 20.0);
+            }
+            Glyph::Drizzle => {
+                RAISED.cloud(body);
+                for (x, y) in [
+                    (8.0, 16.3),
+                    (12.0, 16.3),
+                    (16.0, 16.3),
+                    (10.0, 19.8),
+                    (14.0, 19.8),
+                ] {
+                    line(legs, &[(x, y), (x - 0.5, y + 1.6)]);
+                }
+            }
+            Glyph::Rain => {
+                RAISED.cloud(body);
+                for x in [9.0, 13.0, 17.0] {
+                    line(legs, &[(x, 16.2), (x - 2.0, 21.6)]);
+                }
+            }
+            Glyph::Sleet => {
+                RAISED.cloud(body);
+                for x in [8.8, 17.3] {
+                    line(legs, &[(x, 16.2), (x - 1.5, 20.8)]);
+                }
+                flake(legs, (12.3, 19.0));
+            }
+            Glyph::Snow => {
+                RAISED.cloud(body);
+                for at in [(8.0, 17.8), (12.0, 20.3), (16.0, 17.8)] {
+                    flake(legs, at);
+                }
+            }
+            Glyph::Storm => {
+                RAISED.cloud(body);
+                line(
+                    legs,
+                    &[(13.2, 15.2), (10.6, 18.7), (13.4, 18.7), (11.2, 22.2)],
+                );
+                for x in [7.3, 17.6] {
+                    line(legs, &[(x, 16.2), (x - 1.1, 19.6)]);
+                }
+            }
+            Glyph::Thermometer => {
+                // A tube into a bulb.
+                line(body, &[(10.0, 14.04), (10.0, 5.0)]);
+                WHOLE.arc(body, (12.0, 5.0), 2.0, (180.0, 360.0));
+                body.line_to(14.0, 14.04);
+                WHOLE.arc(body, (12.0, 17.5), 4.0, (-60.0, 240.0));
+                body.close();
+                part.push_circle(12.0, 17.5, 2.0);
+                line(on, &[(12.0, 9.0), (12.0, 15.5)]);
+                for (y, to) in [(5.5, 19.0), (8.5, 18.2), (11.5, 19.0)] {
+                    line(legs, &[(16.8, y), (to, y)]);
+                }
+            }
+            Glyph::Humidity => {
+                // A point over a round, its sides touching the round.
+                body.move_to(12.0, 3.0);
+                WHOLE.arc(body, (12.0, 14.5), 6.5, (325.6, 574.4));
+                body.close();
+                push_arc(fine, 12.0, 14.5, 3.6, 100.0, 165.0);
+            }
+            Glyph::Wind => {
+                // Each line ends in a curl: (its height, its end, the
+                // curl's middle and size, how far it turns).
+                let gusts = [
+                    (8.5, 11.5, 6.0, 2.5, (90.0, -135.0)),
+                    (12.5, 18.5, 9.7, 2.8, (90.0, -135.0)),
+                    (16.5, 13.5, 19.0, 2.5, (270.0, 495.0)),
+                ];
+                for (y, end, middle, r, turn) in gusts {
+                    let mut gust = PathBuilder::new();
+                    gust.move_to(2.5, y);
+                    WHOLE.arc(&mut gust, (end, middle), r, turn);
+                    push(legs, gust);
+                }
+            }
+            Glyph::Umbrella => {
+                // A dome, its edge in three scallops.
+                let mut dome = PathBuilder::new();
+                WHOLE.arc(&mut dome, (12.0, 12.5), 9.5, (180.0, 360.0));
+                for x in [18.333, 12.0, 5.667] {
+                    WHOLE.arc(&mut dome, (x, 12.5), 3.167, (360.0, 180.0));
+                }
+                dome.close();
+                push(body, dome);
+                let mut handle = PathBuilder::new();
+                handle.move_to(12.0, 9.4);
+                handle.line_to(12.0, 19.3);
+                WHOLE.arc(&mut handle, (14.0, 19.3), 2.0, (180.0, 0.0));
+                push(legs, handle);
+                line(legs, &[(12.0, 3.0), (12.0, 1.8)]);
+            }
+            Glyph::Sunrise => horizon(body, legs, 9.5, 3.0),
+            Glyph::Sunset => horizon(body, legs, 3.0, 9.5),
         }
         art
     }

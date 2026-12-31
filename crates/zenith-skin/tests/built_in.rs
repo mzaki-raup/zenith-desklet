@@ -93,7 +93,7 @@ fn the_table_of_files_is_the_folder() {
 }
 
 #[test]
-fn there_are_thirteen_built_in_widgets_each_with_its_own_type() {
+fn there_are_fourteen_built_in_widgets_each_with_its_own_type() {
     let all: Vec<Definition> = widgets().iter().map(|w| plain(&w.id)).collect();
     let ids: Vec<&str> = all.iter().map(|d| d.widget.id.as_str()).collect();
     assert_eq!(
@@ -107,6 +107,7 @@ fn there_are_thirteen_built_in_widgets_each_with_its_own_type() {
             "zenith-nova/disk-space",
             "zenith-nova/network",
             "zenith-nova/uptime",
+            "zenith-nova/weather",
             "zenith-nova/wireframe",
             "zenith-nova/code-scroller",
             "zenith-nova/console-runner",
@@ -188,6 +189,12 @@ fn a_clocks_settings_choose_its_face_its_date_its_numbers_and_its_second_hand() 
         let names: Vec<&str> = with.switches.iter().map(|s| s.setting.as_str()).collect();
         let (own, frame) = names.split_at(names.len() - 4);
         assert_eq!(frame, ["icons", "show_title", "brackets", "halo"]);
+        // A face with the time as digits can show them as an LCD's (FEAT-0109).
+        let own = match (face, own) {
+            ("analog", own) => own,
+            (_, ["lcd", own @ ..]) => own,
+            _ => panic!("{face} has no LCD Digits: {own:?}"),
+        };
         match face {
             "analog" | "analog-digital" => {
                 assert_eq!(own, ["date", "numbers", "marks", "second_hand"])
@@ -359,6 +366,11 @@ fn icons(element: &Element) -> Vec<&Icon> {
 #[test]
 fn each_widget_shows_or_hides_its_icons_in_a_colour_of_its_own() {
     for widget in widgets() {
+        // The Weather's drawings are what it shows, not only its heading:
+        // `the_weather_keeps_its_drawings_without_its_heading_icon`.
+        if widget.id.as_str() == "weather" {
+            continue;
+        }
         let made = |settings: &[(&str, Setting)]| {
             let settings: Settings = settings
                 .iter()
@@ -376,7 +388,13 @@ fn each_widget_shows_or_hides_its_icons_in_a_colour_of_its_own() {
         };
         assert_eq!(shown.len(), expected, "{}", widget.id);
         if expected == 0 {
-            assert!(plain.colors.is_empty(), "{}", widget.id);
+            // No icon's colour: the Dock has its separators' alone (FEAT-0112).
+            let colors: Vec<&str> = plain.colors.iter().map(|c| c.setting.as_str()).collect();
+            let own: &[&str] = match widget.id.as_str() {
+                "dock" => &["separator_color"],
+                _ => &[],
+            };
+            assert_eq!(colors, own, "{}", widget.id);
             continue;
         }
         // In the accent until it has a colour of its own.
@@ -407,6 +425,62 @@ fn each_widget_shows_or_hides_its_icons_in_a_colour_of_its_own() {
         );
         assert_eq!(bare.size, plain.size, "{}", widget.id);
     }
+}
+
+/// Weather (docs/specs/weather.md §3): one icon in the heading, the sky
+/// now and on each of five days as drawings that follow it, and one in
+/// front of each of six small figures.
+#[test]
+fn the_weather_keeps_its_drawings_without_its_heading_icon() {
+    let made = |settings: &[(&str, Setting)]| {
+        let settings: Settings = settings
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), value.clone()))
+            .collect();
+        made("weather", &settings, None)
+    };
+    let off = |key: &'static str| (key, Setting::Bool(false));
+    let plain = made(&[]);
+    let shown = icons(&plain.root);
+    assert_eq!(shown.len(), 13);
+    let follows = |icon: &&&Icon| icon.bind.is_some();
+    assert_eq!(shown.iter().filter(follows).count(), 6);
+    let small = |icon: &&&Icon| icon.color == Token::AccentAlt;
+    assert_eq!(shown.iter().filter(small).count(), 6);
+    // The heading's icon goes; the drawings are the weather itself.
+    let bare = made(&[off("icons")]);
+    assert_eq!(icons(&bare.root).len(), 12);
+    assert_eq!(bare.size, plain.size);
+    // Each part has its own switch.
+    for (part, left) in [
+        ("feels", 12),
+        ("humidity_wind", 11),
+        ("rain", 12),
+        ("sun", 11),
+        ("days", 8),
+    ] {
+        assert_eq!(icons(&made(&[off(part)]).root).len(), left, "{part}");
+    }
+    // Two colours: the heading, the sky and the days; the small figures.
+    // Each is painted in its own colours until the user wants one colour.
+    let painted = |icon: &&&Icon| icon.sky == Some(zenith_render::SkyLook::Colour);
+    assert_eq!(icons(&plain.root).iter().filter(painted).count(), 13);
+    let neon = made(&[("sky", Setting::Text("neon".into()))]);
+    let tubes = |icon: &&&Icon| icon.sky == Some(zenith_render::SkyLook::Neon);
+    assert_eq!(icons(&neon.root).iter().filter(tubes).count(), 13);
+    assert!(plain.colors.is_empty());
+    let own = made(&[
+        ("sky", Setting::Text("plain".into())),
+        ("icon_color", Setting::Text("#0A141E".into())),
+        ("detail_color", Setting::Text("warn".into())),
+    ]);
+    let shown = icons(&own.root);
+    let dark = |icon: &&&Icon| icon.own == Some(Rgb(10, 20, 30));
+    assert_eq!(shown.iter().filter(dark).count(), 7);
+    let warn = |icon: &&&Icon| icon.color == Token::Warn;
+    assert_eq!(shown.iter().filter(warn).count(), 6);
+    assert!(shown.iter().all(|icon| icon.sky.is_none()));
+    assert_eq!(own.colors.len(), 2);
 }
 
 #[test]

@@ -268,6 +268,8 @@ pub(crate) struct Leaf {
     pub color: Option<String>,
     /// The text setting a text shows, if it shows one.
     pub text: Option<String>,
+    /// The choice an icon's look follows, if it follows one.
+    pub look: Option<String>,
 }
 
 /// The theme tokens by the names a skin writes.

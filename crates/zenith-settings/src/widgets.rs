@@ -29,23 +29,23 @@ fn columns(width: f32) -> (usize, f32) {
     (count, each.max(1.0))
 }
 
-/// The instances of each type in `types`' order, then those of a type the
-/// gallery doesn't list (one this PC can't add again, such as Battery
-/// without a battery), each group in the order the host gives.
-fn grouped<'a>(
-    types: &'a [TypeInfo],
-    instances: &'a [InstanceInfo],
-) -> Vec<(&'a str, Vec<&'a InstanceInfo>)> {
-    let mut groups: Vec<(&str, Vec<&InstanceInfo>)> =
-        types.iter().map(|t| (t.id.as_str(), Vec::new())).collect();
-    for instance in instances {
-        match groups.iter_mut().find(|(id, _)| *id == instance.type_id) {
-            Some((_, list)) => list.push(instance),
-            None => groups.push((instance.type_id.as_str(), vec![instance])),
-        }
-    }
-    groups.retain(|(_, list)| !list.is_empty());
-    groups
+/// A name's place in a list from A to Z: without its capitals, and a
+/// number at its end as a number, so that Clock 2 comes before Clock 10.
+fn place(name: &str) -> (String, u32) {
+    let name = name.trim().to_lowercase();
+    let stem = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    let number = name[stem.len()..].parse().unwrap_or(0);
+    (stem.trim_end().to_owned(), number)
+}
+
+/// `instances` from A to Z by what `name` calls each (owner, 2026-12-31).
+fn listed(
+    instances: &[InstanceInfo],
+    name: impl Fn(&InstanceInfo) -> String,
+) -> Vec<&InstanceInfo> {
+    let mut all: Vec<&InstanceInfo> = instances.iter().collect();
+    all.sort_by_cached_key(|instance| place(&name(instance)));
+    all
 }
 
 impl DesktopPage {
@@ -112,7 +112,9 @@ impl DesktopPage {
             return;
         }
         let (count, width) = columns(ui.available_width());
-        for row in state.types.chunks(count) {
+        // From A to Z by what each is called (owner, 2026-12-31).
+        let types = form::a_to_z(state.types.iter(), |kind| kind.title.as_str());
+        for row in types.chunks(count) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = GAP;
                 for kind in row {
@@ -199,16 +201,13 @@ impl DesktopPage {
     }
 
     /// Every instance, hidden ones too, in one table as wide as the page,
-    /// in the gallery's order of types.
+    /// from A to Z by name.
     fn instances(&mut self, ui: &mut egui::Ui, state: &State, asks: &mut Vec<Ask>) {
         form::section(ui, "Your Widgets", |ui| self.list(ui, state, asks));
     }
 
     fn list(&mut self, ui: &mut egui::Ui, state: &State, asks: &mut Vec<Ask>) {
-        let rows: Vec<(&str, &InstanceInfo)> = grouped(&state.types, &state.instances)
-            .into_iter()
-            .flat_map(|(type_id, list)| list.into_iter().map(move |i| (type_id, i)))
-            .collect();
+        let rows = listed(&state.instances, |instance| self.name(instance));
         let columns = [
             Column {
                 name: "Name",
@@ -234,9 +233,10 @@ impl DesktopPage {
             form::INPUT_ROW_HEIGHT,
             "No widgets yet. Add one from the gallery above.",
             |ui, row, column| {
-                let Some((type_id, instance)) = rows.get(row).copied() else {
+                let Some(instance) = rows.get(row).copied() else {
                     return;
                 };
+                let type_id = instance.type_id.as_str();
                 let full = ipc::type_is_full(&state.instances, type_id);
                 self.instance_cell(ui, instance, type_id, full, column, asks);
             },
@@ -395,14 +395,6 @@ pub(crate) mod tests {
     use zenith_core::fonts::InstanceFonts;
     use zenith_core::layout::ZOrder;
 
-    fn kind(id: &str) -> TypeInfo {
-        TypeInfo {
-            id: id.into(),
-            title: id.into(),
-            description: String::new(),
-        }
-    }
-
     pub(crate) fn instance(id: &str, type_id: &str) -> InstanceInfo {
         InstanceInfo {
             id: id.into(),
@@ -465,13 +457,6 @@ pub(crate) mod tests {
         assert!(ipc::full_hint("wireframe").contains(" 15 "));
     }
 
-    fn ids<'a>(groups: &'a [(&'a str, Vec<&'a InstanceInfo>)]) -> Vec<(&'a str, Vec<&'a str>)> {
-        groups
-            .iter()
-            .map(|(id, list)| (*id, list.iter().map(|i| i.id.as_str()).collect()))
-            .collect()
-    }
-
     #[test]
     fn the_gallery_has_as_many_cards_a_row_as_fit_and_they_fill_it() {
         // Too narrow for two: one card, the row's width.
@@ -489,46 +474,45 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn instances_are_listed_under_their_type_in_the_gallerys_order() {
-        let types = [
-            kind("nova/clock"),
-            kind("nova/calendar"),
-            kind("nova/volume"),
-        ];
+    fn your_widgets_are_listed_from_a_to_z_by_name_with_numbers_in_order() {
+        let mut named = instance("wireframe#3", "nova/wireframe");
+        named.name = Some("alarm".into());
         let instances = [
             instance("volume#1", "nova/volume"),
-            instance("clock#2", "nova/clock"),
+            instance("clock#10", "nova/clock"),
             instance("battery#1", "nova/battery"),
-            instance("clock#1", "nova/clock"),
+            instance("clock#2", "nova/clock"),
+            named,
+            instance("clock", "nova/clock"),
         ];
-        // A type with no instance has no heading; one the gallery doesn't
-        // offer comes last.
+        // As the page names them: the type's last word and the number.
+        let name = |instance: &InstanceInfo| {
+            instance.name.clone().unwrap_or_else(|| {
+                let title = instance.type_id.trim_start_matches("nova/");
+                match instance.id.rsplit_once('#') {
+                    Some((_, n)) => format!("{title} {n}"),
+                    None => title.to_owned(),
+                }
+            })
+        };
+        let ids: Vec<&str> = listed(&instances, name)
+            .iter()
+            .map(|instance| instance.id.as_str())
+            .collect();
         assert_eq!(
-            ids(&grouped(&types, &instances)),
+            ids,
             [
-                ("nova/clock", vec!["clock#2", "clock#1"]),
-                ("nova/volume", vec!["volume#1"]),
-                ("nova/battery", vec!["battery#1"]),
+                "wireframe#3",
+                "battery#1",
+                "clock",
+                "clock#2",
+                "clock#10",
+                "volume#1"
             ]
         );
-    }
-
-    #[test]
-    fn removing_the_last_instance_of_a_type_takes_its_heading_with_it() {
-        let types = [kind("nova/clock"), kind("nova/volume")];
-        let before = [
-            instance("clock#1", "nova/clock"),
-            instance("volume#1", "nova/volume"),
-        ];
-        assert_eq!(grouped(&types, &before).len(), 2);
-        let after = [instance("clock#1", "nova/clock")];
-        assert_eq!(
-            ids(&grouped(&types, &after)),
-            [("nova/clock", vec!["clock#1"])]
-        );
-        // None left at all: the list says so, and the gallery still has
-        // every type to add.
-        assert!(grouped(&types, &[]).is_empty());
-        assert_eq!(types.len(), 2);
+        assert!(listed(&[], name).is_empty());
+        assert_eq!(place(" Clock 10 "), ("clock".to_owned(), 10));
+        assert_eq!(place("Clock"), ("clock".to_owned(), 0));
+        assert_eq!(place("2"), (String::new(), 2));
     }
 }

@@ -15,8 +15,8 @@ use zenith_core::widget::Setting;
 use zenith_render::{
     Action, Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Chart, ChartStyle, Code, Column,
     Console, DataTable, Dial, Direction, Dock, Ease, Effect, Fit, Glow, Glyph, Graph, GraphStyle,
-    Histogram, Icon, Image, Kind, Layout, Length, Shape, Slice, Terminal, Text, Thresholds, Token,
-    Wireframe,
+    Histogram, Icon, Image, Kind, Layout, Length, Shape, SkyLook, Slice, Terminal, Text,
+    Thresholds, Token, Wireframe,
 };
 
 use crate::built_in::{CODE_SOURCE, DOCK_SOURCE, LOG_SOURCE, TERMINAL_SOURCE};
@@ -503,23 +503,6 @@ struct Raw {
     node: Node,
 }
 
-const GLYPHS: &[(&str, Glyph)] = &[
-    ("cpu", Glyph::Cpu),
-    ("memory", Glyph::Memory),
-    ("gpu", Glyph::Gpu),
-    ("download", Glyph::Download),
-    ("upload", Glyph::Upload),
-    ("drive", Glyph::Drive),
-    ("volume", Glyph::Volume),
-    ("calendar", Glyph::Calendar),
-    ("clock", Glyph::Clock),
-    ("battery", Glyph::Battery),
-    ("log", Glyph::Log),
-    ("code", Glyph::Code),
-    ("console", Glyph::Console),
-    ("uptime", Glyph::Uptime),
-];
-
 /// `color`: a token, or `{ setting = "name" }` for a colour setting of the
 /// widget's, with `default` the token it has without.
 fn color(
@@ -690,6 +673,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
         colors: None,
         color: None,
         text: None,
+        look: None,
     });
     let padded = std::cell::Cell::new(false);
     let group = |layout, reader: &mut Reader, cx: &Cx| -> Result<Body, SkinError> {
@@ -743,6 +727,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             text.color = reader.token(cx, "color")?.unwrap_or(text.color);
             text.thresholds = thresholds(cx, &mut reader)?;
             text.glow = glow(cx, &mut reader)?;
+            switchable(cx, &mut reader, "lcd", &mut text.lcd, &mut leaf.flags)?;
             leaf.kind = Kind::Text(text);
             Body::Leaf(leaf)
         }
@@ -966,19 +951,28 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             Body::Leaf(leaf)
         }
         "icon" => {
-            if leaf.bind.is_some() {
-                return Err(cx.err(line, "an icon shows no value: it has no bind"));
-            }
-            let glyph = reader.word(cx, "name", GLYPHS)?.ok_or_else(|| {
-                cx.err(
-                    line,
-                    "name is missing: cpu, memory, gpu, download, upload, drive, volume, \
-                     calendar, clock, battery, log, code, console or uptime",
-                )
-            })?;
+            // One that follows a value needs no name: the value has it.
+            let glyph = match reader.word(cx, "name", &Glyph::NAMES)? {
+                Some(glyph) => glyph,
+                None if leaf.bind.is_some() => Glyph::Cloud,
+                None => {
+                    let names = Glyph::NAMES.map(|(name, _)| name).join(", ");
+                    return Err(cx.err(line, format!("name is missing, one of {names}")));
+                }
+            };
             let mut icon = Icon::new(glyph);
             icon.thickness = reader.dips(cx, "thickness", icon.thickness)?;
             (icon.color, leaf.color) = color(cx, &mut reader, icon.color)?;
+            // One of the weather's in its own colours: a look, or the
+            // choice that has it.
+            if reader.item("look").is_some_and(Item::is_table_like) {
+                if let Some(mut table) = reader.table(cx, "look")? {
+                    leaf.look = Some(table.need(cx, "setting")?.to_owned());
+                    table.finish(cx);
+                }
+            } else {
+                icon.sky = reader.word(cx, "look", &SkyLook::NAMES)?;
+            }
             leaf.kind = Kind::Icon(icon);
             Body::Leaf(leaf)
         }
@@ -2443,10 +2437,14 @@ mod tests {
             (own.glyph, own.color, own.thickness),
             (Glyph::Drive, Token::Warn, 2.0)
         );
+        // One that follows a value takes its name from it.
+        let Kind::Icon(bound) = only("type = \"icon\"\nbind = \"weather.icon\"\n") else {
+            panic!("not an icon");
+        };
+        assert_eq!(bound.bind.as_deref(), Some("weather.icon"));
         for written in [
             "",
             "name = \"toaster\"\n",
-            "name = \"cpu\"\nbind = \"cpu.total\"\n",
             "name = \"cpu\"\ncolor = { setting = \"nowhere\" }\n",
         ] {
             let e = error(&format!("[[element]]\ntype = \"icon\"\n{written}"));

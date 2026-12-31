@@ -563,7 +563,7 @@ Every widget is a **live, multi-source, interactive card** (the idea taken from 
 | **System Monitor** | `cpu` (PDH `% Processor Utility`, as Task Manager), `memory`, `gpu` (PDH `\GPU Engine(*)\Utilization Percentage`; memory in use from `\GPU Adapter Memory(*)\Dedicated Usage`, since DXGI's `QueryVideoMemoryInfo` counts only our own process) | Segmented arcs and mini graphs | Temperatures are a *stretch goal*: Windows has no reliable unprivileged API (WMI thermal zones are often missing or need admin). |
 | **Log Scroller** 🔒 | `eventlog`, `zenith`, `file`, `folder` (see [§7.3](#73-log-scroller-multi-source)) | `console` with colour by level | Any number of instances, each with its own sources. Event-driven, no polling. |
 | **Code Scroller** | `code`: a file, a folder of files, pasted text or the built-in sample (see [§7.5](#75-code-scroller)) | Smooth-scrolling code with line numbers and syntax colours | Continuous or One Round; speed set per instance. Streams huge files; any non-text file is shown as a hex dump. Animated only while visibly scrolling. |
-| **Weather** 🌐 | `weather`: **Open-Meteo** (no API key) | Icon, temperature, 5-day strip | Location: manual city search (Open-Meteo geocoding), Windows Location API 🔒, or IP-based 🌐🔒. Minimum interval 15 min. Offline cache. |
+| **Weather** 🌐 | `weather`: **Open-Meteo** (no API key) | The sky as a line drawing, temperature, feels-like, humidity, wind, chance of rain, sunrise and sunset, 5-day strip ([specs/weather.md](specs/weather.md)) | The shared place of Data & Privacy (manual city search by Open-Meteo geocoding, Windows Location API 🔒, or IP-based 🌐🔒), or a town of the widget's own. Units once, on Data & Privacy. Minimum interval 15 min. Offline cache with its age (ADR-058). Haze from Open-Meteo's Air Quality service, with its own switch (ADR-059). |
 | **Prayer Times** 🌐 | `prayer`: inside Malaysia, **JAKIM e-Solat** times for the zone, with OmniToaster's fallback order; elsewhere, or when JAKIM can't be had, **computed locally** with the standard astronomical algorithm (§7.4). Methods: JAKIM (default), MWL, ISNA, Egypt, Umm al-Qura, Karachi, Kemenag, etc. Asr: **Shafi'i (default)** or Hanafi. High-latitude rules. | Next prayer countdown and a list of today's times, with the source shown | **No audio alert** (owner's decision); the prayer whose time has come is highlighted. The Hijri date is JAKIM's when JAKIM is the source, otherwise computed locally. |
 | **Disk Space** | `disks` (`GetDiskFreeSpaceExW`) plus `diskio` (PDH) | Bar per volume and read/write graph | Hot-plug aware. |
 | **News / Feed Ticker** 🌐 | `feed` (`feed-rs`; RSS and Atom URLs chosen by the user) | Horizontal ticker or card list | Click opens the link in the browser (confirmed once per domain). Respects caching headers. |
@@ -954,6 +954,7 @@ public_ip        = false
 location         = "manual"    # manual | windows | ip
 manual_location  = { name = "Kuala Lumpur", lat = 3.139, lon = 101.687 }   # absent until set
 off              = []          # services switched off, by name (specs/location.md §4.4)
+weather_units    = "metric"    # metric | imperial: every Weather widget (specs/weather.md)
 
 [update]
 channel   = "stable"           # stable | beta

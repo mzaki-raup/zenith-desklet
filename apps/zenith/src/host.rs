@@ -40,6 +40,7 @@ use crate::consoles::{self, Consoles};
 use crate::dock;
 use crate::folder::{self, FolderWindow, Has, LargerWindow};
 use crate::skins::{self, definition_of};
+use crate::weather;
 
 use zenith_platform_win::app_windows;
 use zenith_platform_win::appearance::{self, MenuTheme};
@@ -585,6 +586,9 @@ impl App for HostApp {
             safe.ask();
         }
         self.request_colours();
+        // Before the widgets, so that Weather starts with the place.
+        // Nobody is asked unless the user chose Windows or the service.
+        self.location.follow(&self.privacy);
         match std::mem::replace(&mut self.start, Start::Done) {
             Start::Saved(instances) => {
                 let monitors = work_areas();
@@ -624,8 +628,6 @@ impl App for HostApp {
         }
         self.arriving = None;
         self.show_desktop_backdrop();
-        // Nobody is asked unless the user chose Windows or the service.
-        self.location.follow(&self.privacy);
         // The log line was written where the font was replaced; this is
         // the part the user sees (DESIGN §13.2), once however many widgets
         // ask.
@@ -899,8 +901,12 @@ impl App for HostApp {
                 if let Some((asked, picture)) = desktop {
                     self.desktop_backdrop_made(asked, picture);
                 }
+                let was = self.location.place().cloned();
                 if self.location.take() {
                     self.send_privacy();
+                    if self.location.place() != was.as_ref() {
+                        self.weather_moved(None);
+                    }
                 }
             }
             AppEvent::DisplayChanged => {
@@ -1314,6 +1320,10 @@ impl HostApp {
                 }
                 continue;
             }
+            if wanted.kind == weather::KIND {
+                self.subscribe_weather(widget, definition, wanted.interval);
+                continue;
+            }
             if wanted.kind.contains('/') {
                 // A skin's script (docs/specs/scripts-and-permissions.md).
                 let prefix = format!("{}.", wanted.kind.replace('/', "."));
@@ -1374,6 +1384,71 @@ impl HostApp {
                     source.interval.min(Duration::from_secs(5)),
                     source.keys.into_iter().map(|k| (k, 0.0)).collect(),
                 );
+            }
+        }
+    }
+
+    /// The weather of the place `widget` shows, shared with every widget
+    /// of that place; with no place nobody is asked, and the widget says
+    /// so.
+    fn subscribe_weather(&mut self, widget: WidgetId, definition: &Definition, interval: Duration) {
+        use zenith_providers::weather::{Spot, WeatherProvider};
+        let Some(instance) = self.instances.get_mut(widget) else {
+            return;
+        };
+        let id = instance.id.to_string();
+        let place = weather::place_of(definition, &instance.settings, self.location.place());
+        let (at, name) = (weather::at_key(&id), weather::name_key(&id));
+        self.bus.subscribe(widget, at.clone(), 0.0);
+        self.bus.subscribe(widget, name.clone(), 0.0);
+        let told = match place {
+            Some(place) => {
+                let spot = Spot::new(place.lat, place.lon, self.privacy.weather_units);
+                let cache = self.data.join("cache").join("weather");
+                let provider = WeatherProvider::new(Arc::clone(&self.net), spot, &cache);
+                self.scheduler.subscribe(
+                    widget,
+                    spot.provider_key(),
+                    Box::new(provider),
+                    interval,
+                    // A tenth of a degree is a change.
+                    spot.keys().into_iter().map(|key| (key, 0.0)).collect(),
+                );
+                (
+                    Value::Text(spot.prefix().into()),
+                    Value::Text(place.name.as_str().into()),
+                )
+            }
+            None => {
+                let none = Value::Unavailable(Arc::from(weather::NO_PLACE));
+                (none.clone(), none)
+            }
+        };
+        self.bus.publish(vec![(at, told.0), (name, told.1)]);
+    }
+
+    /// Asks again for the weather of every Weather widget, or of `only`:
+    /// a place or the units changed.
+    fn weather_moved(&mut self, only: Option<WidgetKey>) {
+        let showing: Vec<WidgetKey> = self
+            .widgets
+            .iter()
+            .filter(|(key, shown)| {
+                only.is_none_or(|only| only == **key) && weather::is_weather(&shown.definition)
+            })
+            .map(|(key, _)| *key)
+            .collect();
+        for key in &showing {
+            self.scheduler.unsubscribe(WidgetId(*key));
+        }
+        for key in showing {
+            let Some(shown) = self.widgets.get(&key) else {
+                continue;
+            };
+            let (definition, visible) = (shown.definition.clone(), shown.placed.visible);
+            self.subscribe(WidgetId(key), &definition, false);
+            if !visible {
+                self.scheduler.set_active(WidgetId(key), false);
             }
         }
     }
@@ -3388,6 +3463,9 @@ impl HostApp {
             }
             ipc::Change::Switch(setting, on) => {
                 if self.set_own(key, &setting, Setting::Bool(on)) {
+                    if weather::PLACED_BY.contains(&setting.as_str()) {
+                        self.weather_moved(Some(key));
+                    }
                     widget::change(key, Change::Switch(setting, on));
                     self.save_layout();
                 }
@@ -3453,6 +3531,9 @@ impl HostApp {
             }
             ipc::Change::Words(setting, words) => {
                 if self.set_own(key, &setting, Setting::Text(words.clone())) {
+                    if weather::PLACED_BY.contains(&setting.as_str()) {
+                        self.weather_moved(Some(key));
+                    }
                     widget::change(key, Change::Option(setting, words));
                     self.save_layout();
                 }
@@ -4165,6 +4246,7 @@ impl HostApp {
             ipc::PrivacyChange::PublicIp(on) => privacy.public_ip = on,
             ipc::PrivacyChange::Location(source) => privacy.location = source,
             ipc::PrivacyChange::ManualLocation(place) => privacy.manual_location = place,
+            ipc::PrivacyChange::WeatherUnits(units) => privacy.weather_units = units,
             ipc::PrivacyChange::Service(name, on) => {
                 privacy.off.retain(|off| *off != name);
                 let known = zenith_providers::net::SERVICES
@@ -4200,9 +4282,17 @@ impl HostApp {
         self.net.set_off(&privacy.off);
         let moved = (self.privacy.location, &self.privacy.manual_location)
             != (privacy.location, &privacy.manual_location);
+        // The units, or a switch that lets the weather be asked again.
+        let asks = (self.privacy.weather_units, self.privacy.allow_network)
+            != (privacy.weather_units, privacy.allow_network)
+            || self.privacy.off != privacy.off;
         self.privacy = privacy;
+        let was = self.location.place().cloned();
         if moved {
             self.location.follow(&self.privacy);
+        }
+        if asks || self.location.place() != was.as_ref() {
+            self.weather_moved(None);
         }
     }
 
@@ -4316,6 +4406,7 @@ fn new_desktop() -> Vec<TypeId> {
             !matches!(
                 id.name(),
                 "wireframe"
+                    | "weather"
                     | "uptime"
                     | "log-scroller"
                     | "code-scroller"

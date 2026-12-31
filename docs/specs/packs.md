@@ -102,7 +102,8 @@ What is left out unless ticked:
   stays; the file it names is never copied.
 - **Coordinates** (FEAT-0092). With the same box: unticked, every setting of
   an instance whose text is a place on the earth is removed, whatever its
-  name, since it may be where the user lives. A backup's `config.toml`
+  name, since it may be where the user lives, and with it the instance's
+  `place_name`, what that place is called (FEAT-0103). A backup's `config.toml`
   goes without `[privacy] manual_location` for the same reason (FEAT-0102).
 
 A skin written into a pack has `imported` removed from its `skin.toml`: the

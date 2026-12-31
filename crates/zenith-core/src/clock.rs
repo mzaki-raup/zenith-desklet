@@ -36,6 +36,27 @@ impl TimeFormat {
         Self::new("HH:mm:ss", "AM", "PM")
     }
 
+    /// This format without its seconds: `h:mm tt` of `h:mm:ss tt`.
+    pub fn to_the_minute(&self) -> Self {
+        let mut pattern = String::with_capacity(self.pattern.len());
+        let mut quoted = false;
+        for c in self.pattern.chars() {
+            quoted ^= c == '\'';
+            if c == 's' && !quoted {
+                // With what stood between the minutes and the seconds.
+                let kept = pattern.trim_end_matches([':', '.']).len();
+                pattern.truncate(kept);
+            } else {
+                pattern.push(c);
+            }
+        }
+        Self {
+            pattern,
+            am: self.am.clone(),
+            pm: self.pm.clone(),
+        }
+    }
+
     /// `hour` (0–23), `minute` and `second` in this format.
     pub fn format(&self, hour: u32, minute: u32, second: u32) -> String {
         let mut out = String::with_capacity(self.pattern.len() + 4);
@@ -93,6 +114,20 @@ impl TimeFormat {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_format_to_the_minute_loses_its_seconds_and_nothing_else() {
+        let shown = |pattern: &str| {
+            let format = TimeFormat::new(pattern, "AM", "PM").to_the_minute();
+            format.format(19, 8, 30)
+        };
+        assert_eq!(shown("HH:mm:ss"), "19:08");
+        assert_eq!(shown("h:mm:ss tt"), "7:08 PM");
+        assert_eq!(shown("H.mm.ss"), "19.08");
+        assert_eq!(shown("HH:mm"), "19:08");
+        // Quoted text is not a field.
+        assert_eq!(shown("HH'hrs' mm:ss"), "19hrs 08");
+    }
 
     #[test]
     fn a_tick_lands_just_past_the_next_second() {

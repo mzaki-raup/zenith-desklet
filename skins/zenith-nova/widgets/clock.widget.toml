@@ -44,6 +44,14 @@ options = [
 ]
 when    = { face = "digital-ring" }
 
+# The time as the digits of a liquid-crystal display.
+[[setting]]
+key     = "lcd"
+type    = "switch"
+title   = "LCD Digits"
+default = false
+when    = { face = ["digital", "ring", "analog-digital", "digital-ring"] }
+
 [[setting]]
 key     = "date"
 type    = "switch"
@@ -268,6 +276,7 @@ type   = "text"
 h      = 28
 bind   = "time.now"
 format = "{:time}"
+lcd    = { setting = "lcd" }
 size   = 18
 color  = "accent"
 role   = "widget_display"
@@ -288,6 +297,7 @@ type   = "text"
 h      = 28
 bind   = "time.now"
 format = "{:time}"
+lcd    = { setting = "lcd" }
 size   = 18
 color  = "accent"
 role   = "widget_display"
@@ -345,6 +355,7 @@ type   = "text"
 h      = 28
 bind   = "time.now"
 format = "{:time}"
+lcd    = { setting = "lcd" }
 size   = 18
 color  = "accent"
 role   = "widget_display"
@@ -499,6 +510,7 @@ w      = "100%"
 h      = "100%"
 bind   = "time.now"
 format = "{:time}"
+lcd    = { setting = "lcd" }
 size   = 15
 color  = "accent"
 role   = "widget_display"
@@ -511,6 +523,7 @@ type   = "text"
 h      = 28
 bind   = "time.now"
 format = "{:time}"
+lcd    = { setting = "lcd" }
 size   = 18
 color  = "accent"
 role   = "widget_display"
@@ -581,6 +594,7 @@ type   = "text"
 h      = 36
 bind   = "time.now"
 format = "{:time}"
+lcd    = { setting = "lcd" }
 size   = 24
 color  = "accent"
 role   = "widget_display"

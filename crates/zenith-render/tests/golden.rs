@@ -876,10 +876,52 @@ fn icons() {
             children,
             ..Group::default()
         })),
-        size: (360.0, 78.0),
+        size: (26.0 * across, 78.0),
         ..clock("digital", &[])
     };
     check_definition("icons", &sheet, "normal");
+}
+
+/// The weather's drawings in each look of their own, as small as a day's
+/// and as large as now's.
+#[test]
+fn sky_looks() {
+    use zenith_render::SkyLook;
+    let glyphs: Vec<Glyph> = Glyph::ALL
+        .into_iter()
+        .skip_while(|glyph| *glyph != Glyph::Sun)
+        .collect();
+    let across = glyphs.len() as f32;
+    let row = 90.0;
+    let children = SkyLook::NAMES
+        .into_iter()
+        .enumerate()
+        .flat_map(|(line, (_, look))| {
+            let top = line as f32 * row;
+            glyphs.iter().enumerate().flat_map(move |(n, glyph)| {
+                [(4.0, 24.0), (30.0, 56.0)].map(|(y, side)| {
+                    let mut icon = Icon::new(*glyph);
+                    icon.sky = Some(look);
+                    Element::new(Kind::Icon(icon)).at(Area {
+                        x: Length::Percent(100.0 * n as f32 / across),
+                        y: Length::Dip(top + y),
+                        w: Some(Length::Percent(100.0 / across)),
+                        h: Some(Length::Dip(side)),
+                    })
+                })
+            })
+        })
+        .collect();
+    let sheet = Definition {
+        root: Element::new(Kind::Group(Group {
+            layout: Layout::Absolute,
+            children,
+            ..Group::default()
+        })),
+        size: (64.0 * across, row * SkyLook::NAMES.len() as f32),
+        ..clock("digital", &[])
+    };
+    check_definition("sky-looks", &sheet, "normal");
 }
 
 /// Every icon in every look, as small as a widget has it and larger.
@@ -1297,6 +1339,30 @@ fn a_docks_other_marks() {
     }
 }
 
+/// A separator in each of its other styles, and in a colour of the
+/// user's own (FEAT-0112).
+#[test]
+fn a_docks_separators() {
+    let text = |text: &str| Setting::Text(text.into());
+    for style in [
+        "line", "dots", "dashes", "diamond", "chevrons", "wave", "star", "none",
+    ] {
+        let settings = Settings::from([("separator".to_owned(), text(style))]);
+        let definition = made("dock", &settings);
+        check_definition(
+            &format!("widget-dock-separator-{style}"),
+            &definition,
+            "normal",
+        );
+    }
+    let settings = Settings::from([
+        ("separator".to_owned(), text("diamond")),
+        ("separator_color".to_owned(), text("#FFAA00")),
+    ]);
+    let definition = made("dock", &settings);
+    check_definition("widget-dock-separator-own", &definition, "normal");
+}
+
 #[test]
 fn the_clocks_other_faces() {
     for (face, definition) in other_clock_faces() {
@@ -1358,6 +1424,34 @@ fn widgets_past_warn_and_past_crit() {
             check_widget(&definition, "crit");
         }
     }
+}
+
+/// The clock's time as the digits of a liquid-crystal display (owner,
+/// 2026-12-31): alone, and under a dial.
+#[test]
+fn the_clock_with_lcd_digits() {
+    check_definition(
+        "widget-clock-lcd",
+        &clock("digital", &[("lcd", true)]),
+        "normal",
+    );
+    check_definition(
+        "widget-clock-analog-lcd",
+        &clock("analog-digital", &[("lcd", true)]),
+        "normal",
+    );
+}
+
+/// Resized, a widget's parts stay beside one another (owner, 2026-12-31):
+/// the Weather made taller keeps its two lines beside its drawing.
+#[test]
+fn the_weather_made_taller_keeps_its_lines_beside_its_drawing() {
+    let weather = made("weather", &Settings::new());
+    let tall = Definition {
+        size: (weather.size.0, weather.size.1 + 120.0),
+        ..weather
+    };
+    check_definition("widget-weather-tall", &tall, "normal");
 }
 
 #[test]
@@ -1643,7 +1737,9 @@ fn without_a_heading_the_content_takes_its_place() {
                 "{id} {high}"
             );
             // The padding, and what the first line or a dial leaves over it.
-            let most = step + 12.0 + if id == "uptime" { 14.0 } else { 12.0 };
+            // Uptime's lines stand beside the middle of its rings (BUG-0016),
+            // so its rings are its first thing, in the middle of their room.
+            let most = step + 12.0 + if id == "uptime" { 23.0 } else { 12.0 };
             assert!(
                 top <= most,
                 "{id} {face} {shape:?} begins at {top}, not {most}"

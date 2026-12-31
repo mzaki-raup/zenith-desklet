@@ -112,6 +112,9 @@ pub(crate) fn build_leaf(
     match &mut kind {
         Kind::Text(text) => {
             text.bind = bind;
+            for (_, setting) in &leaf.flags {
+                text.lcd = value(setting) == Some(Setting::Bool(true));
+            }
             if let Some(format) = &leaf.format {
                 text.format = Format::parse(&filled(format)?).map_err(|e| e.to_string())?;
             }
@@ -189,6 +192,11 @@ pub(crate) fn build_leaf(
             }
         }
         Kind::Icon(icon) => {
+            icon.bind = bind;
+            // What is no look of the weather's is the icon as any other.
+            if let Some(Setting::Text(text)) = leaf.look.as_deref().and_then(value) {
+                icon.sky = zenith_render::SkyLook::named(&text);
+            }
             if let Some(Setting::Text(text)) = leaf.color.as_deref().and_then(value) {
                 match Picked::parse(&text) {
                     Some(Picked::Token(token)) => icon.color = token,
@@ -208,6 +216,13 @@ pub(crate) fn build_leaf(
         Kind::Dock(dock) => {
             dock.bind = bind;
             dock.follow(value);
+            if let Some(Setting::Text(text)) = value("separator_color") {
+                match Picked::parse(&text) {
+                    Some(Picked::Token(token)) => dock.divider_color = token,
+                    Some(Picked::Own(own)) => dock.divider_own = Some(own),
+                    None => {}
+                }
+            }
         }
         Kind::Brackets(_) => {}
         Kind::Group(_) => {}

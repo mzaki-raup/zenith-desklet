@@ -106,11 +106,21 @@ pub struct Service {
 }
 
 /// Every service this version has, in the order the page lists them.
-pub const SERVICES: [Service; 2] = [
+pub const SERVICES: [Service; 4] = [
     Service {
         name: crate::location::SEARCH,
         title: "Place Search",
         host: "geocoding-api.open-meteo.com",
+    },
+    Service {
+        name: crate::weather::KIND,
+        title: "Weather",
+        host: "api.open-meteo.com",
+    },
+    Service {
+        name: crate::weather::AIR,
+        title: "Air Quality",
+        host: "air-quality-api.open-meteo.com",
     },
     Service {
         name: crate::location::BY_IP,

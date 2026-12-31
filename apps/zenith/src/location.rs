@@ -97,10 +97,6 @@ impl Location {
     }
 
     /// The place, if it is known.
-    #[allow(
-        dead_code,
-        reason = "read by the first widget that needs a place (FEAT-0103)"
-    )]
     pub fn place(&self) -> Option<&Place> {
         match &self.place {
             Whereabouts::Known(place) => Some(place),
@@ -340,6 +336,8 @@ mod tests {
             rows,
             [
                 ("places", false, "Just now: the network is switched off"),
+                ("weather", true, ""),
+                ("air", true, ""),
                 ("location", true, "Just now: the network is switched off"),
             ]
         );

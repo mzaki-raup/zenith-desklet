@@ -50,6 +50,8 @@ enum Spec {
     Rate,
     Duration,
     Time,
+    /// A time without its seconds.
+    Minute,
     Date,
     /// One cell of a table: the row from 0, and the column by name.
     Cell(usize, Key),
@@ -109,6 +111,7 @@ impl Format {
                         "rate" => Spec::Rate,
                         "duration" => Spec::Duration,
                         "time" => Spec::Time,
+                        "minute" => Spec::Minute,
                         "date" => Spec::Date,
                         other if other.starts_with("row ") => {
                             let cell = other[4..].split_once(' ');
@@ -224,6 +227,10 @@ fn write_value(out: &mut String, value: &Value, spec: &Spec, locale: &Locale) ->
         (Spec::Plain | Spec::Time, Value::Time(time)) => {
             let t = time.local();
             out.push_str(&locale.time.format(t.hour, t.minute, t.second));
+        }
+        (Spec::Minute, Value::Time(time)) => {
+            let t = time.local();
+            out.push_str(&locale.time.to_the_minute().format(t.hour, t.minute, 0));
         }
         (Spec::Date, Value::Time(time)) => {
             let t = time.local();
@@ -462,6 +469,7 @@ mod tests {
         });
         assert_eq!(show("{}", time.clone()), "09:05:07");
         assert_eq!(show("{:time}", time.clone()), "09:05:07");
+        assert_eq!(show("{:minute}", time.clone()), "09:05");
         assert_eq!(show("{:date}", time.clone()), "2026-12-18");
         let format = Format::parse("{:date} {:time}").unwrap();
         let locale = Locale {

@@ -43,7 +43,26 @@ never hides or replaces either (owner's decision, DESIGN §7.2).
 | `file` | a file | Its default app |
 | `url` | an `https://` or `http://` address, nothing else | The default browser |
 | `action` | `show-desktop`, `lock`, `sleep`, `recycle-bin`, `settings` | That action |
-| `separator` | none | Nothing. A line 3 DIP thick in the secondary colour, with a soft glow, that fades at both ends |
+| `separator` | none | Nothing. Drawn in the style and colour of the Dock's **Separators** settings (below); at first a line 3 DIP thick in the secondary colour, with a soft glow, that fades at both ends |
+
+**Separators** (FEAT-0112; owner, 2026-12-31). Two settings of the Dock,
+for all of its separators: **Style** (`separator`) and **Colour**
+(`separator_color`, a theme colour or the user's own; the secondary colour
+at first; hidden for Space Only). A separator takes the same 6 DIP along
+the bar in every style, so choosing one moves no icon, and it is drawn
+with the bar, never animated.
+
+| Style | `separator` | |
+|---|---|---|
+| Glowing Line | `beam` | The line above |
+| Thin Line | `line` | 1.5 DIP, fading at both ends |
+| Dots | `dots` | Five, smaller towards the ends |
+| Dashes | `dashes` | Four short strokes |
+| Diamond | `diamond` | A diamond on a faint thin line |
+| Chevrons | `chevrons` | Three arrowheads along the bar's width |
+| Wave | `wave` | One wavy stroke |
+| Star | `star` | A four-pointed star on a faint thin line |
+| Space Only | `none` | Its room, and nothing in it |
 
 An item also has a `label`, and an `icon` once one is chosen for it. At most 60
 items. An item that can't be read is left out with a warning and stays in the

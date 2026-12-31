@@ -146,6 +146,10 @@ pub struct DefinitionWidget {
     code: Rc<code::Feed>,
     /// The same for its `terminal.lines`.
     console_lines: Key,
+    /// Where it is told what its weather's keys start with, and what its
+    /// place is called (`crate::weather`).
+    weather_at: Key,
+    weather_place: Key,
     console: Rc<consoles::Feed>,
     /// The same for its `dock.items`; what is on it, and the item the
     /// pointer is on.
@@ -311,6 +315,8 @@ impl DefinitionWidget {
             code_lines: Key::from(""),
             code: Rc::default(),
             console_lines: Key::from(""),
+            weather_at: Key::from(""),
+            weather_place: Key::from(""),
             console: Rc::default(),
             dock_items: Key::from(""),
             dock: Rc::default(),
@@ -354,6 +360,8 @@ impl DefinitionWidget {
         self.lines = crate::logs::key(&id);
         self.code_lines = code::key(&id);
         self.console_lines = consoles::key(&id);
+        self.weather_at = crate::weather::at_key(&id);
+        self.weather_place = crate::weather::name_key(&id);
         self.dock_items = crate::dock::key(&id);
         self.id = id;
         self
@@ -901,6 +909,7 @@ impl WidgetContent for DefinitionWidget {
         let bus = &self.bus;
         let (lines, code_lines) = (&self.lines, &self.code_lines);
         let (dock_items, console_lines) = (&self.dock_items, &self.console_lines);
+        let (weather_at, weather_place) = (&self.weather_at, &self.weather_place);
         // A widget has no lines but its own.
         let values = |key: &str| {
             if key.starts_with(crate::logs::PREFIX) {
@@ -911,6 +920,20 @@ impl WidgetContent for DefinitionWidget {
                 bus.get(console_lines)
             } else if key.starts_with(crate::dock::PREFIX) {
                 bus.get(dock_items)
+            } else if key == crate::weather::PLACE {
+                bus.get(weather_place)
+            } else if let Some(name) = key.strip_prefix(crate::weather::PREFIX) {
+                // Its place's weather; its last line says why there is none.
+                let value = match bus.get(weather_at) {
+                    Some(Value::Text(prefix)) => bus.get(&format!("{prefix}{name}")),
+                    none => none,
+                };
+                match value {
+                    Some(Value::Unavailable(why)) if key == crate::weather::AGE => {
+                        Some(Value::Text(crate::weather::said(why)))
+                    }
+                    value => value,
+                }
             } else {
                 bus.get(key)
             }

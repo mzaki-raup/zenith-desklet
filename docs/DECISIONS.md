@@ -2017,3 +2017,70 @@ Privacy with its own switch. GeoJS runs behind Cloudflare and takes its
 places from MaxMind's GeoLite: right to a city at best. Changing the
 service is one address and one parser. Two short-lived threads, `location`
 and `place-search` (DESIGN §3).
+
+## ADR-058 · Weather from Open-Meteo's forecast, kept as it came
+
+**Status:** Accepted 2026-12-31 · **Milestone:** M4 · **Date:** 2026-12-31
+
+**Context.** DESIGN §7 names Open-Meteo for the Weather widget (FEAT-0103).
+What is asked, how exactly the place is told, and what is kept for a PC
+that is offline were open.
+
+**Decision.**
+
+- **One request a sample** to `https://api.open-meteo.com/v1/forecast`:
+  the current temperature, apparent temperature, humidity, weather code,
+  wind and day or night, and six days of codes, highest and lowest
+  temperatures, chance of precipitation, sunrise and sunset, with
+  `timezone=auto`. No key; free for non-commercial use; data under
+  CC BY 4.0, credited in the README.
+- **The place is rounded to two decimals**, about a kilometre, before it is
+  sent or used in a key or a file name: the service is not told the house,
+  and two widgets in one town share a provider.
+- **Every 30 minutes, never under 15**, whatever a widget asks.
+- **The last good answer is kept as it came**, in
+  `cache/weather/<lat>_<lon>_<units>.json`, and shown with its age for up
+  to seven days when a sample fails. It is the service's own JSON, read by
+  the same checks as a fresh one: no format of Zenith's own to keep in step.
+- **Units are asked of the service** (`temperature_unit`, `wind_speed_unit`)
+  and are part of the provider's key, not converted here.
+- **An icon may follow a value** (`bind` on the `icon` element,
+  specs/elements.md §4.25), so the sky's drawing changes with the weather
+  code without a rebuild of the widget.
+
+**Consequences.** One more host, `api.open-meteo.com`, with its own switch
+on Data & Privacy. A cache file's name holds the rounded place; `cache/` is
+in no pack. No new thread and no new dependency: the scheduler's pool, the
+fetcher of ADR-056 and `serde_json` of ADR-057.
+
+## ADR-059 · Haze from Open-Meteo's Air Quality service
+
+**Status:** Accepted 2026-12-31 · **Milestone:** M4 · **Date:** 2026-12-31
+
+**Context.** The owner asked whether haze can be detected and have its own
+icon. Open-Meteo's forecast (ADR-058) gives WMO weather codes, and none of
+the codes it lists is haze. Its Air Quality service gives fine dust
+(PM2.5) and the US air quality index for a place. The owner chose to add
+it ("Add haze", 2026-12-31).
+
+**Decision.**
+
+- **A second request after each good forecast**, to
+  `https://air-quality-api.open-meteo.com/v1/air-quality` with
+  `current=us_aqi,pm2_5` and the same rounded place. No key; the same
+  terms and credit as the forecast.
+- **Haze is the Weather's own reading, not the service's word:** PM2.5 of
+  35.5 µg/m³ or more (the US index over 100), on a sky the forecast calls
+  clear, partly cloudy or overcast. What falls, and fog, is said first.
+- **Its own service, `air`**, with its own row and switch on Data &
+  Privacy, on at first as the Weather is: it tells the same organisation
+  the same rounded place.
+- **Kept for three hours**, as it came, in `cache/weather/<id>.air.json`.
+  Air older than that is not now's. A failed request removes the kept
+  file and never fails the weather.
+
+**Consequences.** One more host, `air-quality-api.open-meteo.com`. Two
+requests a sample instead of one, on the same worker thread. The line
+between hazy and not is one figure of ours and may want tuning. The test
+answer is written by hand in the service's documented shape, not
+recorded from it.

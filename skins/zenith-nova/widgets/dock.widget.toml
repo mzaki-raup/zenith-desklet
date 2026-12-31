@@ -161,6 +161,33 @@ title   = "Labels"
 group   = "Icons"
 default = true
 
+# What is drawn where the user put a separator, and in which colour.
+[[setting]]
+key     = "separator"
+type    = "choice"
+title   = "Style"
+group   = "Separators"
+default = "beam"
+options = [
+    { value = "beam", name = "Glowing Line" },
+    { value = "line", name = "Thin Line" },
+    { value = "dots", name = "Dots" },
+    { value = "dashes", name = "Dashes" },
+    { value = "diamond", name = "Diamond" },
+    { value = "chevrons", name = "Chevrons" },
+    { value = "wave", name = "Wave" },
+    { value = "star", name = "Star" },
+    { value = "none", name = "Space Only" },
+]
+
+[[setting]]
+key     = "separator_color"
+type    = "color"
+title   = "Colour"
+group   = "Separators"
+default = "accent_alt"
+when    = { separator = ["beam", "line", "dots", "dashes", "diamond", "chevrons", "wave", "star"] }
+
 [[setting]]
 key     = "indicator"
 type    = "choice"

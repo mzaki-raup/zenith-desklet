@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tiny_skia::{
-    FillRule, FilterQuality, GradientStop, LinearGradient, Paint, Pattern, Pixmap, PixmapRef,
-    Point, SpreadMode, Stroke, Transform,
+    Color, FillRule, FilterQuality, GradientStop, LineCap, LineJoin, LinearGradient, Paint,
+    PathBuilder, Pattern, Pixmap, PixmapRef, Point, SpreadMode, Stroke, Transform,
 };
 use zenith_core::config::Rgb;
 use zenith_core::value::{ImageRef, Key, Table, Value};
@@ -19,7 +19,7 @@ use super::{Frame, Px, rounded_rect, solid};
 use crate::hiding::{AutoHide, HideEffect, Hides};
 use crate::icon_look::{Inks, Look};
 use crate::text::{Face, Fonts};
-use crate::theme::{Theme, Token, pigment};
+use crate::theme::{Theme, Token, own_colour, pigment};
 use crate::window_effect::WindowEffect;
 
 /// Around the icons.
@@ -191,6 +191,45 @@ impl Mark {
     }
 }
 
+/// How a separator is drawn (FEAT-0112).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Divider {
+    /// A thick line in its own glow, fading towards its ends.
+    #[default]
+    Beam,
+    /// A thin line, fading towards its ends.
+    Line,
+    Dots,
+    Dashes,
+    /// A diamond on a thin line.
+    Diamond,
+    Chevrons,
+    Wave,
+    /// A four-pointed star on a thin line.
+    Star,
+    /// Room, and nothing in it.
+    Space,
+}
+
+impl Divider {
+    pub const NAMES: [(&'static str, Self); 9] = [
+        ("beam", Self::Beam),
+        ("line", Self::Line),
+        ("dots", Self::Dots),
+        ("dashes", Self::Dashes),
+        ("diamond", Self::Diamond),
+        ("chevrons", Self::Chevrons),
+        ("wave", Self::Wave),
+        ("star", Self::Star),
+        ("none", Self::Space),
+    ];
+
+    pub fn parse(text: &str) -> Option<Self> {
+        let found = Self::NAMES.iter().find(|(name, _)| *name == text);
+        found.map(|(_, divider)| *divider)
+    }
+}
+
 /// How the icons are coloured.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tint {
@@ -272,6 +311,10 @@ pub struct Dock {
     pub running: bool,
     /// The folder of pictures its icons come from; empty is none.
     pub pack: String,
+    pub divider: Divider,
+    /// A separator's colour: the user's own, or else the token.
+    pub divider_color: Token,
+    pub divider_own: Option<Rgb>,
 }
 
 impl Default for Dock {
@@ -301,6 +344,10 @@ impl Default for Dock {
             reserve: false,
             running: false,
             pack: String::new(),
+            divider: Divider::default(),
+            // Not the accent: that is what the icons' outlines are in.
+            divider_color: Token::AccentAlt,
+            divider_own: None,
         }
     }
 }
@@ -405,6 +452,7 @@ impl Dock {
         self.reserve = on("reserve").unwrap_or(false) && hides.when == AutoHide::Never;
         self.running = on("show_running").unwrap_or(false);
         self.pack = word("icon_pack");
+        self.divider = Divider::parse(&word("separator")).unwrap_or(self.divider);
     }
 
     /// The same from an instance's settings alone.
@@ -934,10 +982,152 @@ impl Dock {
     }
 
     fn paint_separator(&self, at: Px, frame: &Frame<'_>, pixmap: &mut Pixmap) {
-        // Not the accent: that is what the icons' outlines are in.
-        let color = frame.theme.color(Token::AccentAlt);
-        for (thick, strength) in BEAM {
-            let thick = (thick * frame.scale).round().max(1.0);
+        let color = match self.divider_own {
+            Some(own) => own_colour(own),
+            None => frame.theme.color(self.divider_color),
+        };
+        match self.divider {
+            Divider::Space => {}
+            Divider::Beam => self.paint_beam(&BEAM, at, color, frame.scale, pixmap),
+            Divider::Line => self.paint_beam(&[(1.5, 0.9)], at, color, frame.scale, pixmap),
+            other => self.paint_ornament(other, at, color, frame.scale, pixmap),
+        }
+    }
+
+    /// A separator made of shapes along its line, `unit` pixels a DIP.
+    fn paint_ornament(&self, kind: Divider, at: Px, color: Color, unit: f32, pixmap: &mut Pixmap) {
+        let lies = self.edge.lies();
+        let (cx, cy) = (at.x + at.w / 2.0, at.y + at.h / 2.0);
+        let long = if lies { at.h } else { at.w } * 0.8;
+        let half = long / 2.0;
+        // Smaller beside small icons, so nothing is larger than its line.
+        let unit = unit.min(long / 30.0);
+        // `t` along the line from its middle, `s` to its side.
+        let pt = |t: f32, s: f32| {
+            if lies {
+                (cx + s, cy + t)
+            } else {
+                (cx + t, cy + s)
+            }
+        };
+        let seg = |path: &mut PathBuilder, from: (f32, f32), to: (f32, f32)| {
+            path.move_to(from.0, from.1);
+            path.line_to(to.0, to.1);
+        };
+        let shape = |path: &mut PathBuilder, points: &[(f32, f32)]| {
+            for (n, &(t, s)) in points.iter().enumerate() {
+                let (x, y) = pt(t * unit, s * unit);
+                if n == 0 {
+                    path.move_to(x, y);
+                } else {
+                    path.line_to(x, y);
+                }
+            }
+            path.close();
+        };
+        // What is filled, what is drawn as a line, and a fainter line.
+        let (mut filled, mut drawn, mut faint) =
+            (PathBuilder::new(), PathBuilder::new(), PathBuilder::new());
+        let mut width = 1.6;
+        // A thin line to each side of what is in the middle.
+        let mut sides = |clear: f32| {
+            seg(&mut faint, pt(-half, 0.0), pt(-clear * unit, 0.0));
+            seg(&mut faint, pt(clear * unit, 0.0), pt(half, 0.0));
+        };
+        match kind {
+            Divider::Dots => {
+                for n in -2..=2_i8 {
+                    let (x, y) = pt(f32::from(n) * long / 5.0, 0.0);
+                    let r = 1.9 - 0.35 * f32::from(n.abs());
+                    filled.push_circle(x, y, r * unit);
+                }
+            }
+            Divider::Dashes => {
+                width = 2.2;
+                for n in 0..4_u8 {
+                    let t = -half + long * (f32::from(n) + 0.2) / 4.0;
+                    seg(&mut drawn, pt(t, 0.0), pt(t + long * 0.15, 0.0));
+                }
+            }
+            Divider::Diamond => {
+                sides(7.5);
+                shape(
+                    &mut filled,
+                    &[(-5.0, 0.0), (0.0, 3.2), (5.0, 0.0), (0.0, -3.2)],
+                );
+            }
+            Divider::Chevrons => {
+                for n in -1..=1_i8 {
+                    let t = f32::from(n) * 6.0 * unit;
+                    let (from, tip, to) = (
+                        pt(t - 2.0 * unit, -3.0 * unit),
+                        pt(t + 1.5 * unit, 0.0),
+                        pt(t - 2.0 * unit, 3.0 * unit),
+                    );
+                    drawn.move_to(from.0, from.1);
+                    drawn.line_to(tip.0, tip.1);
+                    drawn.line_to(to.0, to.1);
+                }
+            }
+            Divider::Wave => {
+                let step = long / 6.0;
+                let start = pt(-half, 0.0);
+                drawn.move_to(start.0, start.1);
+                for n in 0..6_u8 {
+                    let from = -half + f32::from(n) * step;
+                    let side = if n % 2 == 0 { 3.0 } else { -3.0 } * unit;
+                    let (bend, to) = (pt(from + step / 2.0, side), pt(from + step, 0.0));
+                    drawn.quad_to(bend.0, bend.1, to.0, to.1);
+                }
+            }
+            Divider::Star => {
+                sides(9.0);
+                let star = [
+                    (-7.5, 0.0),
+                    (-1.5, 1.5),
+                    (0.0, 4.2),
+                    (1.5, 1.5),
+                    (7.5, 0.0),
+                    (1.5, -1.5),
+                    (0.0, -4.2),
+                    (-1.5, -1.5),
+                ];
+                shape(&mut filled, &star);
+            }
+            Divider::Beam | Divider::Line | Divider::Space => {}
+        }
+        let still = Transform::identity();
+        let line = |width: f32| Stroke {
+            width: (width * unit).max(1.0),
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..Stroke::default()
+        };
+        let mut dimmed = color;
+        dimmed.set_alpha(color.alpha() * 0.45);
+        if let Some(path) = faint.finish() {
+            pixmap.stroke_path(&path, &solid(dimmed), &line(1.0), still, None);
+        }
+        if let Some(path) = drawn.finish() {
+            pixmap.stroke_path(&path, &solid(color), &line(width), still, None);
+        }
+        if let Some(path) = filled.finish() {
+            pixmap.fill_path(&path, &solid(color), FillRule::Winding, still, None);
+        }
+    }
+
+    /// A line of `layers`, each `(how thick, how strong)`, fading towards
+    /// its ends.
+    fn paint_beam(
+        &self,
+        layers: &[(f32, f32)],
+        at: Px,
+        color: Color,
+        scale: f32,
+        pixmap: &mut Pixmap,
+    ) {
+        for &(thick, strength) in layers {
+            let thick = (thick * scale).round().max(1.0);
             let (w, h) = if self.edge.lies() {
                 (thick, at.h * 0.8)
             } else {

@@ -2128,18 +2128,93 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - **Notes:** Exit criterion 3. Windows' own location consent is the user's to give in Windows; Zenith only asks after its own switch. Built 2026-12-31; gate green, 880 tests. The owner tried the page in the release and said "All work" (2026-12-31); I did not see it myself, and which sources and themes were tried was not said. The release started with nobody asked: no `fetch.log`, no `[privacy]` in its `config.toml`. In the tests the search (Open-Meteo), GeoJS and Windows Location have recorded or made-up answers only. Stricter than filed: no line of Zenith's own carries the place at all (a place's `Debug` prints `Place(..)`), so nothing is left to round; BUG-0002's masking stays as the second guard. A found place is kept in memory only and is not asked again on a timer (Find Now, or a restart). No widget reads the place yet: Weather (FEAT-0103) is the first. The IP service, GeoJS, is my choice and the owner's to confirm (ADR-057).
 
 ### FEAT-0103 · Weather widget
-- **State:** Pending · **Spec:** docs/DESIGN.md §7 · **Milestone:** M4
+- **State:** In-Progress · **Spec:** docs/specs/weather.md; docs/specs/elements.md §4.25; docs/DESIGN.md §7, §8.3; ADR-058 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** FEAT-0102
-- [ ] Spec first: the keys, the widget, units
-- [ ] `weather` provider on Open-Meteo: now and five days; city search by its geocoding; never more often than every 15 minutes
-- [ ] Offline: the cached values, marked with their age; every field checked
-- [ ] The widget in Zenith Nova, with icons from the icon set and units in Settings
-- [ ] Test: recorded answers as fixtures; a missing field marks that value unavailable; the 15-minute floor; golden images at 1.0, 1.5 and 2.0
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Spec first: the keys, the widget, units
+- [x] `weather` provider on Open-Meteo: now and five days; city search by its geocoding; never more often than every 15 minutes
+- [x] Offline: the cached values, marked with their age; every field checked
+- [x] The widget in Zenith Nova, with icons from the icon set and units in Settings
+- [x] Weather Icons: Colour, Colour Lines, Glass, Neon or One Colour (owner, 2026-12-31: "more beautiful, brilliant and professional", "a few choice for user to select the icon type")
+- [x] Test: recorded answers as fixtures; a missing field marks that value unavailable; the 15-minute floor; golden images at 1.0, 1.5 and 2.0
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — a city searched and shown; the cable out and the stale mark; idle CPU
 - [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 4.
+- **Notes:** Exit criterion 4. The owner's answers (2026-12-31): the shared place, or a town of its own for each widget; units once, in Data & Privacy; feels-like, humidity and wind, rain chance and sunrise and sunset, each with a switch and a line-drawn icon. Built 2026-12-31; gate green, 893 tests. The fixtures are two answers recorded from Open-Meteo (Kuala Lumpur metric, Reykjavik imperial); no test asks the service. Not yet done: the App box (a real fetch in the running app, the stale mark with the network off, idle CPU), and CHECKLIST, which moves after it.
+
+### FEAT-0109 · LCD digits for the clock's time
+- **State:** In-Progress · **Spec:** docs/specs/elements.md §4.2; docs/specs/widgets.md §5 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "For digital clock, can you add option to use like lcd for the time?"
+- [x] A text drawn as seven-bar digits (`lcd`), the unlit bars faintly there; made smaller to fit, never cut
+- [x] LCD Digits, a switch on every clock face that shows the time as digits, off at first
+- [x] Test: a time's width does not change with its digits; drawn inside its room and smaller when it would not fit; golden images at 1.0, 1.5 and 2.0
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the switch on each face; a 12-hour time with AM or PM; idle CPU
+- [x] Docs: elements.md · widgets.md · CHANGELOG
+- **Notes:** Drawn by the renderer, so no font is added. A letter (AM, PM) is as near as seven bars come to it; M is two posts under a bar.
+
+### CR-0015 · Settings lists from A to Z
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: the widget cards and Your Widgets from A to Z, and any other list that is not
+- [x] The gallery's cards, Your Widgets (by name, numbers in order), the Skins table, the services of Data & Privacy, the Logs page's category boxes
+- [x] Test: Your Widgets from A to Z with Clock 2 before Clock 10 and a renamed one by its name; the old grouping by type is gone
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each of the five lists
+- [x] Docs: settings-app.md · CHANGELOG
+- **Notes:** Every dropdown already went from A to Z (CR-0011). Left as they are, for the owner to say otherwise: lists the user orders by hand (dock items, a play list, log sources and rules), lists with an order of their own (the timeline, crash reports, a search's results, the pages, the fonts' roles, the accent swatches) and the rows of two or three radio buttons. The Console Runner's collections stay A to Z under two headings (Built-in, My Collections). A new desktop's widgets keep their own order.
+
+### BUG-0016 · Uptime's lines leave its rings when the widget is made taller
+- **State:** In-Progress · **Spec:** docs/specs/widgets.md §5 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31, of the Weather: "when i resize the weather widget higher, the weather icon not align with the temperature"; then "Check other widget also"
+- [x] Every built-in widget drawn half as tall again, half as wide again and both, and looked at: Uptime alone had it (its rings in the middle, its lines at the top)
+- [x] The lines share the room over and under them, in Uptime and in the Weather
+- [x] Test: golden image of the Weather made taller; Uptime's goldens redrawn, its lines now beside the middle of its rings
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — Uptime and Weather dragged taller
+- [x] Docs: widgets.md · weather.md · CHANGELOG
+- **Notes:** The others keep their parts together or fill from the top by design (Disk Space, Volume), which is not a misalignment. At its own size Uptime's lines moved down a little, to the middle.
+
+### FEAT-0110 · Something drawn in the room a shape leaves at a widget's edge
+- **State:** Pending · **Spec:** to be written (docs/specs/elements.md, widget shapes) · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "in some widget with some shape, there is some blank space near the edge. Can you make some option for user to fill up the blank space with list of option of single/multiple patterns, objects, geometry shape, wireframe, etc and user can option hide/show it."
+- [ ] The owner answers: which fillers to begin with; one for the whole app, one a widget, or both; whether more than one at once
+- [ ] Spec first: where the room is for each of the 23 shapes, what may be drawn there, and that it never covers the content
+- [ ] The fillers, each drawn once with the static layer; a switch to show or hide
+- [ ] Test: nothing drawn over the content's room or outside the shape; golden images
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each filler on several shapes; idle CPU
+- [ ] Docs: spec · CHANGELOG · README
+- **Notes:** Not started: it waits for the owner's answers.
+
+### FEAT-0111 · Haze on the Weather widget
+- **State:** In-Progress · **Spec:** docs/specs/weather.md §4, §5, §7; ADR-059 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Depends on:** FEAT-0103
+- **Source:** the owner, 2026-12-31: "is haze can be detected and have its own icon?", then "Add haze"
+- [x] The air asked of Open-Meteo's Air Quality service after each forecast; haze on a dry sky from PM2.5 of 35.5 µg/m³; `weather.aqi`
+- [x] Its own service, Air Quality, with a switch on Data & Privacy
+- [x] The `haze` drawing, in every look
+- [x] Test: a hand-written answer as fixture; rain stays rain; a bad figure is not used; kept three hours, and where the file lands; switched off, no haze and no kept file
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the Air Quality row and its switch; a place with dusty air shows Haze
+- [x] Docs: weather.md · elements.md · DESIGN · DECISIONS · README · CHANGELOG
+- **Notes:** The real service has not been asked from this PC by Claude; the fixture is written in its documented shape.
+
+### FEAT-0112 · Separator styles and colour on the Dock
+- **State:** In-Progress · **Spec:** docs/specs/dock.md §3 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "For dock widget separator, make user can choose variation of brilliant, beautiful, unique separator, and maybe can change color too."
+- [x] Nine styles, each in the separator's same room along the bar
+- [x] Style and Colour in the Dock's settings, under Separators; the colour a theme colour or the user's own
+- [x] Test: golden images of each style, and of one in an own colour, at 1.0, 1.5 and 2.0
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each style on a lying and a standing bar; a colour picked; with magnification
+- [x] Docs: dock.md · CHANGELOG
+- **Notes:** One style for all of a dock's separators, not one each.
 
 ### FEAT-0104 · Prayer Times widget, and JAKIM's Hijri date on the Calendar
 - **State:** Pending · **Spec:** docs/DESIGN.md §7.4; ADR-016 · **Milestone:** M4

@@ -212,7 +212,7 @@ A `[[setting]]` is something each instance of the widget can set, kept in
 | `number` | `min`, `max`, `default` (whole numbers, `min` below `max`), `unit` (written after it; optional) | A slider in the pane. A value outside the bounds is the default |
 | `color` | `default`, a theme token by name | **Own Colour** and a swatch in the pane's Colours. An instance holds `#RRGGBB` or a token; anything else is the default |
 | `text` | `default` | A line of text, at most 60 characters. Left empty it is the default. Shown by a text element with `text = { setting = "…" }`, braces and all |
-| `place` | `default`, a place | A box for a place on the earth, for a planet's dot ([elements.md](elements.md) §4.22). Left empty it is the default |
+| `place` | `default`, a place | A box for a place on the earth, for a planet's dot ([elements.md](elements.md) §4.22) or a Weather widget's own town. Left empty it is the default. Under it Settings has **Find a Place…**, which searches a town by name and writes its coordinates, and its name into a text setting `place_name` where the widget has one ([weather.md](weather.md) §3) |
 
 `title` is the control's label, in Title Case. A setting may carry a `when`
 (§4.6) saying when it applies; the pane hides it otherwise. `group` (optional)

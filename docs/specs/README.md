@@ -16,6 +16,7 @@ enough to work from. For every area without one, DESIGN.md is the spec.
 | [packs.md](packs.md) | Packs (FEAT-0048): the `.zdpack` file, what an export carries and leaves out, the checks before anything is written, the review dialog, extraction and cancel |
 | [scripts-and-permissions.md](scripts-and-permissions.md) | Scripts and permissions (FEAT-0047): a skin's scripted providers, what a script may call, the limits, what a skin must declare, and how the user approves it |
 | [location.md](location.md) | Location and the Data & Privacy page (FEAT-0102): `[privacy]`, the three sources, the place search, the services table and what never reaches a log or a pack |
+| [weather.md](weather.md) | Weather (FEAT-0103): what is asked of Open-Meteo, the keys, every field checked, the cache and its age, the seventeen icons, a widget's own town and the units |
 | [network.md](network.md) | The network (FEAT-0101): the one fetcher, what it refuses, cancel, the Network switch, the `fetch` log and a script's `http_get` |
 | [hot-reload.md](hot-reload.md) | Hot reload of skins and `config.toml`: what is watched, from a save to the desktop, a broken edit, Zenith's own saves |
 | [dock.md](dock.md) | The Dock (FEAT-0053, FEAT-0059 to FEAT-0061): its items, place, pointer, magnification, icons and what an export leaves out |

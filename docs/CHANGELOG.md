@@ -10,6 +10,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: the Weather widget: the sky as a line drawing that follows it, the temperature, feels-like, humidity and wind, the chance of rain, sunrise and sunset, and the next five days, from Open-Meteo; each part has its own switch. It shows the place of Data & Privacy or a town of its own, and the last forecast with its age when offline (FEAT-0103)
+- Added: Settings → Data & Privacy → Weather: Metric or Imperial, for every Weather widget; and Weather among the services with its own switch (FEAT-0103)
+- Added: Separators on the Dock: nine styles (Glowing Line, Thin Line, Dots, Dashes, Diamond, Chevrons, Wave, Star, Space Only) and a colour of their own (FEAT-0112)
+- Added: Haze on the Weather widget, with its own drawing: asked of Open-Meteo's Air Quality service, which has its own switch on Data & Privacy; `weather.aqi` for skins (FEAT-0111, ADR-059)
+- Added: Weather Icons on the Weather widget: Colour (at first), Colour Lines, Glass, Neon or One Colour; the drawings are painted in their own colours, the sun golden and the rain blue (FEAT-0103)
+- Added: LCD Digits on the Clock: the time as on a liquid-crystal display, the unlit bars faintly there; `lcd` on a skin's text (FEAT-0109)
+- Changed: Settings lists go from A to Z: the widget cards, Your Widgets, the Skins table, the services of Data & Privacy and the Logs page's category boxes (CR-0015)
+- Fixed: Uptime made taller keeps its lines beside the middle of its rings (BUG-0016)
+- Added: Find a Place… under a widget's place in its settings: a town searched by name fills its coordinates, for the Weather widget its name too (FEAT-0103)
+- Added: `{key:minute}` in a skin's text: a time without its seconds (FEAT-0103)
+- Changed: a pack that leaves places out leaves out what a widget's own place is called too (FEAT-0103)
+- Added: seventeen weather icons in every icon look, and an icon that follows a value (`bind` on a skin's `icon` element) (FEAT-0103)
 - Added: Settings → Data & Privacy: the Network switch, the public IP switch, where your place comes from (the one you set, Windows Location or your IP address), a search for a town by name, and every service Zenith can ask with its own switch and when it was last asked (FEAT-0102)
 - Added: location is Manual at first, so a fresh copy asks nobody where it is; the place never reaches a log, and a backup carries it only with Include Paths ticked (FEAT-0102)
 - Added: one fetcher for everything Zenith asks of the internet: HTTPS only, 10 seconds, a size limit, and `[privacy] allow_network = false` in `config.toml` stops all of it at once; each request is one line in the new `fetch.log`, with the host alone (FEAT-0101)

@@ -315,8 +315,7 @@ impl LogsPage {
             );
         });
         form::options(ui, |ui| {
-            for category in Category::ALL {
-                let name = category.name();
+            for name in form::a_to_z(Category::ALL.map(Category::name), |name| *name) {
                 let mut on = !self.filter.hidden.contains(name);
                 if ui.checkbox(&mut on, title(name)).changed() {
                     if on {

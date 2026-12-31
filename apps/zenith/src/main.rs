@@ -34,6 +34,7 @@ mod settings_pipe;
 mod skins;
 mod startup;
 mod supervise;
+mod weather;
 
 use std::process::ExitCode;
 

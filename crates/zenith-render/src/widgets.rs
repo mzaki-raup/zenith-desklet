@@ -349,6 +349,56 @@ fn terminal_lines() -> Value {
     }))
 }
 
+/// The weather of [`sample`]: Kuala Lumpur on an afternoon between
+/// showers, the 19th of December 2026.
+fn weather_sample(name: &str) -> Option<Value> {
+    let text = |text: &str| Value::Text(Arc::from(text));
+    let at = |unix_ms: i64| {
+        Value::Time(Time {
+            unix_ms,
+            offset_minutes: 480,
+        })
+    };
+    if let Some(day) = name.strip_prefix("day.") {
+        let (n, what) = day.split_once('.')?;
+        let days = [
+            ("Sun", "rain", 32.8, 24.0, 0.98),
+            ("Mon", "cloud-sun", 33.5, 23.4, 0.48),
+            ("Tue", "storm", 33.0, 24.1, 0.82),
+            ("Wed", "drizzle", 31.8, 24.4, 0.64),
+            ("Thu", "sun", 30.3, 24.3, 0.1),
+        ];
+        let (day, icon, max, min, rain) = *days.get(n.parse::<usize>().ok()?)?;
+        return Some(match what {
+            "name" => text(day),
+            "icon" => text(icon),
+            "max" => Value::Number(max),
+            "min" => Value::Number(min),
+            "rain" => Value::Percent(rain),
+            _ => return None,
+        });
+    }
+    Some(match name {
+        "place" => text("Kuala Lumpur"),
+        "temp" => Value::Number(29.4),
+        "feels" => Value::Number(34.1),
+        "temp_unit" => text("°C"),
+        "wind_unit" => text("km/h"),
+        "icon" => text("cloud-sun"),
+        "sky" => text("Partly cloudy"),
+        "humidity" => Value::Percent(0.74),
+        "rain" => Value::Percent(0.6),
+        "wind" => Value::Number(14.0),
+        "wind_from" => text("SW"),
+        // 07:11 and 19:08 on that day.
+        "sunrise" => at(1_797_635_460_000),
+        "sunset" => at(1_797_678_480_000),
+        "aqi" => Value::Number(52.0),
+        "age" => text(""),
+        _ => return None,
+    })
+}
+
 /// Made-up values to draw a widget with when no provider is asked: the
 /// Widgets page's gallery (`normal`) and the golden images. In `state`: `normal`, `warn`,
 /// `crit` (a load, a full disk, a low battery, a loud sound) or
@@ -405,6 +455,9 @@ pub fn sample(state: &str, key: &str) -> Option<Value> {
     }
     if let Some(n) = key.strip_prefix("calendar.today.") {
         return Some(text(if n == "19" { "19" } else { "" }));
+    }
+    if let Some(name) = key.strip_prefix("weather.") {
+        return weather_sample(name);
     }
     Some(match key {
         // 2026-12-19 14:05:09 at UTC+8.

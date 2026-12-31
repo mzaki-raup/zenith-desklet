@@ -27,9 +27,11 @@ mod folder;
 mod icon;
 mod icon_art;
 mod larger;
+mod lcd;
 mod lists;
 mod room;
 mod shapes;
+mod sky;
 mod spread;
 mod terminal;
 mod wireframe;
@@ -45,6 +47,7 @@ pub use icon::{Glyph, Icon};
 pub use larger::{LARGEST, Larger};
 pub use lists::{Clicked, Column, Console, DataTable};
 pub use shapes::{Anim, Brackets, Chart, ChartStyle, Effect, Slice};
+pub use sky::SkyLook;
 pub use spread::{FolderCards, Opening, Spread};
 pub use terminal::{Palette, Terminal};
 pub use wireframe::{Shape, Wireframe};
@@ -223,6 +226,8 @@ pub struct Text {
     pub thresholds: Thresholds,
     /// Only a text without fields glows: it never changes.
     pub glow: Option<Glow>,
+    /// Drawn as the digits of a liquid-crystal display, at its size.
+    pub lcd: bool,
 }
 
 impl Text {
@@ -238,6 +243,7 @@ impl Text {
             color: Token::Text,
             thresholds: Thresholds::default(),
             glow: None,
+            lcd: false,
         })
     }
 }
@@ -1755,7 +1761,8 @@ fn collect_keys(element: &Element, keys: &mut Vec<Key>) {
         Kind::Code(code) => &code.bind,
         Kind::Terminal(terminal) => &terminal.bind,
         Kind::Dock(dock) => &dock.bind,
-        Kind::Brackets(_) | Kind::Wireframe(_) | Kind::Icon(_) => &None,
+        Kind::Icon(icon) => &icon.bind,
+        Kind::Brackets(_) | Kind::Wireframe(_) => &None,
         Kind::Chart(chart) => {
             keys.extend(chart.slices.iter().map(|slice| slice.bind.clone()));
             &None
@@ -2057,8 +2064,9 @@ fn paint_static(
         }
         Kind::Icon(icon) => {
             node.static_rect = Some(rect);
-            if room {
-                icon.paint(rect, frame, pixmap);
+            // One that follows a value is drawn with the values.
+            if room && icon.bind.is_none() {
+                icon.paint(icon.glyph, rect, frame, pixmap);
             }
         }
         Kind::Chart(chart) => {
@@ -2230,8 +2238,9 @@ fn update(
             (Shown::Anim(through.map(|t| (t * 10_000.0) as u16)), 0)
         }
         Kind::Brackets(_) => (Shown::Anim(boot.map(|k| (k * 10_000.0) as u16)), 0),
-        // All of it is in the static layer.
-        Kind::Icon(_) => (Shown::Anim(None), 0),
+        // All of it is in the static layer, unless it follows a value.
+        Kind::Icon(icon) if icon.bind.is_none() => (Shown::Anim(None), 0),
+        Kind::Icon(icon) => (Shown::Value(value(&icon.bind)), 0),
         Kind::Code(_) => {
             let changes = node.code.as_ref().map_or(0, |state| state.changes);
             (Shown::Code(changes), 0)
@@ -2493,6 +2502,11 @@ fn paint_dynamic(
         (Kind::Histogram(histogram), Shown::Value(value)) => {
             paint_histogram(histogram, value, rect, frame, pixmap);
         }
+        (Kind::Icon(icon), Shown::Value(Some(Value::Text(name)))) => {
+            if let Some(glyph) = Glyph::named(&name) {
+                icon.paint(glyph, rect, frame, pixmap);
+            }
+        }
         (Kind::Image(image), Shown::Value(Some(Value::Image(picture)))) => {
             paint_image(image, &picture, &mut node.tinted, rect, frame, pixmap);
         }
@@ -2726,6 +2740,11 @@ fn paint_text(
     color: tiny_skia::Color,
     pixmap: &mut Pixmap,
 ) {
+    if text.lcd {
+        let size = text.size * state.scale;
+        state.drawn_width = lcd::paint(&state.full, size, text.align, rect, color, pixmap);
+        return;
+    }
     let Some(line) = state.line.as_mut() else {
         return;
     };
@@ -2844,12 +2863,29 @@ fn paint_bar_fill(
 /// Adds the arc from `from` to `to` (degrees, clockwise from three
 /// o'clock) of the circle at (`cx`, `cy`) as its own piece of the path.
 fn push_arc(path: &mut PathBuilder, cx: f32, cy: f32, r: f32, from: f32, to: f32) {
+    arc_on(path, (cx, cy), r, (from, to), false);
+}
+
+/// The same arc; `joined`, it carries on from where the path is, with a
+/// line to where the arc begins.
+fn arc_on(
+    path: &mut PathBuilder,
+    (cx, cy): (f32, f32),
+    r: f32,
+    (from, to): (f32, f32),
+    joined: bool,
+) {
     // A cubic follows a circle closely over a quarter turn or less.
     let pieces = ((to - from).abs() / 90.0).ceil().max(1.0) as usize;
     let step = (to - from).to_radians() / pieces as f32;
     let handle = 4.0 / 3.0 * (step / 4.0).tan() * r;
     let mut angle = from.to_radians();
-    path.move_to(cx + r * angle.cos(), cy + r * angle.sin());
+    let start = (cx + r * angle.cos(), cy + r * angle.sin());
+    if joined {
+        path.line_to(start.0, start.1);
+    } else {
+        path.move_to(start.0, start.1);
+    }
     for _ in 0..pieces {
         let next = angle + step;
         let (s0, c0) = angle.sin_cos();

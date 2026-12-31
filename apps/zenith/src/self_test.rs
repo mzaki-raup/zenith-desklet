@@ -185,6 +185,16 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
                 return Err(format!("{type_id} is in no skin"));
             };
             let id = definition.widget.id.clone();
+            // The weather is asked of the internet for a place, which a
+            // self-test does not do: drawn from made-up weather.
+            for key in definition.root.keys() {
+                if let Some(made_up) = key
+                    .strip_prefix(zenith_providers::weather::PREFIX)
+                    .and_then(|_| zenith_render::widgets::sample("normal", &key))
+                {
+                    seen.insert(key, made_up);
+                }
+            }
             if let Some(key) = definition
                 .root
                 .keys()

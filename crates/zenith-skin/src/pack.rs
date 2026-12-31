@@ -1043,6 +1043,10 @@ fn drop_manual_location(doc: &mut toml_edit::DocumentMut) {
     }
 }
 
+/// The setting that holds the name of an instance's own place
+/// (docs/specs/weather.md §3).
+const PLACE_NAME: &str = "place_name";
+
 /// Leaves out of a layout every place on the earth, which may be where the
 /// user lives, whatever a skin calls the setting that holds it.
 fn drop_places(doc: &mut toml_edit::DocumentMut) {
@@ -1056,6 +1060,10 @@ fn drop_places(doc: &mut toml_edit::DocumentMut) {
             .filter(|(_, item)| is_place(item))
             .map(|(key, _)| key.to_owned())
             .collect();
+        // What such a place is called says as much.
+        if !places.is_empty() {
+            settings.remove(PLACE_NAME);
+        }
         for key in places {
             settings.remove(&key);
         }
@@ -2145,7 +2153,7 @@ items = [
         let file = from.join("skins/mine/layout.toml");
         let mut layout = fs::read_to_string(&file).expect("reads");
         layout.push_str(
-            "[instance.settings]\ncoordinates = \"2.9228° N, 101.6572° E\"\ntitle = \"Home\"\n",
+            "[instance.settings]\ncoordinates = \"2.9228° N, 101.6572° E\"\nplace_name = \"Putrajaya\"\ntitle = \"Home\"\n",
         );
         fs::write(&file, layout).expect("written");
         for paths in [false, true] {
@@ -2156,6 +2164,7 @@ items = [
             let mut packed = String::new();
             entry.read_to_string(&mut packed).expect("reads");
             assert_eq!(packed.contains("2.9228"), paths);
+            assert_eq!(packed.contains("Putrajaya"), paths);
             assert!(packed.contains("Home"));
         }
     }

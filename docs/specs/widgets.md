@@ -52,6 +52,7 @@ anything else, so a skin never reaches a Windows call of its own.
 |---|---|---|---|---|
 | Clock | 272 × 88 (Digital), 200 × 216 (Analog, Neon Ring), 220 × 268 (the two of two parts) | `time` 1 s | One of five faces, the short date under each: the time in Windows' format; a dial with three hands; the time inside a ring of sixty segments lit by the second | none |
 | Calendar | 272 × 236 | `calendar` 1 h, and at midnight | Month and year, the weekday heads, a 6 × 7 grid with today in the accent, in any of seventeen calendars | none |
+| Weather | 300 × 244 | `weather` 30 min | The sky now and for five days at the shared place or a town of its own ([weather.md](weather.md)) | none |
 | Uptime | 320 × 172 | `uptime` 1 s | How long Windows has run: rings for hours, minutes and seconds around the days over a turning core, since when, and the way to the next milestone | none |
 | Volume | 240 × 84 | `audio` 66 ms while something plays, else 500 ms | The volume as a figure and a bar, "muted", the peak level as a second bar | peak: warn 0.8, crit 0.95 |
 | Battery | 160 × 160 | `battery` (event-driven) | Charge as an arc and a figure, the state, the time left | falling: warn 0.2, crit 0.1 |
@@ -111,6 +112,12 @@ anything else, so a skin never reaches a Windows call of its own.
   switch and a colour in the pane: `ring_seconds`, `ring_minutes`, `ring_hours`
   (on) and `ring_second_color` (secondary), `ring_minute_color` (main text),
   `ring_hour_color` (accent). The face is 220 × 236, at least 200 × 216.
+- **LCD Digits** (FEAT-0109; owner, 2026-12-31). A switch (`lcd`, off) on
+  every face that shows the time as digits: it is drawn as on a
+  liquid-crystal display ([elements.md](elements.md) §4.2).
+- **Resized** (BUG-0016; owner, 2026-12-31). What stands beside a drawing
+  stays beside its middle when a widget is made taller: Uptime's lines
+  beside its rings, the Weather's temperature beside its sky.
 - **Headings** (FEAT-0062, FEAT-0065; owner, 2026-12-27). Log Scroller, Code
   Scroller and Uptime have a line at the top with an icon and a title, each
   shown or hidden (`icons`, `show_title`, on); the title is the user's own

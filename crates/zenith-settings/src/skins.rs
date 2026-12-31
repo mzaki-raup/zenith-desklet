@@ -69,14 +69,16 @@ impl SkinsPage {
                     width: 100.0,
                 },
             ];
+            // From A to Z by name (owner, 2026-12-31).
+            let skins = form::a_to_z(state.skins.iter(), |skin| skin.name.as_str());
             form::table(
                 ui,
                 &columns,
-                state.skins.len(),
+                skins.len(),
                 form::INPUT_ROW_HEIGHT,
                 "Zenith listed no skins.",
                 |ui, row, column| {
-                    let Some(skin) = state.skins.get(row) else {
+                    let Some(skin) = skins.get(row).copied() else {
                         return;
                     };
                     match column {

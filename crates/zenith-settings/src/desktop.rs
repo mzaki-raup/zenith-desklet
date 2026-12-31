@@ -93,7 +93,14 @@ pub enum Ask {
     NewCollection(String),
     /// Edit… for the collection with this file name.
     EditCollection(String),
+    /// Find a Place… for the widget with this id, called this: the
+    /// setting that holds its coordinates, and its place's name if any.
+    FindPlace(String, String, String, Option<String>),
 }
+
+/// The text setting that holds the name of a widget's own place, beside
+/// the one that holds its coordinates (docs/specs/weather.md §3).
+const PLACE_NAME: &str = "place_name";
 
 /// The settings that say whether a Console Runner plays a list, and which.
 fn plays_of(runner: &RunnerInfo) -> Settings {
@@ -779,6 +786,8 @@ impl DesktopPage {
             if choices.is_empty() && numbers.is_empty() && texts.is_empty() && switches.is_empty() {
                 continue;
             }
+            // The place setting whose Find a Place… was pressed.
+            let mut find = None;
             let mut change = |change| {
                 asks.push(Ask::Send(Message::Change {
                     id: instance.id.clone(),
@@ -821,6 +830,16 @@ impl DesktopPage {
                                 change(Change::Words(text.setting.clone(), words));
                             }
                             ui.end_row();
+                            if text.place {
+                                form::control_row(ui, |ui| {
+                                    if form::button(ui, icon::SEARCH, "Find a Place…")
+                                        .on_hover_text("Search for a town by its name")
+                                        .clicked()
+                                    {
+                                        find = Some(text.setting.clone());
+                                    }
+                                });
+                            }
                         }
                         for number in numbers {
                             form::label(ui, number.title.as_str());
@@ -854,6 +873,18 @@ impl DesktopPage {
                     }
                 }
             });
+            if let Some(coordinates) = find {
+                let named = instance
+                    .texts
+                    .iter()
+                    .find(|text| text.setting == PLACE_NAME);
+                asks.push(Ask::FindPlace(
+                    instance.id.clone(),
+                    self.name(instance),
+                    coordinates,
+                    named.map(|text| text.setting.clone()),
+                ));
+            }
         }
     }
 

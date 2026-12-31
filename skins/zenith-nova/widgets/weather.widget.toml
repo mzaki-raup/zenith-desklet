@@ -1,0 +1,476 @@
+[widget]
+name        = "Weather"
+description = "The sky now and for five days, where you are or in a town you choose"
+size        = [300, 244]
+min_size    = [300, 244]
+
+# Asked of Open-Meteo, never more often than every 15 minutes.
+[[source]]
+type     = "weather"
+interval = "30m"
+
+[[setting]]
+key     = "icons"
+type    = "switch"
+title   = "Icon"
+group   = "Heading"
+default = true
+
+# The drawings in their own colours, or all in one.
+[[setting]]
+key     = "sky"
+type    = "choice"
+title   = "Weather Icons"
+default = "colour"
+options = [
+    { value = "colour", name = "Colour" },
+    { value = "lines", name = "Colour Lines" },
+    { value = "glass", name = "Glass" },
+    { value = "neon", name = "Neon" },
+    { value = "plain", name = "One Colour" },
+]
+
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+default = "accent"
+when    = { sky = "plain" }
+
+[[setting]]
+key     = "detail_color"
+type    = "color"
+title   = "Small Icon Colour"
+default = "accent_alt"
+when    = { sky = "plain" }
+
+[[setting]]
+key     = "show_title"
+type    = "switch"
+title   = "Title"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "place_title"
+type    = "switch"
+title   = "Place as Title"
+group   = "Heading"
+default = true
+when    = { show_title = true }
+
+[[setting]]
+key     = "title"
+type    = "text"
+title   = "Title Text"
+group   = "Heading"
+default = "Weather"
+when    = { show_title = true, place_title = false }
+
+# Read by Zenith itself: off, the widget shows the town below and not the
+# place of Data & Privacy.
+[[setting]]
+key     = "my_location"
+type    = "switch"
+title   = "Use My Location"
+group   = "Place"
+default = true
+
+[[setting]]
+key     = "place_name"
+type    = "text"
+title   = "Name"
+group   = "Place"
+default = "Greenwich"
+when    = { my_location = false }
+
+[[setting]]
+key     = "coordinates"
+type    = "place"
+title   = "Coordinates"
+group   = "Place"
+default = "51.4779° N, 0° E"
+when    = { my_location = false }
+
+[[setting]]
+key     = "feels"
+type    = "switch"
+title   = "Feels Like"
+default = true
+
+[[setting]]
+key     = "humidity_wind"
+type    = "switch"
+title   = "Humidity and Wind"
+default = true
+
+[[setting]]
+key     = "rain"
+type    = "switch"
+title   = "Rain Chance"
+default = true
+
+[[setting]]
+key     = "sun"
+type    = "switch"
+title   = "Sunrise and Sunset"
+default = true
+
+[[setting]]
+key     = "days"
+type    = "switch"
+title   = "Five Days"
+default = true
+
+[[setting]]
+key     = "brackets"
+type    = "switch"
+title   = "Corner Brackets"
+default = true
+
+# Read by Zenith itself: the dark edge a widget has on the Transparent
+# background.
+[[setting]]
+key     = "halo"
+type    = "switch"
+title   = "Halo on Transparent"
+default = true
+
+# The frame every Zenith Nova widget has: corner brackets around the whole
+# widget (DESIGN §13.3), under what the widget shows.
+[[element]]
+id      = "frame"
+type    = "layers"
+padding = 0
+
+[[element]]
+in   = "frame"
+when = { brackets = true }
+type = "brackets"
+
+[[element]]
+id      = "body"
+in      = "frame"
+type    = "column"
+padding = 12
+gap     = 6
+
+# The heading: an icon, a title, both or neither. The title is the place's
+# name unless the user wants words of their own.
+[[element]]
+id    = "head"
+in    = "body"
+title = true
+when  = { icons = true }
+type  = "row"
+h     = 18
+gap   = 8
+
+[[element]]
+in    = "head"
+type  = "icon"
+look  = { setting = "sky" }
+name  = "cloud-sun"
+color = { setting = "icon_color" }
+w     = 16
+
+[[element]]
+in     = "head"
+when   = { show_title = true, place_title = true }
+type   = "text"
+format = "{weather.place}"
+size   = 13
+color  = "accent"
+
+[[element]]
+in    = "head"
+when  = { show_title = true, place_title = false }
+type  = "text"
+text  = { setting = "title" }
+size  = 13
+color = "accent"
+
+[[element]]
+in     = "body"
+title  = true
+when   = { icons = false, show_title = true, place_title = true }
+type   = "text"
+h      = 18
+format = "{weather.place}"
+size   = 13
+color  = "accent"
+
+[[element]]
+in    = "body"
+title = true
+when  = { icons = false, show_title = true, place_title = false }
+type  = "text"
+h     = 18
+text  = { setting = "title" }
+size  = 13
+color = "accent"
+
+# Now: the sky as a drawing that follows it, the temperature, the sky in
+# words. It takes the room the rest leaves.
+[[element]]
+id   = "now"
+in   = "body"
+type = "row"
+gap  = 12
+
+[[element]]
+in    = "now"
+type  = "icon"
+look  = { setting = "sky" }
+bind  = "weather.icon"
+color = { setting = "icon_color" }
+w     = 56
+
+# The two lines stay together beside the middle of the drawing, however
+# tall the widget is made: the room over and under them is shared.
+[[element]]
+id   = "now-words"
+in   = "now"
+type = "column"
+gap  = 2
+
+[[element]]
+in   = "now-words"
+type = "column"
+
+[[element]]
+in     = "now-words"
+type   = "text"
+h      = 36
+format = "{weather.temp:.0}{weather.temp_unit}"
+size   = 28
+color  = "text"
+role   = "widget_display"
+
+[[element]]
+in     = "now-words"
+type   = "text"
+h      = 16
+format = "{weather.sky}"
+size   = 11
+color  = "text_dim"
+
+[[element]]
+in   = "now-words"
+type = "column"
+
+# The small figures, three across, each behind its own drawing.
+[[element]]
+id      = "facts"
+in      = "body"
+type    = "grid"
+columns = 3
+gap     = 6
+h       = 38
+
+[[element]]
+id   = "feels"
+in   = "facts"
+when = { feels = true }
+type = "row"
+gap  = 4
+
+[[element]]
+in    = "feels"
+type  = "icon"
+look  = { setting = "sky" }
+name  = "thermometer"
+color = { setting = "detail_color" }
+w     = 14
+
+[[element]]
+in     = "feels"
+type   = "text"
+format = "Feels {weather.feels:.0}°"
+size   = 11
+color  = "text"
+
+[[element]]
+id   = "humidity"
+in   = "facts"
+when = { humidity_wind = true }
+type = "row"
+gap  = 4
+
+[[element]]
+in    = "humidity"
+type  = "icon"
+look  = { setting = "sky" }
+name  = "humidity"
+color = { setting = "detail_color" }
+w     = 14
+
+[[element]]
+in     = "humidity"
+type   = "text"
+format = "{weather.humidity:.0}%"
+size   = 11
+color  = "text"
+
+[[element]]
+id   = "wind"
+in   = "facts"
+when = { humidity_wind = true }
+type = "row"
+gap  = 4
+
+[[element]]
+in    = "wind"
+type  = "icon"
+look  = { setting = "sky" }
+name  = "wind"
+color = { setting = "detail_color" }
+w     = 14
+
+[[element]]
+in     = "wind"
+type   = "text"
+format = "{weather.wind:.0} {weather.wind_unit} {weather.wind_from}"
+size   = 11
+color  = "text"
+
+[[element]]
+id   = "rain"
+in   = "facts"
+when = { rain = true }
+type = "row"
+gap  = 4
+
+[[element]]
+in    = "rain"
+type  = "icon"
+look  = { setting = "sky" }
+name  = "umbrella"
+color = { setting = "detail_color" }
+w     = 14
+
+[[element]]
+in     = "rain"
+type   = "text"
+format = "{weather.rain:.0}%"
+size   = 11
+color  = "text"
+
+[[element]]
+id   = "sunrise"
+in   = "facts"
+when = { sun = true }
+type = "row"
+gap  = 4
+
+[[element]]
+in    = "sunrise"
+type  = "icon"
+look  = { setting = "sky" }
+name  = "sunrise"
+color = { setting = "detail_color" }
+w     = 14
+
+[[element]]
+in     = "sunrise"
+type   = "text"
+format = "{weather.sunrise:minute}"
+size   = 11
+color  = "text"
+
+[[element]]
+id   = "sunset"
+in   = "facts"
+when = { sun = true }
+type = "row"
+gap  = 4
+
+[[element]]
+in    = "sunset"
+type  = "icon"
+look  = { setting = "sky" }
+name  = "sunset"
+color = { setting = "detail_color" }
+w     = 14
+
+[[element]]
+in     = "sunset"
+type   = "text"
+format = "{weather.sunset:minute}"
+size   = 11
+color  = "text"
+
+# The next five days: the day, its sky, the highest and the lowest, and
+# the chance of rain.
+[[element]]
+id      = "days"
+in      = "body"
+when    = { days = true }
+type    = "grid"
+columns = 5
+gap     = 4
+h       = 70
+
+[[element]]
+id     = "day"
+in     = "days"
+repeat = { count = 5 }
+type   = "column"
+gap    = 2
+
+[[element]]
+in     = "day"
+type   = "text"
+h      = 14
+format = "{weather.day.${n}.name}"
+size   = 11
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in    = "day"
+type  = "icon"
+look  = { setting = "sky" }
+bind  = "weather.day.${n}.icon"
+color = { setting = "icon_color" }
+h     = 24
+
+[[element]]
+in     = "day"
+type   = "text"
+h      = 14
+format = "{weather.day.${n}.max:.0}° {weather.day.${n}.min:.0}°"
+size   = 10
+color  = "text"
+align  = "center"
+
+[[element]]
+in     = "day"
+when   = { rain = true }
+type   = "text"
+h      = 12
+format = "{weather.day.${n}.rain:.0}%"
+size   = 10
+color  = "accent_alt"
+align  = "center"
+
+# How old the figures are when they could not be fetched, or why there
+# are none.
+[[element]]
+in     = "body"
+type   = "text"
+h      = 12
+format = "{weather.age}"
+size   = 10
+color  = "text_dim"
+align  = "center"
+
+# Over everything, a thin line crosses the widget once when the weather
+# was fetched and has changed.
+[[element]]
+in        = "frame"
+type      = "anim"
+effect    = "scanline"
+bind      = "weather.temp"
+thickness = 1
+ms        = 500

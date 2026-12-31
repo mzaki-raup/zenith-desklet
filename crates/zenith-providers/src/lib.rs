@@ -26,6 +26,7 @@ pub mod network;
 pub mod runner;
 pub mod time;
 pub mod uptime;
+pub mod weather;
 
 /// Reads a set of Windows performance counters: for each counter path
 /// asked for, in order, its instances and their values. A counter with no

@@ -7,15 +7,12 @@
 use eframe::egui;
 
 use crate::form::{self, Column, card, icon};
-use zenith_core::config::{LocationSource, PLACE_NAME_MAX, Place};
-use zenith_core::ipc::{
-    FIND_PLACE_MAX, Message, PlaceSearch, PrivacyChange, PrivacyInfo, Whereabouts,
-};
+use crate::place_finder;
+use zenith_core::config::{LocationSource, PLACE_NAME_MAX, Place, Units};
+use zenith_core::ipc::{Message, PrivacyChange, PrivacyInfo, Whereabouts};
 
 /// How wide the boxes for a name, coordinates and a search are.
 const BOX_WIDTH: f32 = 320.0;
-/// The fewest characters the service finds anything for.
-const QUERY_MIN: usize = 2;
 
 #[derive(Default)]
 pub struct PrivacyPage {
@@ -78,6 +75,7 @@ impl PrivacyPage {
             |ui| {
                 network(ui, &info, asks);
                 self.location(ui, &info, asks);
+                weather(ui, &info, asks);
                 services(ui, &info, asks);
             },
         );
@@ -155,88 +153,17 @@ impl PrivacyPage {
                     form::control_row(ui, |ui| form::warning(ui, note));
                 }
                 form::label(ui, "Find a Place");
-                form::centred_row(ui, |ui| {
-                    let typed = ui.add(
-                        form::line_edit(&mut self.query)
-                            .char_limit(FIND_PLACE_MAX)
-                            .hint_text("A town or a city")
-                            .desired_width(BOX_WIDTH),
-                    );
-                    let entered =
-                        typed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    let enough = self.query.trim().chars().count() >= QUERY_MIN;
-                    let pressed = ui
-                        .add_enabled(enough, form::button_of(ui, icon::SEARCH, "Search"))
-                        .clicked();
-                    if enough && (pressed || entered) {
-                        asks.push(Message::FindPlace {
-                            query: self.query.trim().to_owned(),
-                        });
-                    }
-                });
+                place_finder::search_row(ui, &mut self.query, BOX_WIDTH, asks);
                 ui.end_row();
-                form::row_hint(
-                    ui,
-                    "The words go to Open-Meteo's place search when you press Search, and not before.",
-                );
+                form::row_hint(ui, place_finder::SENT_HINT);
             });
             if source != LocationSource::Manual {
                 return;
             }
-            match &info.search {
-                PlaceSearch::None => {}
-                PlaceSearch::Asking => form::hint(ui, "Searching…"),
-                PlaceSearch::Failed(why) => form::warning(ui, &sentence(why)),
-                PlaceSearch::Found(found) => {
-                    ui.add_space(form::PANE_GAP);
-                    let columns = [
-                        Column {
-                            name: "Place",
-                            width: 0.0,
-                        },
-                        Column {
-                            name: "Region",
-                            width: 0.0,
-                        },
-                        Column {
-                            name: "Coordinates",
-                            width: 210.0,
-                        },
-                        Column {
-                            name: "",
-                            width: 150.0,
-                        },
-                    ];
-                    form::table(
-                        ui,
-                        &columns,
-                        found.len(),
-                        form::INPUT_ROW_HEIGHT,
-                        "Nothing was found.",
-                        |ui, row, column| {
-                            let Some(one) = found.get(row) else { return };
-                            match column {
-                                0 => {
-                                    ui.add(egui::Label::new(&one.place.name).truncate());
-                                }
-                                1 => {
-                                    ui.add(egui::Label::new(&one.region).truncate());
-                                }
-                                2 => {
-                                    ui.label(one.place.coordinates());
-                                }
-                                _ => {
-                                    if form::button(ui, icon::YES, "Use Place").clicked() {
-                                        asks.push(Message::SetPrivacy(
-                                            PrivacyChange::ManualLocation(Some(one.place.clone())),
-                                        ));
-                                    }
-                                }
-                            }
-                        },
-                    );
-                    form::hint(ui, "Place names from GeoNames, through Open-Meteo.");
-                }
+            if let Some(place) = place_finder::results(ui, &info.search) {
+                asks.push(Message::SetPrivacy(PrivacyChange::ManualLocation(Some(
+                    place,
+                ))));
             }
         });
     }
@@ -272,6 +199,37 @@ fn network(ui: &mut egui::Ui, info: &PrivacyInfo, asks: &mut Vec<Message>) {
     });
 }
 
+/// The units of every Weather widget (docs/specs/weather.md §3).
+fn weather(ui: &mut egui::Ui, info: &PrivacyInfo, asks: &mut Vec<Message>) {
+    card(ui, "Weather", |ui| {
+        form::field_grid(ui, "weather", form::LABEL_WIDTH, |ui| {
+            let units = info.privacy.weather_units;
+            let mut chosen = units;
+            form::label(ui, "Units");
+            form::options(ui, |ui| {
+                for option in Units::ALL {
+                    ui.radio_value(&mut chosen, option, units_title(option));
+                }
+            });
+            ui.end_row();
+            if chosen != units {
+                asks.push(Message::SetPrivacy(PrivacyChange::WeatherUnits(chosen)));
+            }
+            form::row_hint(
+                ui,
+                "For every Weather widget. Which place each shows is the one above, or a town of its own in that widget's settings.",
+            );
+        });
+    });
+}
+
+fn units_title(units: Units) -> &'static str {
+    match units {
+        Units::Metric => "Metric (°C, km/h)",
+        Units::Imperial => "Imperial (°F, mph)",
+    }
+}
+
 fn services(ui: &mut egui::Ui, info: &PrivacyInfo, asks: &mut Vec<Message>) {
     card(ui, "Services", |ui| {
         form::centred_row(ui, |ui| {
@@ -300,14 +258,15 @@ fn services(ui: &mut egui::Ui, info: &PrivacyInfo, asks: &mut Vec<Message>) {
                 width: 70.0,
             },
         ];
+        let services = form::a_to_z(info.services.iter(), |service| service.title.as_str());
         form::table(
             ui,
             &columns,
-            info.services.len(),
+            services.len(),
             form::INPUT_ROW_HEIGHT,
             "This version asks nothing of the internet.",
             |ui, row, column| {
-                let Some(service) = info.services.get(row) else {
+                let Some(service) = services.get(row).copied() else {
                     return;
                 };
                 match column {
@@ -377,7 +336,7 @@ fn now_text(place: &Whereabouts) -> String {
 }
 
 /// `why` as a sentence of its own.
-fn sentence(why: &str) -> String {
+pub fn sentence(why: &str) -> String {
     let mut letters = why.chars();
     let first = letters.next().map(|c| c.to_uppercase().collect::<String>());
     let end = if why.ends_with('.') { "" } else { "." };

@@ -20,6 +20,7 @@ mod overlaps;
 mod packs;
 mod pages;
 mod place;
+mod place_finder;
 mod preview;
 mod privacy;
 mod skins;
@@ -241,6 +242,7 @@ pub fn run(options: Options) -> Result<(), String> {
                 pick_item,
                 log_sources: LogSources::new(list_logs),
                 code_source: CodeSource::default(),
+                place_finder: place_finder::PlaceFinder::default(),
                 dock_items: DockItems::new(dock_apps),
                 packs: packs::PacksPage::new(skins_dir),
                 preview_backdrop,
@@ -300,6 +302,7 @@ struct SettingsApp {
     pick_item: PickItem,
     log_sources: LogSources,
     code_source: CodeSource,
+    place_finder: place_finder::PlaceFinder,
     dock_items: DockItems,
     packs: packs::PacksPage,
     /// The Open dialog is up.
@@ -387,6 +390,7 @@ impl eframe::App for SettingsApp {
             self.desktop.forget();
             self.log_sources.close();
             self.code_source.close();
+            self.place_finder.close();
             self.dock_items.close();
         }
         self.desktop.take(&ctx, snapshots);
@@ -668,6 +672,9 @@ impl eframe::App for SettingsApp {
                     Err(why) => self.refuse(why),
                 },
                 Ask::EditCode(id, name, code) => self.code_source.open(id, name, &code),
+                Ask::FindPlace(id, name, coordinates, place_name) => {
+                    self.place_finder.open(id, name, coordinates, place_name);
+                }
             }
         }
         if connected {
@@ -698,6 +705,14 @@ impl eframe::App for SettingsApp {
             let mut browse = None;
             self.code_source
                 .ui(&ctx, self.picking, &mut messages, &mut browse);
+            // Its own search's answer, which no page is waiting for.
+            let found = if self.place_finder.asking() {
+                let mut shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+                shared.privacy.take()
+            } else {
+                None
+            };
+            self.place_finder.ui(&ctx, found, &mut messages);
             for message in messages {
                 self.send(message);
             }
