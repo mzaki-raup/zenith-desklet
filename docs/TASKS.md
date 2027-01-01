@@ -2256,6 +2256,21 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [ ] Docs: spec · elements.md · README · CHANGELOG
 - **Notes:** A skin file has at most 64 settings and a place takes four, so the places are counted by one choice (**Other Places**) rather than switched on one by one, and a place has no name of its own. The own dot got **Dot Colour** and **Signal Colour** too. Shaded Land is on at first. The places start at ten cities the file names, in the `warn` colour, so a new one is seen at once. Two places never send their rings out at the same moment.
 
+### FEAT-0122 · Animation: a World War Simulation scene
+- **State:** In-Progress · **Spec:** docs/specs/animation.md §4.2 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2027-01-01: "for animation widget, can you add another animation? Its a world war 3 simulation where the animation base layout is the world map. The war involves USA, Russia, China, India, Koreans, EU, Türkiye, Japan, Iran, South America, Australia. animate a multiple sequence/same time projectile of missile between the factions. with also multiple dot with signal wave. You may add some brilliant and creative scenario for these."
+- **Depends on:** FEAT-0120, FEAT-0105
+- [x] Spec first: the map, the places, the exchange, how the loop ends as it begins
+- [x] **Scene → World War Simulation** on the world's coast, with a dot and signal rings at each faction
+- [x] Missiles on arcs between the factions, several in the air at once, in a fixed order that builds
+- [x] Mine: interceptions, strikes that silence a place, submarines, satellites, a radar line, five lamps
+- [x] Test: the exchange is over before the loop is; golden image; nothing outside the area
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the scene watched through a loop; CPU while it plays
+- [ ] Docs: spec · elements.md · CHANGELOG
+- **Notes:** It is fiction, and says so in the spec: a fixed list in the renderer, nothing fetched. The scene's name in the list is "World War Simulation". The golden image is the loop's beginning, where nothing is yet in the air.
+
 ### CR-0024 · Prayer Times: the Hijri date is larger, still under the Gregorian one
 - **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater

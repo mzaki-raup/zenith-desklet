@@ -35,7 +35,36 @@ and instruments in `accent_alt`. A to Z in the list:
 | Deep Sea Porthole | `porthole` | A bolted round window: light from above, the sea bed going by with weed that sways, fish both ways with their tails going, bubbles rising. |
 | Neon Grid | `grid` | A lit grid running to a low sun with bands sinking through it, mountains on both sides, stars that twinkle. |
 | Plane Window | `plane` | The window seat: the horizon with mountains for half the way round and sea for the rest, waves, an island, clouds above and below, the wing with a lamp that blinks at its tip, the blind a little down; the plane banks a little. |
+| World War Simulation | `war` | A war room's map of the world with a made-up exchange on it (§4.2). |
 | Spaceship Cockpit | `cockpit` | Stars coming out of the middle, meteors of every size tumbling past on the left and the right, the top of a planet below with its grid, craters and ranges turning, under a canopy with its panel, a sight and a scanner; the ship rolls and sways. The first one. |
+
+### 4.2 World War Simulation
+
+A made-up war on a map of the world, as a film's war room shows one (the
+owner, 2027-01-01). Nothing in it is taken from anywhere or asked of
+anyone: the places and the order of the shots are a fixed list in the
+renderer, the same every loop.
+
+- **The map:** the coast of the World Map, fainter, inside a frame, with a
+  radar's line going over it four times a loop and two satellites each
+  three times round the world.
+- **The places:** fourteen, in the lamps' colour, each with rings going
+  out from it — the USA (east and west), Russia (Moscow and Siberia),
+  China, India, North and South Korea, the EU, Türkiye, Japan, Iran, South
+  America and Australia — and three submarines, drawn as diamonds, in the
+  Pacific, the Atlantic and the Indian Ocean.
+- **The exchange:** 28 missiles, several in the air at once, each on an arc
+  the shorter way round the world (over the Pacific it leaves one edge of
+  the map and comes in at the other) with a fading tail. It opens with one
+  shot over the Sea of Japan, widens pair by pair, the submarines come up,
+  and it ends in a salvo.
+- **What comes of a missile:** about half are caught — a line rises from
+  where it was going and it ends in a burst in the air; the others fall, with
+  rings and a cross, and that place goes faint and stops signalling.
+- **Five lamps** at the foot of the map, one more lit at each turn for the
+  worse.
+- **The end:** at 0.93 of the loop it is over; the lamps go out and every
+  place comes back, so the loop ends as it began.
 
 ### 4.1 The loop
 

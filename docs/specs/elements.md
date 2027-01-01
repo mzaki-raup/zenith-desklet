@@ -765,7 +765,7 @@ A wireframe scene that moves (FEAT-0120, [animation.md](animation.md)).
 ```toml
 [[element]]
 type  = "scenery"
-scene = "cockpit"                 # car, cockpit, grid, plane, porthole
+scene = "cockpit"                 # car, cockpit, grid, plane, porthole, war
 speed = { setting = "speed" }     # 0–60, or a number setting; 5 at first
 ```
 

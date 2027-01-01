@@ -1499,7 +1499,7 @@ fn system_monitor_with_each_indicator() {
 /// (FEAT-0120); nothing in it that does not fit.
 #[test]
 fn the_animation_with_each_scene() {
-    for scene in ["car", "cockpit", "grid", "plane", "porthole"] {
+    for scene in ["car", "cockpit", "grid", "plane", "porthole", "war"] {
         let mut settings = Settings::new();
         settings.insert("scene".to_owned(), Setting::Text(scene.into()));
         let one = made("animation", &settings);

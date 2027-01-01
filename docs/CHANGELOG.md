@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: Animation → Scene → World War Simulation: a war room's map of the world with a made-up exchange of missiles between fourteen places and three submarines, some caught in the air, and every place back at the end of the loop (FEAT-0122)
 - Added: World Map → Other Places: up to ten places more, each with its coordinates, dot colour, signal colour and signal size; Dot Colour, Signal Colour and Signal Size for your own place; and Shaded Land, the land a shade darker than the sea (FEAT-0121)
 - Added: Wireframe → Follow My Location on Planet and Earth: the dot goes to the place of Data & Privacy, and the title is that place's name unless you typed your own; while no place is known the Coordinates count. A place Windows found has no name, and none is looked up (FEAT-0093)
 - Added: the World Map widget: the coast of the world, the half with the day lit and the line of dusk, moved every minute, and a dot in the secondary colour that blinks with signal rings at your place or at a town of its own; its heading is the place's name unless you type your own; a `map` element and a globe icon for skins (FEAT-0105)

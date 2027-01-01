@@ -22,15 +22,18 @@ pub enum Vista {
     Plane,
     /// A submarine's porthole.
     Porthole,
+    /// A war room's map of the world: a made-up exchange of missiles.
+    War,
 }
 
 impl Vista {
-    pub const ALL: [(&'static str, Self); 5] = [
+    pub const ALL: [(&'static str, Self); 6] = [
         ("car", Self::Car),
         ("cockpit", Self::Cockpit),
         ("grid", Self::Grid),
         ("plane", Self::Plane),
         ("porthole", Self::Porthole),
+        ("war", Self::War),
     ];
 }
 
@@ -83,6 +86,7 @@ impl Scenery {
             Vista::Grid => grid(&mut pen, part),
             Vista::Plane => plane(&mut pen, part),
             Vista::Porthole => porthole(&mut pen, part),
+            Vista::War => war(&mut pen, part),
         }
         pen.flush();
     }
@@ -952,6 +956,262 @@ fn porthole(pen: &mut Pen<'_>, p: f32) {
     }
 }
 
+/// Where the war room's factions launch from and are struck: a latitude
+/// and a longitude. Washington and the west coast of the USA, Moscow and
+/// Siberia, Beijing, Delhi, Pyongyang and Seoul, Brussels, Ankara, Tokyo,
+/// Tehran, Brasília and Canberra.
+const SITES: [(f32, f32); 14] = [
+    (38.9, -77.0),
+    (47.6, -122.3),
+    (55.8, 37.6),
+    (56.0, 92.9),
+    (39.9, 116.4),
+    (28.6, 77.2),
+    (39.0, 125.8),
+    (37.6, 127.0),
+    (50.8, 4.4),
+    (39.9, 32.9),
+    (35.7, 139.7),
+    (35.7, 51.4),
+    (-15.8, -47.9),
+    (-35.3, 149.1),
+];
+
+/// Submarines, in the Pacific, the Atlantic and the Indian Ocean: numbered
+/// on after the sites.
+const SUBS: [(f32, f32); 3] = [(28.0, -152.0), (46.0, -38.0), (-8.0, 74.0)];
+
+/// The exchange, as it is played every loop: from where to where, the part
+/// of the loop at which it is launched, how long it flies, and whether it
+/// is caught on its way. It opens with one shot over the Sea of Japan,
+/// widens pair by pair, brings in the submarines and ends in a salvo.
+const FLIGHTS: [(usize, usize, f32, f32, bool); 28] = [
+    (6, 10, 0.10, 0.07, true),
+    (7, 6, 0.13, 0.05, false),
+    (1, 6, 0.15, 0.12, true),
+    (4, 10, 0.20, 0.08, false),
+    (4, 1, 0.22, 0.14, true),
+    (2, 8, 0.26, 0.08, true),
+    (8, 2, 0.28, 0.08, true),
+    (0, 2, 0.30, 0.13, true),
+    (2, 0, 0.31, 0.13, true),
+    (3, 1, 0.34, 0.13, false),
+    (11, 9, 0.38, 0.06, true),
+    (9, 11, 0.40, 0.06, false),
+    (5, 4, 0.42, 0.08, true),
+    (4, 5, 0.43, 0.08, false),
+    (14, 4, 0.47, 0.09, false),
+    (15, 8, 0.50, 0.08, false),
+    (16, 9, 0.52, 0.08, false),
+    (12, 0, 0.55, 0.11, true),
+    (0, 12, 0.57, 0.11, false),
+    (13, 7, 0.60, 0.12, true),
+    (4, 13, 0.62, 0.12, false),
+    (10, 3, 0.66, 0.09, false),
+    (2, 7, 0.68, 0.10, false),
+    (0, 3, 0.74, 0.13, true),
+    (2, 0, 0.74, 0.13, false),
+    (14, 2, 0.75, 0.13, false),
+    (15, 2, 0.76, 0.10, true),
+    (16, 5, 0.77, 0.07, true),
+];
+
+/// The part of the loop at which the exchange is over and every place
+/// comes back, ready for the next.
+const CALM: f32 = 0.93;
+/// How much of its way a missile that is caught gets.
+const CAUGHT: f32 = 0.72;
+/// How long what came of a flight is seen, of a loop.
+const AFTER: f32 = 0.05;
+
+/// A war room's map of the world with a made-up exchange of missiles on
+/// it: every place signals until it is struck, and all are back at the end.
+fn war(pen: &mut Pen<'_>, p: f32) {
+    let r = pen.rect;
+    let h = r.h.min(r.w / 2.0);
+    let area = Px {
+        x: r.x + (r.w - 2.0 * h) / 2.0,
+        y: r.y + (r.h - h) / 2.0,
+        w: 2.0 * h,
+        h,
+    };
+    // Nothing is drawn outside the map.
+    pen.rect = area;
+    let spot = |lat: f32, lon: f32| {
+        (
+            area.x + (lon + 180.0) / 360.0 * area.w,
+            area.y + (90.0 - lat) / 180.0 * area.h,
+        )
+    };
+    let place = |n: usize| match SITES.get(n) {
+        Some(site) => *site,
+        None => SUBS[(n - SITES.len()) % SUBS.len()],
+    };
+    pen.ink(false, 0.25, 0.8);
+    pen.trace(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], true);
+    // A radar's line goes over it four times.
+    let sweep = area.x + fr(p * 4.0) * area.w;
+    pen.line((sweep, area.y), (sweep, area.y + area.h));
+    pen.ink(false, 0.5, 0.8);
+    for line in super::wireframe::coast() {
+        let at = |[lon, lat]: [i16; 2]| spot(f32::from(lat) / 10.0, f32::from(lon) / 10.0);
+        for pair in line.windows(2) {
+            pen.line(at(pair[0]), at(pair[1]));
+        }
+    }
+    let diamond = |c: Point, u: f32| {
+        [
+            (c.0 - u, c.1),
+            (c.0, c.1 - u),
+            (c.0 + u, c.1),
+            (c.0, c.1 + u),
+        ]
+    };
+    // Two satellites, each three times round the world.
+    pen.ink(false, 0.75, 0.8);
+    for k in 0..2 {
+        let along = fr(p * 3.0 + k as f32 * 0.5);
+        let c = spot(
+            52.0 * wave(along * 2.0 + k as f32 * 0.25),
+            -180.0 + 360.0 * along,
+        );
+        pen.poly(&diamond(c, h * 0.014), true);
+        pen.line((c.0 - h * 0.03, c.1), (c.0 + h * 0.03, c.1));
+    }
+    // How far it has come: five lamps, one more at each turn for the worse.
+    let lamps = [0.10, 0.22, 0.38, 0.55, 0.74];
+    for (n, from) in lamps.into_iter().enumerate() {
+        let lit = p >= from && p < CALM;
+        let (u, v) = (0.03 + n as f32 * 0.045, 0.9);
+        pen.ink(lit, if lit { 1.0 } else { 0.25 }, 0.8);
+        pen.trace(
+            &[(u, v), (u + 0.03, v), (u + 0.03, v + 0.05), (u, v + 0.05)],
+            true,
+        );
+        if lit {
+            pen.trace(&[(u, v + 0.05), (u + 0.03, v)], false);
+        }
+    }
+    // Every place, with its signal until it is struck.
+    let struck = |n: usize| {
+        let hits = FLIGHTS.iter().filter(|f| f.1 == n && !f.4);
+        hits.map(|f| f.2 + f.3).fold(f32::INFINITY, f32::min)
+    };
+    let unit = h * 0.012;
+    for n in 0..SITES.len() + SUBS.len() {
+        let (lat, lon) = place(n);
+        let c = spot(lat, lon);
+        let down = p >= struck(n);
+        let life = match (down, p < CALM) {
+            (false, _) => 1.0,
+            (true, true) => 0.25,
+            (true, false) => 0.25 + 0.75 * (p - CALM) / (1.0 - CALM),
+        };
+        if n < SITES.len() {
+            pen.ink(true, life, 2.0);
+            pen.ring(c, (unit * 0.5, unit * 0.5), (0.0, 1.0));
+        } else {
+            pen.ink(true, life, 1.0);
+            pen.poly(&diamond(c, unit), true);
+        }
+        if !down || p >= CALM {
+            let gone = fr(p * 12.0 + rnd(n, 7));
+            let reach = unit + gone * h * 0.06;
+            pen.ink(true, (1.0 - gone) * life, 0.8);
+            pen.ring(c, (reach, reach), (0.0, 1.0));
+        }
+    }
+    // The missiles, the shorter way round the world, and what comes of each.
+    for &(from, to, start, length, caught) in &FLIGHTS {
+        let t = (p - start) / length;
+        if t < 0.0 {
+            continue;
+        }
+        let (a, b) = (place(from), place(to));
+        let (begin, end) = (spot(a.0, a.1), spot(b.0, b.1));
+        let wide = ((b.1 - a.1 + 540.0).rem_euclid(360.0) - 180.0) / 360.0 * area.w;
+        let far = wide.hypot(end.1 - begin.1);
+        let room = begin.1.min(end.1) - area.y;
+        let bulge = (far * 0.22).min(room * 0.8).min(h * 0.2);
+        let at = |t: f32| {
+            (
+                begin.0 + wide * t,
+                begin.1 + (end.1 - begin.1) * t - bulge * (t * PI).sin(),
+            )
+        };
+        // Over the edge of the map it comes in on the other side.
+        let sides = [-area.w, 0.0, area.w];
+        let last = if caught { CAUGHT } else { 1.0 };
+        if t < last {
+            let tail = (t - 0.45).max(0.0);
+            for bright in [false, true] {
+                pen.ink(true, if bright { 0.875 } else { 0.375 }, 1.0);
+                for n in 0..6 {
+                    let n = n + if bright { 6 } else { 0 };
+                    let (q, s) = (
+                        at(tail + (t - tail) * n as f32 / 12.0),
+                        at(tail + (t - tail) * (n + 1) as f32 / 12.0),
+                    );
+                    for side in sides {
+                        pen.line((q.0 + side, q.1), (s.0 + side, s.1));
+                    }
+                }
+            }
+            let head = at(t);
+            for side in sides {
+                pen.ring(
+                    (head.0 + side, head.1),
+                    (unit * 0.7, unit * 0.7),
+                    (0.0, 1.0),
+                );
+            }
+            // What rises from where it is going, to meet it.
+            if caught && t >= 0.4 {
+                let meet = at(CAUGHT);
+                let risen = (t - 0.4) / (CAUGHT - 0.4);
+                let target = (begin.0 + wide, end.1);
+                let tip = (
+                    target.0 + (meet.0 - target.0) * risen,
+                    target.1 + (meet.1 - target.1) * risen,
+                );
+                pen.ink(false, 0.875, 1.0);
+                for side in sides {
+                    pen.line((target.0 + side, target.1), (tip.0 + side, tip.1));
+                }
+            }
+            continue;
+        }
+        let since = (p - (start + length * last)) / AFTER;
+        if since >= 1.0 {
+            continue;
+        }
+        let c = at(last);
+        let c = (area.x + (c.0 - area.x).rem_euclid(area.w), c.1);
+        if caught {
+            // A burst in the air.
+            pen.ink(false, 1.0 - since, 1.0);
+            for ray in 0..6 {
+                let (sin, cos) = (ray as f32 / 6.0 * TAU).sin_cos();
+                let (near, out) = (since * h * 0.02, since * h * 0.045 + unit);
+                pen.line(
+                    (c.0 + cos * near, c.1 + sin * near),
+                    (c.0 + cos * out, c.1 + sin * out),
+                );
+            }
+        } else {
+            // Rings going out from where it fell, and a cross on it.
+            pen.ink(true, 1.0 - since, 1.2);
+            for reach in [0.07, 0.04] {
+                let reach = unit + since * h * reach;
+                pen.ring(c, (reach, reach), (0.0, 1.0));
+            }
+            let u = unit * 1.6;
+            pen.line((c.0 - u, c.1 - u), (c.0 + u, c.1 + u));
+            pen.line((c.0 - u, c.1 + u), (c.0 + u, c.1 - u));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -983,5 +1243,26 @@ mod tests {
         }
         assert!((0.0..1.0).contains(&rnd(7, 3)));
         assert_eq!(rnd(7, 3), rnd(7, 3));
+    }
+
+    /// The war room's loop has no seam: every flight, and what came of it,
+    /// is over before every place comes back, and the first is not yet up
+    /// when the loop begins.
+    #[test]
+    fn the_exchange_is_over_before_its_loop_is() {
+        let places = SITES.len() + SUBS.len();
+        for &(from, to, start, length, _) in &FLIGHTS {
+            assert!(from < places && to < SITES.len() && from != to);
+            assert!(start > 0.0 && length > 0.0);
+            assert!(start + length + AFTER <= CALM + 1e-6, "{from} to {to}");
+        }
+        // Each faction is shot at, and a submarine is never the one struck.
+        for site in 0..SITES.len() {
+            assert!(FLIGHTS.iter().any(|f| f.1 == site), "{site}");
+        }
+        // Several are in the air together.
+        let flying = |p: f32| FLIGHTS.iter().filter(move |f| p >= f.2 && p < f.2 + f.3);
+        assert!(flying(0.78).count() >= 4);
+        assert_eq!(flying(0.05).count() + flying(0.95).count(), 0);
     }
 }

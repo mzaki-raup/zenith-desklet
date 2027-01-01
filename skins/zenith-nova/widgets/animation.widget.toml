@@ -15,6 +15,7 @@ options = [
     { value = "grid", name = "Neon Grid" },
     { value = "plane", name = "Plane Window" },
     { value = "cockpit", name = "Spaceship Cockpit" },
+    { value = "war", name = "World War Simulation" },
 ]
 
 # A loop takes 120 seconds divided by it: 24 seconds at 5.
@@ -235,4 +236,11 @@ in    = "scene"
 when  = { scene = "porthole" }
 type  = "scenery"
 scene = "porthole"
+speed = { setting = "speed" }
+
+[[element]]
+in    = "scene"
+when  = { scene = "war" }
+type  = "scenery"
+scene = "war"
 speed = { setting = "speed" }

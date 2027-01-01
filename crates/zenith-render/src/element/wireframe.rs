@@ -159,6 +159,12 @@ impl Shape {
     }
 }
 
+/// The world's coastline: lines of points, each its longitude and latitude
+/// in tenths of a degree.
+pub(super) fn coast() -> &'static [&'static [[i16; 2]]] {
+    coast::COAST
+}
+
 /// A shape turning on its upright axis.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wireframe {
