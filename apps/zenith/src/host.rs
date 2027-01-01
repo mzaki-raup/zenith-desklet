@@ -39,6 +39,8 @@ use crate::code;
 use crate::consoles::{self, Consoles};
 use crate::dock;
 use crate::folder::{self, FolderWindow, Has, LargerWindow};
+use crate::network;
+use crate::prayer;
 use crate::skins::{self, definition_of};
 use crate::weather;
 
@@ -836,7 +838,11 @@ impl App for HostApp {
     }
 
     fn app_event(&mut self, event: AppEvent) {
-        tracing::info!(target: "activity", "{event:?}");
+        // Not that Settings sent something: what it sent says so itself, and
+        // a line for each filled the log (BUG-0017).
+        if !matches!(event, AppEvent::Settings) {
+            tracing::info!(target: "activity", "{event:?}");
+        }
         match event {
             AppEvent::ClockChanged | AppEvent::Resumed => self.scheduler.replan(),
             AppEvent::PowerChanged => self.scheduler.poke(zenith_providers::battery::KIND),
@@ -1285,7 +1291,8 @@ impl HostApp {
     /// `every_provider`, for every other provider too. Two widgets asking
     /// for the same provider share one.
     fn subscribe(&mut self, widget: WidgetId, definition: &Definition, every_provider: bool) {
-        let mut sources = crate::providers::system(&self.volume);
+        let prayer_cache = self.data.join("cache").join("prayer");
+        let mut sources = crate::providers::system(&self.volume, Some(&prayer_cache));
         let keys = definition.keys();
         for wanted in &definition.sources {
             if wanted.kind == zenith_skin::LOG_SOURCE {
@@ -1322,6 +1329,13 @@ impl HostApp {
             }
             if wanted.kind == weather::KIND {
                 self.subscribe_weather(widget, definition, wanted.interval);
+                continue;
+            }
+            if wanted.kind == prayer::KIND {
+                self.subscribe_prayer(widget, definition, wanted.interval);
+                continue;
+            }
+            if wanted.kind == network::KIND && self.subscribe_adapter(widget, wanted.interval) {
                 continue;
             }
             if wanted.kind.contains('/') {
@@ -1388,6 +1402,57 @@ impl HostApp {
         }
     }
 
+    /// Tells `widget` where its traffic is, and asks for its one adapter,
+    /// shared with every widget that chose it. `false` when it counts
+    /// them all, as every other widget of the network does.
+    fn subscribe_adapter(&mut self, widget: WidgetId, interval: Duration) -> bool {
+        use zenith_providers::network as provider;
+        let Some(instance) = self.instances.get_mut(widget) else {
+            return false;
+        };
+        let at = network::at_key(&instance.id.to_string());
+        let adapter = network::adapter_of(&instance.settings);
+        self.bus.subscribe(widget, at.clone(), 0.0);
+        if !adapter.is_empty() {
+            self.scheduler.subscribe(
+                widget,
+                provider::provider_key_of(&adapter),
+                crate::providers::adapter(&adapter),
+                interval,
+                provider::keys_of(&adapter)
+                    .into_iter()
+                    .map(|key| (key, EPSILON))
+                    .collect(),
+            );
+        }
+        let prefix = provider::prefix_of(&adapter);
+        self.bus
+            .publish(vec![(at, Value::Text(prefix.as_str().into()))]);
+        !adapter.is_empty()
+    }
+
+    /// Asks again for what the widget `key` shows, after a setting that
+    /// says whose values they are.
+    fn ask_again(&mut self, key: WidgetKey) {
+        let Some(shown) = self.widgets.get(&key) else {
+            return;
+        };
+        let (definition, visible) = (shown.definition.clone(), shown.placed.visible);
+        self.scheduler.unsubscribe(WidgetId(key));
+        self.subscribe(WidgetId(key), &definition, false);
+        if !visible {
+            self.scheduler.set_active(WidgetId(key), false);
+        }
+    }
+
+    /// The adapters a Network widget can count, as its settings list them.
+    fn adapters(&self, shown: &Shown) -> Option<ipc::ChoiceInfo> {
+        network::is_network(&shown.definition).then(|| {
+            let now = network::adapter_of(&shown.placed.settings);
+            network::choice(&now, self.bus.get(network::NAMES))
+        })
+    }
+
     /// The weather of the place `widget` shows, shared with every widget
     /// of that place; with no place nobody is asked, and the widget says
     /// so.
@@ -1399,8 +1464,10 @@ impl HostApp {
         let id = instance.id.to_string();
         let place = weather::place_of(definition, &instance.settings, self.location.place());
         let (at, name) = (weather::at_key(&id), weather::name_key(&id));
+        let coords = weather::coords_key(&id);
         self.bus.subscribe(widget, at.clone(), 0.0);
         self.bus.subscribe(widget, name.clone(), 0.0);
+        self.bus.subscribe(widget, coords.clone(), 0.0);
         let told = match place {
             Some(place) => {
                 let spot = Spot::new(place.lat, place.lon, self.privacy.weather_units);
@@ -1417,24 +1484,61 @@ impl HostApp {
                 (
                     Value::Text(spot.prefix().into()),
                     Value::Text(place.name.as_str().into()),
+                    Value::Text(weather::coords_of(&place).into()),
                 )
             }
             None => {
+                // Said once, by the widget's last line.
                 let none = Value::Unavailable(Arc::from(weather::NO_PLACE));
-                (none.clone(), none)
+                (none, Value::Text("".into()), Value::Text("".into()))
             }
         };
-        self.bus.publish(vec![(at, told.0), (name, told.1)]);
+        self.bus
+            .publish(vec![(at, told.0), (name, told.1), (coords, told.2)]);
     }
 
-    /// Asks again for the weather of every Weather widget, or of `only`:
-    /// a place or the units changed.
+    /// The prayer times `widget` asks for, shared with every widget that
+    /// asks the same; with neither a zone nor a place nobody is asked, and
+    /// the widget says so.
+    fn subscribe_prayer(&mut self, widget: WidgetId, definition: &Definition, interval: Duration) {
+        use zenith_providers::prayer::provider::PrayerProvider;
+        let Some(instance) = self.instances.get_mut(widget) else {
+            return;
+        };
+        let at = prayer::at_key(&instance.id.to_string());
+        let wanted = prayer::wanted_of(definition, &instance.settings, self.location.place());
+        self.bus.subscribe(widget, at.clone(), 0.0);
+        let told = match wanted {
+            Some(wanted) => {
+                let cache = self.data.join("cache").join("prayer");
+                let offset = Box::new(zenith_platform_win::system::utc_offset_minutes);
+                let provider =
+                    PrayerProvider::new(Arc::clone(&self.net), wanted.clone(), &cache, offset);
+                self.scheduler.subscribe(
+                    widget,
+                    wanted.provider_key(),
+                    Box::new(provider),
+                    interval,
+                    wanted.keys().into_iter().map(|key| (key, 0.0)).collect(),
+                );
+                Value::Text(wanted.prefix().into())
+            }
+            None => Value::Unavailable(Arc::from(weather::NO_PLACE)),
+        };
+        self.bus.publish(vec![(at, told)]);
+    }
+
+    /// Asks again for the weather of every Weather widget and the times of
+    /// every Prayer Times widget, or of `only`: a place, the units or whose
+    /// times they are changed.
     fn weather_moved(&mut self, only: Option<WidgetKey>) {
         let showing: Vec<WidgetKey> = self
             .widgets
             .iter()
             .filter(|(key, shown)| {
-                only.is_none_or(|only| only == **key) && weather::is_weather(&shown.definition)
+                only.is_none_or(|only| only == **key)
+                    && (weather::is_weather(&shown.definition)
+                        || prayer::is_prayer(&shown.definition))
             })
             .map(|(key, _)| *key)
             .collect();
@@ -2360,6 +2464,22 @@ impl HostApp {
             .placed
             .settings
             .insert(setting.to_owned(), value.clone());
+        // A corner has its marks or a reflection, never both (FEAT-0117).
+        let instead = match (setting, &value) {
+            ("reflection", Setting::Text(lies)) if lies != "off" => Some(("corner", "none")),
+            ("corner", Setting::Text(mark)) if mark != "none" => Some(("reflection", "off")),
+            _ => None,
+        };
+        let instead = instead.filter(|(other, _)| {
+            let has = |choice: &zenith_render::Looks| choice.setting == *other;
+            shown.definition.choices.iter().any(has)
+        });
+        if let Some((other, off)) = instead {
+            shown
+                .placed
+                .settings
+                .insert(other.to_owned(), Setting::Text(off.into()));
+        }
         if setting == consoles::COLLECTION {
             shown.console.tell(&shown.placed.settings);
         }
@@ -2374,6 +2494,11 @@ impl HostApp {
         }
         if let Some(instance) = self.instances.get_mut(WidgetId(key)) {
             instance.settings.insert(setting.to_owned(), value);
+            if let Some((other, off)) = instead {
+                instance
+                    .settings
+                    .insert(other.to_owned(), Setting::Text(off.into()));
+            }
         }
         // The window is told of the setting first.
         self.docks_moved |= DOCK_SHOWN_BY.contains(&setting);
@@ -3482,6 +3607,20 @@ impl HostApp {
                     self.save_layout();
                 }
             }
+            ipc::Change::Option(setting, n) if setting == network::ADAPTER => {
+                let adapters = self
+                    .widgets
+                    .get(&key)
+                    .and_then(|shown| self.adapters(shown));
+                let name = adapters.and_then(|list| list.options.get(usize::from(n)).cloned());
+                let name = name.map(|name| if n == 0 { String::new() } else { name });
+                if let Some(name) = name
+                    && self.set_own(key, network::ADAPTER, Setting::Text(name))
+                {
+                    self.ask_again(key);
+                    self.save_layout();
+                }
+            }
             ipc::Change::Option(setting, n) if setting == ICON_PACK => {
                 let packs = self
                     .widgets
@@ -3506,6 +3645,9 @@ impl HostApp {
                 {
                     if code::is_read_with(&setting) {
                         self.play(key, code::Begin::Here, None);
+                    }
+                    if prayer::MOVED_BY.contains(&setting.as_str()) {
+                        self.weather_moved(Some(key));
                     }
                     // Only above all windows can it be called back.
                     if setting == "auto_hide" && value != "never" {
@@ -3971,6 +4113,7 @@ impl HostApp {
                     .iter()
                     .map(choice_info)
                     .chain(self.icon_packs(shown))
+                    .chain(self.adapters(shown))
                     .collect(),
                 runner: {
                     let console = &shown.console;
@@ -4406,6 +4549,7 @@ fn new_desktop() -> Vec<TypeId> {
             !matches!(
                 id.name(),
                 "wireframe"
+                    | "animation"
                     | "weather"
                     | "uptime"
                     | "log-scroller"
@@ -4441,6 +4585,9 @@ fn can_hold(definition: &Definition, setting: &str, value: &Setting) -> bool {
             (setting == consoles::COLLECTION
                 && consoles::plays(definition)
                 && consoles::is_id(text))
+                || (setting == network::ADAPTER
+                    && network::is_network(definition)
+                    && zenith_core::widget::is_line(text))
                 || definition.looks.iter().any(option)
                 || definition.choices.iter().any(option)
                 || definition.colors.iter().any(color)

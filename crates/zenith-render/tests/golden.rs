@@ -1442,6 +1442,77 @@ fn the_clock_with_lcd_digits() {
     );
 }
 
+/// System Monitor with each of its other indicators (FEAT-0116), under
+/// load and past crit; none has anything that does not fit.
+#[test]
+fn system_monitor_with_each_indicator() {
+    for indicator in ["bars", "bullet", "donut", "needle", "tank", "waffle"] {
+        let mut settings = Settings::new();
+        settings.insert("indicator".to_owned(), Setting::Text(indicator.into()));
+        let one = made("system-monitor", &settings);
+        let none: [&str; 0] = [];
+        assert_eq!(layout_problems(&one, one.size, 1.0), none, "{indicator}");
+        assert_eq!(
+            layout_problems(&one, one.min_size, 1.0),
+            none,
+            "{indicator}"
+        );
+        let name = format!("widget-system-monitor-{indicator}");
+        check_definition(&name, &one, "normal");
+        check_definition(&format!("{name}-crit"), &one, "crit");
+    }
+    // Without their marks the bullet and the needle are other pictures.
+    let mut settings = Settings::new();
+    settings.insert("indicator".to_owned(), Setting::Text("needle".into()));
+    settings.insert("percent_marks".to_owned(), Setting::Bool(false));
+    let bare = made("system-monitor", &settings);
+    check_definition("widget-system-monitor-needle-bare", &bare, "normal");
+}
+
+/// The Animation with each of its scenes, at the beginning of its loop
+/// (FEAT-0120); nothing in it that does not fit.
+#[test]
+fn the_animation_with_each_scene() {
+    for scene in ["car", "cockpit", "grid", "plane", "porthole"] {
+        let mut settings = Settings::new();
+        settings.insert("scene".to_owned(), Setting::Text(scene.into()));
+        let one = made("animation", &settings);
+        let none: [&str; 0] = [];
+        assert_eq!(layout_problems(&one, one.size, 1.0), none, "{scene}");
+        assert_eq!(layout_problems(&one, one.min_size, 1.0), none, "{scene}");
+        check_definition(&format!("widget-animation-{scene}"), &one, "normal");
+    }
+}
+
+/// The Battery with each corner mark, a mark in each outline, and a
+/// reflection on each corner (FEAT-0117).
+#[test]
+fn a_widget_with_each_corner_mark_outline_and_reflection() {
+    let battery = |settings: &[(&str, &str)]| {
+        let settings: Settings = settings
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), Setting::Text((*value).into())))
+            .collect();
+        made("battery", &settings)
+    };
+    for mark in [
+        "circle", "cross", "diamond", "hexagon", "pentagon", "square", "star", "triangle",
+    ] {
+        let one = battery(&[("corner", mark)]);
+        check_definition(&format!("corner-{mark}"), &one, "normal");
+    }
+    for outline in ["bold", "double", "filled", "glow"] {
+        let one = battery(&[("corner", "hexagon"), ("corner_outline", outline)]);
+        check_definition(&format!("corner-hexagon-{outline}"), &one, "normal");
+    }
+    let lit = battery(&[("corner", "bracket"), ("corner_outline", "glow")]);
+    check_definition("corner-bracket-glow", &lit, "normal");
+    for corner in ["north-east", "north-west", "south-east", "south-west"] {
+        let one = battery(&[("corner", "none"), ("reflection", corner)]);
+        check_definition(&format!("corner-reflection-{corner}"), &one, "normal");
+    }
+}
+
 /// Resized, a widget's parts stay beside one another (owner, 2026-12-31):
 /// the Weather made taller keeps its two lines beside its drawing.
 #[test]
@@ -1714,7 +1785,7 @@ fn without_a_heading_the_content_takes_its_place() {
         for shape in [plain, notched(false), notched(true)] {
             // How high its raised part is, and where its content begins.
             let of = |on: &'static str| {
-                let mut settings = vec![("icons", on), ("show_title", on), ("brackets", "false")];
+                let mut settings = vec![("icons", on), ("show_title", on), ("corner", "none")];
                 if !face.is_empty() {
                     settings.push(("face", face));
                 }
@@ -1739,7 +1810,14 @@ fn without_a_heading_the_content_takes_its_place() {
             // The padding, and what the first line or a dial leaves over it.
             // Uptime's lines stand beside the middle of its rings (BUG-0016),
             // so its rings are its first thing, in the middle of their room.
-            let most = step + 12.0 + if id == "uptime" { 23.0 } else { 12.0 };
+            // What stands on a card begins the card's padding lower (CR-0020).
+            let card = match id {
+                "clock" | "code-scroller" | "console-runner" | "uptime" | "wireframe" => 8.0,
+                _ => 0.0,
+            };
+            // Uptime is 16 DIPs taller with its card, and its rings stand in
+            // the middle of that.
+            let most = step + 12.0 + card + if id == "uptime" { 26.0 } else { 12.0 };
             assert!(
                 top <= most,
                 "{id} {face} {shape:?} begins at {top}, not {most}"

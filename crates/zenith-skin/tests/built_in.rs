@@ -93,7 +93,7 @@ fn the_table_of_files_is_the_folder() {
 }
 
 #[test]
-fn there_are_fourteen_built_in_widgets_each_with_its_own_type() {
+fn there_are_sixteen_built_in_widgets_each_with_its_own_type() {
     let all: Vec<Definition> = widgets().iter().map(|w| plain(&w.id)).collect();
     let ids: Vec<&str> = all.iter().map(|d| d.widget.id.as_str()).collect();
     assert_eq!(
@@ -107,7 +107,9 @@ fn there_are_fourteen_built_in_widgets_each_with_its_own_type() {
             "zenith-nova/disk-space",
             "zenith-nova/network",
             "zenith-nova/uptime",
+            "zenith-nova/prayer-times",
             "zenith-nova/weather",
+            "zenith-nova/animation",
             "zenith-nova/wireframe",
             "zenith-nova/code-scroller",
             "zenith-nova/console-runner",
@@ -135,7 +137,7 @@ fn every_key_a_widget_shows_comes_from_one_of_its_sources() {
     for widget in widgets() {
         let definition = plain(&widget.id);
         // A wireframe alone shows no value, and so asks for none.
-        let valueless = widget.id == "wireframe";
+        let valueless = matches!(widget.id.as_str(), "wireframe" | "animation");
         assert_eq!(definition.keys().is_empty(), valueless, "{}", widget.id);
         assert_eq!(definition.sources.is_empty(), valueless, "{}", widget.id);
         for key in definition.keys() {
@@ -159,7 +161,7 @@ fn a_clocks_settings_choose_its_face_its_date_its_numbers_and_its_second_hand() 
     let dated = |d: &Definition| {
         any(
             &d.root,
-            &|k| matches!(k, Kind::Text(t) if t.size == 13.0 && t.color == Token::TextDim),
+            &|k| matches!(k, Kind::Text(t) if t.size == 15.0 && t.color == Token::TextDim),
         )
     };
     let text = |value: &str| Setting::Text(value.into());
@@ -188,7 +190,7 @@ fn a_clocks_settings_choose_its_face_its_date_its_numbers_and_its_second_hand() 
         // every face has the heading's and the frame's two after its own.
         let names: Vec<&str> = with.switches.iter().map(|s| s.setting.as_str()).collect();
         let (own, frame) = names.split_at(names.len() - 4);
-        assert_eq!(frame, ["icons", "show_title", "brackets", "halo"]);
+        assert_eq!(frame, ["icons", "show_title", "cards", "halo"]);
         // A face with the time as digits can show them as an LCD's (FEAT-0109).
         let own = match (face, own) {
             ("analog", own) => own,
@@ -206,15 +208,15 @@ fn a_clocks_settings_choose_its_face_its_date_its_numbers_and_its_second_hand() 
         // minimum too, and the date is gone.
         let bare = clock(&[("face", text(face)), ("date", Setting::Bool(false))]);
         assert!(!dated(&bare), "{face}");
-        assert_eq!(bare.size, (with.size.0, with.size.1 - 24.0));
-        assert_eq!(bare.min_size, (with.min_size.0, with.min_size.1 - 24.0));
+        assert_eq!(bare.size, (with.size.0, with.size.1 - 44.0));
+        assert_eq!(bare.min_size, (with.min_size.0, with.min_size.1 - 44.0));
         // A title makes it taller by a line, with the user's text.
         let titled = clock(&[
             ("face", text(face)),
             ("show_title", Setting::Bool(true)),
             ("title", text("Kuala Lumpur")),
         ]);
-        let line = if face == "digital" { 22.0 } else { 24.0 };
+        let line = 26.0;
         assert_eq!(titled.size, (with.size.0, with.size.1 + line));
         assert_eq!(titled.min_size, (with.min_size.0, with.min_size.1 + line));
         assert_eq!((with.texts.len(), titled.texts.len()), (0, 1));
@@ -227,9 +229,9 @@ fn a_clocks_settings_choose_its_face_its_date_its_numbers_and_its_second_hand() 
         assert!(has(with.keys(), "time.second"), "{face}");
         assert!(with.keys().iter().all(|k| k.starts_with("time.")));
     }
-    assert_eq!(clock(&[]).size, (272.0, 88.0));
-    assert_eq!(clock(&[("face", text("analog"))]).size, (200.0, 216.0));
-    assert_eq!(clock(&[("face", text("ring"))]).min_size, (200.0, 216.0));
+    assert_eq!(clock(&[]).size, (288.0, 120.0));
+    assert_eq!(clock(&[("face", text("analog"))]).size, (216.0, 252.0));
+    assert_eq!(clock(&[("face", text("ring"))]).min_size, (216.0, 252.0));
     let kind =
         |face: &str, wanted: fn(&Kind) -> bool| any(&clock(&[("face", text(face))]).root, &wanted);
     assert!(kind("analog", |k| matches!(k, Kind::Dial(_))));
@@ -281,9 +283,9 @@ fn disk_space_has_a_bar_for_each_volume_and_grows_with_them() {
     assert!(has(&one.root.keys(), "disks.c.percent"));
     assert!(!has(&one.root.keys(), "disks.d.percent"));
     assert!(has(&three.root.keys(), "disks.e.free"));
-    assert_eq!(one.size, (300.0, 110.0));
-    assert_eq!(three.size, (300.0, 178.0));
-    assert_eq!(three.min_size, (280.0, 178.0));
+    assert_eq!(one.size, (320.0, 168.0));
+    assert_eq!(three.size, (320.0, 236.0));
+    assert_eq!(three.min_size, (320.0, 236.0));
     // Before the provider has said, C alone; whatever the text holds, a
     // volume is shown once, in order, and what is no drive letter is not.
     assert_eq!(disk(None), one);
@@ -308,9 +310,9 @@ fn only_the_volume_widget_acts_on_a_click_or_the_wheel() {
     let volume = plain("volume");
     assert_eq!(volume.on_click, Some(Action::ToggleMute));
     assert_eq!(volume.on_scroll, Some(Action::ChangeVolume));
-    // Its own switch, its icon's, then the two every Zenith Nova widget has.
+    // Its own switch, its icon's, its card's, then the two every Zenith Nova widget has.
     let names: Vec<&str> = volume.switches.iter().map(|s| s.setting.as_str()).collect();
-    assert_eq!(names, ["beep", "icons", "brackets", "halo"]);
+    assert_eq!(names, ["beep", "icons", "cards", "halo"]);
     assert!(volume.switches[0].default);
 }
 
@@ -334,23 +336,48 @@ fn the_battery_warns_as_it_runs_low() {
 
 #[test]
 fn every_widget_can_hide_its_brackets_and_its_halo() {
-    let has_brackets = |root: &Element| any(root, &|kind| matches!(kind, Kind::Brackets(_)));
+    // Its corners have marks while Widget Corner is not None (FEAT-0117).
+    let has_brackets = |root: &Element| {
+        any(root, &|kind| {
+            matches!(kind, Kind::Brackets(corners)
+                if corners.mark != zenith_render::Mark::None && corners.shine.is_none())
+        })
+    };
     // A dock's frame is its bar, not the clear window around it.
     for widget in widgets().iter().filter(|w| w.id != "dock") {
-        let made = |settings: &[(&str, bool)]| {
+        let made = |settings: &[(&str, Setting)]| {
             let settings: Settings = settings
                 .iter()
-                .map(|(key, on)| ((*key).to_owned(), Setting::Bool(*on)))
+                .map(|(key, value)| ((*key).to_owned(), value.clone()))
                 .collect();
             widget.definition(BUILT_IN_ID, &settings, &|_| None)
         };
-        // Both are there until switched off, each by its own switch.
+        // Both are there until switched off, each by its own setting.
         let plain = made(&[]);
         assert!(has_brackets(&plain.root) && plain.halo, "{}", widget.id);
-        let bare = made(&[("brackets", false)]);
+        let bare = made(&[("corner", Setting::Text("none".into()))]);
         assert!(!has_brackets(&bare.root) && bare.halo, "{}", widget.id);
-        let flat = made(&[("halo", false)]);
+        let flat = made(&[("halo", Setting::Bool(false))]);
         assert!(has_brackets(&flat.root) && !flat.halo, "{}", widget.id);
+        // A reflection lies on one corner in place of the marks.
+        let lit = made(&[("reflection", Setting::Text("north-west".into()))]);
+        let shines = any(&lit.root, &|kind| {
+            matches!(kind, Kind::Brackets(corners)
+                if corners.shine == Some(zenith_render::Compass::NorthWest))
+        });
+        assert!(shines && !has_brackets(&lit.root), "{}", widget.id);
+        // Its cards are lit on the same corner, and none without it.
+        let cards = |root: &Element, lit: bool| {
+            !any(
+                root,
+                &|kind| matches!(kind, Kind::Card(card) if card.shine.is_some() != lit),
+            )
+        };
+        assert!(
+            cards(&lit.root, true) && cards(&plain.root, false),
+            "{}",
+            widget.id
+        );
     }
 }
 
@@ -381,8 +408,10 @@ fn each_widget_shows_or_hides_its_icons_in_a_colour_of_its_own() {
         let plain = made(&[]);
         let shown = icons(&plain.root);
         let expected = match widget.id.as_str() {
-            "system-monitor" => 3,
-            "network" => 2,
+            // Each with the one in its heading (CR-0018).
+            "system-monitor" => 6,
+            "network" => 3,
+            "disk-space" => 2,
             "wireframe" | "dock" => 0,
             _ => 1,
         };
@@ -461,26 +490,35 @@ fn the_weather_keeps_its_drawings_without_its_heading_icon() {
     ] {
         assert_eq!(icons(&made(&[off(part)]).root).len(), left, "{part}");
     }
-    // Two colours: the heading, the sky and the days; the small figures.
-    // Each is painted in its own colours until the user wants one colour.
+    // Only the sky now moves, and not when the user wants it still.
+    let moving = |icon: &&&Icon| icon.moving;
+    assert_eq!(shown.iter().filter(moving).count(), 1);
+    let still = made(&[off("moving")]);
+    let shown_still = icons(&still.root);
+    assert_eq!(shown_still.len(), 13);
+    assert_eq!(shown_still.iter().filter(moving).count(), 0);
+    // The heading's icon is in the look every widget's is; the sky, the
+    // days and the small figures are painted in their own colours until
+    // the user wants one colour.
     let painted = |icon: &&&Icon| icon.sky == Some(zenith_render::SkyLook::Colour);
-    assert_eq!(icons(&plain.root).iter().filter(painted).count(), 13);
+    assert_eq!(icons(&plain.root).iter().filter(painted).count(), 12);
     let neon = made(&[("sky", Setting::Text("neon".into()))]);
     let tubes = |icon: &&&Icon| icon.sky == Some(zenith_render::SkyLook::Neon);
-    assert_eq!(icons(&neon.root).iter().filter(tubes).count(), 13);
-    assert!(plain.colors.is_empty());
+    assert_eq!(icons(&neon.root).iter().filter(tubes).count(), 12);
+    let colours: Vec<&str> = plain.colors.iter().map(|c| &*c.setting).collect();
+    assert_eq!(colours, ["icon_color"]);
     let own = made(&[
         ("sky", Setting::Text("plain".into())),
-        ("icon_color", Setting::Text("#0A141E".into())),
+        ("sky_color", Setting::Text("#0A141E".into())),
         ("detail_color", Setting::Text("warn".into())),
     ]);
     let shown = icons(&own.root);
     let dark = |icon: &&&Icon| icon.own == Some(Rgb(10, 20, 30));
-    assert_eq!(shown.iter().filter(dark).count(), 7);
+    assert_eq!(shown.iter().filter(dark).count(), 6);
     let warn = |icon: &&&Icon| icon.color == Token::Warn;
     assert_eq!(shown.iter().filter(warn).count(), 6);
     assert!(shown.iter().all(|icon| icon.sky.is_none()));
-    assert_eq!(own.colors.len(), 2);
+    assert_eq!(own.colors.len(), 3);
 }
 
 #[test]
@@ -515,12 +553,24 @@ fn a_clock_of_two_faces_has_the_chosen_one_on_top() {
             // Its pane offers which is on top, and only its own, beside the
             // panel's shape every widget has.
             let offered: Vec<&str> = made.choices.iter().map(|c| c.setting.as_str()).collect();
-            assert_eq!(offered, [key, "panel_shape"]);
+            // And the corners every widget has (FEAT-0117).
+            let corners = ["corner", "corner_outline", "reflection"];
+            let all = [&[key, "date_form"][..], &corners[..], &["panel_shape"][..]].concat();
+            assert_eq!(offered, all);
         }
     }
     let one = clock(&[]);
     let offered: Vec<&str> = one.choices.iter().map(|c| c.setting.as_str()).collect();
-    assert_eq!(offered, ["panel_shape"]);
+    assert_eq!(
+        offered,
+        [
+            "date_form",
+            "corner",
+            "corner_outline",
+            "reflection",
+            "panel_shape"
+        ]
+    );
 }
 
 #[test]
@@ -553,8 +603,8 @@ fn a_clocks_rings_are_switched_and_coloured_one_by_one() {
         let all = [(1, "time.second"), (2, "time.minute"), (4, "time.hour")];
         let wanted = all.iter().filter(|(bit, _)| shown & bit != 0);
         assert_eq!(keys, wanted.map(|(_, key)| *key).collect::<Vec<_>>());
-        // The outermost has all the room, and each is inside the last.
-        assert!(found.first().is_none_or(|(_, inset, _)| *inset == 12.0));
+        // The outermost has all the room of its card (CR-0021), and each is inside the last.
+        assert!(found.first().is_none_or(|(_, inset, _)| *inset == 20.0));
         assert!(found.windows(2).all(|two| two[0].1 < two[1].1));
         let own = found.iter().find(|(key, ..)| key == "time.hour");
         assert!(own.is_none_or(|(_, _, own)| *own == Some(Rgb(10, 20, 30))));
@@ -623,7 +673,7 @@ fn a_calendar_shows_the_calendar_it_is_set_to() {
     assert!(!has(&maya.root.keys(), "calendar.system.gregorian.title"));
     let both = made("gregorian", "islamic");
     assert!(has(&both.root.keys(), "calendar.system.islamic.date"));
-    assert_eq!(both.size.1, maya.size.1 + 56.0);
+    assert_eq!(both.size.1, maya.size.1 + 116.0);
     // Each day has the other calendar's number under it, from one table.
     assert!(has(&both.root.keys(), "calendar.system.gregorian.with"));
     assert!(!has(&maya.root.keys(), "calendar.system.maya.with"));

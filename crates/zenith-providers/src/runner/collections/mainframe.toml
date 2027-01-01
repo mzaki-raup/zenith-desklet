@@ -1,5 +1,5 @@
 format      = 1
-name        = "Mainframe Break-in"
+name        = "Mainframe Break-In"
 description = "An old mainframe says no, and no again, and then ACCESS GRANTED"
 user        = "guest"
 host        = "orion.test"

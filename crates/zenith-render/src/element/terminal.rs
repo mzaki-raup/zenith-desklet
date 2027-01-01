@@ -854,9 +854,12 @@ impl Terminal {
                 };
                 let (start, within) = within.at(&state.room, y as f32, &look, rect);
                 let x = start.round() as i32;
+                // Never past the end of its own room, slipped aside or not
+                // (BUG-0018): what is drawn there is not taken away again.
+                let end_of_room = (rect.x + rect.w).round() as i32 - (x + aside);
                 blit(
                     &piece.pixmap,
-                    right,
+                    right.min(end_of_room as f32),
                     pixmap,
                     (x + aside, y - look.pad),
                     within,

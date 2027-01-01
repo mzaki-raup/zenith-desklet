@@ -1,8 +1,8 @@
 [widget]
 name        = "Volume"
 description = "The volume and what is playing; the wheel changes it, a click mutes"
-size        = [240, 84]
-min_size    = [188, 80]
+size        = [272, 96]
+min_size    = [220, 92]
 on_click    = "toggle-mute"
 on_scroll   = "change-volume"
 
@@ -29,11 +29,62 @@ title   = "Icon Colour"
 default = "accent"
 when    = { icons = true }
 
+# A rounded card behind what it shows; off, that stays where it is.
 [[setting]]
-key     = "brackets"
+key     = "cards"
 type    = "switch"
-title   = "Corner Brackets"
+title   = "Cards"
 default = true
+
+# What stands at each corner (FEAT-0117).
+[[setting]]
+key     = "corner"
+type    = "choice"
+title   = "Widget Corner"
+group   = "Corners"
+default = "bracket"
+options = [
+    { value = "none", name = "None" },
+    { value = "bracket", name = "Bracket" },
+    { value = "circle", name = "Circle" },
+    { value = "cross", name = "Cross" },
+    { value = "diamond", name = "Diamond" },
+    { value = "hexagon", name = "Hexagon" },
+    { value = "pentagon", name = "Pentagon" },
+    { value = "square", name = "Square" },
+    { value = "star", name = "Star" },
+    { value = "triangle", name = "Triangle" },
+]
+
+[[setting]]
+key     = "corner_outline"
+type    = "choice"
+title   = "Corner Outline"
+group   = "Corners"
+default = "normal"
+when    = { corner = ["bracket", "circle", "cross", "diamond", "hexagon", "pentagon", "square", "star", "triangle"] }
+options = [
+    { value = "normal", name = "Normal" },
+    { value = "bold", name = "Bold" },
+    { value = "double", name = "Double" },
+    { value = "filled", name = "Filled" },
+    { value = "glow", name = "Glow" },
+]
+
+# An embossed light on one corner, in place of the marks.
+[[setting]]
+key     = "reflection"
+type    = "choice"
+title   = "Corner Reflection"
+group   = "Corners"
+default = "off"
+options = [
+    { value = "off", name = "Off" },
+    { value = "north-east", name = "North East" },
+    { value = "north-west", name = "North West" },
+    { value = "south-east", name = "South East" },
+    { value = "south-west", name = "South West" },
+]
 
 # Read by Zenith itself: the dark edge a widget has on the Transparent
 # background.
@@ -43,7 +94,7 @@ type    = "switch"
 title   = "Halo on Transparent"
 default = true
 
-# The frame every Zenith Nova widget has: corner brackets around the whole
+# The frame every Zenith Nova widget has: corner marks around the whole
 # widget (DESIGN §13.3), under what the widget shows.
 [[element]]
 id      = "frame"
@@ -52,14 +103,29 @@ padding = 0
 
 [[element]]
 in   = "frame"
-when = { brackets = true }
 type = "brackets"
 
 [[element]]
-id      = "rows"
+id      = "body"
 in      = "frame"
 type    = "column"
 padding = 12
+
+[[element]]
+id   = "rows-card"
+in   = "body"
+type = "layers"
+
+[[element]]
+in   = "rows-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "rows"
+in      = "rows-card"
+type    = "column"
+padding = 6
 gap     = 8
 
 [[element]]

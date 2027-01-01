@@ -1,8 +1,8 @@
 [widget]
 name        = "Uptime"
 description = "How long Windows has been running, in rings around a turning core"
-size        = [320, 172]
-min_size    = [250, 150]
+size        = [336, 188]
+min_size    = [266, 166]
 
 [[source]]
 type     = "uptime"
@@ -83,11 +83,62 @@ type    = "switch"
 title   = "Next Milestone"
 default = true
 
+# A rounded card behind what it shows; off, that stays where it is.
 [[setting]]
-key     = "brackets"
+key     = "cards"
 type    = "switch"
-title   = "Corner Brackets"
+title   = "Cards"
 default = true
+
+# What stands at each corner (FEAT-0117).
+[[setting]]
+key     = "corner"
+type    = "choice"
+title   = "Widget Corner"
+group   = "Corners"
+default = "bracket"
+options = [
+    { value = "none", name = "None" },
+    { value = "bracket", name = "Bracket" },
+    { value = "circle", name = "Circle" },
+    { value = "cross", name = "Cross" },
+    { value = "diamond", name = "Diamond" },
+    { value = "hexagon", name = "Hexagon" },
+    { value = "pentagon", name = "Pentagon" },
+    { value = "square", name = "Square" },
+    { value = "star", name = "Star" },
+    { value = "triangle", name = "Triangle" },
+]
+
+[[setting]]
+key     = "corner_outline"
+type    = "choice"
+title   = "Corner Outline"
+group   = "Corners"
+default = "normal"
+when    = { corner = ["bracket", "circle", "cross", "diamond", "hexagon", "pentagon", "square", "star", "triangle"] }
+options = [
+    { value = "normal", name = "Normal" },
+    { value = "bold", name = "Bold" },
+    { value = "double", name = "Double" },
+    { value = "filled", name = "Filled" },
+    { value = "glow", name = "Glow" },
+]
+
+# An embossed light on one corner, in place of the marks.
+[[setting]]
+key     = "reflection"
+type    = "choice"
+title   = "Corner Reflection"
+group   = "Corners"
+default = "off"
+options = [
+    { value = "off", name = "Off" },
+    { value = "north-east", name = "North East" },
+    { value = "north-west", name = "North West" },
+    { value = "south-east", name = "South East" },
+    { value = "south-west", name = "South West" },
+]
 
 # Read by Zenith itself: the dark edge a widget has on the Transparent
 # background.
@@ -97,7 +148,7 @@ type    = "switch"
 title   = "Halo on Transparent"
 default = true
 
-# The frame every Zenith Nova widget has: corner brackets around the whole
+# The frame every Zenith Nova widget has: corner marks around the whole
 # widget (DESIGN §13.3), under what the widget shows.
 [[element]]
 id      = "frame"
@@ -106,7 +157,6 @@ padding = 0
 
 [[element]]
 in   = "frame"
-when = { brackets = true }
 type = "brackets"
 
 [[element]]
@@ -151,11 +201,35 @@ text  = { setting = "title" }
 size  = 13
 color = "accent"
 
+# Air between the heading and what the widget shows.
 [[element]]
-id   = "main"
 in   = "body"
-type = "row"
-gap  = 14
+when = { icons = true }
+type = "column"
+h    = 1
+
+[[element]]
+in   = "body"
+when = { icons = false, show_title = true }
+type = "column"
+h    = 1
+
+[[element]]
+id   = "main-card"
+in   = "body"
+type = "layers"
+
+[[element]]
+in   = "main-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "main"
+in      = "main-card"
+type    = "row"
+padding = 8
+gap     = 14
 
 # Seconds around minutes around hours, as on the clock, with the days in
 # the middle over the core.
@@ -284,7 +358,7 @@ color  = "text"
 in     = "facts"
 when   = { since = true }
 type   = "text"
-format = "Since {uptime.since:date}"
+format = "{uptime.since:fulldate}"
 size   = 11
 color  = "text_dim"
 

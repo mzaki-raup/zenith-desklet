@@ -22,6 +22,8 @@ pub const PLACED_BY: [&str; 3] = [MY_LOCATION, PLACE_NAME, COORDINATES];
 
 /// The place's name, as a definition binds it.
 pub const PLACE: &str = "weather.place";
+/// Where the place is on the earth, as a definition binds it.
+pub const COORDS: &str = "weather.coords";
 /// What says how old the weather is, and in a widget why there is none.
 pub const AGE: &str = "weather.age";
 /// What a widget with no place says.
@@ -35,6 +37,21 @@ pub fn at_key(id: &str) -> Key {
 /// Where the instance `id` is told what its place is called.
 pub fn name_key(id: &str) -> Key {
     Key::from(format!("weather-place.{id}"))
+}
+
+/// Where the instance `id` is told where its place is.
+pub fn coords_key(id: &str) -> Key {
+    Key::from(format!("weather-coords.{id}"))
+}
+
+/// `3.14° N, 101.69° E`: where `place` is, to about a kilometre, for a
+/// widget to show. Never for a log.
+pub fn coords_of(place: &Place) -> String {
+    let (ns, ew) = (
+        if place.lat < 0.0 { 'S' } else { 'N' },
+        if place.lon < 0.0 { 'W' } else { 'E' },
+    );
+    format!("{:.2}° {ns}, {:.2}° {ew}", place.lat.abs(), place.lon.abs())
 }
 
 /// What a widget's last line says for weather that is unavailable for
@@ -95,6 +112,12 @@ mod tests {
     #[test]
     fn a_widget_shows_the_shared_place_until_it_has_a_town_of_its_own() {
         let shared = Place::new("Putrajaya", 2.9228, 101.6572);
+        let south_west = Place::new("Lima", -12.0464, -77.0428).expect("a place");
+        assert_eq!(coords_of(&south_west), "12.05° S, 77.04° W");
+        assert_eq!(
+            shared.as_ref().map(coords_of).as_deref(),
+            Some("2.92° N, 101.66° E")
+        );
         let mut settings = Settings::new();
         let place = |settings: &Settings, shared: Option<&Place>| {
             place_of(&weather(settings), settings, shared)
@@ -127,7 +150,7 @@ mod tests {
         let names = zenith_providers::weather::names();
         for key in weather(&Settings::new()).keys() {
             assert!(
-                &**key == PLACE || names.iter().any(|name| name == &**key),
+                [PLACE, COORDS].contains(&&**key) || names.iter().any(|name| name == &**key),
                 "{key} is not published"
             );
         }

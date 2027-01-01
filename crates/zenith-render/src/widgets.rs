@@ -351,6 +351,45 @@ fn terminal_lines() -> Value {
 
 /// The weather of [`sample`]: Kuala Lumpur on an afternoon between
 /// showers, the 19th of December 2026.
+/// A day's prayer times in Kuala Lumpur, at five past two in the afternoon.
+fn prayer_sample(name: &str) -> Option<Value> {
+    let text = |text: &str| Value::Text(Arc::from(text));
+    // Midnight of 2026-12-19 at UTC+8, and so many minutes into it.
+    let at = |hour: i64, minute: i64| {
+        Value::Time(Time {
+            unix_ms: 1_797_609_600_000 + (hour * 60 + minute) * 60_000,
+            offset_minutes: 480,
+        })
+    };
+    if let Some(which) = name.strip_prefix("on.") {
+        return Some(Value::Number(if which == "dhuhr" { 1.0 } else { 0.0 }));
+    }
+    if let Some(which) = name.strip_prefix("up.") {
+        return Some(Value::Number(if which == "asr" { 1.0 } else { 0.0 }));
+    }
+    Some(match name {
+        "imsak" => at(5, 47),
+        "fajr" => at(5, 57),
+        "syuruk" => at(7, 12),
+        "dhuha" => at(7, 37),
+        "dhuhr" => at(13, 13),
+        "asr" | "next_at" => at(16, 36),
+        "maghrib" => at(19, 10),
+        "isha" => at(20, 25),
+        "next" => text("Asr"),
+        "next_in" => text("in 2 h 31 min"),
+        "countdown" => text("02:31:05"),
+        "progress" => Value::Number(0.26),
+        "areas.0" => text("Kuala Lumpur, Putrajaya"),
+        "areas.1" | "areas.2" => text(""),
+        "now" => text("dhuhr"),
+        "source" => text("JAKIM e-Solat"),
+        "zone" => text("WLY01"),
+        "hijri" => text("10 Rajab 1448 AH"),
+        _ => return None,
+    })
+}
+
 fn weather_sample(name: &str) -> Option<Value> {
     let text = |text: &str| Value::Text(Arc::from(text));
     let at = |unix_ms: i64| {
@@ -380,6 +419,7 @@ fn weather_sample(name: &str) -> Option<Value> {
     }
     Some(match name {
         "place" => text("Kuala Lumpur"),
+        "coords" => text("3.14° N, 101.69° E"),
         "temp" => Value::Number(29.4),
         "feels" => Value::Number(34.1),
         "temp_unit" => text("°C"),
@@ -459,6 +499,9 @@ pub fn sample(state: &str, key: &str) -> Option<Value> {
     if let Some(name) = key.strip_prefix("weather.") {
         return weather_sample(name);
     }
+    if let Some(name) = key.strip_prefix("prayer.") {
+        return prayer_sample(name);
+    }
     Some(match key {
         // 2026-12-19 14:05:09 at UTC+8.
         "time.now" => Value::Time(Time {
@@ -509,11 +552,11 @@ pub fn sample(state: &str, key: &str) -> Option<Value> {
         "network.sent" => Value::Number(2.1 * GB),
         "network.adapters" => text("Ethernet, Intel(R) Wi-Fi 6E AX211 160MHz Network Adapter"),
         "battery.percent" => Value::Percent(charge),
-        "battery.state" => text("on battery"),
+        "battery.state" => text("On battery"),
         "battery.seconds" => Value::Number(f64::from(charge) * 4.0 * 3600.0),
         "audio.volume" => Value::Percent(0.4),
         "audio.peak" => Value::Percent(loud),
-        "audio.state" => text(if state == "crit" { "muted" } else { "" }),
+        "audio.state" => text(if state == "crit" { "Muted" } else { "" }),
         "log.lines" => log_lines(),
         "code.lines" => code_lines(),
         "terminal.lines" => terminal_lines(),

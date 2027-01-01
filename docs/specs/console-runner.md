@@ -56,7 +56,7 @@ story, embedded in the exe:
 | Id | Name | What happens |
 |---|---|---|
 | `network-scan` | Network Scan | Hosts are found, ports listed, one stands out |
-| `mainframe` | Mainframe Break-in | A login is guessed, refused, then ACCESS GRANTED |
+| `mainframe` | Mainframe Break-In | A login is guessed, refused, then ACCESS GRANTED |
 | `satellite` | Satellite Link | A dish is turned, a signal locked, telemetry read |
 | `vault` | Vault Decryption | Key pieces are found one by one, a counter runs down |
 | `trace` | Beating a Trace | A trace comes nearer hop by hop and is lost in time |

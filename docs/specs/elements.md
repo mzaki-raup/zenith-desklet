@@ -85,6 +85,22 @@ otherwise that many segments with a gap between them, and the value lights
 whole segments). Value, colours and no-value as the bar; `color` may also be
 `{ setting = "…" }`, as an icon's (§4.25).
 
+`style` shows the same value another way (FEAT-0116), filling the
+element's rect in place of a ring. What does not change with the value is
+part of the static layer; only what is lit is drawn again.
+
+| `style` | |
+|---|---|
+| `ring` | The ring above (the default) |
+| `bars` | Ten bars one over the other, lit from the bottom; each in the colour of its own height: the meter's, `warn` from `warn_at`, `crit` from `crit_at` |
+| `bullet` | A band in faint normal, warn and crit parts, a bar along it and a line where the value is; marks under it at each quarter |
+| `needle` | A half circle in the same three parts with a needle, and marks outside it at each tenth, longer at 0, 50 and 100 |
+| `tank` | A tank that fills from the bottom, with a mark at each quarter |
+| `waffle` | Fifty cells, two percent each, lit a row at a time from the bottom left, each in the colour of its own place |
+
+`marks = false` leaves out the marks of `bullet` and `needle`. `segments`,
+`start_angle`, `sweep` and `glow` are the ring's alone.
+
 ### 4.5 `graph`
 
 A history of a `Series`, oldest at the left, newest at the right edge.
@@ -156,6 +172,9 @@ never a panic.
 | `time` | Time | Windows' time format, as the clock |
 | `minute` | Time | The same without its seconds: `19:08`, `7:08 PM` (FEAT-0103) |
 | `date` | Time | Windows' short date. A date pattern may also hold `ddd` / `dddd` and `MMM` / `MMMM`: the day's and the month's name, short or full, in English |
+| `fulldate` | Time | The day, the month's name in English and the year, whatever Windows' format: `31 December 2026` (FEAT-0104) |
+| `mediumdate` | Time | The same with the month's name cut short: `31 Dec 2026` (CR-0021) |
+| `numberdate` | Time | Day, month and year in numbers, whatever Windows' format: `31/12/2026` (CR-0021) |
 | `row N name` | Table | The cell of row N, from 0, in the column `name`, as with no spec; nothing if the table has no such row or column |
 
 Any other combination, an unknown spec, a missing key or an unavailable value
@@ -371,14 +390,41 @@ element's area (DESIGN §13.3). A skin puts one over its widget in a
 | `thickness` | 1.5 | The line's thickness in DIPs |
 | `inset` | 6 | DIPs from the area's edge, so a rounded panel's corner is cleared |
 | `color` | `accent` | A theme token |
+| `mark` | `bracket` | What stands at each corner: `none`, `bracket`, `circle`, `cross`, `diamond`, `hexagon`, `pentagon`, `square`, `star`, `triangle` (the corner cut off). `length` is how large it is |
+| `outline` | `normal` | The mark's line: `normal`, `bold` (twice as thick), `double` (a smaller one inside it), `filled` (faintly, where the mark closes), `glow` (a soft light round it) |
+| `shine` | none | `north-east`, `north-west`, `south-east` or `south-west`: a reflection on that corner in place of the marks |
 
 No bind. It is drawn once and not again, except while its widget is
-appearing (§4.19), when its arms grow from the corners.
+appearing (§4.19), when its marks grow from the corners. On a panel with
+a shape the marks stand at the shape's own corners, and a bracket or a
+triangle bends along its outline.
 
-Each Zenith Nova widget has a **Corner Brackets** switch, on by default
-(owner, 2026-12-26): a `[[setting]]` with the key `brackets`, and
-`when = { brackets = true }` on the element. It is the skin's own switch,
-like any other, shown with the widget's settings and in its menu.
+**The reflection** (FEAT-0117; owner, 2026-12-31) is an embossed light:
+the widget's face looks raised. A bright line with a soft light on it
+goes round the chosen corner, and a dark one round the corner across
+from it, each **5 DIPs in from the panel's edge** (3 on a card) so that
+a rim is left between the light and the edge, and each brightest at the
+corner and gone at its ends (owner, 2027-01-01: the light must not
+touch the edge). The dark line is the `bg` token's colour, a quarter as
+bright. It reaches 2.2 times the corner's
+radius and 30 DIPs more along it each way, so a rounder corner has a longer light.
+It is in the `text` token's colour. A widget's **cards** (§4.26) are lit
+on the same corner while they are shown, each along its own edge and
+never more than nine tenths of its shorter side (owner, 2027-01-01).
+
+**The widget's own settings** (FEAT-0117), by name, as a `code` element
+follows its own: a widget with a choice `corner` sets `mark` by it, one
+with `corner_outline` sets `outline`, one with `reflection` (`off` or a
+corner) sets `shine`. Each Zenith Nova widget has all three, in the
+group **Corners**: **Widget Corner** (None, then A to Z; Bracket at
+first), **Corner Outline** (Normal at first) and **Corner Reflection**
+(Off at first). A corner has its marks or a reflection, never both:
+choosing a reflection sets Widget Corner to None, and choosing a mark
+sets Corner Reflection to Off; the host does this when the setting is
+made. They replace the **Corner Brackets** switch (owner, 2026-12-26): a
+layout that has `brackets = false` is read as `corner = "none"`, and
+`brackets` is not written again. A skin of the user's with a `brackets`
+switch of its own and `when = { brackets = true }` works as it did.
 
 ### 4.19 A widget appearing
 
@@ -644,10 +690,11 @@ the icon is drawn with the values, again only when the name changes.
 
 | Field | Default | |
 |---|---|---|
-| `name` | required without `bind` | `cpu`, `memory`, `gpu`, `download`, `upload`, `drive`, `volume`, `calendar`, `clock`, `battery`, `log`, `code`, `console`, `uptime`; and for the weather `sun`, `moon`, `cloud-sun`, `cloud-moon`, `cloud`, `fog`, `haze`, `drizzle`, `rain`, `sleet`, `snow`, `storm`, `thermometer`, `humidity`, `wind`, `umbrella`, `sunrise` or `sunset` |
+| `name` | required without `bind` | `cpu`, `memory`, `gpu`, `download`, `upload`, `drive`, `volume`, `calendar`, `clock`, `battery`, `log`, `code`, `console`, `uptime`, `mosque`; and for the weather `sun`, `moon`, `cloud-sun`, `cloud-moon`, `cloud`, `fog`, `haze`, `drizzle`, `rain`, `sleet`, `snow`, `storm`, `thermometer`, `humidity`, `wind`, `umbrella`, `sunrise` or `sunset` |
 | `bind` | none | A key whose text names the glyph |
 | `color` | `accent` | A theme token, or `{ setting = "…" }` naming a `color` setting ([skin-format.md](skin-format.md) §4.5) |
 | `thickness` | 1.25 | The line, in DIPs; thinner where the icon is very small |
+| `moving` | false | With a `bind` and a `look`: a glyph of the sky is drawn again and again as it moves (rays go round, clouds drift, rain falls, snow sways, stars twinkle, lightning flickers), at the rate and under the switches a `wireframe` turns ([weather.md](weather.md) §3). Without both, or for another glyph, it stands still |
 | `look` | none | For a glyph of the weather: `colour`, `lines`, `glass` or `neon`, painted in its own colours whatever the icon's colour and the Appearance page's look ([weather.md](weather.md) §5); or `{ setting = "…" }` naming a `choice`, where any other value is no look. Another glyph is drawn as without it |
 
 It is as large as fits in the middle of its area, and square.
@@ -674,6 +721,64 @@ All but Simple draw a fuller glyph: a body, its parts, lines, and small
 details that are left out under 24 pixels a side, where they would only blur
 it (the processor and the memory have fewer pins there too). The icon's own colour takes the place of the accent. No look paints
 outside the icon's square, a glow included.
+
+### 4.26 `card`
+
+A rounded card behind what lies over it (CR-0019): the text's colour,
+faint, as its fill and a little stronger as a thin edge, so it is lighter
+than a dark panel and darker than a light one. It shows no value and has
+no `bind`.
+
+| Field | Default | |
+|---|---|---|
+| `radius` | 8 | The corners' radius, in DIPs |
+
+It is written first in a `layers` group, with the group that holds the
+content after it, padded:
+
+```toml
+[[element]]
+id   = "now-card"
+in   = "body"
+type = "layers"
+
+[[element]]
+in   = "now-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "now"
+in      = "now-card"
+type    = "row"
+padding = 8
+```
+
+With the card's `when` off, everything stays where it is and only the
+card is not drawn. It is part of the static layer.
+
+### 4.27 `scenery`
+
+A wireframe scene that moves (FEAT-0120, [animation.md](animation.md)).
+
+```toml
+[[element]]
+type  = "scenery"
+scene = "cockpit"                 # car, cockpit, grid, plane, porthole
+speed = { setting = "speed" }     # 0–60, or a number setting; 5 at first
+```
+
+| Field | Default | |
+|---|---|---|
+| `scene` | none, and it must be given | Which scene |
+| `speed` | 5 | A loop takes 120 seconds divided by it; 0 stands still |
+| `thickness` | 1.2 | The lines, in DIPs |
+| `color` | `accent` | The lines |
+| `light` | `accent_alt` | Lamps, instruments and the sun |
+
+It shows no value, so it has no `bind`. It is drawn with a turning
+wireframe's frames and stands still, at the beginning of its loop, when
+those are off. Nothing of it is drawn outside its area.
 
 ## 5. Data
 

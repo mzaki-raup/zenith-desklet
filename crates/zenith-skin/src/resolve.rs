@@ -174,6 +174,11 @@ pub(crate) fn build_leaf(
             }
         }
         Kind::Anim(anim) => anim.bind = bind,
+        Kind::Scenery(scenery) => {
+            if let Some(Setting::Integer(n)) = leaf.speed.as_deref().and_then(value) {
+                scenery.speed = n as f32;
+            }
+        }
         Kind::Wireframe(wireframe) => {
             if let Some(Setting::Integer(n)) = leaf.speed.as_deref().and_then(value) {
                 wireframe.speed = n as f32;
@@ -224,7 +229,8 @@ pub(crate) fn build_leaf(
                 }
             }
         }
-        Kind::Brackets(_) => {}
+        Kind::Brackets(brackets) => brackets.follow(value),
+        Kind::Card(card) => card.follow(value),
         Kind::Group(_) => {}
     }
     Ok(kind)

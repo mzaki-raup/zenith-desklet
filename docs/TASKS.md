@@ -2165,6 +2165,276 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Docs: settings-app.md · CHANGELOG
 - **Notes:** Every dropdown already went from A to Z (CR-0011). Left as they are, for the owner to say otherwise: lists the user orders by hand (dock items, a play list, log sources and rules), lists with an order of their own (the timeline, crash reports, a search's results, the pages, the fonts' roles, the accent swatches) and the rows of two or three radio buttons. The Console Runner's collections stay A to Z under two headings (Built-in, My Collections). A new desktop's widgets keep their own order.
 
+### FEAT-0114 · A widget resized on the desktop itself
+- **State:** In-Progress · **Spec:** DESIGN §5.3 · docs/specs/widgets.md §6 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "And if possible, user also can resize the widget size on the real desktop (if not lock and click through)"; then "Maybe, for resizing the widget, user need to click the widget, and there is an indicator for user can resize it. WHen user click anywhere except other widgets, it will unselect the widget."
+- [x] Spec first: a click on a widget that is neither locked nor click-through selects it and shows where it can be held to resize; a click anywhere but on a widget unselects it
+- [x] Held by an edge or a corner it resizes, never under its `min_size`, as from Settings → Desktop
+- [x] Test: where on a selected widget a hold resizes and where it moves; the size is saved
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — select, resize by each edge, unselect; locked and click-through widgets do not select
+- [ ] Docs: widgets.md · DESIGN §5 · README · CHANGELOG
+- **Notes:** The resize is Zenith's own (mouse captured), not Windows' sizing loop. A click on an unlocked widget still does what it did (Volume mutes) as well as selecting it. The Dock is not selected. The frame and grips show in Settings → Desktop's preview too. The app check needs a real mouse and is the owner's, or mine through computer-use once allowed.
+
+### BUG-0018 · A white mark at the Console Runner's right edge
+- **State:** In-Progress · **Spec:** docs/specs/console-runner.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31, with a picture of the widget: "fix for this console widget, why there is a white charater on the right of the widget"
+- [x] Test first: a console that glitches, drawn for 42 s, leaves nothing beside its room (it did: 24 pixels at 26.7 s)
+- [x] The fix: a line that slips aside is cut at the end of its room
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the Console Runner watched through a collection
+- [x] Docs: GOTCHAS · CHANGELOG
+- **Notes:** The Glitch effect moves a few lines aside for a moment; their end was drawn into the widget's padding, which the next draw does not clear, so the marks stayed. Marks already on a widget go with its next whole redraw (a resize, a theme change, a restart).
+
+### FEAT-0115 · The Wireframe's title above or below its shape
+- **State:** In-Progress · **Spec:** docs/specs/widgets.md (Wireframe) · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "For wireframe widget, allow user to select where is the title location, either on the bottom or top."
+- [x] Spec first
+- [x] A choice, Title Place: Bottom (as now) or Top
+- [ ] Test: where the title is for each; golden image
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — both places
+- [x] Docs: widgets.md · CHANGELOG
+- **Notes:** —
+
+### CR-0025 · No text on a widget smaller than size 11; Disk Space's Read and Write too
+- **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "FOr Disk space widget, please increase the read and write label and value slightly bigger." and "any font size that small like the read and write label in disk space widget or smaller than that, please increase the size slightly bigger too."
+- [x] Disk Space: Read and Write at size 11 (was 10; 12 is cut short in the Diamond shape); the widget 320 × 134 (+ 34 a drive), as wide at its smallest
+- [x] Prayer Times: the zone and the source at 12 (were 10), the places at 11 (were 9); 280 × 441
+- [x] System Monitor: CPU, RAM and GPU in the rings at 11, "CPU Load · Last Minute" at 12 (were 10); 340 × 283
+- [x] Weather: the coordinates, a day's high and low, its chance of rain and the last line at 11 (were 10); 336 × 304
+- [x] Test: every shape still holds its content; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the four widgets at 100 % and 150 %
+- [x] Docs: widgets.md · CHANGELOG
+- **Notes:** A widget already on the desktop keeps its saved size.
+
+### FEAT-0119 · The Weather's moving icon looks lifelike and loops without a seam
+- **State:** In-Progress · **Spec:** docs/specs/weather.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "For weather widget -> weather status animation, can you make the animation almost realistic, professional and beautiful with smooth continuous loop?"
+- **Depends on:** FEAT-0113
+- [x] Spec first: what each sky does (sun, moon, cloud, rain, snow, thunder, fog, haze), and the length of the loop
+- [x] Every motion a whole number of turns in one loop, so its end is its beginning
+- [x] Test: the first frame and the frame a loop later are the same picture; nothing is drawn outside the icon's rect
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each sky watched for a minute; idle cost in Task Manager
+- [ ] Docs: spec · CHANGELOG
+- **Notes:** The loop is 12 s; the drawing is made again 30 times a second (was 15), its cost not measured. Lightning still flickers at once: that is what lightning does.
+
+### FEAT-0120 · An Animation widget: wireframe scenes to choose from
+- **State:** In-Progress · **Spec:** docs/specs/animation.md · elements.md §4.27 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2027-01-01: "Can you add a new widget that called \"Animation\"? For a starter, user can select what animation will be show on the widget. Maybe the size of this widget frame will be bigger." — a spaceship cockpit flying through a galaxy with meteors of several sizes left and right over a half-seen planet with terrain; the road ahead through the windscreen of a right-hand-drive car, with trees, buildings and other cars passing or stopped left and right; the view from a plane's window seat of the horizon, cloud, sea, land and mountains; "The rest, you may add anything that suitable, brilliant, professional wireframe animation. The widget will also follow some of other widget like icon, title, card, etc."
+- [x] Spec first: the widget, its scenes, how each loops, its frame rate and what it costs while it is hidden or animations are off
+- [x] The widget **Animation**, larger than the others, with its icon, title, card and corners as the others have
+- [x] **Scene** to choose: Spaceship Cockpit, Car Windscreen (right-hand drive), Plane Window, and others
+- [x] Each scene in wireframe in the theme's colours, looping without a seam; still and complete with animations off
+- [ ] Test: golden images of each scene; nothing drawn while hidden; the loop's first and last frames meet
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each scene watched; CPU while it plays and while it is covered
+- [ ] Docs: spec · widgets.md · README · CHANGELOG
+- **Notes:** Five scenes: Car Windscreen, Deep Sea Porthole, Neon Grid, Plane Window, Spaceship Cockpit. The heading's icon is the `console` glyph until it has its own. Not on a new desktop: the user adds it. Test box open: there are golden images of each scene and a test that the hills come round, but none yet that a whole scene's last frame meets its first, nor that nothing is drawn while hidden.
+
+### CR-0024 · Prayer Times: the Hijri date is larger, still under the Gregorian one
+- **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "For prayer time widget, please increase the hijri date text slightly bigger, but not same or more than the gregory date"
+- [x] The Hijri date at size 12 (was 10), the Gregorian date stays 13; the widget 2 DIPs higher (280 × 426)
+- [x] Test: every shape still holds its content; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the two dates side by side at 100 % and 150 %
+- [x] Docs: widgets.md · CHANGELOG
+- **Notes:** None.
+
+### CR-0023 · One casing for every word: state words begin with a capital, labels are Title Case
+- **State:** In-Progress · **Spec:** .claude/rules/ui.md (Text), docs/specs/providers.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "And please check also all the word follow either Title Cse and Sentence case to all settings page and widget"
+- [x] The check: every Settings page, every widget's settings and drawn text, the menus and dialogs, the providers' state words (a read-only pass by the ui-auditor)
+- [x] A state standing alone on a widget is a sentence: "Charging", "Plugged in", "On battery", "On AC", "Muted"
+- [x] "Built-In" everywhere (was "Built-in" in three places); "Mainframe Break-In"
+- [x] A log source's problem is shown as a sentence, in Settings and in the Log Scroller (`format::sentence`)
+- [x] Test: `sentence`; the providers' state words; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the Sources table's State column; Battery and Volume
+- [x] Docs: providers.md · widgets.md · console-runner.md · CHANGELOG
+- **Notes:** Left as they are, for the owner to say: Prayer Times' "in 12 min" beside "Now", and "approximate" after a zone; the widget menu's "Topmost" where Settings says "Always on Top"; Uptime's "1 days" on the first day (a wrong word, not a casing).
+
+### FEAT-0118 · The Network widget shows the adapter the user chose
+- **State:** In-Progress · **Spec:** docs/specs/providers.md §4.6, docs/specs/widgets.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "FOr Network widget, make user can select which adaptor to show the traffic."
+- [x] Spec first: where the list of adapters comes from, what "All" means, and what is shown when the chosen one is gone
+- [x] **Adapter** on the Network widget: All (as now) or one of the PC's connected adapters, as the providers last read them
+- [x] The provider shared by `(type, params)`: two widgets on the same adapter, one sampler
+- [x] Test: the chosen adapter's traffic alone; an adapter that is gone is "unavailable", not another one's
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — Wi-Fi and Ethernet apart; an adapter switched off
+- [ ] Docs: spec · README · CHANGELOG
+- **Notes:** The list is `network.names` from the bus, so nothing is asked of Windows on the UI thread. README not yet updated.
+
+### CR-0022 · Cards on Battery, Network and Wireframe; Battery's heading, and 100 % without a battery
+- **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "Add card to battery widget ( a card), network widget ( 1. download upload value, 2. download/upload graph, 3. Network adapter.), 3. Wireframe widget (1. Title (either top or bottom), 2. Wireframe). Card can be hide/show for those widget same as other widget. For Battery widget, if non battery pc, show also battery level to static 100%. And add title to the widget (can be rename, hide/show also), and icon also can be show/hide also. Icon style will follow appearance settings."
+- **Depends on:** CR-0019
+- [x] Spec first: widgets.md
+- [x] Battery: one card; Network: the figures, the graph, the adapter; Wireframe: the title (top or bottom), the shape; the **Cards** switch on each
+- [x] Battery: a heading of an icon (in the look of Settings → Appearance, with the Icons switch) and a title (Title, Title Text)
+- [x] Battery on a PC without a battery: the level stands at 100 %
+- [x] Test: a PC without a battery says 100 %; every shape still holds its content; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the three, the switch off and on; this PC has no battery
+- [x] Docs: widgets.md · CHANGELOG
+- **Notes:** Network's totals (Received, Sent) stand on the first card with the rates. Sizes: Battery 176 × 202, Network 300 × 246, Wireframe 216 × 216.
+
+### FEAT-0117 · Widget Corner in place of Corner Brackets, and an embossed reflection
+- **State:** In-Progress · **Spec:** docs/specs/elements.md §4.18 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "Can you change bracket to Widget Corner. Is an option for the widget corner with this list: 1. None, 2. Bracket, 3. circle (like punched), 4. angled corner triangle, 5. square, 6. hexagon, 7. Pentagon, 8. five pointed star, etc, you may add other brilliant/professional/unique/modern shape/object/item , all in an ordered alphabet list. And those outline can be option as normal, glow, etc (anything that you can add of brilliant/professional/unique/modern). And can you add also an emboss like reflection on the corner for widget where user can option it between widget corner. WHen user enable this, it will disable widget corner, vice versa. This emboss like reflection, user can select it from north west, north east, south west and south east. Emboss size is proportion of corner radius, by making it professional and beauty."
+- [x] Spec first: the corner marks, their outlines, the reflection, and what a widget saved with Corner Brackets off or on becomes
+- [x] **Widget Corner** on every widget, A to Z with None first: Bracket (as now), Circle, Hexagon, Pentagon, Square, Star, Triangle, and others
+- [x] **Corner Outline**: Normal, Glow, and others
+- [x] **Corner Reflection**: an embossed light at one corner (North West, North East, South West, South East), as large as the corner's radius asks; switching it on switches Widget Corner to None, and choosing a corner mark switches it off
+- [x] Skins: `brackets` keeps working as it does
+- [x] Test: golden images of each mark, outline and reflection; an old layout's Corner Brackets carried over; drawn with the static layer only
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each on several shapes and backgrounds
+- [ ] Docs: specs · README · CHANGELOG
+- **Notes:** Marks: Bracket, Circle, Cross, Diamond, Hexagon, Pentagon, Square, Star, Triangle. Outlines: Normal, Bold, Double, Filled, Glow. The reflection's light is in the `text` colour, so on a light theme it is a dark line, and its shade is the `bg` colour darkened. The owner, 2027-01-01: "the bevel/emboss also apply to card as well if card is enable" — a widget's cards are lit on the same corner; and "It suppose not shine touching the edge, should have gap to show that the widget surface is raise" — the light lies 5 DIPs in from the edge (3 on a card), with shade round the corner across, and a test holds that nothing touches the edge. README not yet updated.
+
+### FEAT-0116 · A choice of indicator on System Monitor
+- **State:** In-Progress · **Spec:** docs/specs/widgets.md · docs/specs/elements.md (to be written) · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "FOr system monitor widget, user can change the indicator with meter (default), segmented vertical bar, gauge needle (with percent mark on the outside of meter), Waffle Chart (with color), Bullet chart ( with percent indicator (can be show or hide) with percent amount value, and any other brilliant/beautiful/unique/modern/etc measure for the meter."
+- [x] Spec first: each indicator, what it draws from one value 0–1, its warn and crit colours
+- [x] **Indicator** on System Monitor: Meter (as now), Bullet Chart, Donut, Needle Gauge with marks outside, Segmented Bars, Tank, Waffle Chart; **Percent Marks** shows or hides the bullet's and the needle's
+- [x] Each drawn only when its value changes; colours from theme tokens
+- [x] Test: golden images of each at normal, warn, crit and unavailable; every shape still holds its content
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each indicator on each background
+- [x] Docs: spec · CHANGELOG
+- **Notes:** The percent marks are lines, not numbers; the figure under each indicator gives the value. The heading icons of the three loads show with Meter and Donut only. README not yet updated.
+
+### CR-0021 · Cards on the Clock, and its date larger in a chosen form
+- **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "add card for clock too: 1, the primary clock, 2. the secondary clock (if dual), 3. Date (if enable). Those card can be hide/show too. Increase the size of font for date (If enable) in clock widget. And user can change to use short date, medium date or long date. THe format can be 1. Short date - 31/12/2026, 2. Medium Date - 31 Dec 2026, 3. Long Date - 31 December 2026."
+- **Depends on:** CR-0019
+- [x] Spec first: widgets.md
+- [x] A card for the first clock, one for the second (when there are two) and one for the date (when shown); the **Cards** switch
+- [x] The date larger (15, was 13); **Date Form**: Short `31/12/2026`, Medium `31 Dec 2026`, Long `31 December 2026`
+- [x] Test: the three forms as written; every shape still holds its content; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — one clock and two, the date in each form, the switch off and on
+- [x] Docs: widgets.md · elements.md · CHANGELOG
+- **Notes:** A fourth form, As Windows, stays the default: it is what the Clock wrote before (the short date of Windows' own settings), so a clock already on a desktop does not change by itself. The owner to say whether Short should be the default instead.
+
+### CR-0020 · Cards on the Calendar, the three scrollers, Uptime and Volume; the Calendar's two dates larger and apart
+- **State:** In-Progress · **Spec:** docs/specs/widgets.md · docs/specs/elements.md §4.26 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "For dual calendar, can you make gap top bottom between date"; "and increase slightly the size of font for both dual calendar date, the secondary date is much smaller than primary date."; "increase font size of header date for dual calendar too. and add card for both calendar widget on the 1. current date (both), 2. the calendar date. Add also card for Code scroller content, console runner content and log runner content. And those also have option to show/hide too."; "Add a card also for uptime widget and can be hide/show too."; "add a card for volume too and can be hide/show too."
+- **Depends on:** CR-0019
+- [x] Spec first: widgets.md (Cards, the sizes)
+- [x] Calendar: the month (and with a second calendar its date) on one card, the weekdays and days on another
+- [x] Calendar with a second calendar: the day 13 and the other calendar's 11 (they were 12 and 9), with room over and under them; the heading 16 (13 for a long month name) and the second date 13
+- [x] Code Scroller, Console Runner and Log Scroller: what they show on a card
+- [x] Uptime and Volume: what they show on a card
+- [x] A **Cards** switch on each of the six
+- [x] Test: every shape still holds its content; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the six on each background, the switch off and on
+- [x] Docs: widgets.md · CHANGELOG
+- **Notes:** Each is 16 DIPs wider at the least and taller; the Calendar is 272 × 270, and 116 taller with a second calendar.
+
+### CR-0019 · Cards inside Prayer Times, Weather, Disk Space and System Monitor
+- **State:** In-Progress · **Spec:** docs/specs/widgets.md · weather.md · prayer-times.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "For prayer time widget, can you add rounded rectangle card for 1. Current date (hijri and gregorian) and time, 2. Upcoming Prayer time and countdown, 3. the Prayer list table, 4. the Location and source. For the location put the location list below the location code and the Source in most below. For Weather widget, please add also rounded rectangle card to 1. Current Weather and location, 2. Humidity, wind, sunrise, sunset, etc, 3. weather Forecast. For Drive Widget, please add also rounded rectangle card to 1. Drive list, 2. Realtime Drive read and write speed. For System monitoring Widget, please add also rounded rectangle card to 1. Meter Row, 2. Speed Graph (i dont know what the graph measure), 3. the Ram and GPU usage/total. All those 4 widgets, add some gap between cards. and make all look professional. For Uptime Widget, please use full date: 31 December 2026. For System Monitor widget, Make the font, slightly bigger for Ram and GPU usage/total. And add icon too for those 2 item split the information like a table, where the left is the ram usage/total, while the right side is GPU usage/total."
+- [x] Spec first
+- [x] Prayer Times: four cards (date and time; next prayer and countdown; the times; zone, its places, then the source last)
+- [x] Weather: three cards (now and the place; the small figures; the days ahead)
+- [x] Disk Space: two cards (the drives; read and write)
+- [x] System Monitor: three cards (the rings; the graph, now saying what it measures; RAM and GPU memory, larger, each with its icon, left and right)
+- [x] A **Cards** switch on each of the four (owner, same day: "user can hide/show it too. if hide, the content still the same with the gap between them")
+- [x] Uptime: "Since" as the full date, `31 December 2026`
+- [x] Test: every shape still holds its content; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the five on each background
+- [x] Docs: the specs · CHANGELOG
+- **Notes:** The widgets are larger: Prayer Times 280 × 424, Weather 320 × 300, System Monitor 340 × 280, Disk Space 30 higher. System Monitor's graph is the processor's load over the last minute or so; it gets a label.
+
+### CR-0018 · A heading on System Monitor, Disk Space and Network, and air under every heading
+- **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "Add some gap between widget header title and content for these widget: Prayer times widget, Uptime widget). And please add icon and title for system monitoring widget, drive widget, network widget, etc). Put also gap between the new requested icon/title and content too."
+- [x] Spec first: widgets.md (the sizes, the heading)
+- [x] Prayer Times and Uptime: more room between the heading and what is under it; Prayer Times' date and time in 13, not 11 (owner: "make the font for current date and time slightly bigger")
+- [x] System Monitor, Disk Space and Network: a heading of an icon and a title, the icon with the widget's Icons switch, the title with Title and Title Text; with neither the widget is that much lower
+- [ ] Test: the widgets' icons counted; every shape still holds its content; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — each of the five on the desktop, the heading switched off and on
+- [x] Docs: widgets.md · CHANGELOG
+- **Notes:** The three are 26 to 31 DIPs taller; a widget already on the desktop keeps the size it was saved with until it is resized. Battery, Calendar and Volume keep what they had: the owner named three "etc".
+
+### FEAT-0113 · The Weather's drawing of the sky now moves
+- **State:** In-Progress · **Spec:** docs/specs/weather.md §3 · docs/specs/elements.md §4.25 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "If possible, can you make the weather status icon animate? Only for the current weather, not for the forecast"
+- [x] Spec first: weather.md §3, elements.md §4.25 (`moving`)
+- [x] An `icon` with `moving` draws a glyph of the sky as it is at the moment: rays, clouds, rain, snow, fog, haze, stars, lightning
+- [x] Only the drawing of now moves; **Moving Weather Icon** switches it off; it stands still with Spinning Shapes off and in One Colour
+- [x] Test: every moving drawing stays inside its grid and changes; the still ones don't; one moving icon in the widget, none with the switch off
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the sky moving, the days still; CPU while it moves
+- [x] Docs: weather.md · elements.md · README · CHANGELOG
+- **Notes:** Drawn again about fifteen times a second while it moves, as a wireframe is, so a Weather widget is no longer at rest; the cost has not been measured.
+
+### CR-0017 · The Weather's heading is as every widget's; the place stands beside the sky
+- **State:** In-Progress · **Spec:** docs/specs/weather.md §3 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "the weather widget icon need to follow from general settings with Weather as a title. For location of the weather, put on the right of Weather status (Icon and status) with suitable font size"; then "for the location, put also a smaller font below it, the longitud and latitude"
+- [x] Spec first: weather.md §3, §4.2
+- [x] The heading's icon in the look of Settings → Appearance with **Icon Colour**; the title "Weather" or the user's own; **Place as Title** is gone
+- [x] The place's name beside the sky now, its coordinates smaller under it (`weather.coords`), each with a switch
+- [x] One Colour's colour for the drawings is now **Weather Icon Colour** (`sky_color`)
+- [x] Test: the widget's icons and colours; the coordinates as written
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the heading with two icon looks; a long place name; no place
+- [x] Docs: weather.md · README · CHANGELOG
+- **Notes:** A widget that had a colour under the old `icon_color` for One Colour now has it as its heading icon's colour. With no place the name and the coordinates are empty; the last line says why.
+
+### BUG-0017 · The Logs page moves by itself, and the log fills with "Settings"
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "why is this apps log run like crazy?"
+- [x] Test first: the view drawn again and again with nothing new comes to rest (it did not: a row a part of a point high, and a bar that came and went with a long line)
+- [x] A row is a whole number of points high; the view's scroll bars are always there
+- [x] The host no longer writes "Settings" for each thing Settings sends it
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the Logs page open and still
+- [x] Docs: GOTCHAS · CHANGELOG
+- **Notes:** Seen in the owner's open window: the same lines moving by a part of a row from one picture to the next, the bottom bar there in one and gone in the other. The "Settings" line has no test of its own.
+
+### CR-0016 · The Widgets page side by side
+- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.6 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2026-12-31: "please make the widget setting more UX friendly. I suggest, for My Widget List, add a column between Widget card list and widget setting. THe setting page maybe wider than now."
+- [x] Spec first: settings-app.md §4.6
+- [x] The gallery, Your Widgets and the selected widget's pane side by side, each scrolling on its own; the pane 400 wide; the window opens 1400 × 780
+- [x] A page too narrow for it keeps the old layout
+- [x] Test: where it is side by side and where not; two cards a row at the least width; the opening window is wide enough
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the page at its opening size, made narrow, and with a widget selected
+- [x] Docs: settings-app.md · CHANGELOG
+- **Notes:** The narrow list has no Type column. The Desktop page's pane keeps its 350.
+
 ### BUG-0016 · Uptime's lines leave its rings when the widget is made taller
 - **State:** In-Progress · **Spec:** docs/specs/widgets.md §5 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
@@ -2217,19 +2487,19 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - **Notes:** One style for all of a dock's separators, not one each.
 
 ### FEAT-0104 · Prayer Times widget, and JAKIM's Hijri date on the Calendar
-- **State:** Pending · **Spec:** docs/DESIGN.md §7.4; ADR-016 · **Milestone:** M4
+- **State:** In-Progress · **Spec:** docs/specs/prayer-times.md; docs/DESIGN.md §7.4; ADR-016 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** FEAT-0102
-- [ ] Spec first: zones, methods, the fallback function, what the widget says
-- [ ] Calculation: the methods of DESIGN §7, both Asr schools, high-latitude rules; JAKIM preset 18.0° and 18.0°
-- [ ] JAKIM e-Solat for a Malaysian zone, a month at a time, cached under `cache/prayer/`; the six-step fallback in one function, each step logged and labelled on the widget
-- [ ] The widget: the next prayer with a countdown, today's list, the source; no sound
-- [ ] The Calendar shows JAKIM's Hijri date when JAKIM is the source
+- [x] Spec first: zones, methods, the fallback function, what the widget says
+- [x] Calculation: the methods of DESIGN §7, both Asr schools, high-latitude rules; JAKIM preset 18.0° and 18.0°
+- [x] JAKIM e-Solat for a Malaysian zone, a month at a time, cached under `cache/prayer/`; the six-step fallback in one function, each step logged and labelled on the widget
+- [x] The widget: the next prayer with a countdown, today's list, the source; no sound
+- [x] The Calendar shows JAKIM's Hijri date when JAKIM is the source
 - [ ] Test: against JAKIM's published tables for several zones (within three minutes) and reference tables for cities elsewhere, both Asr schools; each fallback step; a range never crosses 31 December; recorded answers as fixtures
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — a Malaysian zone and a city elsewhere; the label after the network is cut; midnight re-plan
 - [ ] Docs: spec · DESIGN §7.4 · README · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 5. Nothing of JAKIM's is bundled (owner, 2026-12-31), so step 4 finds nothing.
+- **Notes:** Exit criterion 5. Nothing of JAKIM's is bundled (owner, 2026-12-31), so step 4 finds nothing. Built (2026-12-31): the calculation, the reader, the zone lookup, the provider with the order of sources, the widget and the Calendar's date; gate g128 green, 916 passed. Not yet tried in the running app, and e-Solat itself has never been asked from this PC: every test uses a local server and the recorded month. The Test box stays open for the reference tables elsewhere. The Calendar follows JAKIM's date while any month of JAKIM's is kept, and does not say which calendar it shows. "approximate" stands beside the zone's code, not after the source, so that both lines fit the narrow shapes. On a month's last night the next prayer is that day's Fajr a day on, found while answering the owner's question about the new year, with a test. The date is in full (`fulldate`, owner: "use full gregorian date such as 31 December 2026"). Reworked the same day at the owner's word ("replace with mosque icon instead of cresent. ANd hightlight the next approaching prayer time. Put a countdown too. Put Gregorian date and year too. and put real time current time too. List all location tied with the location code too."): a `mosque` icon, the countdown by the second, the date and the clock, the next prayer in the `warn` colour, the zone's places on the widget and in the zone list. The zone list, its towns and the recorded answers are copied from OmniToaster. No reference table for a city outside Malaysia is at hand: those tests check order and the two Asr schools, not published times.
 
 ### FEAT-0105 · World Map widget
 - **State:** Pending · **Spec:** docs/DESIGN.md §7; docs/specs/elements.md · **Milestone:** M4

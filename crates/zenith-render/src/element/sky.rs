@@ -8,7 +8,9 @@ use tiny_skia::{
 };
 
 use super::icon::{GRID, Glyph};
-use super::icon_art::{DETAILS_FROM, HAZE_RAYS, Put, RAISED, WHOLE, flake, line, push, rays, wave};
+use super::icon_art::{
+    DETAILS_FROM, HAZE_RAYS, Put, RAISED, WHOLE, flake, flake_of, line, push, rays, wave,
+};
 use super::{Px, solid};
 use crate::theme::pigment::sky::{
     BOLT, CLOUD, DUST, GLOOM, HEAT, MIST, MOON, RAIN, SHADE, SNOW, SUN, Tint,
@@ -67,6 +69,30 @@ struct Piece {
 #[derive(Default)]
 struct Sky(Vec<Piece>);
 
+/// The moment a drawing that moves is drawn at; none, and it stands still.
+#[derive(Clone, Copy)]
+struct Motion(Option<f32>);
+
+/// Seconds after which every motion is where it began: each goes round a
+/// whole number of times in it, so the drawing has no seam and its moment
+/// can be counted within one loop, however long the PC has been on.
+pub(super) const LOOP: f32 = 12.0;
+
+impl Motion {
+    /// Between -1 and 1, round once in `seconds`, `ahead` of a turn early.
+    fn sway(self, seconds: f32, ahead: f32) -> f32 {
+        self.0.map_or(0.0, |t| {
+            ((t / seconds + ahead) * std::f32::consts::TAU).sin()
+        })
+    }
+
+    /// From 0 up to 1 and again, once in `seconds`; none while it stands
+    /// still.
+    fn through(self, seconds: f32, ahead: f32) -> Option<f32> {
+        self.0.map(|t| (t / seconds + ahead).rem_euclid(1.0))
+    }
+}
+
 impl Sky {
     fn add(&mut self, tint: Tint, made: Made, draw: impl FnOnce(&mut PathBuilder)) {
         let mut shape = PathBuilder::new();
@@ -84,23 +110,111 @@ impl Sky {
         self.add(tint, Made::Line(thick), draw);
     }
 
-    /// A sun at `centre`, its rays from `near` to `far` of it.
-    fn sun(&mut self, centre: (f32, f32), r: f32, reach: (f32, f32)) {
-        let round = [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0];
-        self.lines(SUN, 1.0, |p| rays(p, centre, reach, &round));
+    /// A sun at `centre`, its rays from `near` to `far` of it; moving,
+    /// the rays go slowly round, every other one reaching out as the ones
+    /// between draw in, and the sun swells a little.
+    fn sun(&mut self, centre: (f32, f32), r: f32, reach: (f32, f32), at: Motion) {
+        // An eighth of a turn and the rays are where they were.
+        let turned = at.through(6.0, 0.0).unwrap_or(0.0) * 45.0;
+        let breath = 0.4 * at.sway(3.0, 0.0);
+        let (near, far) = reach;
+        let long = [0.0, 90.0, 180.0, 270.0].map(|a| a + turned);
+        let short = [45.0, 135.0, 225.0, 315.0].map(|a| a + turned);
+        let r = r * (1.0 + 0.04 * at.sway(3.0, 0.25));
+        self.lines(SUN, 1.0, |p| {
+            rays(p, centre, (near, far + breath), &long);
+            rays(p, centre, (near, far - breath), &short);
+        });
         self.add(SUN, Made::Orb, |p| p.push_circle(centre.0, centre.1, r));
     }
 
-    /// A cloud with what falls from it under it.
-    fn raised(&mut self, tint: Tint) {
-        self.solid(tint, |p| RAISED.cloud(p));
+    /// `put` as the air carries it at this moment: a slow drift with a
+    /// quicker, smaller one on it, a rise and fall, and a breath.
+    fn carried(put: Put, at: Motion, ahead: f32) -> Put {
+        let aside = 0.5 * at.sway(LOOP, ahead) + 0.15 * at.sway(4.0, ahead + 0.3);
+        let up = 0.12 * at.sway(6.0, ahead + 0.25);
+        let breath = 1.0 + 0.012 * at.sway(6.0, ahead);
+        // It breathes about its middle, not its corner.
+        let (dx, dy) = (12.0 * put.2 * (1.0 - breath), 12.0 * put.2 * (1.0 - breath));
+        Put(put.0 + aside + dx, put.1 + up + dy, put.2 * breath)
     }
 
-    /// Rain from (`x`, 16.2), each line `(x, how far left, how far down)`.
-    fn rain(&mut self, thick: f32, drops: &[(f32, f32, f32)]) {
+    /// The cloud `put`, drifting a little to and fro while it moves.
+    fn cloud(&mut self, tint: Tint, put: Put, at: Motion, ahead: f32) {
+        let put = Self::carried(put, at, ahead);
+        self.solid(tint, |p| put.cloud(p));
+    }
+
+    /// A cloud with what falls from it under it; moving, it stays over
+    /// what falls and only rises, falls and breathes.
+    fn raised(&mut self, tint: Tint, at: Motion) {
+        let moved = Self::carried(RAISED, at, 0.0);
+        // Half as far aside as a cloud with nothing under it.
+        let put = Put((RAISED.0 + moved.0) / 2.0, moved.1, moved.2);
+        self.solid(tint, |p| put.cloud(p));
+    }
+
+    /// Rain from (`x`, 16.2), each line `(x, how far left, how far down)`;
+    /// moving, a drop falls down its line faster and faster, one after
+    /// another, and where it lands a small splash opens and is gone.
+    fn rain(&mut self, thick: f32, drops: &[(f32, f32, f32)], at: Motion) {
+        let moment = |n: usize| at.through(1.0, n as f32 * 0.37);
         self.lines(RAIN, thick, |p| {
-            for &(x, left, down) in drops {
-                line(p, &[(x, 16.2), (x - left, 16.2 + down)]);
+            for (n, &(x, left, down)) in drops.iter().enumerate() {
+                // Half the line long, from above its top to under its end,
+                // and all the way down in two thirds of its time.
+                let (from, to) = match moment(n) {
+                    Some(through) => {
+                        let fallen = (through / FALL).min(1.0);
+                        let head = fallen * fallen.sqrt() * 1.5;
+                        ((head - 0.5).max(0.0), head.min(1.0))
+                    }
+                    None => (0.0, 1.0),
+                };
+                if to - from > 0.05 {
+                    let on = |part: f32| (x - left * part, 16.2 + down * part);
+                    line(p, &[on(from), on(to)]);
+                }
+            }
+        });
+        if at.0.is_none() {
+            return;
+        }
+        self.lines(RAIN, thick * 0.6, |p| {
+            for (n, &(x, left, down)) in drops.iter().enumerate() {
+                let Some(through) = moment(n).filter(|through| *through > FALL) else {
+                    continue;
+                };
+                // Out from where it landed, and fading as it opens.
+                let opened = (through - FALL) / (1.0 - FALL);
+                let (cx, cy) = (x - left, 16.2 + down);
+                let (near, far) = (1.2 * opened, 1.2 * opened + 0.6 * (1.0 - opened));
+                if far - near > 0.08 {
+                    for side in [-1.0, 1.0] {
+                        let on = |out: f32| (cx + side * out, cy - 0.45 * out);
+                        line(p, &[on(near), on(far)]);
+                    }
+                }
+            }
+        });
+    }
+
+    /// Snow under a raised cloud, each flake `(x, ahead)`: it comes small
+    /// out of the cloud, falls swaying and turning, and is gone small at
+    /// the foot, so none appears or vanishes at once.
+    fn snow(&mut self, flakes: &[(f32, f32)], at: Motion) {
+        self.lines(SNOW, 0.9, |p| {
+            for &(x, ahead) in flakes {
+                let Some(through) = at.through(6.0, ahead) else {
+                    continue;
+                };
+                let r = 1.5 * (through * std::f32::consts::PI).sin().sqrt();
+                if r > 0.15 {
+                    let aside = 0.8 * at.sway(3.0, ahead * 2.0);
+                    // A sixth of a turn and a flake is as it was.
+                    let turned = at.through(3.0, ahead).unwrap_or(0.0) * 60.0;
+                    flake_of(p, (x + aside, 16.4 + 5.0 * through), r, turned);
+                }
             }
         });
     }
@@ -126,16 +240,22 @@ impl Sky {
     }
 
     /// `glyph` in pieces, if it is one of the weather's. A `small` one has
-    /// no small details.
-    fn of(glyph: Glyph, small: bool) -> Option<Self> {
+    /// no small details. With a moment in `at` it is drawn as it is then:
+    /// the sun's rays go round, clouds drift, rain falls, snow sways, stars
+    /// twinkle and lightning flickers.
+    fn of(glyph: Glyph, small: bool, at: Motion) -> Option<Self> {
         let mut sky = Self::default();
         match glyph {
-            Glyph::Sun => sky.sun((12.0, 12.0), 4.6, (7.3, 9.9)),
+            Glyph::Sun => sky.sun((12.0, 12.0), 4.6, (7.3, 9.9), at),
             Glyph::Moon => {
                 sky.add(MOON, Made::Orb, |p| WHOLE.moon(p));
                 if !small {
                     sky.lines(MOON, 0.8, |p| {
-                        for (x, y, r) in [(16.6, 6.6, 1.3), (20.2, 11.4, 0.9)] {
+                        // Each in its own time, so they never blink as one.
+                        let stars = [(16.6, 6.6, 1.3, 2.4, 0.0), (20.2, 11.4, 0.9, 4.0, 0.4)];
+                        for (x, y, r, seconds, ahead) in stars {
+                            let r = r * (0.7 + 0.3 * at.sway(seconds, ahead));
+                            let r = if at.0.is_some() { r } else { r / 0.7 };
                             line(p, &[(x - r, y), (x + r, y)]);
                             line(p, &[(x, y - r), (x, y + r)]);
                         }
@@ -143,35 +263,50 @@ impl Sky {
                 }
             }
             Glyph::CloudSun => {
-                sky.sun((15.4, 8.5), 3.5, (5.2, 6.9));
-                sky.solid(CLOUD, |p| LOW.cloud(p));
+                sky.sun((15.4, 8.5), 3.5, (5.2, 6.9), at);
+                sky.cloud(CLOUD, LOW, at, 0.0);
             }
             Glyph::CloudMoon => {
                 sky.add(MOON, Made::Orb, |p| Put(10.2, 1.0, 0.52).moon(p));
-                sky.solid(CLOUD, |p| LOW.cloud(p));
+                sky.cloud(CLOUD, LOW, at, 0.0);
             }
             Glyph::Cloud => {
-                sky.solid(GLOOM, |p| Put(7.5, 1.2, 0.66).cloud(p));
-                sky.solid(CLOUD, |p| Put(0.0, 3.4, 0.92).cloud(p));
+                sky.cloud(GLOOM, Put(7.5, 1.2, 0.66), at, 0.5);
+                sky.cloud(CLOUD, Put(0.0, 3.4, 0.92), at, 0.0);
             }
             Glyph::Fog => {
-                sky.raised(CLOUD);
+                sky.raised(CLOUD, at);
                 sky.lines(MIST, 1.1, |p| {
-                    line(p, &[(4.0, 16.6), (20.0, 16.6)]);
-                    line(p, &[(6.5, 19.9), (17.5, 19.9)]);
+                    // The two banks slide past each other, and each grows
+                    // and thins as it goes.
+                    let (upper, lower) = (0.8 * at.sway(6.0, 0.0), 0.8 * at.sway(6.0, 0.5));
+                    let (wide, thin) = (0.6 * at.sway(4.0, 0.25), 0.6 * at.sway(4.0, 0.75));
+                    line(
+                        p,
+                        &[(4.0 + upper - wide, 16.6), (20.0 + upper + wide, 16.6)],
+                    );
+                    line(
+                        p,
+                        &[(6.5 + lower - thin, 19.9), (17.5 + lower + thin, 19.9)],
+                    );
                 });
             }
             Glyph::Haze => {
                 sky.lines(SUN, 1.0, |p| rays(p, (12.0, 8.6), (5.6, 7.6), &HAZE_RAYS));
-                sky.add(SUN, Made::Orb, |p| p.push_circle(12.0, 8.6, 3.6));
+                let r = 3.6 * (1.0 + 0.05 * at.sway(3.0, 0.0));
+                sky.add(SUN, Made::Orb, |p| p.push_circle(12.0, 8.6, r));
                 sky.lines(DUST, 1.2, |p| {
-                    wave(p, (4.0, 20.0), 15.8);
-                    wave(p, (6.0, 18.0), 20.0);
+                    let (upper, lower) = (0.7 * at.sway(6.0, 0.0), 0.7 * at.sway(6.0, 0.5));
+                    wave(p, (4.0 + upper, 20.0 + upper), 15.8);
+                    wave(p, (6.0 + lower, 18.0 + lower), 20.0);
                 });
             }
             Glyph::Drizzle => {
-                sky.raised(CLOUD);
+                sky.raised(CLOUD, at);
                 sky.lines(RAIN, 1.1, |p| {
+                    // Moving, each drop falls and comes again from the
+                    // top, short where it comes and where it goes.
+                    let fallen = at.through(1.5, 0.0).map(|through| through * 5.0);
                     for (x, y) in [
                         (8.0, 16.3),
                         (12.0, 16.3),
@@ -179,31 +314,64 @@ impl Sky {
                         (10.0, 19.8),
                         (14.0, 19.8),
                     ] {
-                        line(p, &[(x, y), (x - 0.5, y + 1.6)]);
+                        let (y, long) = match fallen {
+                            Some(fallen) => {
+                                let down = (y - 16.3 + fallen).rem_euclid(5.0);
+                                let long = (down / 5.0 * std::f32::consts::PI).sin().sqrt();
+                                (16.3 + down, long)
+                            }
+                            None => (y, 1.0),
+                        };
+                        if long > 0.1 {
+                            line(p, &[(x, y), (x - 0.5 * long, y + 1.6 * long)]);
+                        }
                     }
                 });
             }
             Glyph::Rain => {
-                sky.raised(GLOOM);
-                sky.rain(1.25, &[(9.0, 2.0, 5.4), (13.0, 2.0, 5.4), (17.0, 2.0, 5.4)]);
+                sky.raised(GLOOM, at);
+                let drops = [(9.0, 2.0, 5.4), (13.0, 2.0, 5.4), (17.0, 2.0, 5.4)];
+                sky.rain(1.25, &drops, at);
             }
             Glyph::Sleet => {
-                sky.raised(GLOOM);
-                sky.rain(1.2, &[(8.8, 1.5, 4.6), (17.3, 1.5, 4.6)]);
-                sky.lines(SNOW, 0.9, |p| flake(p, (12.3, 19.0)));
+                sky.raised(GLOOM, at);
+                sky.rain(1.2, &[(8.8, 1.5, 4.6), (17.3, 1.5, 4.6)], at);
+                if at.0.is_some() {
+                    sky.snow(&[(12.3, 0.0), (12.9, 0.5)], at);
+                } else {
+                    sky.lines(SNOW, 0.9, |p| flake(p, (12.3, 19.0)));
+                }
             }
             Glyph::Snow => {
-                sky.raised(CLOUD);
-                sky.lines(SNOW, 0.9, |p| {
-                    for at in [(8.0, 17.8), (12.0, 20.3), (16.0, 17.8)] {
-                        flake(p, at);
-                    }
-                });
+                sky.raised(CLOUD, at);
+                if at.0.is_some() {
+                    let flakes = [
+                        (8.0, 0.0),
+                        (12.0, 0.35),
+                        (16.0, 0.7),
+                        (10.0, 0.55),
+                        (14.0, 0.15),
+                    ];
+                    sky.snow(&flakes, at);
+                } else {
+                    sky.lines(SNOW, 0.9, |p| {
+                        for at in [(8.0, 17.8), (12.0, 20.3), (16.0, 17.8)] {
+                            flake(p, at);
+                        }
+                    });
+                }
             }
             Glyph::Storm => {
-                sky.raised(GLOOM);
-                sky.rain(1.2, &[(7.0, 1.1, 3.4), (18.6, 1.1, 3.4)]);
+                sky.raised(GLOOM, at);
+                sky.rain(1.2, &[(7.0, 1.1, 3.4), (18.6, 1.1, 3.4)], at);
+                // Moving, the lightning is gone twice in a blink, now and
+                // then.
+                let flicker = at.through(3.0, 0.0).unwrap_or(0.0);
+                let dark = (0.62..0.68).contains(&flicker) || (0.76..0.86).contains(&flicker);
                 sky.solid(BOLT, |p| {
+                    if dark {
+                        return;
+                    }
                     line(
                         p,
                         &[
@@ -293,6 +461,10 @@ impl Sky {
         Some(sky)
     }
 }
+
+/// The part of a raindrop's time it falls in; in the rest its splash
+/// opens.
+const FALL: f32 = 0.67;
 
 type Rgb = [f32; 3];
 
@@ -485,18 +657,40 @@ impl Canvas {
     }
 }
 
+/// Whether `glyph` in a look of the weather's has anything that moves.
+pub(super) fn moves(glyph: Glyph) -> bool {
+    use Glyph::{
+        Cloud, CloudMoon, CloudSun, Drizzle, Fog, Haze, Moon, Rain, Sleet, Snow, Storm, Sun,
+    };
+    matches!(
+        glyph,
+        Sun | Moon
+            | CloudSun
+            | CloudMoon
+            | Cloud
+            | Fog
+            | Haze
+            | Drizzle
+            | Rain
+            | Sleet
+            | Snow
+            | Storm
+    )
+}
+
 /// Draws `glyph` in `look` in the square `area`, an icon's lines
-/// `thickness` pixels wide. False if `glyph` is not one of the weather's:
-/// nothing is drawn then.
+/// `thickness` pixels wide, as it is `seconds` after any fixed moment if
+/// it moves. False if `glyph` is not one of the weather's: nothing is
+/// drawn then.
 pub(super) fn paint(
     glyph: Glyph,
     look: SkyLook,
     area: Px,
-    thickness: f32,
-    opacity: f32,
+    (thickness, opacity): (f32, f32),
+    seconds: Option<f32>,
     onto: &mut Pixmap,
 ) -> bool {
-    let Some(sky) = Sky::of(glyph, area.w < DETAILS_FROM) else {
+    let Some(sky) = Sky::of(glyph, area.w < DETAILS_FROM, Motion(seconds)) else {
         return false;
     };
     // On a picture of its own, because a piece clears what is behind it.
@@ -543,7 +737,7 @@ mod tests {
     fn each_of_the_weathers_drawings_is_in_pieces_inside_the_grid() {
         let mut drawn = 0;
         for (name, glyph) in Glyph::NAMES {
-            let Some(sky) = Sky::of(glyph, false) else {
+            let Some(sky) = Sky::of(glyph, false, Motion(None)) else {
                 continue;
             };
             drawn += 1;
@@ -557,7 +751,7 @@ mod tests {
                 assert!(inside, "{name}: {bounds:?}");
             }
             // A small one loses details, never the thing itself.
-            let small = Sky::of(glyph, true).expect(name);
+            let small = Sky::of(glyph, true, Motion(None)).expect(name);
             assert!(
                 !small.0.is_empty() && small.0.len() <= sky.0.len(),
                 "{name}"
@@ -565,11 +759,78 @@ mod tests {
         }
         // Every icon the weather has, and none of the others.
         assert_eq!(drawn, 18);
-        assert!(Sky::of(Glyph::Clock, false).is_none());
+        assert!(Sky::of(Glyph::Clock, false, Motion(None)).is_none());
         for (name, look) in SkyLook::NAMES {
             assert_eq!(SkyLook::named(name), Some(look));
         }
         assert_eq!(SkyLook::named("plain"), None);
+    }
+
+    /// FEAT-0113.
+    #[test]
+    fn a_moving_drawing_stays_inside_the_grid_and_is_not_the_same_all_the_time() {
+        let outline = |glyph: Glyph, seconds: Option<f32>| -> Vec<[i32; 4]> {
+            let sky = Sky::of(glyph, false, Motion(seconds)).expect("one of the weather's");
+            let bounds = sky.0.iter().map(|piece| piece.path.bounds());
+            bounds
+                .map(|b| [b.left(), b.top(), b.right(), b.bottom()].map(|v| (v * 100.0) as i32))
+                .collect()
+        };
+        for (name, glyph) in Glyph::NAMES {
+            if Sky::of(glyph, false, Motion(None)).is_none() {
+                continue;
+            }
+            let mut seen = std::collections::HashSet::new();
+            for tenth in 0..400 {
+                let pieces = outline(glyph, Some(tenth as f32 / 10.0));
+                for [left, top, right, bottom] in &pieces {
+                    let inside = *left >= 100 && *top >= 100 && *right <= 2300 && *bottom <= 2300;
+                    assert!(inside, "{name} after {tenth} tenths: {pieces:?}");
+                }
+                seen.insert(pieces);
+            }
+            assert_eq!(seen.len() > 1, moves(glyph), "{name}");
+        }
+    }
+
+    /// FEAT-0119: a loop later every piece is where it was, and between
+    /// two frames nothing leaps.
+    #[test]
+    fn a_moving_drawing_ends_where_it_began_and_never_leaps() {
+        let boxes = |glyph: Glyph, seconds: f32| -> Vec<[f32; 4]> {
+            let sky = Sky::of(glyph, false, Motion(Some(seconds))).expect("one of the weather's");
+            let bounds = sky.0.iter().map(|piece| piece.path.bounds());
+            bounds
+                .map(|b| [b.left(), b.top(), b.right(), b.bottom()])
+                .collect()
+        };
+        let apart = |a: &[[f32; 4]], b: &[[f32; 4]]| -> f32 {
+            let sides = a.iter().flatten().zip(b.iter().flatten());
+            sides.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
+        };
+        for (name, glyph) in Glyph::NAMES {
+            if Sky::of(glyph, false, Motion(None)).is_none() || !moves(glyph) {
+                continue;
+            }
+            for moment in [0.013, 1.7, 3.21, 5.05, 7.9, 11.37] {
+                let (now, later) = (boxes(glyph, moment), boxes(glyph, moment + LOOP));
+                assert_eq!(now.len(), later.len(), "{name} at {moment}");
+                assert!(apart(&now, &later) < 0.01, "{name} at {moment}");
+            }
+            // Clouds, the sun, fog and haze are always all there, so a
+            // frame (a thirtieth of a second) moves them a hair. What
+            // falls comes and goes small, which the eye checks.
+            if matches!(
+                glyph,
+                Glyph::Sun | Glyph::Cloud | Glyph::CloudSun | Glyph::Fog | Glyph::Haze
+            ) {
+                for frame in 0..360 {
+                    let moment = frame as f32 / 30.0;
+                    let (now, next) = (boxes(glyph, moment), boxes(glyph, moment + 1.0 / 30.0));
+                    assert!(apart(&now, &next) < 0.25, "{name} at frame {frame}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -582,9 +843,23 @@ mod tests {
         };
         for (name, look) in SkyLook::NAMES {
             let mut pixmap = Pixmap::new(64, 64).expect("a size");
-            assert!(!paint(Glyph::Clock, look, area, 1.25, 1.0, &mut pixmap));
+            assert!(!paint(
+                Glyph::Clock,
+                look,
+                area,
+                (1.25, 1.0),
+                None,
+                &mut pixmap
+            ));
             assert!(pixmap.pixels().iter().all(|p| p.alpha() == 0), "{name}");
-            assert!(paint(Glyph::Storm, look, area, 1.25, 1.0, &mut pixmap));
+            assert!(paint(
+                Glyph::Storm,
+                look,
+                area,
+                (1.25, 1.0),
+                None,
+                &mut pixmap
+            ));
             let painted = |x: u32, y: u32| pixmap.pixel(x, y).is_some_and(|p| p.alpha() > 0);
             let all = (0..64).flat_map(|y| (0..64).map(move |x| (x, y)));
             let (inside, outside): (Vec<_>, Vec<_>) = all

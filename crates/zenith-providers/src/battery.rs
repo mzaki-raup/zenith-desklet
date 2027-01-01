@@ -6,7 +6,7 @@ use std::time::Duration;
 use zenith_core::provider::{Provider, ProviderError, ProviderKey, SampleCtx};
 use zenith_core::value::{Key, Value};
 
-use crate::{all_unavailable, key, unavailable};
+use crate::{key, unavailable};
 
 pub const PERCENT: &str = "battery.percent";
 /// `charging`, `plugged in` or `on battery`.
@@ -14,8 +14,6 @@ pub const STATE: &str = "battery.state";
 /// Seconds of battery left; unavailable while plugged in or while Windows
 /// is still estimating.
 pub const SECONDS: &str = "battery.seconds";
-
-const KEYS: [&str; 3] = [PERCENT, STATE, SECONDS];
 
 /// The provider's kind, to poke when Windows reports a power change.
 pub const KIND: &str = "battery";
@@ -64,14 +62,19 @@ impl Provider for BatteryProvider {
         let power =
             (self.read)().ok_or_else(|| ProviderError("Windows gave no power status".into()))?;
         if !power.has_battery {
-            return Ok(all_unavailable(&KEYS, "no battery"));
+            // A PC that runs from the wall is as full as can be (CR-0022).
+            return Ok(vec![
+                (key(PERCENT), crate::percent(100.0)),
+                (key(STATE), Value::Text("On AC".into())),
+                (key(SECONDS), unavailable("no battery")),
+            ]);
         }
         let state = if power.charging {
-            "charging"
+            "Charging"
         } else if power.plugged_in {
-            "plugged in"
+            "Plugged in"
         } else {
-            "on battery"
+            "On battery"
         };
         Ok(vec![
             (
@@ -121,7 +124,7 @@ mod tests {
             sample(|| Some(LAPTOP)).unwrap(),
             vec![
                 (key(PERCENT), Value::Percent(0.64)),
-                (key(STATE), Value::Text("on battery".into())),
+                (key(STATE), Value::Text("On battery".into())),
                 (key(SECONDS), Value::Number(7_200.0)),
             ]
         );
@@ -134,7 +137,7 @@ mod tests {
             })
         })
         .unwrap();
-        assert_eq!(charging[1].1, Value::Text("charging".into()));
+        assert_eq!(charging[1].1, Value::Text("Charging".into()));
         assert_eq!(charging[2].1, unavailable("plugged in"));
         let full = sample(|| {
             Some(Power {
@@ -144,7 +147,7 @@ mod tests {
             })
         })
         .unwrap();
-        assert_eq!(full[1].1, Value::Text("plugged in".into()));
+        assert_eq!(full[1].1, Value::Text("Plugged in".into()));
         let estimating = sample(|| {
             Some(Power {
                 seconds_left: None,
@@ -169,8 +172,15 @@ mod tests {
             })
         })
         .unwrap();
-        assert_eq!(values.len(), 3);
-        assert!(values.iter().all(|(_, v)| *v == unavailable("no battery")));
+        // Full, and said so; how long it lasts is not a thing it has.
+        assert_eq!(
+            values,
+            [
+                (key(PERCENT), crate::percent(100.0)),
+                (key(STATE), Value::Text("On AC".into())),
+                (key(SECONDS), unavailable("no battery")),
+            ]
+        );
         assert!(sample(|| None).is_err());
         assert!(BatteryProvider::new(|| None).event_driven());
     }

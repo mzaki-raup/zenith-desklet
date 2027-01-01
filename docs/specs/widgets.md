@@ -50,17 +50,19 @@ anything else, so a skin never reaches a Windows call of its own.
 
 | Widget | Size (DIPs) | Sources and intervals | Shows | Thresholds |
 |---|---|---|---|---|
-| Clock | 272 × 88 (Digital), 200 × 216 (Analog, Neon Ring), 220 × 268 (the two of two parts) | `time` 1 s | One of five faces, the short date under each: the time in Windows' format; a dial with three hands; the time inside a ring of sixty segments lit by the second | none |
-| Calendar | 272 × 236 | `calendar` 1 h, and at midnight | Month and year, the weekday heads, a 6 × 7 grid with today in the accent, in any of seventeen calendars | none |
-| Weather | 300 × 244 | `weather` 30 min | The sky now and for five days at the shared place or a town of its own ([weather.md](weather.md)) | none |
-| Uptime | 320 × 172 | `uptime` 1 s | How long Windows has run: rings for hours, minutes and seconds around the days over a turning core, since when, and the way to the next milestone | none |
-| Volume | 240 × 84 | `audio` 66 ms while something plays, else 500 ms | The volume as a figure and a bar, "muted", the peak level as a second bar | peak: warn 0.8, crit 0.95 |
-| Battery | 160 × 160 | `battery` (event-driven) | Charge as an arc and a figure, the state, the time left | falling: warn 0.2, crit 0.1 |
-| System Monitor | 320 × 200 | `cpu`, `memory`, `gpu` 1 s | Three segmented rings, the CPU history, RAM and GPU memory used and total | warn 0.75, crit 0.9 |
-| Disk Space | 300 × (76 + 34 per volume) | `disks` 30 s, `diskio` 1 s | Per volume: letter, label, free of total, a bar; read and write rates with their histories | bar: warn 0.85, crit 0.95 |
-| Wireframe | 200 × 200 | none | A shape's outline, turning: one of 47 (§5) | none |
+| Clock | 288 × 120 (Digital), 216 × 252 (Analog), 236 × 272 (Neon Ring), 236 × 322 (the two of two parts) | `time` 1 s | One of five faces, the short date under each: the time in Windows' format; a dial with three hands; the time inside a ring of sixty segments lit by the second | none |
+| Calendar | 272 × 270 | `calendar` 1 h, and at midnight | Month and year, the weekday heads, a 6 × 7 grid with today in the accent, in any of seventeen calendars | none |
+| Weather | 336 × 304 | `weather` 30 min | The sky now and for five days at the shared place or a town of its own ([weather.md](weather.md)) | none |
+| Prayer Times | 280 × 441 | `prayer` 1 s, `time` 1 s | The date and the time, the next prayer with a countdown, today's times with the next one highlighted, the Hijri date, the zone with its places and the source ([prayer-times.md](prayer-times.md)) | none |
+| Uptime | 336 × 188 | `uptime` 1 s | How long Windows has run: rings for hours, minutes and seconds around the days over a turning core, since when, and the way to the next milestone | none |
+| Volume | 272 × 96 | `audio` 66 ms while something plays, else 500 ms | The volume as a figure and a bar, "Muted", the peak level as a second bar | peak: warn 0.8, crit 0.95 |
+| Battery | 176 × 202 | `battery` (event-driven) | Charge as an arc and a figure, the state, the time left | falling: warn 0.2, crit 0.1 |
+| System Monitor | 340 × 283 | `cpu`, `memory`, `gpu` 1 s | Three segmented rings, the CPU history, RAM and GPU memory used and total | warn 0.75, crit 0.9 |
+| Disk Space | 320 × (134 + 34 per volume) | `disks` 30 s, `diskio` 1 s | Per volume: letter, label, free of total, a bar; read and write rates with their histories | bar: warn 0.85, crit 0.95 |
+| Animation | 420 × 312 | none | A wireframe scene that moves: one of five ([animation.md](animation.md)) | none |
+| Wireframe | 216 × 216 | none | A shape's outline, turning: one of 47 (§5) | none |
 | Log Scroller | 420 × 220 | `log`, as lines arrive | The lines of the logs the user chose, in time order, a colour bar for each source | by level: warn, crit |
-| Network | 300 × 160 | `network` 1 s | Down and up rates with their histories, totals, the adapters counted | none |
+| Network | 300 × 246 | `network` 1 s | Down and up rates with their histories, totals, the adapters counted | none |
 
 - **Battery** is left off the desktop when Windows reports no battery.
 - **Disk Space** follows `disks.letters`: when a volume comes or goes the
@@ -93,6 +95,64 @@ anything else, so a skin never reaches a Windows call of its own.
   `digital_ring_top` (`digital`, the default, or `ring`). The ring beside a
   time has the second alone inside it, not the time again. The dial's
   options are offered for Analog + Digital too. Smallest: 170 × 218.
+- **Headings** (CR-0018; owner, 2026-12-31). System Monitor, Disk Space
+  and Network have a heading as Uptime's: an icon, shown with the widget's other icons (`icons`), and a title
+  (`show_title`, `title`), each on at first; with
+  neither, the widget is as much lower as the heading was high. Under a
+  heading there are 8 to 13 DIPs of air before what the widget shows, in
+  these three, Prayer Times and Uptime.
+- **Cards** (CR-0019; owner, 2026-12-31). Prayer Times, Weather, Disk
+  Space and System Monitor show each of their parts on a rounded card
+  ([elements.md](elements.md) §4.26) with 8 DIPs between cards: Prayer
+  Times the date and time, the next prayer with its countdown, the day's
+  times, and the zone with its places and, last, the source; Weather the
+  sky now with the place, the small figures, and the days ahead; Disk
+  Space the drives, and reading and writing; System Monitor the rings, the
+  processor's load over the last minute (which now says so), and the
+  memory in use and in all, the PC's on the left and the graphics card's
+  on the right, each behind its icon. The Calendar has the month on one
+  card (with a second calendar, that calendar's date under it) and the
+  weekdays and days on another; Code Scroller, Console Runner, Log
+  Scroller, Uptime and Volume have what they show on one card (CR-0020).
+  **Cards** (`cards`, on) hides the cards and leaves everything where it
+  is.
+- **Battery, Network and Wireframe** have cards too (CR-0022; owner,
+  2026-12-31), with the same switch: Battery one; Network one for what
+  comes and goes now and in all, one for the graph and one for the
+  adapters; Wireframe one for its title, over or under, and one for its
+  shape. Battery has the heading every widget has: its icon in the look of
+  Settings → Appearance (Icon), and a title (Title, Title Text), and is 26
+  DIPs lower with neither. On a PC without a battery it stands at 100 %
+  and says "On AC"; how long it lasts stays unavailable.
+- **Network's Adapter** (FEAT-0118; owner, 2026-12-31): All, or one of
+  the PC's connected adapters from A to Z; the widget then shows that
+  adapter's traffic alone (providers.md §4.6). The choice is the
+  instance's `adapter` setting, which no skin lists.
+- **System Monitor's Indicator** (FEAT-0116; owner, 2026-12-31). The three
+  loads are shown as **Meter** (the ring, as before), **Bullet Chart**,
+  **Donut** (a whole ring), **Needle Gauge**, **Segmented Bars**, **Tank**
+  or **Waffle Chart** (`indicator`; [elements.md](elements.md) §4.4). With
+  Meter and Donut the figure is in the middle under the icon; with the
+  others it is under the indicator and there is no icon. **Percent
+  Marks** (`percent_marks`, on) shows or hides the marks of the Bullet
+  Chart and the Needle Gauge. The marks are lines, not numbers: the
+  figure under each indicator says the value.
+- **The Clock** (CR-0021) has a card for each clock of its face (one, or
+  two on a face of two parts) and one for the date, with the same
+  **Cards** switch. Its date is written in 15 and in the form **Date
+  Form** (`date_form`) says: As Windows (the short date of Windows'
+  settings, as before), Short `31/12/2026`, Medium `31 Dec 2026` or Long
+  `31 December 2026`. The faces are 16 DIPs wider and 30 to 52 taller:
+  Digital 288 × 120, Analog 216 × 252, Neon Ring 236 × 272, the two of
+  two parts 236 × 322; 44 lower without the date, 26 taller with a title.
+- **The Calendar with a second calendar** (CR-0020) writes the day in 13
+  and the other calendar's day in 11 under it, with room over and under
+  the two, its heading in 16 (13 for a long month name) and the second
+  calendar's date in 13; it is 116 DIPs taller than with one.
+- **Wireframe's title** stands under its shape or, with **Title Place**
+  (`title_place`) on Top, over it (FEAT-0115). Uptime says since when as the
+  full date, `7 December 2026`, without the word Since, which no longer
+  fits beside the rings.
 - **Icons** (FEAT-0058; owner, 2026-12-27). Outline icons
   ([elements.md](elements.md) §4.25), shown or hidden per widget (`icons`,
   on): a clock in the clock's top left corner, a calendar beside the month,
@@ -191,6 +251,17 @@ anything else, so a skin never reaches a Windows call of its own.
 - Unlocked, a widget is all caption so it can be dragged. A press that ends
   without the window having moved is a click. Locked, the button-up is the
   click. A click-through widget gets neither.
+- An unlocked widget's click also **selects** it (FEAT-0114, DESIGN §5.3):
+  an accent frame and eight grips show where it is held to be resized.
+  While selected, its edges (8 DIP) and corners (16 DIP along each edge)
+  answer `WM_NCHITTEST` as Windows' own sizing borders do, so the pointer
+  shows the arrows for them; the resize itself is Zenith's, with the mouse
+  captured, through the same `resize` its content takes from Settings →
+  Desktop, and ends in the same `Moved` event that saves the layout. The
+  click still does what it did before (a Volume widget mutes). A press off
+  every widget unselects it. The Dock is never selected: its size is its
+  items' and its settings'. The frame and grips are part of the widget's
+  picture, so Settings → Desktop shows them too.
 - The wheel arrives as `WM_MOUSEWHEEL`, 120 to a notch. A widget is never the
   focused window, so this relies on Windows' "Scroll inactive windows when
   hovering over them" (on by default).

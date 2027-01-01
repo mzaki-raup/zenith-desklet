@@ -28,12 +28,29 @@ weather wireframe icon".
 
 ## 3. Surfaces
 
-**The widget** (Zenith Nova, `weather.widget.toml`), 300 × 244 DIPs:
+**The widget** (Zenith Nova, `weather.widget.toml`), 320 × 300 DIPs, its three parts under the heading each on a card ([widgets.md](widgets.md), CR-0019):
 
-- A heading: the `cloud-sun` icon and a title. The title is the place's
-  name (**Place as Title**, on at first) or the user's own **Title Text**.
-- Now: a large line drawing of the sky that follows it, the temperature
-  with its unit, and the sky in words ("Moderate rain showers").
+- A heading: the `cloud-sun` icon, in the look of Settings → Appearance
+  and its own **Icon Colour** as every widget's heading icon is, and a
+  title, "Weather" or the user's own **Title Text** (CR-0017).
+- Now: a large drawing of the sky that follows it, the temperature
+  with its unit, and the sky in words ("Moderate rain showers"). Beside
+  them, at the far edge, the place's name and, smaller under it, where it
+  is to a hundredth of a degree ("3.14° N, 101.69° E"); **Place Name** and
+  **Coordinates** switch them off. The coordinates are drawn, never
+  logged ([location.md](location.md)).
+- The drawing of the sky now **moves** (FEAT-0113, **Moving Weather
+  Icon**, on at first): the sun's rays go slowly round and reach
+  out in turn, clouds drift, rise and breathe, raindrops fall faster and
+  faster and splash where they land, snow falls swaying and turning,
+  fog and haze slide, stars twinkle each in its own time and lightning
+  flickers. What falls comes and goes small, never at once, and every
+  motion goes round a whole number of times in **12 seconds**, so the
+  drawing has no seam (FEAT-0119). The days ahead and the small figures stand still. It moves
+  only in a look of its own (§5), not in One Colour, and stands still
+  with Spinning Shapes off in Settings → Appearance, with animations off
+  in Windows, and while the widget is hidden; it is drawn again at the
+  rate a wireframe is.
 - The small figures, three across, each behind its own drawing: what it
   feels like, humidity, wind with the direction it blows from, the chance
   of rain today, sunrise, sunset.
@@ -43,9 +60,10 @@ weather wireframe icon".
   ("Offline · 2 h old"), or why there are none ("Set a place in Settings,
   Data & Privacy", "the network is switched off").
 
-Switches, each on at first: Icon, Title, Place as Title, Feels Like,
+Switches, each on at first: Icon, Title, Moving Weather Icon, Place Name,
+Coordinates, Feels Like,
 Humidity and Wind, Rain Chance (today's and each day's), Sunrise and
-Sunset, Five Days, Corner Brackets, Halo on Transparent. **Weather
+Sunset, Five Days, Halo on Transparent; and the corners (elements.md §4.18). **Weather
 Icons** (§5) chooses how the drawings are painted. Made taller, the
 widget keeps the temperature and the sky's words beside the middle of the
 drawing.
@@ -100,7 +118,8 @@ own (`weather.<lat>_<lon>_<units>.…`), so two towns never mix.
 | `weather.day.0.name` … `weather.day.4.name` | Text | `Mon` … `Sun`, in English; 0 is tomorrow |
 | `weather.day.N.icon`, `.max`, `.min`, `.rain` | Text, Number, Number, Percent | |
 | `weather.age` | Text | Empty when fresh; else `Offline · 2 h old`. In a widget, also why there is no weather |
-| `weather.place` | Text | The place's name; from the host, not the provider |
+| `weather.place` | Text | The place's name; from the host, not the provider. Empty with no place |
+| `weather.coords` | Text | `3.14° N, 101.69° E`, to a hundredth of a degree; from the host. Empty with no place |
 
 ### 4.3 Every field is checked
 
@@ -149,7 +168,7 @@ the small ones too:
 | Colour Lines | `lines` | Lines, each thing's in its own colour; what is in front hides what is behind |
 | Glass | `glass` | Tinted panes with a bright rim |
 | Neon | `neon` | The coloured lines as glowing tubes |
-| One Colour | `plain` | The line drawings above, in **Icon Colour** and **Small Icon Colour** (shown only with this choice) and the look of the Appearance page |
+| One Colour | `plain` | The line drawings above, in **Weather Icon Colour** and **Small Icon Colour** (shown only with this choice) and the look of the Appearance page |
 
 The colours are fixed paints (`theme::pigment::sky`), not theme tokens:
 a sun is not the accent's colour. Each drawing is made of pieces, one
@@ -205,8 +224,9 @@ file is removed.
 - The host (`apps/zenith/src/weather.rs`) makes the provider for an
   instance from its place and the units and subscribes again when the
   place, the widget's own town or the units change. It tells the widget
-  two things under keys of the instance: what its weather's keys start
-  with, and what the place is called (`weather.place`). The widget reads
+  three things under keys of the instance: what its weather's keys start
+  with, what the place is called (`weather.place`) and where it is
+  (`weather.coords`). The widget reads
   `weather.…` through the first, so a definition never names a place.
 - `zenith-render`'s sample values draw the widget in the gallery and the
   golden images: Kuala Lumpur on an afternoon of showers.

@@ -33,6 +33,7 @@ use zenith_render::{
 
 use crate::code;
 use crate::consoles;
+use crate::dock;
 
 /// DESIGN §13.4.
 const FRAMES_PER_SECOND: u32 = 60;
@@ -150,6 +151,12 @@ pub struct DefinitionWidget {
     /// place is called (`crate::weather`).
     weather_at: Key,
     weather_place: Key,
+    weather_coords: Key,
+    /// Where it is told what its prayer times' keys start with
+    /// (`crate::prayer`).
+    prayer_at: Key,
+    /// Where it is told what its adapter's keys start with (`crate::network`).
+    network_at: Key,
     console: Rc<consoles::Feed>,
     /// The same for its `dock.items`; what is on it, and the item the
     /// pointer is on.
@@ -216,6 +223,8 @@ pub struct DefinitionWidget {
     size: Option<(f32, f32)>,
     /// When Identify began, on the scene's clock.
     identify: Option<Duration>,
+    /// Selected on the desktop: framed, with the grips it is resized by.
+    selected: bool,
     /// What its panel is made of; the host changes it.
     background: Rc<Cell<Background>>,
     /// How much of a solid panel shows, in percent, if it has its own;
@@ -303,6 +312,7 @@ impl DefinitionWidget {
             dim: Vec::new(),
             size: None,
             identify: None,
+            selected: false,
             background: Rc::new(Cell::new(appearance.background)),
             panel_opacity: Rc::new(Cell::new(None)),
             backdrop: Key::from(""),
@@ -317,6 +327,9 @@ impl DefinitionWidget {
             console_lines: Key::from(""),
             weather_at: Key::from(""),
             weather_place: Key::from(""),
+            weather_coords: Key::from(""),
+            prayer_at: Key::from(""),
+            network_at: Key::from(""),
             console: Rc::default(),
             dock_items: Key::from(""),
             dock: Rc::default(),
@@ -362,6 +375,9 @@ impl DefinitionWidget {
         self.console_lines = consoles::key(&id);
         self.weather_at = crate::weather::at_key(&id);
         self.weather_place = crate::weather::name_key(&id);
+        self.weather_coords = crate::weather::coords_key(&id);
+        self.prayer_at = crate::prayer::at_key(&id);
+        self.network_at = crate::network::at_key(&id);
         self.dock_items = crate::dock::key(&id);
         self.id = id;
         self
@@ -910,6 +926,9 @@ impl WidgetContent for DefinitionWidget {
         let (lines, code_lines) = (&self.lines, &self.code_lines);
         let (dock_items, console_lines) = (&self.dock_items, &self.console_lines);
         let (weather_at, weather_place) = (&self.weather_at, &self.weather_place);
+        let weather_coords = &self.weather_coords;
+        let prayer_at = &self.prayer_at;
+        let network_at = &self.network_at;
         // A widget has no lines but its own.
         let values = |key: &str| {
             if key.starts_with(crate::logs::PREFIX) {
@@ -922,6 +941,8 @@ impl WidgetContent for DefinitionWidget {
                 bus.get(dock_items)
             } else if key == crate::weather::PLACE {
                 bus.get(weather_place)
+            } else if key == crate::weather::COORDS {
+                bus.get(weather_coords)
             } else if let Some(name) = key.strip_prefix(crate::weather::PREFIX) {
                 // Its place's weather; its last line says why there is none.
                 let value = match bus.get(weather_at) {
@@ -933,6 +954,21 @@ impl WidgetContent for DefinitionWidget {
                         Some(Value::Text(crate::weather::said(why)))
                     }
                     value => value,
+                }
+            } else if let Some(name) = key.strip_prefix(crate::prayer::PREFIX) {
+                // Its own times; its last line says why there are none.
+                match bus.get(prayer_at) {
+                    Some(Value::Text(prefix)) => bus.get(&format!("{prefix}{name}")),
+                    Some(Value::Unavailable(why)) if key == crate::prayer::SOURCE => {
+                        Some(Value::Text(why))
+                    }
+                    none => none,
+                }
+            } else if let Some(name) = key.strip_prefix(crate::network::PREFIX) {
+                // The adapter it chose; all of them when it chose none.
+                match bus.get(network_at) {
+                    Some(Value::Text(prefix)) => bus.get(&format!("{prefix}{name}")),
+                    _ => bus.get(key),
                 }
             } else {
                 bus.get(key)
@@ -1024,7 +1060,7 @@ impl WidgetContent for DefinitionWidget {
         let changed = drawn.changed.is_some();
         // Identify draws every step: the frame turns on and off.
         let flash = flash(&mut self.identify, began);
-        let framed = flash.is_some_and(|(on, _)| on);
+        let framed = flash.is_some_and(|(on, _)| on) || self.selected;
         if dimmed {
             dim(drawn.pixmap.data(), &mut self.dim);
         } else if framed {
@@ -1046,6 +1082,10 @@ impl WidgetContent for DefinitionWidget {
                     drawn.raised,
                 ),
             );
+        }
+        if self.selected {
+            let colors = (self.theme.color(Token::Accent), self.theme.color(Token::Bg));
+            zenith_render::grips(&mut self.dim, (w, h), colors, scale);
         }
         if let Some((_, left)) = flash {
             next = Some(next.map_or(left, |n| n.min(left)));
@@ -1453,6 +1493,15 @@ impl WidgetContent for DefinitionWidget {
 
     fn identify(&mut self) {
         self.identify = Some(self.started.elapsed());
+    }
+
+    fn sizable(&self) -> bool {
+        // A dock's size is its items' and its settings'.
+        !dock::is_dock(&self.definition)
+    }
+
+    fn selected(&mut self, on: bool) {
+        self.selected = on;
     }
 
     fn choice(&self) -> Option<Choice> {

@@ -1,12 +1,13 @@
 //! `network`: bytes received and sent each second over the connected
-//! hardware adapters together (DESIGN §7, Network Monitor).
+//! hardware adapters together, or over the one a widget chose
+//! (DESIGN §7, Network Monitor; docs/specs/providers.md §4.6).
 
 use std::time::{Duration, SystemTime};
 
 use zenith_core::provider::{Provider, ProviderError, ProviderKey, SampleCtx};
 use zenith_core::value::{Key, Value};
 
-use crate::{History, all_unavailable, key};
+use crate::{History, key, unavailable};
 
 /// Bytes per second.
 pub const DOWN: &str = "network.down";
@@ -19,10 +20,42 @@ pub const SENT: &str = "network.sent";
 /// The adapters counted, by their Windows names, with a comma between.
 pub const ADAPTERS: &str = "network.adapters";
 
+/// Every connected adapter, a line each, whichever are counted: what
+/// there is to choose from. Never under an adapter's own prefix.
+pub const NAMES: &str = "network.names";
+/// What every key of all the adapters together starts with.
+pub const PREFIX: &str = "network.";
+
 const KEYS: [&str; 7] = [DOWN, UP, DOWN_HISTORY, UP_HISTORY, RECEIVED, SENT, ADAPTERS];
 
 pub fn provider_key() -> ProviderKey {
     ProviderKey::plain("network")
+}
+
+/// The provider of one adapter by its Windows name, shared by every
+/// widget that chose it; of them all for no name.
+pub fn provider_key_of(adapter: &str) -> ProviderKey {
+    let mut key = provider_key();
+    if !adapter.is_empty() {
+        key.params.insert("adapter".into(), adapter.into());
+    }
+    key
+}
+
+/// What the keys of `adapter` start with, in place of [`PREFIX`].
+pub fn prefix_of(adapter: &str) -> String {
+    if adapter.is_empty() {
+        PREFIX.into()
+    } else {
+        format!("{PREFIX}only.{adapter}.")
+    }
+}
+
+/// Every key the provider of `adapter` publishes under its prefix.
+pub fn keys_of(adapter: &str) -> Vec<Key> {
+    let prefix = prefix_of(adapter);
+    let own = |name: &&str| Key::from(format!("{prefix}{}", &name[PREFIX.len()..]));
+    KEYS.iter().map(own).collect()
 }
 
 /// One connected hardware adapter: its name and the bytes it has received
@@ -32,6 +65,8 @@ pub type Adapter = (String, u64, u64);
 pub struct NetworkProvider {
     /// `None` when Windows doesn't answer.
     read: fn() -> Option<Vec<Adapter>>,
+    /// The one adapter counted; empty for them all.
+    only: String,
     /// When the last reading was taken, and its received and sent totals.
     last: Option<(SystemTime, u64, u64)>,
     received: u64,
@@ -42,8 +77,15 @@ pub struct NetworkProvider {
 
 impl NetworkProvider {
     pub fn new(read: fn() -> Option<Vec<Adapter>>) -> Self {
+        Self::of(read, "")
+    }
+
+    /// Counts `adapter` alone; one that is not connected is unavailable,
+    /// never another in its place.
+    pub fn of(read: fn() -> Option<Vec<Adapter>>, adapter: &str) -> Self {
         Self {
             read,
+            only: adapter.into(),
             last: None,
             received: 0,
             sent: 0,
@@ -59,8 +101,10 @@ impl Provider for NetworkProvider {
     }
 
     fn restore(&mut self, last_run: &dyn Fn(&str) -> Option<Value>) {
-        self.down.restore(last_run(DOWN_HISTORY));
-        self.up.restore(last_run(UP_HISTORY));
+        let prefix = prefix_of(&self.only);
+        let own = |name: &str| format!("{prefix}{}", &name[PREFIX.len()..]);
+        self.down.restore(last_run(&own(DOWN_HISTORY)));
+        self.up.restore(last_run(&own(UP_HISTORY)));
     }
 
     fn min_interval(&self) -> Duration {
@@ -68,14 +112,37 @@ impl Provider for NetworkProvider {
     }
 
     fn sample(&mut self, ctx: &mut SampleCtx) -> Result<Vec<(Key, Value)>, ProviderError> {
-        let adapters =
+        let mut adapters =
             (self.read)().ok_or_else(|| ProviderError("Windows gave no adapter list".into()))?;
+        let prefix = prefix_of(&self.only);
+        let own = |name: &str| Key::from(format!("{prefix}{}", &name[PREFIX.len()..]));
+        let connected: Vec<&str> = adapters.iter().map(|(name, ..)| name.as_str()).collect();
+        let listed = if connected.is_empty() {
+            unavailable("no network connection")
+        } else {
+            Value::Text(connected.join("\n").into())
+        };
+        if !self.only.is_empty() {
+            adapters.retain(|(name, ..)| *name == self.only);
+        }
         if adapters.is_empty() {
             self.last = None;
-            return Ok(all_unavailable(&KEYS, "no network connection"));
+            let why = match listed {
+                Value::Text(_) => "adapter not connected",
+                _ => "no network connection",
+            };
+            let mut values: Vec<(Key, Value)> = KEYS
+                .iter()
+                .map(|name| (own(name), unavailable(why)))
+                .collect();
+            values.push((key(NAMES), listed));
+            return Ok(values);
         }
         let names: Vec<&str> = adapters.iter().map(|(name, ..)| name.as_str()).collect();
-        let mut values = vec![(key(ADAPTERS), Value::Text(names.join(", ").into()))];
+        let mut values = vec![
+            (own(ADAPTERS), Value::Text(names.join(", ").into())),
+            (key(NAMES), listed),
+        ];
         let received: u64 = adapters.iter().map(|(_, r, _)| r).sum();
         let sent: u64 = adapters.iter().map(|(_, _, s)| s).sum();
         // A rate needs an earlier reading, time that moved forwards, and
@@ -91,12 +158,12 @@ impl Provider for NetworkProvider {
             self.sent += up;
             let (down, up) = (down as f64 / secs, up as f64 / secs);
             values.extend([
-                (key(DOWN), Value::Number(down)),
-                (key(UP), Value::Number(up)),
-                (key(DOWN_HISTORY), self.down.push(down as f32)),
-                (key(UP_HISTORY), self.up.push(up as f32)),
-                (key(RECEIVED), Value::Number(self.received as f64)),
-                (key(SENT), Value::Number(self.sent as f64)),
+                (own(DOWN), Value::Number(down)),
+                (own(UP), Value::Number(up)),
+                (own(DOWN_HISTORY), self.down.push(down as f32)),
+                (own(UP_HISTORY), self.up.push(up as f32)),
+                (own(RECEIVED), Value::Number(self.received as f64)),
+                (own(SENT), Value::Number(self.sent as f64)),
             ]);
         }
         Ok(values)
@@ -109,7 +176,6 @@ mod tests {
     use std::time::UNIX_EPOCH;
 
     use super::*;
-    use crate::unavailable;
 
     static STEP: AtomicUsize = AtomicUsize::new(0);
 
@@ -176,12 +242,68 @@ mod tests {
 
         STEP.store(4, Ordering::SeqCst);
         let offline = network.sample(&mut at(20)).unwrap();
-        assert_eq!(offline.len(), KEYS.len());
+        assert_eq!(offline.len(), KEYS.len() + 1, "and what there is to choose");
         assert!(
             offline
                 .iter()
                 .all(|(_, v)| *v == unavailable("no network connection"))
         );
+    }
+
+    fn two() -> Option<Vec<Adapter>> {
+        Some(match TURN.load(Ordering::SeqCst) {
+            0 => vec![("Ethernet".into(), 1_000, 500), ("Wi-Fi".into(), 10, 20)],
+            1 => vec![
+                ("Ethernet".into(), 9_000, 7_500),
+                ("Wi-Fi".into(), 410, 220),
+            ],
+            // Wi-Fi was switched off.
+            _ => vec![("Ethernet".into(), 20_000, 9_000)],
+        })
+    }
+
+    static TURN: AtomicUsize = AtomicUsize::new(0);
+
+    #[test]
+    fn a_chosen_adapter_is_counted_alone_and_never_replaced_by_another() {
+        let mut wifi = NetworkProvider::of(two, "Wi-Fi");
+        let at = |secs: u64| SampleCtx {
+            now: UNIX_EPOCH + Duration::from_secs(secs),
+        };
+        let name = |name: &str| format!("network.only.Wi-Fi.{}", &name[PREFIX.len()..]);
+        assert_eq!(keys_of("Wi-Fi")[0], Key::from(name(DOWN)));
+        assert_eq!(keys_of("")[0], Key::from(DOWN));
+        assert_ne!(provider_key_of("Wi-Fi"), provider_key_of("Ethernet"));
+        assert_eq!(provider_key_of(""), provider_key());
+
+        let first = wifi.sample(&mut at(10)).unwrap();
+        assert_eq!(
+            get(&first, &name(ADAPTERS)),
+            Some(Value::Text("Wi-Fi".into()))
+        );
+        // What there is to choose is every adapter, under the plain key.
+        assert_eq!(
+            get(&first, NAMES),
+            Some(Value::Text("Ethernet\nWi-Fi".into()))
+        );
+        assert_eq!(get(&first, DOWN), None, "nothing under the keys of all");
+
+        TURN.store(1, Ordering::SeqCst);
+        let second = wifi.sample(&mut at(12)).unwrap();
+        // Wi-Fi's own 400 and 200 over two seconds, not Ethernet's.
+        assert_eq!(get(&second, &name(DOWN)), Some(Value::Number(200.0)));
+        assert_eq!(get(&second, &name(UP)), Some(Value::Number(100.0)));
+
+        TURN.store(2, Ordering::SeqCst);
+        let gone = wifi.sample(&mut at(13)).unwrap();
+        for key in KEYS {
+            assert_eq!(
+                get(&gone, &name(key)),
+                Some(unavailable("adapter not connected")),
+                "{key}"
+            );
+        }
+        assert_eq!(get(&gone, NAMES), Some(Value::Text("Ethernet".into())));
     }
 
     #[test]

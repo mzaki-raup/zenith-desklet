@@ -100,6 +100,7 @@ requests and its line in `fetch.log`:
 | `places` | Place Search | `geocoding-api.open-meteo.com` |
 | `air` | Air Quality | `air-quality-api.open-meteo.com` (ADR-059; [weather.md](weather.md) §4) |
 | `location` | Location by IP Address | `get.geojs.io` |
+| `prayer` | Prayer Times (JAKIM) | `www.e-solat.gov.my` (ADR-016; [prayer-times.md](prayer-times.md) §4) |
 | `weather` | Weather | `api.open-meteo.com` |
 
 Each later widget adds its row. A service named in `off` is refused by the

@@ -118,7 +118,7 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
         // readings. Hardware this PC lacks must come back as Unavailable.
         use zenith_core::provider::SampleCtx;
         use zenith_core::value::Value;
-        let mut sources = crate::providers::system(&Default::default());
+        let mut sources = crate::providers::system(&Default::default(), None);
         let mut seen = std::collections::BTreeMap::new();
         for pass in 0..2 {
             if pass == 1 {
@@ -185,11 +185,17 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
                 return Err(format!("{type_id} is in no skin"));
             };
             let id = definition.widget.id.clone();
-            // The weather is asked of the internet for a place, which a
-            // self-test does not do: drawn from made-up weather.
+            // The weather and the prayer times are asked of the internet
+            // for a place, which a self-test does not do: drawn from
+            // made-up ones.
+            let asked = [
+                zenith_providers::weather::PREFIX,
+                zenith_providers::prayer::provider::PREFIX,
+            ];
             for key in definition.root.keys() {
-                if let Some(made_up) = key
-                    .strip_prefix(zenith_providers::weather::PREFIX)
+                if let Some(made_up) = asked
+                    .iter()
+                    .find(|prefix| key.starts_with(**prefix))
                     .and_then(|_| zenith_render::widgets::sample("normal", &key))
                 {
                     seen.insert(key, made_up);

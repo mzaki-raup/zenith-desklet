@@ -14,7 +14,7 @@ const LABELS: f32 = 110.0;
 const LINES: usize = 12;
 
 const KINDS: &[(&str, &str)] = &[
-    ("sample", "Built-in Sample"),
+    ("sample", "Built-In Sample"),
     ("file", "File"),
     ("folder", "Folder"),
     ("text", "Pasted Text"),

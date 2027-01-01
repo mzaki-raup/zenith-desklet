@@ -56,6 +56,9 @@ use startup::StartupPage;
 pub use startup::{ListCrashes, OpenCrash, Report};
 
 /// The window's title; a second `--settings` finds the first by it.
+/// How large the window opens: wide enough for the Widgets page side by
+/// side (CR-0016).
+pub const WINDOW_SIZE: [f32; 2] = [1400.0, 780.0];
 pub const WINDOW_TITLE: &str = "Zenith Desklet — Settings";
 
 /// The app icon (`assets/icon`, made from the master by
@@ -205,7 +208,7 @@ pub fn run(options: Options) -> Result<(), String> {
     } = options;
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(WINDOW_TITLE)
-        .with_inner_size([1100.0, 720.0])
+        .with_inner_size(WINDOW_SIZE)
         .with_min_inner_size([860.0, 560.0]);
     // Zenith's own icon in the title bar and on the taskbar, not eframe's.
     match eframe::icon_data::from_png_bytes(APP_ICON) {

@@ -2,6 +2,7 @@
 //! (DESIGN §7, Calendar). Sampled again just past local midnight, so the
 //! grid turns over on time.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -51,11 +52,24 @@ pub struct CalendarProvider {
     offset: fn() -> i32,
     /// The day a week starts on, 0 for Monday to 6 for Sunday.
     first_day: fn() -> u32,
+    /// Where Prayer Times keeps JAKIM's months, whose Hijri date the
+    /// `islamic` calendar then follows (docs/specs/prayer-times.md §8).
+    jakim: Option<PathBuf>,
 }
 
 impl CalendarProvider {
     pub fn new(offset: fn() -> i32, first_day: fn() -> u32) -> Self {
-        Self { offset, first_day }
+        Self {
+            offset,
+            first_day,
+            jakim: None,
+        }
+    }
+
+    /// Follows JAKIM's Hijri date while a month of it is kept in `cache`.
+    pub fn with_jakim(mut self, cache: &Path) -> Self {
+        self.jakim = Some(cache.to_path_buf());
+        self
     }
 }
 
@@ -64,8 +78,8 @@ fn text(text: &str) -> Value {
 }
 
 /// The number of each day of `month`, which is `system`'s and has `lead`
-/// cells before it, in every other system.
-fn others(system: &str, month: &calendars::Month, lead: i64) -> Value {
+/// cells before it, in every other system; `shift` is the Hijri one's.
+fn others(system: &str, month: &calendars::Month, lead: i64, shift: i64) -> Value {
     let others = calendars::SYSTEMS.iter().filter(|other| **other != system);
     let columns: Vec<Key> = others.map(|other| key(other)).collect();
     let mut rows = vec![vec![text(""); columns.len()]; CELLS];
@@ -75,7 +89,7 @@ fn others(system: &str, month: &calendars::Month, lead: i64) -> Value {
             let day = month.first + of_month;
             // The month it was in yesterday, while that lasts.
             if now.as_ref().is_none_or(|m| day >= m.first + m.days) {
-                now = calendars::month_of(other, day);
+                now = calendars::month_with(other, day, shift);
             }
             let cell = usize::try_from(lead + of_month).ok();
             let cell = cell.and_then(|cell| rows.get_mut(cell));
@@ -96,6 +110,11 @@ impl Provider for CalendarProvider {
         Duration::from_secs(60)
     }
 
+    /// With JAKIM's date it reads a file.
+    fn is_blocking(&self) -> bool {
+        self.jakim.is_some()
+    }
+
     fn sample(&mut self, ctx: &mut SampleCtx) -> Result<Vec<(Key, Value)>, ProviderError> {
         let since = ctx
             .now
@@ -106,6 +125,10 @@ impl Provider for CalendarProvider {
             + i64::from((self.offset)()) * 60;
         let today = local_s.div_euclid(DAY_S as i64);
         let first_day = (self.first_day)() % 7;
+        let kept = self.jakim.as_deref();
+        let jakims = kept.and_then(|cache| crate::prayer::provider::kept_hijri(cache, today));
+        let shift = jakims.and_then(|date| calendars::hijri_shift(today, date));
+        let shift = shift.unwrap_or(0);
 
         let grids = calendars::SYSTEMS.len() + 1;
         let mut values = Vec::with_capacity(7 + grids * (2 + 2 * CELLS));
@@ -114,7 +137,7 @@ impl Provider for CalendarProvider {
             values.push((key(&weekday_key(n)), text(&name[..2])));
         }
         for system in calendars::SYSTEMS {
-            let Some(month) = calendars::month_of(system, today) else {
+            let Some(month) = calendars::month_with(system, today, shift) else {
                 continue;
             };
             // The Gregorian month has its keys without a system too.
@@ -123,7 +146,7 @@ impl Provider for CalendarProvider {
             let lead = i64::from((weekday(month.first) + 7 - first_day) % 7);
             values.push((
                 key(&system_key(system, "with")),
-                others(system, &month, lead),
+                others(system, &month, lead, shift),
             ));
             let mut add = |name: &str, shown: &str| {
                 if plain && name != "date" {
@@ -281,6 +304,40 @@ mod tests {
         let values = sample(|| 540, || 0);
         assert_eq!(shown(&values, &today_key(20)), "20");
         assert_eq!(shown(&values, &day_key(19)), "19");
+    }
+
+    #[test]
+    fn the_hijri_calendar_follows_jakims_date_while_a_month_of_it_is_kept() {
+        let name = format!("zenith-calendar-jakim-{}", std::process::id());
+        let cache = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&cache);
+        std::fs::create_dir_all(&cache).unwrap();
+        let month = include_str!("prayer_fixtures/SGR01-month.json");
+        std::fs::write(cache.join("SGR01-2026-11.json"), month).unwrap();
+        // 2026-11-20 04:00 UTC, noon in Malaysia: JAKIM has 10 Jumada II.
+        let now = UNIX_EPOCH + Duration::from_secs(1_795_147_200);
+        let mut jakims = CalendarProvider::new(|| 480, || 0).with_jakim(&cache);
+        assert!(jakims.is_blocking());
+        let values = jakims.sample(&mut SampleCtx { now }).expect("a sample");
+        let date = system_key("islamic", "date");
+        assert_eq!(shown(&values, &date), "10 Jumada II 1448 AH");
+        // Its grid marks today as that day too.
+        let marks = (0..CELLS).map(|n| system_key("islamic", &format!("today.{n}")));
+        let marked: Vec<String> = marks
+            .map(|key| shown(&values, &key).to_string())
+            .filter(|mark| !mark.is_empty())
+            .collect();
+        assert_eq!(marked, ["10"]);
+        // A month later nothing is kept, and the calendar is its own.
+        let later = now + Duration::from_secs(40 * 86_400);
+        let values = jakims
+            .sample(&mut SampleCtx { now: later })
+            .expect("a sample");
+        let mut own = CalendarProvider::new(|| 480, || 0);
+        assert!(!own.is_blocking());
+        let plain = own.sample(&mut SampleCtx { now: later }).expect("a sample");
+        assert_eq!(shown(&values, &date), shown(&plain, &date));
+        std::fs::remove_dir_all(cache).unwrap();
     }
 
     #[test]

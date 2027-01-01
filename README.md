@@ -1,6 +1,18 @@
-# Zenith Desklet
+<div align="center">
 
 <img src="assets/icon/png/zenithdesklet-128.png" alt="Zenith Desklet icon" width="128" height="128">
+
+# Zenith Desklet
+
+<p>
+  <a href="https://github.com/mzaki-raup/zenith-desklet/releases"><img src="https://img.shields.io/github/downloads/mzaki-raup/zenith-desklet/total?style=for-the-badge&color=5F4B87&labelColor=14161A" alt="Downloads"></a>
+  <a href="https://github.com/mzaki-raup/zenith-desklet/releases/latest"><img src="https://img.shields.io/github/v/release/mzaki-raup/zenith-desklet?style=for-the-badge&color=5F4B87&labelColor=14161A" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/mzaki-raup/zenith-desklet?style=for-the-badge&color=5F4B87&labelColor=14161A" alt="License"></a>
+  <a href="https://github.com/mzaki-raup/zenith-desklet/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mzaki-raup/zenith-desklet/ci.yml?branch=main&label=build&style=for-the-badge&color=5F4B87&labelColor=14161A" alt="Build"></a>
+  <a href="https://github.com/mzaki-raup/zenith-desklet/stargazers"><img src="https://img.shields.io/github/stars/mzaki-raup/zenith-desklet?style=for-the-badge&color=5F4B87&labelColor=14161A" alt="Stars"></a>
+</p>
+
+</div>
 
 Zenith Desklet is a portable, lightweight desktop-widget engine for Windows,
 written in Rust. It puts skinnable widgets on your desktop — system monitor,
@@ -21,7 +33,11 @@ carry sandboxed Rhai scripts as data sources of its own
 ([how](docs/specs/scripts-and-permissions.md)); none runs until you allow it
 under Settings → Skins → Permissions. A skin, a skin with your layout, or
 all your settings export as one `.zdpack` file and import after a review of
-what is in it ([how](docs/specs/packs.md)). Nothing is released yet.
+what is in it ([how](docs/specs/packs.md)). M4 has brought, so far, one
+fetcher for everything asked of the internet, the place you set under
+Settings → Data & Privacy, and the Weather and Prayer Times widgets.
+Nothing is released yet, so the Downloads and Release badges above have
+nothing to count until the first release.
 
 | Milestone | What it brings | State |
 |---|---|---|
@@ -34,7 +50,7 @@ what is in it ([how](docs/specs/packs.md)). Nothing is released yet.
 
 What runs today (`ZenithDesklet.exe`):
 
-- **Twelve widgets** — Clock (digital, analog, rings of hours, minutes and
+- **Sixteen widgets** — Animation (a wireframe scene that moves: a spaceship's cockpit, a car's windscreen, a plane's window and more), Clock (digital, in plain or LCD digits, analog, rings of hours, minutes and
   seconds, or two of them together in the order you choose), Calendar (in any
   of seventeen calendars, from Gregorian and Islamic to Chinese and Maya, with
   a second one's date under each day if you like),
@@ -48,8 +64,33 @@ What runs today (`ZenithDesklet.exe`):
   itself in an editor's colours), Console Runner (a make-believe hacker's console
   that types commands and gets answers, from nine collections or
   [your own](docs/guides/console-collections.md), one or a list of them;
-  nothing it shows is ever run) and a Dock; add the last six from Settings.
+  nothing it shows is ever run), a Dock, Weather and Prayer Times; add
+  the ones that are not on the desktop from Settings → Widgets.
   Their places are saved in `layout.toml` and come back at the next start.
+- **Weather, now and ahead:** the sky drawn in its own colours (or as
+  coloured lines, glass, neon or one colour), with the place and its
+  coordinates beside it, the temperature,
+  what it feels like, humidity, wind, the chance of rain, sunrise and
+  sunset, the next five days, and haze when the air is dusty, from
+  Open-Meteo with no account or key
+  (weather data by [Open-Meteo.com](https://open-meteo.com/), CC BY 4.0).
+  It follows the place you set in Settings → Data & Privacy, or a town of
+  its own, so two widgets can show two cities. Metric or imperial is
+  chosen once. The last forecast is kept and marked with its age for when
+  you are offline.
+- **Prayer times:** the next prayer with a countdown, today's times with
+  the next one highlighted, the date, the time and the Hijri date. Inside Malaysia they are
+  JAKIM e-Solat's own for your zone, fetched a month at a time and kept, so
+  the widget works offline; anywhere else, or when JAKIM cannot be reached,
+  they are worked out from the sun in one of eight methods with Shafi'i or
+  Hanafi Asr. The widget always says which it shows, and it makes no
+  sound. With JAKIM's month kept, the Calendar's Hijri calendar follows
+  JAKIM's date. (Town positions for the zones from
+  [GeoNames](https://www.geonames.org/), CC BY 4.0.)
+- **Your place and your privacy** — nothing is asked of the internet until
+  a widget needs it; every service has its own switch under Settings →
+  Data & Privacy, and your location is off until you turn it on or type a
+  place. Requests are HTTPS only, and the place never reaches a log.
 - **A dock** on any edge of the screen, beside the Windows taskbar: apps,
   files, folders, links and actions, starting with the apps you pinned to the
   taskbar. Icons magnify, lift, bounce, spin or glow under the pointer; hold
@@ -68,7 +109,8 @@ What runs today (`ZenithDesklet.exe`):
   icon pack (a folder of PNG, ICO or SVG files named after apps). The Dock can
   hide itself, always or while a window covers it, and come back when the pointer
   touches the edge; or keep its space free, so that maximised windows end at it;
-  and show apps that run but are not on it.
+  and show apps that run but are not on it. Its separators come in several
+  styles and a colour of your own.
   Add any app Start knows, Store, Chrome and Edge apps among them, or a
   command such as `shell:Downloads` or `ms-settings:display`.
 - **A supervisor** that starts them, and starts them again after a crash or a
@@ -82,15 +124,20 @@ What runs today (`ZenithDesklet.exe`):
   you import asks before it reads anything sensitive or runs a script.
 - **The settings app**, with these pages built so far:
   - **Desktop** — a live preview of your monitors; drag a widget to move it,
-    its edges to resize it, and change its background, shape, colours, padding
+    its edges to resize it (or click an unlocked widget on the desktop itself
+    and drag the grips that appear), and change its background, shape, colours, padding
     and fonts in the pane beside it.
-  - **Widgets** — a gallery to add from, and your widgets listed to rename,
-    duplicate or remove; up to five of each.
+  - **Widgets** — a gallery to add from, your widgets listed to rename,
+    duplicate or remove (up to five of each), and the chosen one's settings
+    beside them.
   - **Appearance** — the accent (your own or Windows'), a secondary colour,
     text colours, the background and opacity of every widget, its shape
     (twenty-three, from a circle to a shield; what it shows follows the
     outline), your own backdrop picture, how widgets come in and go (sixteen entrances, eight
     easings), which animations play, the app theme and a font for each role.
+  - **Data & Privacy** — your place (typed, searched by name or found by
+    Windows or your IP address, as you allow), metric or imperial, and a
+    switch for each service Zenith may ask.
   - **Startup & Recovery** — Start with Windows, the session, restarts after
     a crash, and the crash reports.
   - **Skins** — the skins you have: make one current, start a new one,
@@ -119,7 +166,7 @@ blurring what is behind them:
 What is planned, and how far it has got, is in
 [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/CHECKLIST.md](docs/CHECKLIST.md).
 
-## What it will do
+## What it does, and will do
 
 - **Widgets that redraw only when their data changes**, so a desktop full of
   them stays under about 40 MB of memory and half a percent of CPU (a widget
@@ -128,16 +175,6 @@ What is planned, and how far it has got, is in
 - **Any widget, up to five times**, each copy with its own settings: several
   log scrollers watching different logs, weather for several cities, a dock
   per monitor.
-- **Weather, now and ahead:** the sky drawn in its own colours (or as
-  coloured lines, glass, neon or one colour), the temperature,
-  what it feels like, humidity, wind, the chance of rain, sunrise and
-  sunset, the next five days, and haze when the air is dusty, from
-  Open-Meteo with no account or key
-  (weather data by [Open-Meteo.com](https://open-meteo.com/), CC BY 4.0).
-  It follows the place you set in Settings → Data & Privacy, or a town of
-  its own, so two widgets can show two cities. Metric or imperial is
-  chosen once. The last forecast is kept and marked with its age for when
-  you are offline.
 - **Modern Windows looks:** solid, transparent, acrylic, Mica or image
   backgrounds, one accent colour (or the Windows accent) for every line,
   graph, meter and outline, and an original neon/HUD built-in skin.
@@ -154,8 +191,8 @@ What is planned, and how far it has got, is in
   disable it, restore the last good settings or try again.
 - **Logs by category** — activity, errors, data fetch, animation and more —
   with an in-app viewer. Nothing is ever uploaded.
-- **Prayer times** from JAKIM e-Solat inside Malaysia, with a cached and a
-  calculated fallback, and calculated anywhere else; no sound.
+- **Still to come in M4:** a world map with your location, your local and
+  public IP addresses, a news ticker, and updates from Settings.
 - **Fonts:** JetBrains Mono, Fira Code and BitstromWera Nerd Fonts, Orbitron
   (the built-in skin's display font) and two emoji fonts bundled, and any font installed on your PC usable for the
   settings app, widget text, numbers, mono text and dock labels — each

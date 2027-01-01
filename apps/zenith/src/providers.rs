@@ -1,6 +1,7 @@
 //! The built-in providers joined to the Windows calls they read
 //! (DESIGN §7, docs/specs/providers.md): the one place that knows both.
 
+use std::path::Path;
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::Duration;
 
@@ -10,6 +11,14 @@ use zenith_platform_win::{metrics, system};
 use zenith_providers::{
     audio, battery, calendar, cpu, diskio, disks, gpu, memory, network, time, uptime,
 };
+
+/// The traffic of one adapter alone, by its Windows name.
+pub fn adapter(name: &str) -> Box<dyn Provider> {
+    Box::new(network::NetworkProvider::of(
+        metrics::network_adapters,
+        name,
+    ))
+}
 
 /// One provider, ready to be subscribed to.
 pub struct Source {
@@ -137,7 +146,7 @@ fn keys(names: &[&str]) -> Vec<Key> {
 
 /// Every built-in provider. `audio` does what `volume` is asked before
 /// each sample.
-pub fn system(volume_control: &audio::Control) -> Vec<Source> {
+pub fn system(volume_control: &audio::Control, prayer_cache: Option<&Path>) -> Vec<Source> {
     const SECOND: Duration = Duration::from_secs(1);
     let volume = system_volume();
     let mut disk_keys = keys(&[disks::LETTERS]);
@@ -155,10 +164,16 @@ pub fn system(volume_control: &audio::Control) -> Vec<Source> {
         },
         Source {
             key: calendar::provider_key(),
-            provider: Box::new(calendar::CalendarProvider::new(
-                system::utc_offset_minutes,
-                system::first_day_of_week,
-            )),
+            provider: Box::new({
+                let calendar = calendar::CalendarProvider::new(
+                    system::utc_offset_minutes,
+                    system::first_day_of_week,
+                );
+                match prayer_cache {
+                    Some(cache) => calendar.with_jakim(cache),
+                    None => calendar,
+                }
+            }),
             keys: keys(&[calendar::TITLE]),
             interval: Duration::from_secs(3600),
         },
@@ -232,6 +247,7 @@ pub fn system(volume_control: &audio::Control) -> Vec<Source> {
                 network::RECEIVED,
                 network::SENT,
                 network::ADAPTERS,
+                network::NAMES,
             ]),
             interval: SECOND,
         },

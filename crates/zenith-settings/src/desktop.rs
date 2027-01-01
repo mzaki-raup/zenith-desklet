@@ -242,7 +242,7 @@ fn collections(ui: &mut egui::Ui, id: &str, runner: &RunnerInfo, asks: &mut Vec<
         if new.list {
             let kinds = [
                 (Kinds::Both, "Both"),
-                (Kinds::BuiltIn, "Built-in"),
+                (Kinds::BuiltIn, "Built-In"),
                 (Kinds::Mine, "My Collections"),
             ];
             pick(ui, ("From", id), &mut new.from, &kinds);
@@ -303,7 +303,7 @@ fn one_collection(ui: &mut egui::Ui, id: &str, runner: &RunnerInfo, asks: &mut V
             .selected_text(now.name.as_str())
             .show_ui(ui, |ui| {
                 form::drag_list(ui);
-                for (title, own) in [("Built-in", false), ("My Collections", true)] {
+                for (title, own) in [("Built-In", false), ("My Collections", true)] {
                     let of = |c: &&ConsoleInfo| c.id.starts_with(USER_CONSOLE) == own;
                     let mut group = runner.collections.iter().filter(of).peekable();
                     if group.peek().is_some() {

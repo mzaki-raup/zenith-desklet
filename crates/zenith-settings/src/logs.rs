@@ -397,7 +397,9 @@ impl LogsPage {
         }
     }
 
-    fn view(&mut self, ui: &mut egui::Ui) {
+    /// Draws the lines; a number that changes when they move or the room
+    /// for them changes, if there are any.
+    fn view(&mut self, ui: &mut egui::Ui) -> Option<f32> {
         let visuals = ui.visuals().clone();
         crate::form::frame(ui)
             .fill(visuals.extreme_bg_color)
@@ -409,13 +411,22 @@ impl LogsPage {
                     } else {
                         "No lines match the filters."
                     });
-                    return;
+                    return None;
                 }
                 let mono = egui::TextStyle::Monospace;
-                let row = ui.text_style_height(&mono);
-                crate::form::dragged(
+                // A whole number of points: with a part of one, the place
+                // the view sticks to is rounded up in one frame and down in
+                // the next, and it never rests (BUG-0017).
+                let row = ui.text_style_height(&mono).ceil();
+                let scrolled = crate::form::dragged(
                     egui::ScrollArea::both()
                         .auto_shrink([false, false])
+                        // Always there: one that came with a long line
+                        // pushed that line out of the view, went with
+                        // it, and let it in again, for ever (BUG-0017).
+                        .scroll_bar_visibility(
+                            egui::scroll_area::ScrollBarVisibility::AlwaysVisible,
+                        )
                         .stick_to_bottom(!self.paused),
                 )
                 .show_rows(ui, row, self.shown.len(), |ui, rows| {
@@ -455,7 +466,9 @@ impl LogsPage {
                         });
                     }
                 });
-            });
+                Some(scrolled.state.clamped_offset().y + scrolled.inner_rect.height() * 1000.0)
+            })
+            .inner
     }
 }
 
@@ -549,6 +562,50 @@ mod tests {
             category: category.into(),
             text: text.into(),
         })
+    }
+
+    /// BUG-0017: the view went up and down by itself with nothing new in
+    /// it.
+    #[test]
+    fn the_view_stands_still_when_nothing_new_comes() {
+        let wide = "a line far wider than the view ".repeat(12);
+        // Wherever a long line is among the last rows, or nowhere, and
+        // however high the view is, it settles.
+        for (from_end, high) in
+            (0..40).flat_map(|n| [(n, 300.0), (n, 307.0), (n, 451.5), (n, 333.3), (n, 512.7)])
+        {
+            let mut page = LogsPage::new(
+                PathBuf::new(),
+                Arc::new(|| Err(String::new())),
+                Box::new(|_| Ok(())),
+            );
+            for n in 0..200 {
+                let text = if n == 200 - from_end {
+                    wide.as_str()
+                } else {
+                    "Settings"
+                };
+                page.lines.push_back(held(Level::INFO, "activity", text));
+            }
+            page.shown = (0..200).collect();
+            let ctx = egui::Context::default();
+            ctx.all_styles_mut(form::style);
+            let mut seen = Vec::new();
+            for _ in 0..14 {
+                let size = egui::vec2(600.0, high);
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                };
+                ctx.run_ui(input, |ui| seen.push(page.view(ui)))
+                    .drop_without_applying_deltas();
+            }
+            let settled = &seen[6..];
+            assert!(
+                settled.iter().all(|at| at == &settled[0]),
+                "a long line {from_end} from the end, {high} high: {settled:?}"
+            );
+        }
     }
 
     fn shown(filter: &Filter, lines: &[Held]) -> Vec<String> {

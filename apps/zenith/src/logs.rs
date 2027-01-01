@@ -513,7 +513,7 @@ impl Feed {
                         ms: now_ms(),
                         level: Some(Level::Warn),
                         source: String::new(),
-                        text: why,
+                        text: zenith_core::format::sentence(&why).into_owned(),
                     },
                 )
             }

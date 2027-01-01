@@ -1,8 +1,8 @@
 [widget]
 name        = "Weather"
 description = "The sky now and for five days, where you are or in a town you choose"
-size        = [300, 244]
-min_size    = [300, 244]
+size        = [336, 304]
+min_size    = [336, 304]
 
 # Asked of Open-Meteo, never more often than every 15 minutes.
 [[source]]
@@ -31,9 +31,9 @@ options = [
 ]
 
 [[setting]]
-key     = "icon_color"
+key     = "sky_color"
 type    = "color"
-title   = "Icon Colour"
+title   = "Weather Icon Colour"
 default = "accent"
 when    = { sky = "plain" }
 
@@ -44,6 +44,16 @@ title   = "Small Icon Colour"
 default = "accent_alt"
 when    = { sky = "plain" }
 
+# The heading's icon, in the look of Settings, Appearance, as every
+# widget's is.
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+group   = "Heading"
+default = "accent"
+when    = { icons = true }
+
 [[setting]]
 key     = "show_title"
 type    = "switch"
@@ -52,20 +62,35 @@ group   = "Heading"
 default = true
 
 [[setting]]
-key     = "place_title"
-type    = "switch"
-title   = "Place as Title"
-group   = "Heading"
-default = true
-when    = { show_title = true }
-
-[[setting]]
 key     = "title"
 type    = "text"
 title   = "Title Text"
 group   = "Heading"
 default = "Weather"
-when    = { show_title = true, place_title = false }
+when    = { show_title = true }
+
+# The drawing of the sky now moves: rays go round, rain falls. The days
+# ahead stand still.
+[[setting]]
+key     = "moving"
+type    = "switch"
+title   = "Moving Weather Icon"
+default = true
+
+[[setting]]
+key     = "show_place"
+type    = "switch"
+title   = "Place Name"
+group   = "Place"
+default = true
+
+[[setting]]
+key     = "show_coords"
+type    = "switch"
+title   = "Coordinates"
+group   = "Place"
+default = true
+when    = { show_place = true }
 
 # Read by Zenith itself: off, the widget shows the town below and not the
 # place of Data & Privacy.
@@ -122,11 +147,62 @@ type    = "switch"
 title   = "Five Days"
 default = true
 
+# A rounded card behind each part; off, the parts stay where they are.
 [[setting]]
-key     = "brackets"
+key     = "cards"
 type    = "switch"
-title   = "Corner Brackets"
+title   = "Cards"
 default = true
+
+# What stands at each corner (FEAT-0117).
+[[setting]]
+key     = "corner"
+type    = "choice"
+title   = "Widget Corner"
+group   = "Corners"
+default = "bracket"
+options = [
+    { value = "none", name = "None" },
+    { value = "bracket", name = "Bracket" },
+    { value = "circle", name = "Circle" },
+    { value = "cross", name = "Cross" },
+    { value = "diamond", name = "Diamond" },
+    { value = "hexagon", name = "Hexagon" },
+    { value = "pentagon", name = "Pentagon" },
+    { value = "square", name = "Square" },
+    { value = "star", name = "Star" },
+    { value = "triangle", name = "Triangle" },
+]
+
+[[setting]]
+key     = "corner_outline"
+type    = "choice"
+title   = "Corner Outline"
+group   = "Corners"
+default = "normal"
+when    = { corner = ["bracket", "circle", "cross", "diamond", "hexagon", "pentagon", "square", "star", "triangle"] }
+options = [
+    { value = "normal", name = "Normal" },
+    { value = "bold", name = "Bold" },
+    { value = "double", name = "Double" },
+    { value = "filled", name = "Filled" },
+    { value = "glow", name = "Glow" },
+]
+
+# An embossed light on one corner, in place of the marks.
+[[setting]]
+key     = "reflection"
+type    = "choice"
+title   = "Corner Reflection"
+group   = "Corners"
+default = "off"
+options = [
+    { value = "off", name = "Off" },
+    { value = "north-east", name = "North East" },
+    { value = "north-west", name = "North West" },
+    { value = "south-east", name = "South East" },
+    { value = "south-west", name = "South West" },
+]
 
 # Read by Zenith itself: the dark edge a widget has on the Transparent
 # background.
@@ -136,7 +212,7 @@ type    = "switch"
 title   = "Halo on Transparent"
 default = true
 
-# The frame every Zenith Nova widget has: corner brackets around the whole
+# The frame every Zenith Nova widget has: corner marks around the whole
 # widget (DESIGN §13.3), under what the widget shows.
 [[element]]
 id      = "frame"
@@ -145,7 +221,6 @@ padding = 0
 
 [[element]]
 in   = "frame"
-when = { brackets = true }
 type = "brackets"
 
 [[element]]
@@ -153,10 +228,9 @@ id      = "body"
 in      = "frame"
 type    = "column"
 padding = 12
-gap     = 6
+gap     = 8
 
-# The heading: an icon, a title, both or neither. The title is the place's
-# name unless the user wants words of their own.
+# The heading: an icon, a title, both or neither.
 [[element]]
 id    = "head"
 in    = "body"
@@ -169,41 +243,22 @@ gap   = 8
 [[element]]
 in    = "head"
 type  = "icon"
-look  = { setting = "sky" }
 name  = "cloud-sun"
 color = { setting = "icon_color" }
 w     = 16
 
 [[element]]
-in     = "head"
-when   = { show_title = true, place_title = true }
-type   = "text"
-format = "{weather.place}"
-size   = 13
-color  = "accent"
-
-[[element]]
 in    = "head"
-when  = { show_title = true, place_title = false }
+when  = { show_title = true }
 type  = "text"
 text  = { setting = "title" }
 size  = 13
 color = "accent"
 
 [[element]]
-in     = "body"
-title  = true
-when   = { icons = false, show_title = true, place_title = true }
-type   = "text"
-h      = 18
-format = "{weather.place}"
-size   = 13
-color  = "accent"
-
-[[element]]
 in    = "body"
 title = true
-when  = { icons = false, show_title = true, place_title = false }
+when  = { icons = false, show_title = true }
 type  = "text"
 h     = 18
 text  = { setting = "title" }
@@ -211,19 +266,42 @@ size  = 13
 color = "accent"
 
 # Now: the sky as a drawing that follows it, the temperature, the sky in
-# words. It takes the room the rest leaves.
+# words, and beside them the place and where it is. It takes the room the
+# rest leaves.
 [[element]]
-id   = "now"
+id   = "now-card"
 in   = "body"
-type = "row"
-gap  = 12
+type = "layers"
+
+[[element]]
+in   = "now-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "now"
+in      = "now-card"
+type    = "row"
+padding = 8
+gap     = 12
+
+[[element]]
+in     = "now"
+when   = { moving = true }
+type   = "icon"
+look   = { setting = "sky" }
+bind   = "weather.icon"
+color  = { setting = "sky_color" }
+moving = true
+w      = 56
 
 [[element]]
 in    = "now"
+when  = { moving = false }
 type  = "icon"
 look  = { setting = "sky" }
 bind  = "weather.icon"
-color = { setting = "icon_color" }
+color = { setting = "sky_color" }
 w     = 56
 
 # The two lines stay together beside the middle of the drawing, however
@@ -232,6 +310,7 @@ w     = 56
 id   = "now-words"
 in   = "now"
 type = "column"
+w    = 88
 gap  = 2
 
 [[element]]
@@ -259,14 +338,60 @@ color  = "text_dim"
 in   = "now-words"
 type = "column"
 
+# The place and, smaller under it, where it is, at the far edge.
+[[element]]
+id   = "where"
+in   = "now"
+when = { show_place = true }
+type = "column"
+gap  = 2
+
+[[element]]
+in   = "where"
+type = "column"
+
+[[element]]
+in     = "where"
+type   = "text"
+h      = 18
+format = "{weather.place}"
+size   = 13
+color  = "accent"
+align  = "end"
+
+[[element]]
+in     = "where"
+when   = { show_coords = true }
+type   = "text"
+h      = 14
+format = "{weather.coords}"
+size   = 11
+color  = "text_dim"
+align  = "end"
+
+[[element]]
+in   = "where"
+type = "column"
+
 # The small figures, three across, each behind its own drawing.
 [[element]]
+id   = "facts-card"
+in   = "body"
+type = "layers"
+h    = 54
+
+[[element]]
+in   = "facts-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
 id      = "facts"
-in      = "body"
+in      = "facts-card"
 type    = "grid"
 columns = 3
+padding = 8
 gap     = 6
-h       = 38
 
 [[element]]
 id   = "feels"
@@ -403,13 +528,24 @@ color  = "text"
 # The next five days: the day, its sky, the highest and the lowest, and
 # the chance of rain.
 [[element]]
+id   = "days-card"
+in   = "body"
+when = { days = true }
+type = "layers"
+h    = 88
+
+[[element]]
+in   = "days-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
 id      = "days"
-in      = "body"
-when    = { days = true }
+in      = "days-card"
 type    = "grid"
 columns = 5
+padding = 8
 gap     = 4
-h       = 70
 
 [[element]]
 id     = "day"
@@ -432,7 +568,7 @@ in    = "day"
 type  = "icon"
 look  = { setting = "sky" }
 bind  = "weather.day.${n}.icon"
-color = { setting = "icon_color" }
+color = { setting = "sky_color" }
 h     = 24
 
 [[element]]
@@ -440,7 +576,7 @@ in     = "day"
 type   = "text"
 h      = 14
 format = "{weather.day.${n}.max:.0}° {weather.day.${n}.min:.0}°"
-size   = 10
+size   = 11
 color  = "text"
 align  = "center"
 
@@ -448,9 +584,9 @@ align  = "center"
 in     = "day"
 when   = { rain = true }
 type   = "text"
-h      = 12
+h      = 14
 format = "{weather.day.${n}.rain:.0}%"
-size   = 10
+size   = 11
 color  = "accent_alt"
 align  = "center"
 
@@ -459,9 +595,9 @@ align  = "center"
 [[element]]
 in     = "body"
 type   = "text"
-h      = 12
+h      = 14
 format = "{weather.age}"
-size   = 10
+size   = 11
 color  = "text_dim"
 align  = "center"
 

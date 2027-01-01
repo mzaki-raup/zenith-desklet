@@ -18,6 +18,12 @@ const PICTURE_HEIGHT: f32 = 88.0;
 const GAP: f32 = 10.0;
 /// Space inside a card's edge.
 const INSET: f32 = 12.0;
+/// The Widgets page side by side (CR-0016): the gallery, Your Widgets and
+/// the selected widget's settings, each scrolling on its own.
+const LIST: f32 = 340.0;
+const WIDE_PANE: f32 = 400.0;
+/// The gallery's least width there: two cards and the scroll bar's room.
+const GALLERY_MIN: f32 = 2.0 * CARD_MIN + GAP + 14.0;
 /// The width of the list's column of four row actions.
 const ACTIONS: f32 = 4.0 * form::FIELD_HEIGHT + 3.0 * form::BUTTON_GAP + 20.0;
 
@@ -48,6 +54,14 @@ fn listed(
     all
 }
 
+/// How wide the gallery is on a page `width` wide with the three side by
+/// side, or `None` where there is not the room and the list goes under
+/// the gallery as before.
+fn side_by_side(width: f32) -> Option<f32> {
+    let gallery = width - LIST - WIDE_PANE - 2.0 * PANE_GAP;
+    (gallery >= GALLERY_MIN).then_some(gallery)
+}
+
 impl DesktopPage {
     /// Draws the Widgets page. `state` is `None` while not connected.
     pub fn widgets_ui(
@@ -72,6 +86,23 @@ impl DesktopPage {
         // The gallery and the list on the left, the selected widget's pane
         // on the right, as on the Desktop page.
         let whole = ui.available_rect_before_wrap();
+        if let Some(gallery) = side_by_side(whole.width()) {
+            // Wide enough: what can be added, what there is, and the
+            // selected one's settings, from left to right.
+            let mut cards = whole;
+            cards.max.x = whole.min.x + gallery;
+            let mut mine = whole;
+            mine.min.x = cards.max.x + PANE_GAP;
+            mine.max.x = mine.min.x + LIST;
+            let mut pane = whole;
+            pane.min.x = mine.max.x + PANE_GAP;
+            ui.allocate_rect(cards.union(mine), Sense::hover());
+            self.column(ui, cards, state, asks, true);
+            self.column(ui, mine, state, asks, false);
+            self.pane(ui, pane, state, picking, picker, asks, false);
+            self.confirm_remove(ui.ctx(), state, asks);
+            return;
+        }
         let mut list = whole;
         list.max.x = (whole.max.x - PANE - PANE_GAP).max(whole.min.x + 1.0);
         let mut pane = whole;
@@ -91,13 +122,44 @@ impl DesktopPage {
                     ui.set_max_width(width);
                     self.gallery(ui, state, asks);
                     ui.add_space(14.0);
-                    self.instances(ui, state, asks);
+                    self.instances(ui, state, asks, false);
                     ui.add_space(8.0);
                 },
             );
         });
         self.pane(ui, pane, state, picking, picker, asks, false);
         self.confirm_remove(ui.ctx(), state, asks);
+    }
+
+    /// One of the page's columns in `rect`, scrolling on its own: the
+    /// gallery, or Your Widgets.
+    fn column(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        state: &State,
+        asks: &mut Vec<Ask>,
+        gallery: bool,
+    ) {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            crate::form::scroll(
+                ui,
+                egui::ScrollArea::vertical()
+                    .id_salt(("widgets page", gallery))
+                    .auto_shrink([false, false]),
+                |ui| {
+                    let width = (rect.width() - 14.0).max(1.0);
+                    ui.set_width(width);
+                    ui.set_max_width(width);
+                    if gallery {
+                        self.gallery(ui, state, asks);
+                    } else {
+                        self.instances(ui, state, asks, true);
+                    }
+                    ui.add_space(8.0);
+                },
+            );
+        });
     }
 
     /// A card for each type: its picture, name, one line on it, and Add.
@@ -202,37 +264,45 @@ impl DesktopPage {
 
     /// Every instance, hidden ones too, in one table as wide as the page,
     /// from A to Z by name.
-    fn instances(&mut self, ui: &mut egui::Ui, state: &State, asks: &mut Vec<Ask>) {
-        form::section(ui, "Your Widgets", |ui| self.list(ui, state, asks));
+    /// `narrow` in a column of its own, where there is no room for the
+    /// type: a widget's name says it until it is renamed.
+    fn instances(&mut self, ui: &mut egui::Ui, state: &State, asks: &mut Vec<Ask>, narrow: bool) {
+        form::section(ui, "Your Widgets", |ui| self.list(ui, state, asks, narrow));
     }
 
-    fn list(&mut self, ui: &mut egui::Ui, state: &State, asks: &mut Vec<Ask>) {
+    fn list(&mut self, ui: &mut egui::Ui, state: &State, asks: &mut Vec<Ask>, narrow: bool) {
         let rows = listed(&state.instances, |instance| self.name(instance));
-        let columns = [
-            Column {
-                name: "Name",
-                width: 0.0,
-            },
-            Column {
-                name: "Type",
-                width: 120.0,
-            },
-            Column {
-                name: "State",
-                width: 80.0,
-            },
-            Column {
-                name: "",
-                width: ACTIONS,
-            },
+        // Narrow, there is no type, and the state is as narrow as its word.
+        let all = [
+            ("Name", 0.0, true),
+            ("Type", 120.0, !narrow),
+            ("State", if narrow { 56.0 } else { 80.0 }, true),
+            ("", ACTIONS, true),
         ];
+        let columns: Vec<Column> = all
+            .into_iter()
+            .filter(|(.., shown)| *shown)
+            .map(|(name, width, _)| Column { name, width })
+            .collect();
+        let columns = columns.as_slice();
+        let empty = if narrow {
+            "No widgets yet. Add one from the gallery."
+        } else {
+            "No widgets yet. Add one from the gallery above."
+        };
         form::table(
             ui,
-            &columns,
+            columns,
             rows.len(),
             form::INPUT_ROW_HEIGHT,
-            "No widgets yet. Add one from the gallery above.",
+            empty,
             |ui, row, column| {
+                // The narrow table's second column is the wide one's third.
+                let column = if narrow && column > 0 {
+                    column + 1
+                } else {
+                    column
+                };
                 let Some(instance) = rows.get(row).copied() else {
                     return;
                 };
@@ -455,6 +525,18 @@ pub(crate) mod tests {
         all.push(instance("wireframe#15", "wireframe"));
         assert!(ipc::type_is_full(&all, "wireframe"));
         assert!(ipc::full_hint("wireframe").contains(" 15 "));
+    }
+
+    #[test]
+    fn the_page_is_side_by_side_where_two_cards_a_row_still_fit() {
+        let least = GALLERY_MIN + LIST + WIDE_PANE + 2.0 * PANE_GAP;
+        assert_eq!(side_by_side(least), Some(GALLERY_MIN));
+        assert_eq!(side_by_side(least - 1.0), None);
+        assert_eq!(side_by_side(least + 200.0), Some(GALLERY_MIN + 200.0));
+        // Two cards a row at that least, never one.
+        assert_eq!(columns(GALLERY_MIN - 14.0).0, 2);
+        // The window opens wide enough for it beside the page list.
+        assert!(side_by_side(crate::WINDOW_SIZE[0] - 220.0).is_some());
     }
 
     #[test]

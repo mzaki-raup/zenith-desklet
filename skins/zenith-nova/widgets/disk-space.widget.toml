@@ -2,8 +2,8 @@
 name        = "Disk Space"
 description = "How full each drive is, and how fast they read and write"
 # The panel's padding, the rates and the graph; each volume adds its row.
-size        = [300, 76]
-min_size    = [280, 76]
+size        = [320, 134]
+min_size    = [320, 134]
 
 [[source]]
 type     = "disks"
@@ -16,6 +16,28 @@ interval = "1s"
 [[resize]]
 each = "disks.letters"
 add  = [0, 34]
+
+# With no heading the widget is that much lower.
+[[resize]]
+when = { icons = false, show_title = false }
+add  = [0, -26]
+
+# The heading: its icon goes with the widget's other icons; the title has
+# a switch of its own.
+[[setting]]
+key     = "show_title"
+type    = "switch"
+title   = "Title"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "title"
+type    = "text"
+title   = "Title Text"
+group   = "Heading"
+default = "Disk Space"
+when    = { show_title = true }
 
 [[setting]]
 key     = "icons"
@@ -30,11 +52,62 @@ title   = "Icon Colour"
 default = "accent"
 when    = { icons = true }
 
+# A rounded card behind each part; off, the parts stay where they are.
 [[setting]]
-key     = "brackets"
+key     = "cards"
 type    = "switch"
-title   = "Corner Brackets"
+title   = "Cards"
 default = true
+
+# What stands at each corner (FEAT-0117).
+[[setting]]
+key     = "corner"
+type    = "choice"
+title   = "Widget Corner"
+group   = "Corners"
+default = "bracket"
+options = [
+    { value = "none", name = "None" },
+    { value = "bracket", name = "Bracket" },
+    { value = "circle", name = "Circle" },
+    { value = "cross", name = "Cross" },
+    { value = "diamond", name = "Diamond" },
+    { value = "hexagon", name = "Hexagon" },
+    { value = "pentagon", name = "Pentagon" },
+    { value = "square", name = "Square" },
+    { value = "star", name = "Star" },
+    { value = "triangle", name = "Triangle" },
+]
+
+[[setting]]
+key     = "corner_outline"
+type    = "choice"
+title   = "Corner Outline"
+group   = "Corners"
+default = "normal"
+when    = { corner = ["bracket", "circle", "cross", "diamond", "hexagon", "pentagon", "square", "star", "triangle"] }
+options = [
+    { value = "normal", name = "Normal" },
+    { value = "bold", name = "Bold" },
+    { value = "double", name = "Double" },
+    { value = "filled", name = "Filled" },
+    { value = "glow", name = "Glow" },
+]
+
+# An embossed light on one corner, in place of the marks.
+[[setting]]
+key     = "reflection"
+type    = "choice"
+title   = "Corner Reflection"
+group   = "Corners"
+default = "off"
+options = [
+    { value = "off", name = "Off" },
+    { value = "north-east", name = "North East" },
+    { value = "north-west", name = "North West" },
+    { value = "south-east", name = "South East" },
+    { value = "south-west", name = "South West" },
+]
 
 # Read by Zenith itself: the dark edge a widget has on the Transparent
 # background.
@@ -44,7 +117,7 @@ type    = "switch"
 title   = "Halo on Transparent"
 default = true
 
-# The frame every Zenith Nova widget has: corner brackets around the whole
+# The frame every Zenith Nova widget has: corner marks around the whole
 # widget (DESIGN §13.3), under what the widget shows.
 [[element]]
 id      = "frame"
@@ -53,7 +126,6 @@ padding = 0
 
 [[element]]
 in   = "frame"
-when = { brackets = true }
 type = "brackets"
 
 [[element]]
@@ -63,10 +135,62 @@ type    = "column"
 padding = 12
 gap     = 8
 
-# A bar for each volume with what is free on it.
+# The heading: an icon, a title, both or neither.
+[[element]]
+id    = "head"
+in    = "rows"
+title = true
+when  = { icons = true }
+type  = "row"
+h     = 18
+gap   = 8
+
+[[element]]
+in    = "head"
+type  = "icon"
+name  = "drive"
+color = { setting = "icon_color" }
+w     = 16
+
+[[element]]
+in    = "head"
+when  = { show_title = true }
+type  = "text"
+text  = { setting = "title" }
+size  = 13
+color = "accent"
+
+[[element]]
+in    = "rows"
+title = true
+when  = { icons = false, show_title = true }
+type  = "text"
+h     = 18
+text  = { setting = "title" }
+size  = 13
+color = "accent"
+
+# A bar for each volume with what is free on it, on one card.
+[[element]]
+id   = "drives-card"
+in   = "rows"
+type = "layers"
+
+[[element]]
+in   = "drives-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "drives"
+in      = "drives-card"
+type    = "column"
+padding = 8
+gap     = 8
+
 [[element]]
 id     = "volume"
-in     = "rows"
+in     = "drives"
 repeat = { each = "disks.letters", among = "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z", default = "C" }
 type   = "column"
 gap    = 4
@@ -131,10 +255,28 @@ animate = { ease = "out-cubic", ms = 400 }
 
 # All disks' reading and writing.
 [[element]]
-id   = "rates"
+id   = "io-card"
 in   = "rows"
+type = "layers"
+h    = 68
+
+[[element]]
+in   = "io-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "io"
+in      = "io-card"
+type    = "column"
+padding = 8
+gap     = 6
+
+[[element]]
+id   = "rates"
+in   = "io"
 type = "row"
-h    = 14
+h    = 16
 
 [[element]]
 in     = "rates"
@@ -155,7 +297,7 @@ align  = "end"
 
 [[element]]
 id   = "history"
-in   = "rows"
+in   = "io"
 type = "layers"
 h    = 30
 

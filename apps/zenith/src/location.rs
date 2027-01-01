@@ -338,6 +338,7 @@ mod tests {
                 ("places", false, "Just now: the network is switched off"),
                 ("weather", true, ""),
                 ("air", true, ""),
+                ("prayer", true, ""),
                 ("location", true, "Just now: the network is switched off"),
             ]
         );

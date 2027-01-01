@@ -1,8 +1,8 @@
 [widget]
 name        = "Calendar"
 description = "This month in any of seventeen calendars, with today marked"
-size        = [272, 236]
-min_size    = [190, 180]
+size        = [272, 270]
+min_size    = [206, 214]
 
 [[source]]
 type     = "calendar"
@@ -62,7 +62,7 @@ options = [
 
 [[resize]]
 when = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
-add  = [0, 56]
+add  = [0, 116]
 
 [[setting]]
 key     = "icons"
@@ -77,11 +77,62 @@ title   = "Icon Colour"
 default = "accent"
 when    = { icons = true }
 
+# A rounded card behind each part; off, the parts stay where they are.
 [[setting]]
-key     = "brackets"
+key     = "cards"
 type    = "switch"
-title   = "Corner Brackets"
+title   = "Cards"
 default = true
+
+# What stands at each corner (FEAT-0117).
+[[setting]]
+key     = "corner"
+type    = "choice"
+title   = "Widget Corner"
+group   = "Corners"
+default = "bracket"
+options = [
+    { value = "none", name = "None" },
+    { value = "bracket", name = "Bracket" },
+    { value = "circle", name = "Circle" },
+    { value = "cross", name = "Cross" },
+    { value = "diamond", name = "Diamond" },
+    { value = "hexagon", name = "Hexagon" },
+    { value = "pentagon", name = "Pentagon" },
+    { value = "square", name = "Square" },
+    { value = "star", name = "Star" },
+    { value = "triangle", name = "Triangle" },
+]
+
+[[setting]]
+key     = "corner_outline"
+type    = "choice"
+title   = "Corner Outline"
+group   = "Corners"
+default = "normal"
+when    = { corner = ["bracket", "circle", "cross", "diamond", "hexagon", "pentagon", "square", "star", "triangle"] }
+options = [
+    { value = "normal", name = "Normal" },
+    { value = "bold", name = "Bold" },
+    { value = "double", name = "Double" },
+    { value = "filled", name = "Filled" },
+    { value = "glow", name = "Glow" },
+]
+
+# An embossed light on one corner, in place of the marks.
+[[setting]]
+key     = "reflection"
+type    = "choice"
+title   = "Corner Reflection"
+group   = "Corners"
+default = "off"
+options = [
+    { value = "off", name = "Off" },
+    { value = "north-east", name = "North East" },
+    { value = "north-west", name = "North West" },
+    { value = "south-east", name = "South East" },
+    { value = "south-west", name = "South West" },
+]
 
 # Read by Zenith itself: the dark edge a widget has on the Transparent
 # background.
@@ -91,7 +142,7 @@ type    = "switch"
 title   = "Halo on Transparent"
 default = true
 
-# The frame every Zenith Nova widget has: corner brackets around the whole
+# The frame every Zenith Nova widget has: corner marks around the whole
 # widget (DESIGN §13.3), under what the widget shows.
 [[element]]
 id      = "frame"
@@ -100,7 +151,6 @@ padding = 0
 
 [[element]]
 in   = "frame"
-when = { brackets = true }
 type = "brackets"
 
 [[element]]
@@ -108,12 +158,32 @@ id      = "rows"
 in      = "frame"
 type    = "column"
 padding = 12
-gap     = 6
+gap     = 8
+
+# The month, and with a second calendar its date under it, on a card.
+[[element]]
+id    = "month-card"
+in    = "rows"
+title = true
+when  = { also = "none" }
+type  = "layers"
+h     = 38
+
+[[element]]
+in   = "month-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "month"
+in      = "month-card"
+type    = "column"
+padding = 8
+gap     = 4
 
 [[element]]
 id   = "head"
-in   = "rows"
-title = true
+in   = "month"
 type = "layers"
 h    = 22
 
@@ -158,18 +228,100 @@ role   = "widget_display"
 align  = "center"
 
 [[element]]
-in     = "rows"
-when   = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
+id    = "months-card"
+in    = "rows"
+when  = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
+type  = "layers"
+h     = 64
+
+[[element]]
+in   = "months-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "months"
+in      = "months-card"
+type    = "column"
+padding = 8
+gap     = 4
+
+[[element]]
+id   = "head-two"
+in   = "months"
+type = "layers"
+h    = 26
+
+[[element]]
+in    = "head-two"
+when  = { icons = true }
+type  = "icon"
+name  = "calendar"
+color = { setting = "icon_color" }
+x     = "0%"
+y     = "0%"
+w     = 18
+h     = "100%"
+
+[[element]]
+in     = "head-two"
+when   = { system = "gregorian" }
 type   = "text"
-h      = 14
-format = "{calendar.system.${setting.also}.date}"
-size   = 11
-color  = "accent_alt"
+x      = "0%"
+y      = "0%"
+w      = "100%"
+h      = "100%"
+format = "{calendar.system.${setting.system}.title}"
+size   = 16
+color  = "accent"
+role   = "widget_display"
+align  = "center"
+
+# Months with long names: smaller, and clear of the icon.
+[[element]]
+in     = "head-two"
+when   = { system = ["islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
+type   = "text"
+x      = "10%"
+y      = "0%"
+w      = "80%"
+h      = "100%"
+format = "{calendar.system.${setting.system}.title}"
+size   = 13
+color  = "accent"
+role   = "widget_display"
 align  = "center"
 
 [[element]]
+in     = "months"
+type   = "text"
+h      = 18
+format = "{calendar.system.${setting.also}.date}"
+size   = 13
+color  = "accent_alt"
+align  = "center"
+
+# The weekdays and the days, on a card.
+[[element]]
+id   = "grid-card"
+in   = "rows"
+type = "layers"
+
+[[element]]
+in   = "grid-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "grid"
+in      = "grid-card"
+type    = "column"
+padding = 8
+gap     = 6
+
+[[element]]
 id      = "heads"
-in      = "rows"
+in      = "grid"
 type    = "grid"
 columns = 7
 gap     = 2
@@ -186,7 +338,7 @@ align  = "center"
 
 [[element]]
 id      = "days"
-in      = "rows"
+in      = "grid"
 type    = "grid"
 columns = 7
 gap     = 2
@@ -231,11 +383,11 @@ in     = "cell"
 when   = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
 type   = "text"
 x      = "0%"
-y      = "0%"
+y      = "6%"
 w      = "100%"
-h      = "58%"
+h      = "46%"
 format = "{calendar.system.${setting.system}.day.${n}}"
-size   = 12
+size   = 13
 color  = "text"
 align  = "center"
 
@@ -244,11 +396,11 @@ in     = "cell"
 when   = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
 type   = "text"
 x      = "0%"
-y      = "0%"
+y      = "6%"
 w      = "100%"
-h      = "58%"
+h      = "46%"
 format = "{calendar.system.${setting.system}.today.${n}}"
-size   = 12
+size   = 13
 color  = "accent"
 role   = "widget_display"
 align  = "center"
@@ -258,11 +410,11 @@ in     = "cell"
 when   = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
 type   = "text"
 x      = "0%"
-y      = "58%"
+y      = "52%"
 w      = "100%"
-h      = "42%"
+h      = "40%"
 format = "{calendar.system.${setting.system}.with:row ${n} ${setting.also}}"
-size   = 9
+size   = 11
 color  = "accent_alt"
 align  = "center"
 

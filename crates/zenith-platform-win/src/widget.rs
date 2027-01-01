@@ -49,9 +49,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowExW, FindWindowW,
     GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GWLP_HWNDPARENT, GetCursorPos, GetForegroundWindow,
     GetMessageTime, GetMessageW, GetWindow, GetWindowLongPtrW, GetWindowRect, HC_ACTION, HHOOK,
-    HTCAPTION, HTCLIENT, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IDC_ARROW, IDYES,
-    IsWindow, KillTimer, LoadCursorW, MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST,
-    MB_YESNO, MENUITEMINFOW, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MIIM_BITMAP,
+    HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT,
+    HTTOPRIGHT, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IDC_ARROW, IDYES, IsWindow,
+    KillTimer, LoadCursorW, MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
+    MENUITEMINFOW, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MIIM_BITMAP,
     MONITORINFOF_PRIMARY, MSG, MSLLHOOKSTRUCT, MessageBoxW, PBT_APMPOWERSTATUSCHANGE,
     PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE, PostMessageW, PostQuitMessage, RegisterClassW,
     RegisterWindowMessageW, SC_MINIMIZE, SMTO_NORMAL, SPI_SETDESKWALLPAPER, SPI_SETWORKAREA,
@@ -62,12 +63,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow, WA_INACTIVE,
     WH_MOUSE_LL, WINDOWPOS, WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY,
     WM_DISPLAYCHANGE, WM_DPICHANGED, WM_DROPFILES, WM_ENDSESSION, WM_KEYDOWN, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVING, WM_NCHITTEST,
-    WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCMBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
-    WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETTINGCHANGE,
-    WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CHILD,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVING,
+    WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCMBUTTONUP, WM_NCMOUSELEAVE,
+    WM_NCMOUSEMOVE, WM_NCRBUTTONUP, WM_NULL, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMECHANGE, WM_TIMER, WM_WINDOWPOSCHANGING,
+    WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, Result, w};
 
@@ -185,6 +186,13 @@ pub trait WidgetContent {
     fn resize(&mut self, _size: (f32, f32)) {}
     /// Flash a frame for the user to find it by; the next ticks draw it.
     fn identify(&mut self) {}
+    /// Whether the user may select it with a click and resize it by its
+    /// edges and corners (FEAT-0114).
+    fn sizable(&self) -> bool {
+        false
+    }
+    /// Selected or no longer: it shows where it is held to resize it.
+    fn selected(&mut self, _on: bool) {}
     /// Draw in this accent from the next tick; `None` is the global one.
     fn set_accent(&mut self, _accent: Option<(u8, u8, u8)>) {}
     /// Draw in this secondary colour from the next tick; `None` is the
@@ -607,6 +615,11 @@ const WM_APP_COMMAND: u32 = WM_APP + 1;
 const WM_APP_DIRTY: u32 = WM_APP + 2;
 const WM_APP_SETTINGS: u32 = WM_APP + 3;
 pub(crate) const WM_APP_BAR: u32 = WM_APP + 4;
+/// A button went down off every widget: a selected one no longer is.
+const WM_APP_UNSELECT: u32 = WM_APP + 5;
+/// DIPs from an edge of a selected widget within which it is held to be
+/// resized; twice that along each edge from a corner.
+const GRIP: i32 = 8;
 const CMD_LOCK: usize = 1;
 const CMD_CLICK_THROUGH: usize = 2;
 const CMD_ON_DESKTOP: usize = 3;
@@ -693,6 +706,10 @@ struct Widget {
     leaving: Cell<Option<Leaving>>,
     /// The press now held has moved the widget.
     dragged: Cell<bool>,
+    /// Clicked, and showing where it is held to resize it.
+    selected: Cell<bool>,
+    /// Held by an edge or a corner, and following the pointer.
+    sizing: Cell<Option<Sizing>>,
     /// When and where the last click was, for a double click while locked.
     last_click: Cell<Option<(i32, (i32, i32))>>,
     /// The left button is down on content that can be held.
@@ -738,7 +755,8 @@ thread_local! {
     static CONTROL: Cell<usize> = const { Cell::new(0) };
     /// The control window is registered to hear of full-screen apps.
     static WATCHING: Cell<bool> = const { Cell::new(false) };
-    /// The Ctrl hook, installed exactly while some widget is click-through.
+    /// The mouse hook, installed exactly while some widget is click-through
+    /// or selected.
     static HOOK: Cell<Option<HHOOK>> = const { Cell::new(None) };
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
     static HAND_OVER: Cell<u32> = const { Cell::new(0) };
@@ -931,6 +949,8 @@ pub fn add(key: WidgetKey, content: Box<dyn WidgetContent>, options: WidgetOptio
         visible: Cell::new(options.visible),
         leaving: Cell::new(None),
         dragged: Cell::new(false),
+        selected: Cell::new(false),
+        sizing: Cell::new(None),
         last_click: Cell::new(None),
         press: Cell::new(None),
         pointed: Cell::new(false),
@@ -1860,13 +1880,20 @@ impl Widget {
 /// Sets `WS_EX_TRANSPARENT` when the widget is locked and click-through,
 /// and keeps the Ctrl hook installed exactly while some widget is.
 fn apply_click_through(widget: &Widget) {
+    // A locked widget is not resized.
+    if widget.locked.get() {
+        unselect(widget);
+    }
     set_transparent(widget.hwnd, widget.lets_clicks_through());
     apply_click_through_hook();
 }
 
 /// Installs or removes the Ctrl hook for the widgets there are now.
 fn apply_click_through_hook() {
-    let wanted = WIDGETS.with_borrow(|all| all.iter().any(|w| w.lets_clicks_through()));
+    let wanted = WIDGETS.with_borrow(|all| {
+        all.iter()
+            .any(|w| w.lets_clicks_through() || w.selected.get())
+    });
     match (wanted, HOOK.get()) {
         (true, None) => {
             // SAFETY: a low-level mouse hook for this thread's message
@@ -1909,8 +1936,180 @@ extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRES
             set_transparent(widget.hwnd, !(inside && ctrl));
         }
     }
+    let down = [WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN];
+    if code == HC_ACTION as i32 && down.iter().any(|m| wparam.0 == *m as usize) {
+        // SAFETY: lParam is an MSLLHOOKSTRUCT for HC_ACTION.
+        let pt = unsafe { (*(lparam.0 as *const MSLLHOOKSTRUCT)).pt };
+        let all = widgets();
+        let on_one = all.iter().filter(|w| w.visible.get()).any(|w| {
+            let r = window_rect(w.hwnd);
+            pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
+        });
+        if !on_one {
+            // Told by a message: the hook itself does as little as it can.
+            for widget in all.iter().filter(|w| w.selected.get()) {
+                // SAFETY: a message with no pointers, to our own window.
+                let _ = unsafe {
+                    PostMessageW(Some(widget.hwnd), WM_APP_UNSELECT, WPARAM(0), LPARAM(0))
+                };
+            }
+        }
+    }
     // SAFETY: passes the event on, as every hook must.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// A widget held by an edge or a corner.
+#[derive(Clone, Copy)]
+struct Sizing {
+    grip: (i8, i8),
+    /// Its place, and where the pointer was on the screen, when taken.
+    start: RECT,
+    from: (i32, i32),
+}
+
+/// Which edges of a selected widget `size` pixels large are held at `at`:
+/// left or top -1, right or bottom 1, neither 0; `None` off its edges,
+/// where a hold moves it. Within `zone` of an edge it is that edge, and
+/// within twice that of two it is their corner.
+fn grip_at(at: (i32, i32), size: (i32, i32), zone: i32) -> Option<(i8, i8)> {
+    let near = |p: i32, len: i32, zone: i32| -> i8 {
+        if p < zone {
+            -1
+        } else if p >= len - zone {
+            1
+        } else {
+            0
+        }
+    };
+    let edge = (near(at.0, size.0, zone), near(at.1, size.1, zone));
+    if edge == (0, 0) {
+        return None;
+    }
+    let corner = (near(at.0, size.0, zone * 2), near(at.1, size.1, zone * 2));
+    Some(if corner.0 != 0 && corner.1 != 0 {
+        corner
+    } else {
+        edge
+    })
+}
+
+/// `start` with the edges `grip` holds moved by `by`.
+fn sized(start: RECT, grip: (i8, i8), by: (i32, i32)) -> RECT {
+    let mut to = start;
+    match grip.0 {
+        -1 => to.left = (start.left + by.0).min(start.right - 1),
+        1 => to.right = (start.right + by.0).max(start.left + 1),
+        _ => {}
+    }
+    match grip.1 {
+        -1 => to.top = (start.top + by.1).min(start.bottom - 1),
+        1 => to.bottom = (start.bottom + by.1).max(start.top + 1),
+        _ => {}
+    }
+    to
+}
+
+/// What Windows is told a grip is, so that it shows the cursor for it.
+fn hit_of(grip: (i8, i8)) -> u32 {
+    match grip {
+        (-1, -1) => HTTOPLEFT,
+        (1, -1) => HTTOPRIGHT,
+        (-1, 1) => HTBOTTOMLEFT,
+        (1, 1) => HTBOTTOMRIGHT,
+        (-1, _) => HTLEFT,
+        (1, _) => HTRIGHT,
+        (_, -1) => HTTOP,
+        _ => HTBOTTOM,
+    }
+}
+
+/// The grip of the selected widget under the screen point in `lparam`.
+fn grip_under(widget: &Widget, lparam: LPARAM) -> Option<(i8, i8)> {
+    if !widget.selected.get() || widget.locked.get() {
+        return None;
+    }
+    let r = window_rect(widget.hwnd);
+    // SAFETY: the DPI of our own window.
+    let dpi = unsafe { GetDpiForWindow(widget.hwnd) }.max(96) as i32;
+    let size = (r.right - r.left, r.bottom - r.top);
+    grip_at(from_corner(widget, lparam), size, GRIP * dpi / 96)
+}
+
+/// Selects the widget, if its content is one the user resizes; any other
+/// is selected no longer.
+fn select(widget: &Widget) {
+    if widget.popup || widget.locked.get() || !widget.inner.borrow().content.sizable() {
+        return;
+    }
+    for other in widgets().iter().filter(|w| w.hwnd != widget.hwnd) {
+        unselect(other);
+    }
+    if !widget.selected.replace(true) {
+        widget.inner.borrow_mut().content.selected(true);
+        redraw(widget, true);
+        apply_click_through_hook();
+    }
+}
+
+fn unselect(widget: &Widget) {
+    if widget.selected.replace(false) {
+        end_sizing(widget);
+        if let Ok(mut inner) = widget.inner.try_borrow_mut() {
+            inner.content.selected(false);
+        }
+        redraw(widget, true);
+        apply_click_through_hook();
+    }
+}
+
+/// The widget follows the pointer, now at `at` on the screen, by the edges
+/// it is held by; its content may keep it larger than asked.
+fn size_to(widget: &Widget, sizing: Sizing, at: (i32, i32)) {
+    let by = (at.0 - sizing.from.0, at.1 - sizing.from.1);
+    let to = sized(sizing.start, sizing.grip, by);
+    // SAFETY: the DPI of our own window.
+    let scale = unsafe { GetDpiForWindow(widget.hwnd) }.max(96) as f32 / 96.0;
+    let (w, h) = ((to.right - to.left) as f32, (to.bottom - to.top) as f32);
+    widget
+        .inner
+        .borrow_mut()
+        .content
+        .resize((w / scale, h / scale));
+    // Moved first, so an edge dragged left or up is not seen to jump.
+    let now = window_rect(widget.hwnd);
+    if (to.left, to.top) != (now.left, now.top) {
+        move_window(widget.hwnd, to.left, to.top);
+    }
+    redraw(widget, true);
+    // At its least size the edge across stays where it was.
+    let shown = window_rect(widget.hwnd);
+    let (w, h) = (shown.right - shown.left, shown.bottom - shown.top);
+    let x = if sizing.grip.0 < 0 {
+        sizing.start.right - w
+    } else {
+        sizing.start.left
+    };
+    let y = if sizing.grip.1 < 0 {
+        sizing.start.bottom - h
+    } else {
+        sizing.start.top
+    };
+    if (x, y) != (shown.left, shown.top) {
+        move_window(widget.hwnd, x, y);
+    }
+    edge::follow(widget);
+}
+
+/// The hold by an edge is over: told as a drag's end is, so that the new
+/// size and place are kept.
+fn end_sizing(widget: &Widget) {
+    // Cleared first: letting the capture go tells this window at once.
+    if widget.sizing.take().is_some() {
+        // SAFETY: our own window's capture.
+        let _ = unsafe { ReleaseCapture() };
+        emit(widget, WidgetEvent::Moved);
+    }
 }
 
 fn show_menu(widget: &Widget) {
@@ -2248,6 +2447,7 @@ fn start_leaving(widget: &Widget, then: Leaving) {
 }
 
 fn hide(widget: &Widget) {
+    unselect(widget);
     // SAFETY: hides our own window.
     let _ = unsafe { ShowWindow(widget.hwnd, SW_HIDE) };
     edge::follow(widget);
@@ -2762,6 +2962,16 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             // drag inside this call and returns once the button is up. A
             // press that never moved the widget was a click.
             let at = from_corner(widget, lparam);
+            if let Some(grip) = grip_under(widget, lparam) {
+                widget.sizing.set(Some(Sizing {
+                    grip,
+                    start: window_rect(hwnd),
+                    from: point(lparam),
+                }));
+                // SAFETY: our own window's capture.
+                unsafe { SetCapture(hwnd) };
+                return LRESULT(0);
+            }
             if wparam.0 != HTCAPTION as usize {
                 // SAFETY: the default handler.
                 return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
@@ -2769,8 +2979,16 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             let result = drag(widget, lparam);
             if !widget.dragged.get() {
                 clicked(widget, at);
+                // It may be gone by now.
+                if find(hwnd).is_some() {
+                    select(widget);
+                }
             }
             result
+        }
+        WM_APP_UNSELECT => {
+            unselect(widget);
+            LRESULT(0)
         }
         WM_LBUTTONDOWN if holdable(widget) => {
             let at = point(lparam);
@@ -2792,10 +3010,15 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         }
         // Another window took the button away.
         WM_CAPTURECHANGED => {
+            end_sizing(widget);
             end_press(widget, false);
             LRESULT(0)
         }
         // Locked, the widget is client area and gets the button itself.
+        WM_LBUTTONUP if widget.sizing.get().is_some() => {
+            end_sizing(widget);
+            LRESULT(0)
+        }
         WM_LBUTTONUP => {
             let at = point(lparam);
             if let Some(press) = widget.press.get() {
@@ -2826,6 +3049,15 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         WM_NCLBUTTONDBLCLK if double_clicked(widget, from_corner(widget, lparam)) => LRESULT(0),
         // Unlocked, a widget is all caption, and the pointer over it is
         // told as over the frame.
+        WM_MOUSEMOVE if widget.sizing.get().is_some() => {
+            let mut at = POINT::default();
+            // SAFETY: an out-parameter for the pointer's place.
+            if let (Some(sizing), Ok(())) = (widget.sizing.get(), unsafe { GetCursorPos(&mut at) })
+            {
+                size_to(widget, sizing, (at.x, at.y));
+            }
+            LRESULT(0)
+        }
         WM_MOUSEMOVE | WM_NCMOUSEMOVE => {
             if let Some(press) = widget.press.get()
                 && msg == WM_MOUSEMOVE
@@ -2954,6 +3186,8 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
         }
         WM_NCHITTEST => LRESULT(if widget.locked.get() || holdable(widget) {
             HTCLIENT
+        } else if let Some(grip) = grip_under(widget, lparam) {
+            hit_of(grip)
         } else {
             HTCAPTION
         } as isize),
@@ -2988,6 +3222,50 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Where a selected widget is held to resize it, and where to move it
+    /// (FEAT-0114).
+    #[test]
+    fn a_selected_widget_is_resized_by_its_edges_and_corners_and_moved_by_the_rest() {
+        let size = (200, 100);
+        let grip = |x, y| grip_at((x, y), size, 8);
+        // Its middle moves it.
+        assert_eq!(grip(100, 50), None);
+        assert_eq!(grip(8, 50), None);
+        assert_eq!(grip(191, 91), None);
+        // An edge.
+        assert_eq!(grip(7, 50), Some((-1, 0)));
+        assert_eq!(grip(192, 50), Some((1, 0)));
+        assert_eq!(grip(100, 0), Some((0, -1)));
+        assert_eq!(grip(100, 99), Some((0, 1)));
+        // A corner reaches twice as far along each edge.
+        assert_eq!(grip(0, 0), Some((-1, -1)));
+        assert_eq!(grip(15, 3), Some((-1, -1)));
+        assert_eq!(grip(16, 3), Some((0, -1)));
+        assert_eq!(grip(199, 90), Some((1, 1)));
+        assert_eq!(grip(3, 84), Some((-1, 1)));
+        assert_eq!(grip(190, 2), Some((1, -1)));
+        assert_eq!(hit_of((-1, -1)), HTTOPLEFT);
+        assert_eq!(hit_of((1, 0)), HTRIGHT);
+        assert_eq!(hit_of((0, 1)), HTBOTTOM);
+    }
+
+    #[test]
+    fn a_held_edge_follows_the_pointer_and_the_others_stay() {
+        let start = RECT {
+            left: 100,
+            top: 50,
+            right: 300,
+            bottom: 150,
+        };
+        let edges = |r: RECT| (r.left, r.top, r.right, r.bottom);
+        assert_eq!(edges(sized(start, (1, 0), (40, 99))), (100, 50, 340, 150));
+        assert_eq!(edges(sized(start, (-1, -1), (-10, 20))), (90, 70, 300, 150));
+        assert_eq!(edges(sized(start, (0, 1), (7, -30))), (100, 50, 300, 120));
+        // Never through the edge across.
+        assert_eq!(edges(sized(start, (-1, 0), (900, 0))), (299, 50, 300, 150));
+        assert_eq!(edges(sized(start, (0, 1), (0, -900))), (100, 50, 300, 51));
+    }
 
     #[test]
     fn a_menus_icon_is_the_whole_picture_made_small() {

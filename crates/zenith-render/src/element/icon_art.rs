@@ -135,10 +135,15 @@ pub(super) fn rays(
 }
 
 /// A snowflake: three lines through (`x`, `y`).
-pub(super) fn flake(path: &mut PathBuilder, (x, y): (f32, f32)) {
+pub(super) fn flake(path: &mut PathBuilder, at: (f32, f32)) {
+    flake_of(path, at, 1.5, 0.0);
+}
+
+/// A snowflake with arms `r` long, `turned` degrees round.
+pub(super) fn flake_of(path: &mut PathBuilder, (x, y): (f32, f32), r: f32, turned: f32) {
     for angle in [30.0_f32, 90.0, 150.0] {
-        let (sin, cos) = angle.to_radians().sin_cos();
-        let (dx, dy) = (1.5 * cos, 1.5 * sin);
+        let (sin, cos) = (angle + turned).to_radians().sin_cos();
+        let (dx, dy) = (r * cos, r * sin);
         line(path, &[(x - dx, y - dy), (x + dx, y + dy)]);
     }
 }
@@ -359,6 +364,46 @@ impl Art {
                 push_arc(on, 12.0, 12.8, 4.9, -52.0, 232.0);
                 line(on, &[(12.0, 5.8), (12.0, 11.8)]);
                 push_arc(fine, 12.0, 12.0, 8.3, -60.0, 20.0);
+            }
+            Glyph::Mosque => {
+                // The hall and its dome, as one outline.
+                let mut hall = vec![(6.0, 21.0), (6.0, 13.5)];
+                for step in 0..=12 {
+                    let (sin, cos) = (180.0 + step as f32 * 15.0).to_radians().sin_cos();
+                    hall.push((12.0 + 4.6 * cos, 13.5 + 4.6 * sin));
+                }
+                hall.extend([(18.0, 13.5), (18.0, 21.0)]);
+                closed(body, &hall);
+                for x in [2.2, 19.6] {
+                    closed(
+                        part,
+                        &[
+                            (x, 21.0),
+                            (x, 9.5),
+                            (x + 1.1, 6.6),
+                            (x + 2.2, 9.5),
+                            (x + 2.2, 21.0),
+                        ],
+                    );
+                    line(fine, &[(x, 12.5), (x + 2.2, 12.5)]);
+                }
+                // The door, and the finial with its crescent.
+                line(
+                    on,
+                    &[
+                        (10.4, 21.0),
+                        (10.4, 17.6),
+                        (12.0, 16.0),
+                        (13.6, 17.6),
+                        (13.6, 21.0),
+                    ],
+                );
+                line(legs, &[(12.0, 8.9), (12.0, 6.6)]);
+                push_arc(legs, 12.0, 4.9, 1.7, 60.0, 300.0);
+                line(legs, &[(1.0, 21.0), (23.0, 21.0)]);
+                for x in [8.0, 16.0] {
+                    line(fine, &[(x, 16.4), (x, 18.2)]);
+                }
             }
             Glyph::Sun => {
                 body.push_circle(12.0, 12.0, 4.4);

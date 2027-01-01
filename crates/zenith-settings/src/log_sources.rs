@@ -572,7 +572,9 @@ fn tables(
                         }
                         Some(SourceState::Problem(why)) => {
                             let colour = ui.visuals().warn_fg_color;
-                            cut(ui, RichText::new(why).color(colour)).on_hover_text(why);
+                            // A reason is a status line here: a sentence.
+                            let why = zenith_core::format::sentence(why);
+                            cut(ui, RichText::new(&*why).color(colour)).on_hover_text(&*why);
                         }
                         None => {}
                     },

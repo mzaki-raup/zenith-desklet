@@ -19,8 +19,8 @@ IP and every network-fed provider are not here; they come with their widgets
   I can trust them.
 - As a skin author, I want one documented name for each value, so that a
   skin I write works on every PC.
-- As a user of a desktop PC, I want a battery widget to say "no battery"
-  instead of showing an error.
+- As a user of a desktop PC, I want a battery widget to say "On AC" at
+  100 % instead of showing an error.
 
 ## 3. Surfaces
 
@@ -117,9 +117,20 @@ gives no rate for that sample rather than a wrong one.
 | `network.down.history`, `network.up.history` | Series | The same |
 | `network.received`, `network.sent` | Number | Bytes since the provider started |
 | `network.adapters` | Text | The adapters counted, by their Windows names |
+| `network.names` | Text | Every connected adapter, a line each, whichever are counted: what there is to choose from |
 
-Choosing one adapter is a parameter that arrives with the Network Monitor
-widget's settings (M2).
+**One adapter** (FEAT-0118; owner, 2026-12-31). A Network widget's
+**Adapter** is All (the default) or one connected adapter by its Windows
+name. One adapter is the provider `network` with the parameter
+`adapter = <name>`, so two widgets that chose the same one share a
+sampler; its keys are the same ones under `network.only.<name>.` in place
+of `network.`, and the host tells each widget where its own are, as it
+does for a place's weather. `network.names` is always under its plain
+name. An adapter that is not connected (switched off, unplugged, a pack
+from another PC) makes that widget's values unavailable, "adapter not
+connected", and is still listed as what the widget has: another adapter
+never stands in for it. The list in Settings is what the providers last
+read, so it costs no call of its own.
 
 ### 4.7 `battery`
 
@@ -129,7 +140,7 @@ timer (§6).
 | Key | Type | Meaning |
 |---|---|---|
 | `battery.percent` | Percent | Charge |
-| `battery.state` | Text | `charging`, `plugged in` or `on battery` |
+| `battery.state` | Text | `Charging`, `Plugged in` or `On battery`; `On AC` with no battery |
 | `battery.seconds` | Number | Seconds left on battery; unavailable while plugged in or while Windows is still estimating |
 
 ### 4.8 `audio`
@@ -143,7 +154,7 @@ less.
 | `audio.volume` | Percent | The master volume |
 | `audio.muted` | Number | 1 when muted, 0 when not |
 | `audio.peak` | Percent | The peak level of what is playing now |
-| `audio.state` | Text | `muted` when muted, else empty |
+| `audio.state` | Text | `Muted` when muted, else empty |
 
 The provider also takes requests (`audio::Control`): wheel notches and a
 mute toggle, kept until its next sample, done there on the sampling thread
@@ -244,10 +255,11 @@ stay on this PC like every value.
 
 | Situation | What is published |
 |---|---|
-| No battery (a desktop PC) | The three `battery.*` values unavailable: "no battery" |
+| No battery (a desktop PC) | `battery.percent` 100 %, `battery.state` "On AC"; `battery.seconds` unavailable: "no battery" (CR-0022) |
 | No graphics adapter | Every `gpu.*` value unavailable: "no graphics adapter" |
 | An adapter Windows keeps no counters for | `gpu.percent`, `gpu.history` and the memory figures unavailable, each with its reason; the name and total still shown |
 | No connected adapter | Every `network.*` value unavailable: "no network connection" |
+| The chosen adapter not connected | That widget's `network.*` values unavailable: "adapter not connected" |
 | No output device | The four `audio.*` values unavailable: "no audio device" |
 | A Windows with no processor or disk counters | The provider's values unavailable from its second sample |
 | A Windows call that fails | A fault: the scheduler marks the values unavailable and retries with backoff (DESIGN §3) |

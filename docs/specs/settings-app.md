@@ -430,7 +430,15 @@ default on the Appearance page and per instance:
 
 ### 4.6 Widgets page
 
-- **Layout:** the gallery and the list on the left, scrolling together; on
+- **Layout** (CR-0016; owner, 2026-12-31: "add a column between Widget
+  card list and widget setting. THe setting page maybe wider"): three
+  columns side by side, each scrolling on its own — the gallery, **Your
+  Widgets** (340 wide; Name, State and the actions, without the Type, which
+  a name says until it is renamed), and the selected widget's pane (400
+  wide here, 350 on the Desktop page). The window opens 1400 × 780 so that
+  they fit. Where the page is too narrow for two cards a row beside the
+  other two, it is as it was: the gallery and the list on the left,
+  scrolling together, the list with its Type; on
   the right the same pane the Desktop page has (§4.2), for the same selected
   widget — one selection for both pages, so **Edit Widget…** on the Desktop
   page opens this one with that widget selected.

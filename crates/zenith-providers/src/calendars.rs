@@ -184,6 +184,44 @@ fn named(names: &[&'static str], month: usize) -> &'static str {
     names.get(month.wrapping_sub(1)).copied().unwrap_or("")
 }
 
+/// A Hijri date in words, as the Calendar writes one: "10 Rajab 1448 AH".
+pub fn hijri_words(year: i64, month: u32, day: u32) -> String {
+    format!("{day} {} {year} AH", named(&HIJRI, month as usize))
+}
+
+/// The Hijri date (year, month, day) of `day` (days since 1970-01-01) by
+/// the Umm al-Qura calendar.
+pub fn hijri_date(day: i64) -> (i64, u32, u32) {
+    let seen = seen(day, Hijri::new_umm_al_qura());
+    let year = i64::from(seen.year.era_year_or_related_iso());
+    (year, seen.month as u32, seen.day as u32)
+}
+
+/// The Hijri date of `day` by the Umm al-Qura calendar, in words.
+pub fn hijri_of(day: i64) -> String {
+    let (year, month, of_month) = hijri_date(day);
+    hijri_words(year, month, of_month)
+}
+
+/// How many days the Umm al-Qura calendar is to be moved for `day` to be
+/// `date`, as an authority that looks for the moon has it; `None` for a
+/// date more than two days away, which is no sighting but a mistake.
+pub fn hijri_shift(day: i64, date: (i64, u32, u32)) -> Option<i64> {
+    [0, -1, 1, -2, 2]
+        .into_iter()
+        .find(|shift| hijri_date(day + shift) == date)
+}
+
+/// `month_of`, with the `islamic` calendar moved by `hijri_shift` days.
+pub fn month_with(system: &str, day: i64, hijri_shift: i64) -> Option<Month> {
+    if system != "islamic" || hijri_shift == 0 {
+        return month_of(system, day);
+    }
+    let mut month = month_of(system, day + hijri_shift)?;
+    month.first -= hijri_shift;
+    Some(month)
+}
+
 /// The month `day` (days since 1970-01-01) is in, in `system`; `None` for
 /// one there isn't.
 pub fn month_of(system: &str, day: i64) -> Option<Month> {
@@ -340,6 +378,26 @@ mod tests {
     }
 
     /// Dates known from published tables and from holidays.
+    #[test]
+    fn the_hijri_calendar_moves_with_a_sighting_and_stays_whole() {
+        let day = days_from_civil(2026, 11, 20);
+        let (ours, theirs) = (hijri_date(day), hijri_date(day - 1));
+        assert_eq!(hijri_shift(day, ours), Some(0));
+        assert_eq!(hijri_shift(day, theirs), Some(-1));
+        assert_eq!(hijri_shift(day, hijri_date(day + 2)), Some(2));
+        assert_eq!(hijri_shift(day, hijri_date(day + 40)), None);
+        // A day behind: today is yesterday's date, and the month began a
+        // day later, so today's number in the grid is that date's.
+        let plain = month_of("islamic", day - 1).unwrap();
+        let moved = month_with("islamic", day, -1).unwrap();
+        assert_eq!(moved.date, hijri_words(theirs.0, theirs.1, theirs.2));
+        assert_eq!((moved.first, moved.days), (plain.first + 1, plain.days));
+        assert_eq!(day - moved.first + moved.from, i64::from(theirs.2));
+        // No other calendar moves, and none moves by nothing.
+        assert_eq!(month_with("hebrew", day, -1), month_of("hebrew", day));
+        assert_eq!(month_with("islamic", day, 0), month_of("islamic", day));
+    }
+
     #[test]
     fn known_days_have_their_known_dates() {
         for (system, day, known) in [

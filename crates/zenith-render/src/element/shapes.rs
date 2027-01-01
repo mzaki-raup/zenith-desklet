@@ -3,6 +3,7 @@
 
 use tiny_skia::{FillRule, LineCap, Mask, PathBuilder, Pixmap, Rect, Stroke, Transform};
 use zenith_core::value::{Key, Value};
+use zenith_core::widget::Setting;
 
 use super::{Direction, Ease, Frame, Px, push_arc, rounded_rect, solid};
 use crate::theme::Token;
@@ -326,16 +327,186 @@ impl Anim {
     }
 }
 
-/// Four corner marks around the element's area.
+/// A rounded card behind what lies over it in a `layers` group: a faint
+/// fill and a thin edge (§4.26).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Card {
+    /// The corners' radius in DIPs.
+    pub radius: f32,
+    /// A reflection on this corner, as its widget's corner has (§4.18).
+    pub shine: Option<Compass>,
+}
+
+impl Default for Card {
+    fn default() -> Self {
+        Self {
+            radius: 8.0,
+            shine: None,
+        }
+    }
+}
+
+impl Card {
+    /// The widget's own `reflection`, by name: a card is lit on the
+    /// corner its widget is (owner, 2027-01-01).
+    pub fn follow(&mut self, value: &dyn Fn(&str) -> Option<Setting>) {
+        if let Some(Setting::Text(text)) = value("reflection") {
+            let found = Compass::NAMES.iter().find(|(name, _)| *name == text);
+            self.shine = found.map(|(_, corner)| *corner);
+        }
+    }
+
+    pub(super) fn paint(&self, rect: Px, frame: &Frame<'_>, pixmap: &mut Pixmap) {
+        // On whole pixels, the edge's middle half a pixel inside.
+        let (x, y) = (rect.x.round() + 0.5, rect.y.round() + 0.5);
+        let (w, h) = (rect.w.round() - 1.0, rect.h.round() - 1.0);
+        let r = (self.radius * frame.scale).min(w / 2.0).min(h / 2.0);
+        let Some(path) = rounded_rect(x, y, w, h, r).filter(|_| w > 2.0 && h > 2.0) else {
+            return;
+        };
+        // The text's colour, faint: lighter than a dark panel, darker than
+        // a light one.
+        let mut fill = frame.theme.color(Token::Text);
+        fill.set_alpha(0.055);
+        pixmap.fill_path(
+            &path,
+            &solid(fill),
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+        let mut edge = frame.theme.color(Token::Text);
+        edge.set_alpha(0.14);
+        let stroke = Stroke {
+            width: 1.0,
+            ..Stroke::default()
+        };
+        pixmap.stroke_path(&path, &solid(edge), &stroke, Transform::identity(), None);
+        if self.shine.is_some() {
+            let lit = Brackets {
+                shine: self.shine,
+                thickness: 1.0,
+                ..Brackets::default()
+            };
+            let rounded = zenith_core::shape::Shape::Rounded;
+            // A smaller step in than the widget's own: a card is smaller.
+            let gap = (SHINE_GAP * 0.6 * frame.scale).round();
+            let (mut points, _) = rounded.within((w, h), gap, r, None);
+            for (px, py) in &mut points {
+                (*px, *py) = (*px + x, *py + y);
+            }
+            let area = Px { x, y, w, h };
+            let outline = (points.as_slice(), points.as_slice());
+            super::room::corners(&lit, 1.0, outline, (area, r), frame, pixmap);
+        }
+    }
+}
+
+/// DIPs between a panel's edge and the light of its reflection.
+pub(super) const SHINE_GAP: f32 = 5.0;
+
+/// What stands at each corner (FEAT-0117).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mark {
+    None,
+    /// Two short lines meeting at the corner.
+    #[default]
+    Bracket,
+    Circle,
+    Cross,
+    Diamond,
+    Hexagon,
+    Pentagon,
+    Square,
+    Star,
+    /// The corner cut off: its two arms and the line between their ends.
+    Triangle,
+}
+
+impl Mark {
+    /// Every mark and the word a skin has for it.
+    pub const NAMES: [(&'static str, Self); 10] = [
+        ("none", Self::None),
+        ("bracket", Self::Bracket),
+        ("circle", Self::Circle),
+        ("cross", Self::Cross),
+        ("diamond", Self::Diamond),
+        ("hexagon", Self::Hexagon),
+        ("pentagon", Self::Pentagon),
+        ("square", Self::Square),
+        ("star", Self::Star),
+        ("triangle", Self::Triangle),
+    ];
+}
+
+/// How a corner mark's line is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MarkLine {
+    #[default]
+    Normal,
+    /// Twice as thick.
+    Bold,
+    /// A smaller one inside it.
+    Double,
+    /// Filled faintly, where it closes.
+    Filled,
+    /// With a soft light round it.
+    Glow,
+}
+
+impl MarkLine {
+    pub const NAMES: [(&'static str, Self); 5] = [
+        ("normal", Self::Normal),
+        ("bold", Self::Bold),
+        ("double", Self::Double),
+        ("filled", Self::Filled),
+        ("glow", Self::Glow),
+    ];
+}
+
+/// The corner a reflection lies on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Compass {
+    NorthEast,
+    NorthWest,
+    SouthEast,
+    SouthWest,
+}
+
+impl Compass {
+    pub const NAMES: [(&'static str, Self); 4] = [
+        ("north-east", Self::NorthEast),
+        ("north-west", Self::NorthWest),
+        ("south-east", Self::SouthEast),
+        ("south-west", Self::SouthWest),
+    ];
+
+    /// Whether it is on the right, and at the foot.
+    pub(super) fn sides(self) -> (bool, bool) {
+        match self {
+            Self::NorthEast => (true, false),
+            Self::NorthWest => (false, false),
+            Self::SouthEast => (true, true),
+            Self::SouthWest => (false, true),
+        }
+    }
+}
+
+/// Four corner marks around the element's area, or a light lying on one
+/// of its corners.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Brackets {
-    /// Each arm's length in DIPs.
+    /// Each arm's length in DIPs, and how large any other mark is.
     pub length: f32,
     /// The line's thickness in DIPs.
     pub thickness: f32,
     /// DIPs from the area's edge.
     pub inset: f32,
     pub color: Token,
+    pub mark: Mark,
+    pub line: MarkLine,
+    /// A reflection on this corner in place of the marks.
+    pub shine: Option<Compass>,
 }
 
 impl Default for Brackets {
@@ -345,15 +516,66 @@ impl Default for Brackets {
             thickness: 1.5,
             inset: 6.0,
             color: Token::Accent,
+            mark: Mark::Bracket,
+            line: MarkLine::Normal,
+            shine: None,
         }
     }
 }
 
 impl Brackets {
+    /// What the widget's own settings say of its corners, by name:
+    /// `corner`, `corner_outline` and `reflection` (FEAT-0117). A skin
+    /// that has none of them keeps what its file says.
+    pub fn follow(&mut self, value: &dyn Fn(&str) -> Option<Setting>) {
+        let word = |name: &str| match value(name) {
+            Some(Setting::Text(text)) => Some(text),
+            _ => None,
+        };
+        if let Some(text) = word("corner")
+            && let Some((_, mark)) = Mark::NAMES.iter().find(|(name, _)| *name == text)
+        {
+            self.mark = *mark;
+        }
+        if let Some(text) = word("corner_outline")
+            && let Some((_, line)) = MarkLine::NAMES.iter().find(|(name, _)| *name == text)
+        {
+            self.line = *line;
+        }
+        if let Some(text) = word("reflection") {
+            let found = Compass::NAMES.iter().find(|(name, _)| *name == text);
+            self.shine = found.map(|(_, corner)| *corner);
+        }
+    }
+
+    /// Whether it is the two short lines at each corner of a box, which
+    /// are drawn to the pixel.
+    fn plain(&self) -> bool {
+        self.mark == Mark::Bracket && self.line == MarkLine::Normal && self.shine.is_none()
+    }
+
     /// The marks with their arms `grown` of the way out (0–1).
     pub(super) fn paint(&self, grown: f32, rect: Px, frame: &Frame<'_>, pixmap: &mut Pixmap) {
-        let inset = (self.inset * frame.scale).round();
+        // A reflection lies a step in from the area's edge.
+        let inset = match self.shine {
+            Some(_) => (SHINE_GAP * frame.scale).round(),
+            None => (self.inset * frame.scale).round(),
+        };
         let (w, h) = (rect.w - 2.0 * inset, rect.h - 2.0 * inset);
+        if !self.plain() {
+            if w > 0.0 && h > 0.0 {
+                // The panel's own outline, its corners as round as it is.
+                let rounded = zenith_core::shape::Shape::Rounded;
+                let radius = frame.radius * frame.scale;
+                let (mut points, mut marks) = rounded.within((rect.w, rect.h), inset, radius, None);
+                for (x, y) in points.iter_mut().chain(&mut marks) {
+                    (*x, *y) = (*x + rect.x, *y + rect.y);
+                }
+                let outline = (points.as_slice(), marks.as_slice());
+                super::room::corners(self, grown, outline, (rect, radius), frame, pixmap);
+            }
+            return;
+        }
         let thick = (self.thickness * frame.scale).round().max(1.0);
         let arm = ((self.length * frame.scale).min(w / 2.0).min(h / 2.0) * grown).round();
         if arm < thick || w <= 0.0 || h <= 0.0 {

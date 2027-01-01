@@ -1,8 +1,8 @@
 [widget]
 name        = "Wireframe"
 description = "A globe, a spaceship, a skyline or another outline shape, turning"
-size        = [200, 200]
-min_size    = [80, 80]
+size        = [216, 216]
+min_size    = [96, 96]
 
 [[setting]]
 key     = "shape"
@@ -582,11 +582,74 @@ title   = "Title Text"
 default = "Wireframe"
 when    = { show_title = true }
 
+# Under the shape, or over it.
 [[setting]]
-key     = "brackets"
+key     = "title_place"
+type    = "choice"
+title   = "Title Place"
+default = "bottom"
+when    = { show_title = true }
+options = [
+    { value = "bottom", name = "Bottom" },
+    { value = "top", name = "Top" },
+]
+
+# A rounded card behind each part; off, the parts stay where they are.
+[[setting]]
+key     = "cards"
 type    = "switch"
-title   = "Corner Brackets"
+title   = "Cards"
 default = true
+
+# What stands at each corner (FEAT-0117).
+[[setting]]
+key     = "corner"
+type    = "choice"
+title   = "Widget Corner"
+group   = "Corners"
+default = "bracket"
+options = [
+    { value = "none", name = "None" },
+    { value = "bracket", name = "Bracket" },
+    { value = "circle", name = "Circle" },
+    { value = "cross", name = "Cross" },
+    { value = "diamond", name = "Diamond" },
+    { value = "hexagon", name = "Hexagon" },
+    { value = "pentagon", name = "Pentagon" },
+    { value = "square", name = "Square" },
+    { value = "star", name = "Star" },
+    { value = "triangle", name = "Triangle" },
+]
+
+[[setting]]
+key     = "corner_outline"
+type    = "choice"
+title   = "Corner Outline"
+group   = "Corners"
+default = "normal"
+when    = { corner = ["bracket", "circle", "cross", "diamond", "hexagon", "pentagon", "square", "star", "triangle"] }
+options = [
+    { value = "normal", name = "Normal" },
+    { value = "bold", name = "Bold" },
+    { value = "double", name = "Double" },
+    { value = "filled", name = "Filled" },
+    { value = "glow", name = "Glow" },
+]
+
+# An embossed light on one corner, in place of the marks.
+[[setting]]
+key     = "reflection"
+type    = "choice"
+title   = "Corner Reflection"
+group   = "Corners"
+default = "off"
+options = [
+    { value = "off", name = "Off" },
+    { value = "north-east", name = "North East" },
+    { value = "north-west", name = "North West" },
+    { value = "south-east", name = "South East" },
+    { value = "south-west", name = "South West" },
+]
 
 # Read by Zenith itself: the dark edge a widget has on the Transparent
 # background.
@@ -596,7 +659,7 @@ type    = "switch"
 title   = "Halo on Transparent"
 default = true
 
-# The frame every Zenith Nova widget has: corner brackets around the whole
+# The frame every Zenith Nova widget has: corner marks around the whole
 # widget (DESIGN §13.3), under what the widget shows.
 [[element]]
 id      = "frame"
@@ -605,7 +668,6 @@ padding = 0
 
 [[element]]
 in   = "frame"
-when = { brackets = true }
 type = "brackets"
 
 [[element]]
@@ -613,12 +675,50 @@ id      = "body"
 in      = "frame"
 type    = "column"
 padding = 16
-gap     = 6
+gap     = 8
 
 [[element]]
-id   = "shape"
+id   = "title-top"
+in   = "body"
+title = true
+when = { show_title = true, title_place = "top" }
+type = "layers"
+h    = 34
+
+[[element]]
+in   = "title-top"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "title-top-in"
+in      = "title-top"
+type    = "column"
+padding = 8
+
+[[element]]
+in    = "title-top-in"
+type  = "text"
+text  = { setting = "title" }
+size  = 13
+align = "center"
+color = "accent"
+
+[[element]]
+id   = "shape-card"
 in   = "body"
 type = "layers"
+
+[[element]]
+in   = "shape-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "shape"
+in      = "shape-card"
+type    = "layers"
+padding = 8
 
 [[element]]
 in    = "shape"
@@ -994,11 +1094,27 @@ speed = { setting = "hibiscus_speed" }
 colors = { setting = "colours" }
 
 [[element]]
-in    = "body"
+id   = "title-bottom"
+in   = "body"
 title = true
-when  = { show_title = true }
+when = { show_title = true, title_place = "bottom" }
+type = "layers"
+h    = 34
+
+[[element]]
+in   = "title-bottom"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "title-bottom-in"
+in      = "title-bottom"
+type    = "column"
+padding = 8
+
+[[element]]
+in    = "title-bottom-in"
 type  = "text"
-h     = 18
 text  = { setting = "title" }
 size  = 13
 align = "center"

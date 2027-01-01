@@ -5,13 +5,14 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use tiny_skia::{FillRule, Mask, Path, PathBuilder, Pixmap, Shader, Stroke, Transform};
+use tiny_skia::{FillRule, Mask, Paint, Path, PathBuilder, Pixmap, Shader, Stroke, Transform};
 use zenith_core::shape::{Flip, Raised, Shape};
 
 use super::{
-    Align, Brackets, ChartStyle, Element, Frame, Group, Kind, Layout, Node, Px, layout, natural,
-    solid,
+    Align, Brackets, ChartStyle, Element, Frame, Group, Kind, Layout, Mark, MarkLine, Node, Px,
+    layout, natural, solid,
 };
+use crate::theme::Token;
 
 /// DIPs a meter or a graph wants across, and lines of text.
 const METER: f32 = 48.0;
@@ -309,7 +310,12 @@ impl Outline {
         frame: &Frame<'_>,
         pixmap: &mut Pixmap,
     ) {
-        let inset = brackets.inset * frame.scale;
+        // A reflection lies a step in from the panel's edge, so that the
+        // face looks raised from it.
+        let inset = match brackets.shine {
+            Some(_) => super::shapes::SHINE_GAP * frame.scale,
+            None => brackets.inset * frame.scale,
+        };
         let (w, h) = (self.mask.width() as f32, self.mask.height() as f32);
         if w.min(h) <= 2.0 * inset {
             return;
@@ -317,32 +323,247 @@ impl Outline {
         let (mut points, mut marks) = self.shape.within((w, h), inset, self.radius, self.raised);
         self.flip.turn(&mut points, w, h);
         self.flip.turn(&mut marks, w, h);
-        let arm = brackets.length * frame.scale * grown;
-        let stroke = Stroke {
-            width: (brackets.thickness * frame.scale).max(1.0),
-            ..Stroke::default()
+        let area = Px {
+            x: 0.0,
+            y: 0.0,
+            w,
+            h,
         };
-        let paint = solid(frame.theme.color(brackets.color));
-        for mark in marks {
-            let far = |p: &(f32, f32)| (p.0 - mark.0).hypot(p.1 - mark.1);
-            let nearest =
-                (0..points.len()).min_by(|a, b| far(&points[*a]).total_cmp(&far(&points[*b])));
-            let Some(middle) = nearest else { return };
-            let mut bent = PathBuilder::new();
-            let mut before = walk(&points, middle, arm, false);
-            before.reverse();
-            before.extend(walk(&points, middle, arm, true).into_iter().skip(1));
-            for (n, (x, y)) in before.into_iter().enumerate() {
-                if n == 0 {
-                    bent.move_to(x, y);
-                } else {
-                    bent.line_to(x, y);
+        corners(
+            brackets,
+            grown,
+            (&points, &marks),
+            (area, self.radius),
+            frame,
+            pixmap,
+        );
+    }
+}
+
+/// The line along `points` through the one nearest `mark`, `arm` each way.
+fn bent(points: &[(f32, f32)], mark: (f32, f32), arm: f32) -> Vec<(f32, f32)> {
+    let far = |p: &(f32, f32)| (p.0 - mark.0).hypot(p.1 - mark.1);
+    let nearest = (0..points.len()).min_by(|a, b| far(&points[*a]).total_cmp(&far(&points[*b])));
+    let Some(middle) = nearest else {
+        return Vec::new();
+    };
+    let mut line = walk(points, middle, arm, false);
+    line.reverse();
+    line.extend(walk(points, middle, arm, true).into_iter().skip(1));
+    line
+}
+
+fn joined(line: &[(f32, f32)], closed: bool) -> Option<Path> {
+    let mut path = PathBuilder::new();
+    for (n, &(x, y)) in line.iter().enumerate() {
+        if n == 0 {
+            path.move_to(x, y);
+        } else {
+            path.line_to(x, y);
+        }
+    }
+    if closed {
+        path.close();
+    }
+    path.finish()
+}
+
+/// A mark `r` about `c`: a round, or corners at `turns` of a full turn,
+/// every other one `inner` of the way out, the first straight up.
+fn figure(mark: Mark, c: (f32, f32), r: f32) -> Option<Path> {
+    let (count, inner) = match mark {
+        Mark::Circle => return PathBuilder::from_circle(c.0, c.1, r),
+        Mark::Cross => {
+            let mut path = PathBuilder::new();
+            path.move_to(c.0 - r, c.1);
+            path.line_to(c.0 + r, c.1);
+            path.move_to(c.0, c.1 - r);
+            path.line_to(c.0, c.1 + r);
+            return path.finish();
+        }
+        Mark::Square => {
+            let side = r * 0.85;
+            let square = tiny_skia::Rect::from_xywh(c.0 - side, c.1 - side, 2.0 * side, 2.0 * side);
+            return square.map(PathBuilder::from_rect);
+        }
+        Mark::Diamond => (4, 1.0),
+        Mark::Pentagon => (5, 1.0),
+        Mark::Hexagon => (6, 1.0),
+        Mark::Star => (10, 0.42),
+        Mark::None | Mark::Bracket | Mark::Triangle => return None,
+    };
+    let corner = |n: usize| {
+        let turned = (n as f32 / count as f32 - 0.25) * std::f32::consts::TAU;
+        let out = if n % 2 == 1 { r * inner } else { r };
+        (c.0 + out * turned.cos(), c.1 + out * turned.sin())
+    };
+    joined(&(0..count).map(corner).collect::<Vec<_>>(), true)
+}
+
+/// Places along an outline, or its corners.
+pub(super) type Points<'a> = &'a [(f32, f32)];
+
+/// What `brackets` asks for at the corners `marks` of the outline
+/// `points`, in `area` whose corners are rounded by `radius` pixels: its
+/// marks `grown` of their size, or its reflection.
+pub(super) fn corners(
+    brackets: &Brackets,
+    grown: f32,
+    (points, marks): (Points<'_>, Points<'_>),
+    (area, radius): (Px, f32),
+    frame: &Frame<'_>,
+    pixmap: &mut Pixmap,
+) {
+    let thick = (brackets.thickness * frame.scale).max(1.0);
+    let centre = (area.x + area.w / 2.0, area.y + area.h / 2.0);
+    // A step from `from` towards the middle of the widget.
+    let inwards = |from: (f32, f32), step: f32| {
+        let far = (centre.0 - from.0).hypot(centre.1 - from.1).max(1.0);
+        (
+            from.0 + (centre.0 - from.0) / far * step,
+            from.1 + (centre.1 - from.1) / far * step,
+        )
+    };
+    if let Some(corner) = brackets.shine {
+        let (right, foot) = corner.sides();
+        let corner_at = |right: bool, foot: bool| {
+            (
+                area.x + if right { area.w } else { 0.0 },
+                area.y + if foot { area.h } else { 0.0 },
+            )
+        };
+        // As long as the corner is round, and a little more; never round
+        // more than the corner it lies on.
+        let most = area.w.min(area.h) * 0.9;
+        let arm = (radius * 2.2 + 30.0 * frame.scale).min(most) * grown;
+        // Light falls on this corner of a raised face and leaves the one
+        // across in shade: a bright line with a soft light on it here, a
+        // dark one there, each a step in from the edge.
+        let light = frame.theme.color(Token::Text);
+        let lit = bent(points, corner_at(right, foot), arm);
+        fading(&lit, (light, 0.2), thick * 3.0, pixmap);
+        fading(&lit, (light, 0.85), thick, pixmap);
+        let bg = frame.theme.color(Token::Bg);
+        let dark =
+            tiny_skia::Color::from_rgba(bg.red() * 0.25, bg.green() * 0.25, bg.blue() * 0.25, 1.0);
+        if let Some(dark) = dark {
+            let shaded = bent(points, corner_at(!right, !foot), arm);
+            fading(&shaded, (dark, 0.3), thick * 3.0, pixmap);
+            fading(&shaded, (dark, 0.9), thick, pixmap);
+        }
+        return;
+    }
+    let size = brackets.length * frame.scale * grown;
+    if brackets.mark == Mark::None || size < thick {
+        return;
+    }
+    let color = frame.theme.color(brackets.color);
+    let faint = |share: f32| {
+        let mut color = color;
+        color.set_alpha(color.alpha() * share);
+        solid(color)
+    };
+    let stroke = |width: f32| Stroke {
+        width,
+        line_join: tiny_skia::LineJoin::Round,
+        ..Stroke::default()
+    };
+    for &mark in marks {
+        // The mark `scale` of its size, `step` nearer the middle.
+        let shape = |scale: f32, step: f32| -> Option<Path> {
+            match brackets.mark {
+                Mark::Bracket | Mark::Triangle => {
+                    let line: Vec<(f32, f32)> = bent(points, mark, size * scale)
+                        .into_iter()
+                        .map(|point| inwards(point, step))
+                        .collect();
+                    joined(&line, brackets.mark == Mark::Triangle)
+                }
+                // A smaller cross inside a cross is the cross itself: its
+                // second is a round at its heart.
+                Mark::Cross if scale < 1.0 => {
+                    let r = size / 2.0;
+                    figure(Mark::Circle, inwards(mark, r * 1.3), r * scale)
+                }
+                other => {
+                    let r = size / 2.0;
+                    figure(other, inwards(mark, r * 1.3), r * scale)
                 }
             }
-            if let Some(path) = bent.finish() {
-                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+        };
+        let Some(path) = shape(1.0, 0.0) else {
+            continue;
+        };
+        let closed = !matches!(brackets.mark, Mark::Bracket | Mark::Cross);
+        let draw = |pixmap: &mut Pixmap, path: &Path, paint: &Paint<'_>, width: f32| {
+            pixmap.stroke_path(path, paint, &stroke(width), Transform::identity(), None);
+        };
+        match brackets.line {
+            MarkLine::Normal => draw(pixmap, &path, &faint(1.0), thick),
+            MarkLine::Bold => draw(pixmap, &path, &faint(1.0), thick * 2.0),
+            MarkLine::Double => {
+                draw(pixmap, &path, &faint(1.0), thick);
+                if let Some(inner) = shape(0.5, thick * 3.0) {
+                    draw(pixmap, &inner, &faint(1.0), thick);
+                }
+            }
+            MarkLine::Glow => {
+                draw(pixmap, &path, &faint(0.14), thick * 5.0);
+                draw(pixmap, &path, &faint(0.3), thick * 3.0);
+                draw(pixmap, &path, &faint(1.0), thick);
+            }
+            MarkLine::Filled if closed => {
+                let fill = faint(0.35);
+                pixmap.fill_path(&path, &fill, FillRule::Winding, Transform::identity(), None);
+                draw(pixmap, &path, &faint(1.0), thick);
+            }
+            MarkLine::Filled => draw(pixmap, &path, &faint(1.0), thick * 2.0),
+        }
+    }
+}
+
+/// `line` in `color`, brightest (`peak` of it) in its middle and gone at
+/// both its ends.
+fn fading(
+    line: &[(f32, f32)],
+    (color, peak): (tiny_skia::Color, f32),
+    width: f32,
+    pixmap: &mut Pixmap,
+) {
+    let long: f32 = line
+        .windows(2)
+        .map(|pair| (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1))
+        .sum();
+    if long <= 0.0 {
+        return;
+    }
+    let stroke = Stroke {
+        width,
+        line_cap: tiny_skia::LineCap::Round,
+        ..Stroke::default()
+    };
+    let mut gone = 0.0;
+    for pair in line.windows(2) {
+        let step = (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1);
+        // In pieces no longer than two pixels, each its own brightness.
+        let pieces = (step / 2.0).ceil().max(1.0) as usize;
+        for n in 0..pieces {
+            let on = |part: f32| {
+                let t = part / pieces as f32;
+                (
+                    pair[0].0 + (pair[1].0 - pair[0].0) * t,
+                    pair[0].1 + (pair[1].1 - pair[0].1) * t,
+                )
+            };
+            let middle = (gone + step * (n as f32 + 0.5) / pieces as f32) / long;
+            let near = 1.0 - (2.0 * middle - 1.0).abs();
+            let mut lit = color;
+            lit.set_alpha(color.alpha() * peak * near * near);
+            if let Some(path) = joined(&[on(n as f32), on(n as f32 + 1.0)], false) {
+                pixmap.stroke_path(&path, &solid(lit), &stroke, Transform::identity(), None);
             }
         }
+        gone += step;
     }
 }
 
@@ -466,7 +687,7 @@ fn need(element: &Element, node: &Node, high: Option<f32>, scale: f32) -> f32 {
         Kind::Icon(_) | Kind::Image(_) => {
             return share_of(element, scale).1.unwrap_or(LEAST * scale);
         }
-        Kind::Anim(_) | Kind::Brackets(_) | Kind::Dock(_) => return 0.0,
+        Kind::Anim(_) | Kind::Brackets(_) | Kind::Card(_) | Kind::Dock(_) => return 0.0,
         _ => return METER * scale,
     };
     let (gap, pad) = (group.gap * scale, 2.0 * group.padding * scale);
@@ -972,6 +1193,15 @@ fn raise_parts(
         for (child, node) in group.children.iter().zip(&mut node.children) {
             raise_parts(child, node, (icons, to_right), whole, rest, scale);
         }
+        return;
+    }
+    if matches!(element.kind, Kind::Card(_)) {
+        // A title's card stays behind: there is none in the raised part.
+        node.rect = Px {
+            w: 0.0,
+            h: 0.0,
+            ..whole
+        };
         return;
     }
     if matches!(element.kind, Kind::Icon(_)) != icons {

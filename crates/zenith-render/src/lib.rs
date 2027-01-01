@@ -15,12 +15,13 @@ pub mod widgets;
 pub mod window_effect;
 
 pub use element::{
-    Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, CarriedOff, Chart, ChartStyle, Clicked,
-    Code, Column, Console, Cursor, DataTable, Dial, Direction, Dock, DockClick, DockHover,
-    DockMark, DockRow, DockTint, Drawn, Ease, Edge, Effect, Element, Fit, FolderCards, FolderEntry,
-    FolderHit, FolderView, Frame, Glow, Glyph, Graph, GraphStyle, Group, Histogram, Icon, Image,
-    Kind, LARGEST, Larger, Layout, Length, LetGo, Motion, Opening, Palette, Playing, Scene, Shape,
-    SkyLook, Slice, Spread, Terminal, Text, Wireframe, dock_rows, outline,
+    Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Card, CarriedOff, Chart, ChartStyle,
+    Clicked, Code, Column, Compass, Console, Cursor, DataTable, Dial, Direction, Dock, DockClick,
+    DockHover, DockMark, DockRow, DockTint, Drawn, Ease, Edge, Effect, Element, Fit, FolderCards,
+    FolderEntry, FolderHit, FolderView, Frame, Gauge, Glow, Glyph, Graph, GraphStyle, Group,
+    Histogram, Icon, Image, Kind, LARGEST, Larger, Layout, Length, LetGo, Mark, MarkLine, Motion,
+    Opening, Palette, Playing, Scene, Scenery, Shape, SkyLook, Slice, Spread, Terminal, Text,
+    Vista, Wireframe, dock_rows, grips, outline,
 };
 pub use frame_clock::{ClockEvent, FrameClock};
 pub use text::{Face, FontNotice, Fonts, Line, LocateSystemFont};

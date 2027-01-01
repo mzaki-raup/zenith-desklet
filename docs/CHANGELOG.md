@@ -10,8 +10,35 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: the Animation widget: a wireframe scene that moves, chosen from Car Windscreen (right-hand drive), Deep Sea Porthole, Neon Grid, Plane Window and Spaceship Cockpit, each looping without a seam, with its speed, title, icon, card and corners to set (FEAT-0120).
+- Added: a widget is resized on the desktop itself: click an unlocked widget to select it, drag one of the eight grips on its accent frame (an edge or a corner), and click anywhere off the widgets to unselect it; never under its least size, and not for a locked or click-through widget or the Dock (FEAT-0114).
+- Added: Widget Corner in place of Corner Brackets on every widget: None, Bracket, Circle, Cross, Diamond, Hexagon, Pentagon, Square, Star or Triangle, with a Corner Outline of Normal, Bold, Double, Filled or Glow; and Corner Reflection, an embossed light on one corner (North East, North West, South East, South West) in place of the marks, and on the widget's cards too (FEAT-0117)
+- Changed: the Weather's moving drawing is lifelike and loops without a seam: snow falls turning, raindrops speed up and splash, drizzle comes and goes small, clouds rise, fall and breathe, the sun's rays reach out in turn; drawn 30 times a second (FEAT-0119)
+- Changed: no text on a widget is smaller than size 11, Disk Space's Read and Write among them (CR-0025)
+- Changed: a state on a widget begins with a capital ("Charging", "Plugged in", "On battery", "Muted"); "Built-In" is written one way; a log source's problem is shown as a sentence (CR-0023)
+- Changed: Prayer Times' Hijri date is larger, size 12 under the Gregorian date's 13 (CR-0024)
+- Added: the Network widget's Adapter choice: all adapters together, or the traffic of one alone (FEAT-0118)
+- Changed: on a PC without a battery the Battery widget says "On AC" (CR-0022)
+- Changed: Battery, Network and Wireframe show their parts on rounded cards, with the Cards switch; Battery has a heading (its icon and a title that can be renamed or hidden) and stands at 100 % on a PC without a battery (CR-0022)
+- Added: System Monitor's Indicator — Meter, Bullet Chart, Donut, Needle Gauge, Segmented Bars, Tank or Waffle Chart, with Percent Marks to show or hide on the bullet and the needle; for skins, an `arc`'s `style` and `marks` (FEAT-0116)
+- Changed: the Clock shows each of its clocks and its date on a rounded card, with the Cards switch; its date is larger and written as Windows does, or Short (31/12/2026), Medium (31 Dec 2026) or Long (31 December 2026) — Date Form (CR-0021)
+- Fixed: bright marks left at the right edge of the Console Runner's lines by its Glitch effect (BUG-0018)
+- Changed: the Calendar, Code Scroller, Console Runner, Log Scroller, Uptime and Volume show their content on rounded cards too, each with the Cards switch; a Calendar with a second calendar writes both dates larger (the second no longer much smaller than the first) with room over and under them, and its heading and second date larger (CR-0020)
+- Changed: Prayer Times, Weather, Disk Space and System Monitor show their parts on rounded cards with room between them, and a Cards switch hides the cards; Prayer Times lists the zone's places under its code and the source last; System Monitor's graph says what it is (the processor's load over the last minute) and its memory figures are larger, the PC's on the left and the graphics card's on the right, each with its icon; Uptime writes "Since" as the full date (CR-0019)
+- Added: the `card` element for skins, a rounded card behind what lies over it (CR-0019)
+- Added: the Wireframe's title over its shape or under it — Title Place (FEAT-0115)
+- Changed: System Monitor, Disk Space and Network have a heading, an icon and a title with a switch and a text of your own; Prayer Times and Uptime have more room under theirs, and Prayer Times shows the date and the time larger (CR-0018)
+- Added: the Weather's drawing of the sky now moves — the sun's rays go round, clouds drift, rain falls, snow sways, stars twinkle, lightning flickers — with a switch, Moving Weather Icon; the days ahead stand still (FEAT-0113)
+- Changed: the Weather widget's heading is as every widget's — its icon in the look of Settings → Appearance with its own Icon Colour, its title "Weather" or your own — and the place's name stands beside the sky now with its coordinates smaller under it, each with a switch; Place as Title is gone, and One Colour's colour for the drawings is Weather Icon Colour (CR-0017)
+- Fixed: Settings → Logs moved up and down by itself with nothing new in it, and the activity log filled with a line saying only "Settings" (BUG-0017)
+- Changed: the README has the badges of the sibling projects (downloads, release, licence, build, stars) and lists what M4 has brought so far
 - Added: the Weather widget: the sky as a line drawing that follows it, the temperature, feels-like, humidity and wind, the chance of rain, sunrise and sunset, and the next five days, from Open-Meteo; each part has its own switch. It shows the place of Data & Privacy or a town of its own, and the last forecast with its age when offline (FEAT-0103)
 - Added: Settings → Data & Privacy → Weather: Metric or Imperial, for every Weather widget; and Weather among the services with its own switch (FEAT-0103)
+- Added: the Prayer Times widget: a mosque icon, today's date and the time, the next prayer with a countdown by the second and a bar of the wait, today's times with the next one highlighted, the Hijri date, the zone with all its places and the source; JAKIM e-Solat's own times inside Malaysia, a month at a time and kept under `cache/prayer/`, and times worked out from the sun in eight methods elsewhere or when JAKIM cannot be had, always labelled; no sound (FEAT-0104)
+- Changed: Settings → Widgets is three columns side by side — the gallery, Your Widgets, and the selected widget's settings, now wider — each scrolling on its own; the window opens larger, and a narrow window keeps the old layout (CR-0016)
+- Added: the `fulldate` format, the day, the month's name and the year, which Prayer Times shows today in (FEAT-0104)
+- Added: Prayer Times (JAKIM) among the services of Settings → Data & Privacy, with its own switch (FEAT-0104)
+- Changed: the Calendar's Hijri calendar follows JAKIM's date while a Prayer Times widget has JAKIM's month kept (FEAT-0104)
 - Added: Separators on the Dock: nine styles (Glowing Line, Thin Line, Dots, Dashes, Diamond, Chevrons, Wave, Star, Space Only) and a colour of their own (FEAT-0112)
 - Added: Haze on the Weather widget, with its own drawing: asked of Open-Meteo's Air Quality service, which has its own switch on Data & Privacy; `weather.aqi` for skins (FEAT-0111, ADR-059)
 - Added: Weather Icons on the Weather widget: Colour (at first), Colour Lines, Glass, Neon or One Colour; the drawings are painted in their own colours, the sun golden and the rain blue (FEAT-0103)

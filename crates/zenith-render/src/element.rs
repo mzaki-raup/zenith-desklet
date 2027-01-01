@@ -24,12 +24,14 @@ mod code;
 mod dock;
 mod dock_live;
 mod folder;
+mod gauge;
 mod icon;
 mod icon_art;
 mod larger;
 mod lcd;
 mod lists;
 mod room;
+mod scenery;
 mod shapes;
 mod sky;
 mod spread;
@@ -43,10 +45,12 @@ pub use dock::{
 };
 pub use dock_live::LetGo;
 pub use folder::{FolderEntry, FolderHit, FolderView};
+pub use gauge::Gauge;
 pub use icon::{Glyph, Icon};
 pub use larger::{LARGEST, Larger};
 pub use lists::{Clicked, Column, Console, DataTable};
-pub use shapes::{Anim, Brackets, Chart, ChartStyle, Effect, Slice};
+pub use scenery::{Scenery, Vista};
+pub use shapes::{Anim, Brackets, Card, Chart, ChartStyle, Compass, Effect, Mark, MarkLine, Slice};
 pub use sky::SkyLook;
 pub use spread::{FolderCards, Opening, Spread};
 pub use terminal::{Palette, Terminal};
@@ -159,7 +163,10 @@ pub enum Kind {
     Chart(Chart),
     Anim(Anim),
     Brackets(Brackets),
+    Card(Card),
     Wireframe(Wireframe),
+    /// A wireframe scene that moves (docs/specs/animation.md).
+    Scenery(Scenery),
     Icon(Icon),
     Code(Code),
     Terminal(Terminal),
@@ -346,6 +353,10 @@ pub struct ArcMeter {
     pub thresholds: Thresholds,
     pub glow: Option<Glow>,
     pub animate: Option<Animate>,
+    /// A ring, or another way to show the value (§4.4).
+    pub style: Gauge,
+    /// The percent marks of a needle and a bullet.
+    pub marks: bool,
 }
 
 impl Default for ArcMeter {
@@ -363,6 +374,8 @@ impl Default for ArcMeter {
             thresholds: Thresholds::default(),
             glow: None,
             animate: None,
+            style: Gauge::Ring,
+            marks: true,
         }
     }
 }
@@ -639,6 +652,9 @@ enum Shown {
     Turn(u16, Option<u8>),
     /// How often a `code` or a `terminal` has looked different.
     Code(u32),
+    /// The glyph an icon that moves follows, and the moment it is drawn
+    /// at, in fifteenths of a second.
+    Sky(Option<Value>, u32),
     /// A dock's items, and how often what is seen of them changed.
     Dock(Option<Arc<zenith_core::value::Table>>, u64),
 }
@@ -1762,7 +1778,7 @@ fn collect_keys(element: &Element, keys: &mut Vec<Key>) {
         Kind::Terminal(terminal) => &terminal.bind,
         Kind::Dock(dock) => &dock.bind,
         Kind::Icon(icon) => &icon.bind,
-        Kind::Brackets(_) | Kind::Wireframe(_) => &None,
+        Kind::Brackets(_) | Kind::Card(_) | Kind::Wireframe(_) | Kind::Scenery(_) => &None,
         Kind::Chart(chart) => {
             keys.extend(chart.slices.iter().map(|slice| slice.bind.clone()));
             &None
@@ -1957,9 +1973,12 @@ fn static_moved(element: &Element, node: &Node) -> bool {
             .iter()
             .zip(&node.children)
             .any(|(child, node)| static_moved(child, node)),
-        Kind::Bar(_) | Kind::Arc(_) | Kind::Dial(_) | Kind::Table(_) | Kind::Chart(_) => {
-            node.static_rect != Some(node.rect)
-        }
+        Kind::Bar(_)
+        | Kind::Arc(_)
+        | Kind::Dial(_)
+        | Kind::Table(_)
+        | Kind::Chart(_)
+        | Kind::Card(_) => node.static_rect != Some(node.rect),
         _ => is_label(element) && node.static_rect != Some(node.rect),
     }
 }
@@ -2026,6 +2045,10 @@ fn paint_static(
             if !room {
                 return;
             }
+            if arc.style != Gauge::Ring {
+                gauge::track(arc, rect, frame.theme, frame.scale, pixmap);
+                return;
+            }
             let track = frame.theme.color(Token::PanelLine);
             stroke_arc(arc, None, rect, frame.scale, track, pixmap);
             node.glow = arc.glow.and_then(|glow| {
@@ -2053,6 +2076,12 @@ fn paint_static(
                 table.paint_header(face, rect, fonts, frame, pixmap);
             }
         }
+        Kind::Card(card) => {
+            node.static_rect = Some(rect);
+            if room {
+                card.paint(rect, frame, pixmap);
+            }
+        }
         // While the widget appears they are drawn growing, over this layer.
         Kind::Brackets(brackets) => {
             if room && boot.is_none() {
@@ -2066,7 +2095,7 @@ fn paint_static(
             node.static_rect = Some(rect);
             // One that follows a value is drawn with the values.
             if room && icon.bind.is_none() {
-                icon.paint(icon.glyph, rect, frame, pixmap);
+                icon.paint(icon.glyph, rect, None, frame, pixmap);
             }
         }
         Kind::Chart(chart) => {
@@ -2239,8 +2268,24 @@ fn update(
         }
         Kind::Brackets(_) => (Shown::Anim(boot.map(|k| (k * 10_000.0) as u16)), 0),
         // All of it is in the static layer, unless it follows a value.
+        Kind::Card(_) => (Shown::Anim(None), 0),
         Kind::Icon(icon) if icon.bind.is_none() => (Shown::Anim(None), 0),
-        Kind::Icon(icon) => (Shown::Value(value(&icon.bind)), 0),
+        Kind::Icon(icon) => {
+            let value = value(&icon.bind);
+            let glyph = match &value {
+                Some(Value::Text(name)) => Glyph::named(name),
+                _ => None,
+            };
+            // Half the frames are enough for it, as for a wireframe; its
+            // moment is counted within one loop, so it stays exact.
+            if frame.turning && glyph.is_some_and(|glyph| icon.moves(glyph)) {
+                moving.turning = true;
+                let within = frame.now.as_millis() % (sky::LOOP * 1000.0) as u128;
+                (Shown::Sky(value, within as u32), 0)
+            } else {
+                (Shown::Value(value), 0)
+            }
+        }
         Kind::Code(_) => {
             let changes = node.code.as_ref().map_or(0, |state| state.changes);
             (Shown::Code(changes), 0)
@@ -2255,6 +2300,16 @@ fn update(
                 _ => None,
             };
             (Shown::Dock(items, node.dock.changes), 0)
+        }
+        Kind::Scenery(scenery) => {
+            // Its moment is counted within one loop, in thousandths of
+            // it, so it stays exact however long the PC is on; still, it
+            // is the loop's beginning.
+            let part = scenery.loop_ms().filter(|_| frame.turning).map(|ms| {
+                moving.turning = true;
+                (frame.now.as_millis() % ms) * 100_000 / ms
+            });
+            (Shown::Sky(None, part.unwrap_or(0) as u32), 0)
         }
         Kind::Wireframe(wireframe) => {
             let turning = frame.turning && wireframe.speed > 0.0;
@@ -2469,6 +2524,10 @@ fn paint_dynamic(
                 token,
             },
         ) => {
+            if arc.style != Gauge::Ring {
+                gauge::lit(arc, (part, token), rect, frame.theme, frame.scale, pixmap);
+                return;
+            }
             if part <= 0.0 {
                 return;
             }
@@ -2504,7 +2563,12 @@ fn paint_dynamic(
         }
         (Kind::Icon(icon), Shown::Value(Some(Value::Text(name)))) => {
             if let Some(glyph) = Glyph::named(&name) {
-                icon.paint(glyph, rect, frame, pixmap);
+                icon.paint(glyph, rect, None, frame, pixmap);
+            }
+        }
+        (Kind::Icon(icon), Shown::Sky(Some(Value::Text(name)), tick)) => {
+            if let Some(glyph) = Glyph::named(&name) {
+                icon.paint(glyph, rect, Some(tick as f32 / 1000.0), frame, pixmap);
             }
         }
         (Kind::Image(image), Shown::Value(Some(Value::Image(picture)))) => {
@@ -2530,6 +2594,9 @@ fn paint_dynamic(
                 Some(outline) => outline.brackets(brackets, grown, frame, pixmap),
                 None => brackets.paint(grown, rect, frame, pixmap),
             }
+        }
+        (Kind::Scenery(scenery), Shown::Sky(_, part)) => {
+            scenery.paint(part as f32 / 100_000.0, rect, frame, pixmap);
         }
         (Kind::Wireframe(wireframe), Shown::Turn(round, signal)) => {
             wireframe.paint(f32::from(round) / 65_536.0, signal, rect, frame, pixmap);
@@ -3330,6 +3397,44 @@ fn tint(picture: &Arc<ImageRef>, color: [u8; 4]) -> Option<Tinted> {
         color,
         pixmap,
     })
+}
+
+/// Draws the eight grips a selected widget is resized by (FEAT-0114) on
+/// `rgba` (premultiplied, `size` pixels): a square of `color` with a rim of
+/// `edge` at each corner and at the middle of each edge.
+pub fn grips(
+    rgba: &mut [u8],
+    size: (u32, u32),
+    (color, edge): (tiny_skia::Color, tiny_skia::Color),
+    scale: f32,
+) {
+    let Some(mut pixmap) = tiny_skia::PixmapMut::from_bytes(rgba, size.0, size.1) else {
+        return;
+    };
+    let (w, h) = (size.0 as f32, size.1 as f32);
+    let side = (9.0 * scale).round().min(w / 3.0).min(h / 3.0);
+    let rim = scale.round().max(1.0);
+    for (fx, fy) in [
+        (0.0, 0.0),
+        (0.5, 0.0),
+        (1.0, 0.0),
+        (0.0, 0.5),
+        (1.0, 0.5),
+        (0.0, 1.0),
+        (0.5, 1.0),
+        (1.0, 1.0),
+    ] {
+        let (x, y) = (((w - side) * fx).round(), ((h - side) * fy).round());
+        let transform = Transform::identity();
+        if let Some(outer) = tiny_skia::Rect::from_xywh(x, y, side, side) {
+            pixmap.fill_rect(outer, &solid(edge), transform, None);
+        }
+        let inner =
+            tiny_skia::Rect::from_xywh(x + rim, y + rim, side - 2.0 * rim, side - 2.0 * rim);
+        if let Some(inner) = inner {
+            pixmap.fill_rect(inner, &solid(color), transform, None);
+        }
+    }
 }
 
 /// Draws a frame line of `color` just inside the edge of `rgba` (premultiplied,
@@ -5451,6 +5556,140 @@ mod tests {
         assert_eq!(scene.static_builds(), 1);
     }
 
+    /// FEAT-0117: where the picture with these corners is another than
+    /// the one with none, a count for each quarter of it: north west,
+    /// north east, south west, south east.
+    /// A bare panel, and the same with `corners` on it.
+    fn corner_pictures(corners: Brackets) -> (Pixmap, Pixmap) {
+        let with = |corners: Brackets| {
+            let root = Element::new(Kind::Group(Group {
+                children: vec![Element::new(Kind::Brackets(corners))],
+                ..Group::default()
+            }));
+            let mut fonts = Fonts::bundled();
+            let mut scene = Scene::new(root, &mut fonts, &UserFonts::default());
+            show(&mut scene, &mut fonts, &[], 0, true).0
+        };
+        let bare = with(Brackets {
+            mark: Mark::None,
+            ..Brackets::default()
+        });
+        (bare, with(corners))
+    }
+
+    fn corners_drawn(corners: Brackets) -> [usize; 4] {
+        let (bare, drawn) = corner_pictures(corners);
+        let (w, h) = (drawn.width(), drawn.height());
+        let mut quarters = [0; 4];
+        for y in 0..h {
+            for x in 0..w {
+                if drawn.pixel(x, y) != bare.pixel(x, y) {
+                    let quarter = usize::from(x >= w / 2) + 2 * usize::from(y >= h / 2);
+                    quarters[quarter] += 1;
+                }
+            }
+        }
+        quarters
+    }
+
+    #[test]
+    fn every_corner_mark_stands_at_the_four_corners_in_every_outline() {
+        for (name, mark) in Mark::NAMES {
+            for (line_name, line) in MarkLine::NAMES {
+                let quarters = corners_drawn(Brackets {
+                    mark,
+                    line,
+                    ..Brackets::default()
+                });
+                if mark == Mark::None {
+                    assert_eq!(quarters, [0; 4], "{name}");
+                    continue;
+                }
+                assert!(
+                    quarters.iter().all(|n| *n > 8),
+                    "{name} {line_name}: {quarters:?}"
+                );
+                // Bold, filled and lit ones have more ink than a plain one.
+                let plain = corners_drawn(Brackets {
+                    mark,
+                    ..Brackets::default()
+                });
+                if !matches!(line, MarkLine::Normal) {
+                    assert!(quarters[0] > plain[0], "{name} {line_name}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_reflection_lies_on_its_one_corner_in_place_of_the_marks() {
+        for (name, corner) in Compass::NAMES {
+            let quarters = corners_drawn(Brackets {
+                shine: Some(corner),
+                ..Brackets::default()
+            });
+            let (right, foot) = corner.sides();
+            let lit = usize::from(right) + 2 * usize::from(foot);
+            // Light on its corner and shade on the one across; on a
+            // picture this small their faint ends reach a little past the
+            // middle, and nearly all of it is in those two quarters.
+            let all: usize = quarters.iter().sum();
+            let across = 3 - lit;
+            assert!(
+                quarters[lit] > 0 && quarters[across] > 0,
+                "{name}: {quarters:?}"
+            );
+            let both = quarters[lit] + quarters[across];
+            assert!(both * 10 > all * 9, "{name}: {quarters:?}");
+        }
+    }
+
+    /// A selected widget's grips: one at each corner and at the middle of
+    /// each edge, and nothing on its middle (FEAT-0114).
+    #[test]
+    fn a_selected_widgets_grips_are_at_its_corners_and_the_middles_of_its_edges() {
+        let (w, h) = (120u32, 80u32);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        let theme = Theme::nova();
+        let colors = (theme.color(Token::Accent), theme.color(Token::Bg));
+        grips(&mut rgba, (w, h), colors, 1.0);
+        let inked = |x: u32, y: u32| rgba[((y * w + x) * 4 + 3) as usize] > 0;
+        for (x, y) in [
+            (2, 2),
+            (60, 2),
+            (117, 2),
+            (2, 40),
+            (117, 40),
+            (2, 77),
+            (60, 77),
+            (117, 77),
+        ] {
+            assert!(inked(x, y), "no grip at {x}, {y}");
+        }
+        for (x, y) in [(60, 40), (30, 2), (2, 20), (90, 77), (117, 60)] {
+            assert!(!inked(x, y), "something at {x}, {y}");
+        }
+    }
+
+    /// The face looks raised only with a rim left round it (owner,
+    /// 2027-01-01): nothing of a reflection touches the panel's edge.
+    #[test]
+    fn a_reflection_leaves_a_rim_between_itself_and_the_edge() {
+        for (name, corner) in Compass::NAMES {
+            let (bare, drawn) = corner_pictures(Brackets {
+                shine: Some(corner),
+                ..Brackets::default()
+            });
+            let (w, h) = (drawn.width(), drawn.height());
+            let same = |x: u32, y: u32| drawn.pixel(x, y) == bare.pixel(x, y);
+            for rim in 0..2 {
+                let rows = (0..w).all(|x| same(x, rim) && same(x, h - 1 - rim));
+                let columns = (0..h).all(|y| same(rim, y) && same(w - 1 - rim, y));
+                assert!(rows && columns, "{name}: something on the edge, {rim} in");
+            }
+        }
+    }
+
     #[test]
     fn a_widget_that_appears_counts_up_draws_its_brackets_in_and_stops() {
         let mut fonts = Fonts::bundled();
@@ -5621,6 +5860,63 @@ mod tests {
                 .into(),
             rows: rows.collect(),
         }))
+    }
+
+    #[test]
+    fn a_console_that_slips_aside_draws_nothing_beside_its_room() {
+        use zenith_core::value::Table;
+        let text = |text: &str| Value::Text(Arc::from(text));
+        let names = [
+            "kind", "text", "spans", "color", "seconds", "from", "to", "label",
+        ];
+        let row = |kind: &str, words: &str, seconds: f64| {
+            vec![
+                text(kind),
+                text(words),
+                text(""),
+                text(""),
+                Value::Number(seconds),
+                Value::Number(9.0),
+                Value::Number(1.0),
+                text(""),
+            ]
+        };
+        // Lines that fill their room to its end, then something that goes
+        // on for a minute, so that the screen is not at its end.
+        let full = "#".repeat(80);
+        let mut rows = vec![row("", &full, 0.0); 3];
+        rows.push(row("progress", "Ports", 60.0));
+        let rows = Value::Table(Arc::new(Table {
+            columns: names.iter().map(|name| Key::from(*name)).collect(),
+            rows,
+        }));
+        for size in [10.0, 11.0, 12.0, 13.0] {
+            let root = Element::new(Kind::Group(Group {
+                padding: 10.0,
+                children: vec![Element::new(Kind::Terminal(Terminal {
+                    bind: key("rows"),
+                    size,
+                    glitch: true,
+                    glow: true,
+                    ..Terminal::default()
+                }))],
+                ..Group::default()
+            }));
+            let mut fonts = Fonts::bundled();
+            let mut scene = Scene::new(root, &mut fonts, &UserFonts::default());
+            // A slip comes within twenty seconds and lasts three pictures.
+            for ms in (0..42_000).step_by(40) {
+                let values = [("rows", rows.clone())];
+                let (picture, _, _) = show(&mut scene, &mut fonts, &values, ms, true);
+                let (lines, _) = picture.pixels().as_chunks::<{ W as usize }>();
+                let beside = lines
+                    .iter()
+                    .flat_map(|line| &line[(W - 10) as usize..])
+                    .filter(|pixel| pixel.alpha() > 0)
+                    .count();
+                assert_eq!(beside, 0, "size {size} at {ms} ms");
+            }
+        }
     }
 
     /// A `code` over the whole canvas: 60 lines a minute, 10 characters a

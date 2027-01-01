@@ -31,6 +31,8 @@ pub enum Glyph {
     Console,
     /// The sign of a power button.
     Uptime,
+    /// A dome between two minarets.
+    Mosque,
     // The sky (docs/specs/weather.md §5).
     Sun,
     Moon,
@@ -58,7 +60,7 @@ pub enum Glyph {
 
 impl Glyph {
     /// Every glyph by the name a widget file and a value have for it.
-    pub const NAMES: [(&'static str, Self); 32] = [
+    pub const NAMES: [(&'static str, Self); 33] = [
         ("cpu", Self::Cpu),
         ("memory", Self::Memory),
         ("gpu", Self::Gpu),
@@ -73,6 +75,7 @@ impl Glyph {
         ("code", Self::Code),
         ("console", Self::Console),
         ("uptime", Self::Uptime),
+        ("mosque", Self::Mosque),
         ("sun", Self::Sun),
         ("moon", Self::Moon),
         ("cloud-sun", Self::CloudSun),
@@ -98,7 +101,7 @@ impl Glyph {
         found.map(|(_, glyph)| *glyph)
     }
 
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::Cpu,
         Self::Memory,
         Self::Gpu,
@@ -113,6 +116,7 @@ impl Glyph {
         Self::Code,
         Self::Console,
         Self::Uptime,
+        Self::Mosque,
         Self::Sun,
         Self::Moon,
         Self::CloudSun,
@@ -150,6 +154,9 @@ pub struct Icon {
     /// One of the weather's in its own colours, in this look; any other
     /// glyph is drawn as without it.
     pub sky: Option<SkyLook>,
+    /// One of the weather's in a look of its own moves: its sun's rays go
+    /// round, its rain falls (§4.25). Only while it follows a value.
+    pub moving: bool,
 }
 
 /// Every glyph is drawn on a grid of this many units a side, its lines'
@@ -305,10 +312,25 @@ impl Icon {
             own: None,
             thickness: 1.25,
             sky: None,
+            moving: false,
         }
     }
 
-    pub(super) fn paint(&self, glyph: Glyph, rect: Px, frame: &Frame<'_>, pixmap: &mut Pixmap) {
+    /// Whether it is drawn again and again while it shows `glyph`.
+    pub(super) fn moves(&self, glyph: Glyph) -> bool {
+        self.moving && self.sky.is_some() && sky::moves(glyph)
+    }
+
+    /// Draws `glyph` in `rect`, as it is `seconds` after any fixed moment
+    /// if it moves.
+    pub(super) fn paint(
+        &self,
+        glyph: Glyph,
+        rect: Px,
+        seconds: Option<f32>,
+        frame: &Frame<'_>,
+        pixmap: &mut Pixmap,
+    ) {
         let side = rect.w.min(rect.h);
         let color = match self.own {
             Some(own) => own_colour(own),
@@ -326,7 +348,14 @@ impl Icon {
         };
         let thickness = self.thickness * frame.scale;
         if let Some(look) = self.sky
-            && sky::paint(glyph, look, area, thickness, color.alpha(), pixmap)
+            && sky::paint(
+                glyph,
+                look,
+                area,
+                (thickness, color.alpha()),
+                seconds,
+                pixmap,
+            )
         {
             return;
         }

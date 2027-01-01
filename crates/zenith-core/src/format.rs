@@ -53,6 +53,12 @@ enum Spec {
     /// A time without its seconds.
     Minute,
     Date,
+    /// The day, the month's name and the year: `31 December 2026`.
+    FullDate,
+    /// The day, the month's name cut short and the year: `31 Dec 2026`.
+    MediumDate,
+    /// The day, the month and the year in numbers: `31/12/2026`.
+    NumberDate,
     /// One cell of a table: the row from 0, and the column by name.
     Cell(usize, Key),
 }
@@ -113,6 +119,9 @@ impl Format {
                         "time" => Spec::Time,
                         "minute" => Spec::Minute,
                         "date" => Spec::Date,
+                        "fulldate" => Spec::FullDate,
+                        "mediumdate" => Spec::MediumDate,
+                        "numberdate" => Spec::NumberDate,
                         other if other.starts_with("row ") => {
                             let cell = other[4..].split_once(' ');
                             let cell = cell.and_then(|(row, column)| {
@@ -235,6 +244,18 @@ fn write_value(out: &mut String, value: &Value, spec: &Spec, locale: &Locale) ->
         (Spec::Date, Value::Time(time)) => {
             let t = time.local();
             write_date(out, &locale.short_date, t.year, t.month, t.day);
+        }
+        (Spec::FullDate, Value::Time(time)) => {
+            let t = time.local();
+            write_date(out, "d MMMM yyyy", t.year, t.month, t.day);
+        }
+        (Spec::MediumDate, Value::Time(time)) => {
+            let t = time.local();
+            write_date(out, "d MMM yyyy", t.year, t.month, t.day);
+        }
+        (Spec::NumberDate, Value::Time(time)) => {
+            let t = time.local();
+            write_date(out, "dd/MM/yyyy", t.year, t.month, t.day);
         }
         // A table that has no such row or column has nothing to say there.
         (Spec::Cell(row, column), Value::Table(table)) => {
@@ -359,9 +380,34 @@ fn write_date(out: &mut String, pattern: &str, year: i64, month: u32, day: u32) 
     }
 }
 
+/// `text` as a line that stands alone: its first letter a capital. A
+/// reason written to follow a name ("it can't be read") is shown this way
+/// where it is the whole status line.
+pub fn sentence(text: &str) -> std::borrow::Cow<'_, str> {
+    let mut letters = text.chars();
+    match letters.next() {
+        Some(first) if first.is_lowercase() => {
+            let mut line: String = first.to_uppercase().collect();
+            line.push_str(letters.as_str());
+            line.into()
+        }
+        _ => text.into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reason_standing_alone_begins_with_a_capital() {
+        assert_eq!(
+            sentence("it can't be read: denied"),
+            "It can't be read: denied"
+        );
+        assert_eq!(sentence("WSL can't be started"), "WSL can't be started");
+        assert_eq!(sentence(""), "");
+    }
     use crate::value::Time;
     use std::sync::Arc;
 
@@ -479,6 +525,36 @@ mod tests {
         let mut out = String::new();
         format.write(&mut out, Some("t"), &|_| Some(time.clone()), &locale);
         assert_eq!(out, "18/12/26 on 18.12 9:05 AM");
+    }
+
+    #[test]
+    fn a_full_date_is_the_day_the_months_name_and_the_year_whatever_windows_has() {
+        // 2026-12-18.
+        let time = Value::Time(Time {
+            unix_ms: 1_797_555_907_000,
+            offset_minutes: 480,
+        });
+        let locale = Locale {
+            time: TimeFormat::fallback(),
+            short_date: "M/d/yy".into(),
+        };
+        let mut out = String::new();
+        Format::parse("{:fulldate}").unwrap().write(
+            &mut out,
+            Some("t"),
+            &|_| Some(time.clone()),
+            &locale,
+        );
+        assert_eq!(out, "18 December 2026");
+        for (spec, wanted) in [
+            ("{:mediumdate}", "18 Dec 2026"),
+            ("{:numberdate}", "18/12/2026"),
+        ] {
+            let mut out = String::new();
+            let format = Format::parse(spec).unwrap();
+            format.write(&mut out, Some("t"), &|_| Some(time.clone()), &locale);
+            assert_eq!(out, wanted);
+        }
     }
 
     #[test]

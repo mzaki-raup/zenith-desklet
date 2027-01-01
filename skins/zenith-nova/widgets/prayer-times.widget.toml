@@ -1,0 +1,1031 @@
+[widget]
+name        = "Prayer Times"
+description = "Today's prayer times and the next one, JAKIM's in Malaysia or worked out anywhere"
+size        = [280, 441]
+min_size    = [260, 441]
+
+# JAKIM's month is asked once and kept; the countdown moves by the second.
+[[source]]
+type     = "prayer"
+interval = "1s"
+
+# The time now, and today's date.
+[[source]]
+type     = "time"
+interval = "1s"
+
+[[setting]]
+key     = "icons"
+type    = "switch"
+title   = "Icon"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+default = "accent"
+when    = { icons = true }
+
+[[setting]]
+key     = "show_title"
+type    = "switch"
+title   = "Title"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "title"
+type    = "text"
+title   = "Title Text"
+group   = "Heading"
+default = "Prayer Times"
+when    = { show_title = true }
+
+# Read by Zenith itself, as the Weather's are: off, the town below and not
+# the place of Data & Privacy.
+[[setting]]
+key     = "my_location"
+type    = "switch"
+title   = "Use My Location"
+group   = "Place"
+default = true
+
+[[setting]]
+key     = "place_name"
+type    = "text"
+title   = "Name"
+group   = "Place"
+default = "Greenwich"
+when    = { my_location = false }
+
+[[setting]]
+key     = "coordinates"
+type    = "place"
+title   = "Coordinates"
+group   = "Place"
+default = "51.4779° N, 0° E"
+when    = { my_location = false }
+
+# A zone of Malaysia picked by hand, whatever the place is.
+[[setting]]
+key     = "zone"
+type    = "choice"
+title   = "JAKIM Zone"
+group   = "Place"
+default = "auto"
+options = [
+    { value = "auto", name = "By the Place" },
+    { value = "JHR01", name = "Johor · JHR01 · Pulau Aur and Pulau Pemanggil" },
+    { value = "JHR02", name = "Johor · JHR02 · Johor Bahru, Kota Tinggi, Mersing, Kulai" },
+    { value = "JHR03", name = "Johor · JHR03 · Kluang, Pontian" },
+    { value = "JHR04", name = "Johor · JHR04 · Batu Pahat, Muar, Segamat, Gemas Johor, Tangkak" },
+    { value = "KDH01", name = "Kedah · KDH01 · Kota Setar, Kubang Pasu, Pokok Sena (Sub-district)" },
+    { value = "KDH02", name = "Kedah · KDH02 · Kuala Muda, Yan, Pendang" },
+    { value = "KDH03", name = "Kedah · KDH03 · Padang Terap, Sik" },
+    { value = "KDH04", name = "Kedah · KDH04 · Baling" },
+    { value = "KDH05", name = "Kedah · KDH05 · Bandar Baharu, Kulim" },
+    { value = "KDH06", name = "Kedah · KDH06 · Langkawi" },
+    { value = "KDH07", name = "Kedah · KDH07 · Gunung Jerai Summit" },
+    { value = "KTN01", name = "Kelantan · KTN01 · Bachok, Kota Bharu, Machang, Pasir Mas, Pasir Puteh, Tanah Merah, Tumpat, Kuala Krai, Mukim Chiku" },
+    { value = "KTN02", name = "Kelantan · KTN02 · Gua Musang (Galas and Bertam Districts), Jeli, Lojing Sub-district" },
+    { value = "MLK01", name = "Melaka · MLK01 · All of Melaka" },
+    { value = "NGS01", name = "Negeri Sembilan · NGS01 · Tampin, Jempol" },
+    { value = "NGS02", name = "Negeri Sembilan · NGS02 · Jelebu, Kuala Pilah, Rembau" },
+    { value = "NGS03", name = "Negeri Sembilan · NGS03 · Port Dickson, Seremban" },
+    { value = "PHG01", name = "Pahang · PHG01 · Pulau Tioman" },
+    { value = "PHG02", name = "Pahang · PHG02 · Kuantan, Pekan, Muadzam Shah" },
+    { value = "PHG03", name = "Pahang · PHG03 · Jerantut, Temerloh, Maran, Bera, Chenor, Jengka" },
+    { value = "PHG04", name = "Pahang · PHG04 · Bentong, Lipis, Raub" },
+    { value = "PHG05", name = "Pahang · PHG05 · Genting Sempah, Janda Baik, Bukit Tinggi" },
+    { value = "PHG06", name = "Pahang · PHG06 · Cameron Highlands, Genting Highlands, Bukit Fraser" },
+    { value = "PHG07", name = "Pahang · PHG07 · Rompin District (Mukim Rompin, Mukim Endau, Mukim Pontian)" },
+    { value = "PLS01", name = "Perlis · PLS01 · Kangar, Padang Besar, Arau" },
+    { value = "PNG01", name = "Penang · PNG01 · All of Penang" },
+    { value = "PRK01", name = "Perak · PRK01 · Tapah, Slim River, Tanjung Malim" },
+    { value = "PRK02", name = "Perak · PRK02 · Kuala Kangsar, Sungai Siput, Ipoh, Batu Gajah, Kampar" },
+    { value = "PRK03", name = "Perak · PRK03 · Lenggong, Pengkalan Hulu, Grik" },
+    { value = "PRK04", name = "Perak · PRK04 · Temengor, Belum" },
+    { value = "PRK05", name = "Perak · PRK05 · Kampung Gajah, Teluk Intan, Bagan Datuk, Seri Iskandar, Beruas, Parit, Lumut, Sitiawan, Pulau Pangkor" },
+    { value = "PRK06", name = "Perak · PRK06 · Selama, Taiping, Bagan Serai, Parit Buntar" },
+    { value = "PRK07", name = "Perak · PRK07 · Bukit Larut" },
+    { value = "SBH01", name = "Sabah · SBH01 · Sandakan Division (East), Bukit Garam, Semawang, Temanggong, Tambisan, Sandakan Town, Sukau" },
+    { value = "SBH02", name = "Sabah · SBH02 · Beluran, Telupid, Pinangah, Terusan, Kuamut, Sandakan Division (West)" },
+    { value = "SBH03", name = "Sabah · SBH03 · Lahad Datu, Silabukan, Kunak, Sahabat, Semporna, Tungku, Tawau Division (East)" },
+    { value = "SBH04", name = "Sabah · SBH04 · Tawau Town, Balong, Merotai, Kalabakan, Tawau Division (West)" },
+    { value = "SBH05", name = "Sabah · SBH05 · Kudat, Kota Marudu, Pitas, Pulau Banggi, Kudat Division" },
+    { value = "SBH06", name = "Sabah · SBH06 · Gunung Kinabalu" },
+    { value = "SBH07", name = "Sabah · SBH07 · Kota Kinabalu, Ranau, Kota Belud, Tuaran, Penampang, Papar, Putatan, West Coast Division" },
+    { value = "SBH08", name = "Sabah · SBH08 · Pensiangan, Keningau, Tambunan, Nabawan, Interior Division (Upper)" },
+    { value = "SBH09", name = "Sabah · SBH09 · Beaufort, Kuala Penyu, Sipitang, Tenom, Long Pasia, Membakut, Weston, Interior Division (Lower)" },
+    { value = "SGR01", name = "Selangor · SGR01 · Gombak, Petaling, Sepang, Hulu Langat, Hulu Selangor, Shah Alam" },
+    { value = "SGR02", name = "Selangor · SGR02 · Kuala Selangor, Sabak Bernam" },
+    { value = "SGR03", name = "Selangor · SGR03 · Klang, Kuala Langat" },
+    { value = "SWK01", name = "Sarawak · SWK01 · Limbang, Lawas, Sundar, Trusan" },
+    { value = "SWK02", name = "Sarawak · SWK02 · Miri, Niah, Bekenu, Sibuti, Marudi" },
+    { value = "SWK03", name = "Sarawak · SWK03 · Pandan, Belaga, Suai, Tatau, Sebauh, Bintulu" },
+    { value = "SWK04", name = "Sarawak · SWK04 · Sibu, Mukah, Dalat, Song, Igan, Oya, Balingian, Kanowit, Kapit" },
+    { value = "SWK05", name = "Sarawak · SWK05 · Sarikei, Matu, Julau, Rajang, Daro, Bintangor, Belawai" },
+    { value = "SWK06", name = "Sarawak · SWK06 · Lubok Antu, Sri Aman, Roban, Debak, Kabong, Lingga, Engkelili, Betong, Spaoh, Pusa, Saratok" },
+    { value = "SWK07", name = "Sarawak · SWK07 · Serian, Simunjan, Samarahan, Sebuyau, Meludam" },
+    { value = "SWK08", name = "Sarawak · SWK08 · Kuching, Bau, Lundu, Sematan" },
+    { value = "SWK09", name = "Sarawak · SWK09 · Special Zone (Kampung Patarikan)" },
+    { value = "TRG01", name = "Terengganu · TRG01 · Kuala Terengganu, Marang, Kuala Nerus" },
+    { value = "TRG02", name = "Terengganu · TRG02 · Besut, Setiu" },
+    { value = "TRG03", name = "Terengganu · TRG03 · Hulu Terengganu" },
+    { value = "TRG04", name = "Terengganu · TRG04 · Dungun, Kemaman" },
+    { value = "WLY01", name = "Federal Territories · WLY01 · Kuala Lumpur, Putrajaya" },
+    { value = "WLY02", name = "Federal Territories · WLY02 · Labuan" },
+]
+
+[[setting]]
+key     = "source"
+type    = "choice"
+title   = "Source"
+group   = "Times"
+default = "auto"
+options = [
+    { value = "auto", name = "Automatic" },
+    { value = "jakim", name = "JAKIM e-Solat" },
+    { value = "calculated", name = "Calculated" },
+]
+
+[[setting]]
+key     = "method"
+type    = "choice"
+title   = "Method"
+group   = "Times"
+default = "jakim"
+options = [
+    { value = "jakim", name = "JAKIM (Malaysia)" },
+    { value = "mwl", name = "Muslim World League" },
+    { value = "isna", name = "ISNA (North America)" },
+    { value = "egypt", name = "Egyptian General Authority" },
+    { value = "umm-al-qura", name = "Umm al-Qura (Makkah)" },
+    { value = "karachi", name = "Karachi" },
+    { value = "kemenag", name = "Kemenag (Indonesia)" },
+    { value = "singapore", name = "MUIS (Singapore)" },
+]
+
+[[setting]]
+key     = "asr"
+type    = "choice"
+title   = "Asr"
+group   = "Times"
+default = "shafii"
+options = [
+    { value = "shafii", name = "Shafi'i" },
+    { value = "hanafi", name = "Hanafi" },
+]
+
+[[setting]]
+key     = "high_latitude"
+type    = "choice"
+title   = "High Latitudes"
+group   = "Times"
+default = "none"
+options = [
+    { value = "none", name = "None" },
+    { value = "middle", name = "Middle of the Night" },
+    { value = "seventh", name = "One Seventh of the Night" },
+    { value = "angle", name = "By the Angle" },
+]
+
+[[setting]]
+key     = "today"
+type    = "switch"
+title   = "Date and Clock"
+default = true
+
+[[setting]]
+key     = "hijri"
+type    = "switch"
+title   = "Hijri Date"
+default = true
+
+[[setting]]
+key     = "countdown"
+type    = "switch"
+title   = "Countdown"
+default = true
+
+[[setting]]
+key     = "lcd"
+type    = "switch"
+title   = "LCD Countdown"
+default = true
+when    = { countdown = true }
+
+[[setting]]
+key     = "all_times"
+type    = "switch"
+title   = "Imsak, Syuruk and Dhuha"
+default = false
+
+[[setting]]
+key     = "show_source"
+type    = "switch"
+title   = "Source and Zone"
+default = true
+
+[[setting]]
+key     = "places"
+type    = "switch"
+title   = "Places of the Zone"
+default = true
+
+# A rounded card behind each part; off, the parts stay where they are.
+[[setting]]
+key     = "cards"
+type    = "switch"
+title   = "Cards"
+default = true
+
+# What stands at each corner (FEAT-0117).
+[[setting]]
+key     = "corner"
+type    = "choice"
+title   = "Widget Corner"
+group   = "Corners"
+default = "bracket"
+options = [
+    { value = "none", name = "None" },
+    { value = "bracket", name = "Bracket" },
+    { value = "circle", name = "Circle" },
+    { value = "cross", name = "Cross" },
+    { value = "diamond", name = "Diamond" },
+    { value = "hexagon", name = "Hexagon" },
+    { value = "pentagon", name = "Pentagon" },
+    { value = "square", name = "Square" },
+    { value = "star", name = "Star" },
+    { value = "triangle", name = "Triangle" },
+]
+
+[[setting]]
+key     = "corner_outline"
+type    = "choice"
+title   = "Corner Outline"
+group   = "Corners"
+default = "normal"
+when    = { corner = ["bracket", "circle", "cross", "diamond", "hexagon", "pentagon", "square", "star", "triangle"] }
+options = [
+    { value = "normal", name = "Normal" },
+    { value = "bold", name = "Bold" },
+    { value = "double", name = "Double" },
+    { value = "filled", name = "Filled" },
+    { value = "glow", name = "Glow" },
+]
+
+# An embossed light on one corner, in place of the marks.
+[[setting]]
+key     = "reflection"
+type    = "choice"
+title   = "Corner Reflection"
+group   = "Corners"
+default = "off"
+options = [
+    { value = "off", name = "Off" },
+    { value = "north-east", name = "North East" },
+    { value = "north-west", name = "North West" },
+    { value = "south-east", name = "South East" },
+    { value = "south-west", name = "South West" },
+]
+
+# Read by Zenith itself: the dark edge a widget has on the Transparent
+# background.
+[[setting]]
+key     = "halo"
+type    = "switch"
+title   = "Halo on Transparent"
+default = true
+
+# The frame every Zenith Nova widget has: corner marks around the whole
+# widget (DESIGN §13.3), under what the widget shows.
+[[element]]
+id      = "frame"
+type    = "layers"
+padding = 0
+
+[[element]]
+in   = "frame"
+type = "brackets"
+
+[[element]]
+id      = "body"
+in      = "frame"
+type    = "column"
+padding = 12
+gap     = 8
+
+# The heading: an icon, a title, both or neither.
+[[element]]
+id    = "head"
+in    = "body"
+title = true
+when  = { icons = true }
+type  = "row"
+h     = 18
+gap   = 8
+
+[[element]]
+in    = "head"
+type  = "icon"
+name  = "mosque"
+color = { setting = "icon_color" }
+w     = 18
+
+[[element]]
+in    = "head"
+when  = { show_title = true }
+type  = "text"
+text  = { setting = "title" }
+size  = 13
+color = "accent"
+
+[[element]]
+in    = "body"
+title = true
+when  = { icons = false, show_title = true }
+type  = "text"
+h     = 18
+text  = { setting = "title" }
+size  = 13
+color = "accent"
+
+# Each part is on a card of its own (CR-0019): today, the next prayer,
+# the day's times, and where they are for. A card is as high as what the
+# switches leave on it, so each is written once for every way they stand.
+
+# Today's date, the Hijri date under it, and the time now.
+[[element]]
+id   = "date-card"
+in   = "body"
+when = { today = true, hijri = true }
+type = "layers"
+h    = 51
+
+[[element]]
+in   = "date-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "date"
+in      = "date-card"
+type    = "column"
+padding = 8
+gap     = 2
+
+[[element]]
+id   = "date-row"
+in   = "date"
+type = "row"
+h    = 18
+
+[[element]]
+in     = "date-row"
+type   = "text"
+format = "{time.now:fulldate}"
+size   = 13
+color  = "text"
+
+[[element]]
+in   = "date-row"
+type = "column"
+
+[[element]]
+in     = "date-row"
+type   = "text"
+format = "{time.now:time}"
+size   = 13
+color  = "accent_alt"
+
+[[element]]
+in     = "date"
+type   = "text"
+h      = 15
+format = "{prayer.hijri}"
+size   = 12
+color  = "text_dim"
+
+[[element]]
+id   = "day-card"
+in   = "body"
+when = { today = true, hijri = false }
+type = "layers"
+h    = 34
+
+[[element]]
+in   = "day-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "day"
+in      = "day-card"
+type    = "column"
+padding = 8
+gap     = 2
+
+[[element]]
+id   = "day-row"
+in   = "day"
+type = "row"
+h    = 18
+
+[[element]]
+in     = "day-row"
+type   = "text"
+format = "{time.now:fulldate}"
+size   = 13
+color  = "text"
+
+[[element]]
+in   = "day-row"
+type = "column"
+
+[[element]]
+in     = "day-row"
+type   = "text"
+format = "{time.now:time}"
+size   = 13
+color  = "accent_alt"
+
+[[element]]
+id   = "hijri-card"
+in   = "body"
+when = { today = false, hijri = true }
+type = "layers"
+h    = 31
+
+[[element]]
+in   = "hijri-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "hijri"
+in      = "hijri-card"
+type    = "column"
+padding = 8
+gap     = 2
+
+[[element]]
+in     = "hijri"
+type   = "text"
+h      = 15
+format = "{prayer.hijri}"
+size   = 12
+color  = "text_dim"
+
+# The next prayer and when it is; how long until then, counted down, and
+# how far the wait has come.
+[[element]]
+id   = "next-card"
+in   = "body"
+when = { countdown = true }
+type = "layers"
+h    = 82
+
+[[element]]
+in   = "next-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "next"
+in      = "next-card"
+type    = "column"
+padding = 8
+gap     = 4
+
+[[element]]
+id   = "next-row"
+in   = "next"
+type = "row"
+h    = 28
+
+[[element]]
+in     = "next-row"
+type   = "text"
+format = "{prayer.next}"
+size   = 20
+color  = "accent"
+role   = "widget_display"
+
+[[element]]
+in   = "next-row"
+type = "column"
+
+[[element]]
+in     = "next-row"
+type   = "text"
+format = "{prayer.next_at:minute}"
+size   = 20
+color  = "accent"
+role   = "widget_display"
+
+[[element]]
+in     = "next"
+type   = "text"
+h      = 26
+format = "{prayer.countdown}"
+lcd    = { setting = "lcd" }
+size   = 20
+color  = "accent_alt"
+align  = "center"
+
+[[element]]
+in    = "next"
+type  = "bar"
+h     = 4
+bind  = "prayer.progress"
+color = "accent_alt"
+glow  = { radius = 4, strength = 0.5 }
+
+[[element]]
+id   = "soon-card"
+in   = "body"
+when = { countdown = false }
+type = "layers"
+h    = 62
+
+[[element]]
+in   = "soon-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "soon"
+in      = "soon-card"
+type    = "column"
+padding = 8
+gap     = 4
+
+[[element]]
+id   = "soon-row"
+in   = "soon"
+type = "row"
+h    = 28
+
+[[element]]
+in     = "soon-row"
+type   = "text"
+format = "{prayer.next}"
+size   = 20
+color  = "accent"
+role   = "widget_display"
+
+[[element]]
+in   = "soon-row"
+type = "column"
+
+[[element]]
+in     = "soon-row"
+type   = "text"
+format = "{prayer.next_at:minute}"
+size   = 20
+color  = "accent"
+role   = "widget_display"
+
+[[element]]
+in     = "soon"
+type   = "text"
+h      = 14
+format = "{prayer.next_in}"
+size   = 11
+color  = "accent_alt"
+
+# Today's times. The next one stands out: its mark is lit and its line is
+# in the colour of a warning. The rows share what room the rest leaves.
+[[element]]
+id   = "list-card"
+in   = "body"
+type = "layers"
+
+[[element]]
+in   = "list-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "list"
+in      = "list-card"
+type    = "column"
+padding = 8
+gap     = 2
+
+[[element]]
+id   = "imsak"
+in   = "list"
+when = { all_times = true }
+type = "row"
+gap  = 6
+
+[[element]]
+in   = "imsak"
+type = "column"
+w    = 3
+
+[[element]]
+in     = "imsak"
+type   = "text"
+format = "Imsak"
+size   = 12
+color  = "text_dim"
+
+[[element]]
+in   = "imsak"
+type = "column"
+
+[[element]]
+in     = "imsak"
+type   = "text"
+format = "{prayer.imsak:minute}"
+size   = 12
+color  = "text_dim"
+
+[[element]]
+id   = "fajr"
+in   = "list"
+type = "row"
+gap  = 6
+
+[[element]]
+in      = "fajr"
+type    = "bar"
+w       = 3
+bind    = "prayer.up.fajr"
+warn_at = 0.5
+
+[[element]]
+in      = "fajr"
+type    = "text"
+bind    = "prayer.up.fajr"
+warn_at = 0.5
+format  = "Fajr"
+size    = 12
+color   = "text"
+
+[[element]]
+in   = "fajr"
+type = "column"
+
+[[element]]
+in      = "fajr"
+type    = "text"
+bind    = "prayer.up.fajr"
+warn_at = 0.5
+format  = "{prayer.fajr:minute}"
+size    = 12
+color   = "text"
+
+[[element]]
+id   = "syuruk"
+in   = "list"
+when = { all_times = true }
+type = "row"
+gap  = 6
+
+[[element]]
+in   = "syuruk"
+type = "column"
+w    = 3
+
+[[element]]
+in     = "syuruk"
+type   = "text"
+format = "Syuruk"
+size   = 12
+color  = "text_dim"
+
+[[element]]
+in   = "syuruk"
+type = "column"
+
+[[element]]
+in     = "syuruk"
+type   = "text"
+format = "{prayer.syuruk:minute}"
+size   = 12
+color  = "text_dim"
+
+[[element]]
+id   = "dhuha"
+in   = "list"
+when = { all_times = true }
+type = "row"
+gap  = 6
+
+[[element]]
+in   = "dhuha"
+type = "column"
+w    = 3
+
+[[element]]
+in     = "dhuha"
+type   = "text"
+format = "Dhuha"
+size   = 12
+color  = "text_dim"
+
+[[element]]
+in   = "dhuha"
+type = "column"
+
+[[element]]
+in     = "dhuha"
+type   = "text"
+format = "{prayer.dhuha:minute}"
+size   = 12
+color  = "text_dim"
+
+[[element]]
+id   = "dhuhr"
+in   = "list"
+type = "row"
+gap  = 6
+
+[[element]]
+in      = "dhuhr"
+type    = "bar"
+w       = 3
+bind    = "prayer.up.dhuhr"
+warn_at = 0.5
+
+[[element]]
+in      = "dhuhr"
+type    = "text"
+bind    = "prayer.up.dhuhr"
+warn_at = 0.5
+format  = "Dhuhr"
+size    = 12
+color   = "text"
+
+[[element]]
+in   = "dhuhr"
+type = "column"
+
+[[element]]
+in      = "dhuhr"
+type    = "text"
+bind    = "prayer.up.dhuhr"
+warn_at = 0.5
+format  = "{prayer.dhuhr:minute}"
+size    = 12
+color   = "text"
+
+[[element]]
+id   = "asr"
+in   = "list"
+type = "row"
+gap  = 6
+
+[[element]]
+in      = "asr"
+type    = "bar"
+w       = 3
+bind    = "prayer.up.asr"
+warn_at = 0.5
+
+[[element]]
+in      = "asr"
+type    = "text"
+bind    = "prayer.up.asr"
+warn_at = 0.5
+format  = "Asr"
+size    = 12
+color   = "text"
+
+[[element]]
+in   = "asr"
+type = "column"
+
+[[element]]
+in      = "asr"
+type    = "text"
+bind    = "prayer.up.asr"
+warn_at = 0.5
+format  = "{prayer.asr:minute}"
+size    = 12
+color   = "text"
+
+[[element]]
+id   = "maghrib"
+in   = "list"
+type = "row"
+gap  = 6
+
+[[element]]
+in      = "maghrib"
+type    = "bar"
+w       = 3
+bind    = "prayer.up.maghrib"
+warn_at = 0.5
+
+[[element]]
+in      = "maghrib"
+type    = "text"
+bind    = "prayer.up.maghrib"
+warn_at = 0.5
+format  = "Maghrib"
+size    = 12
+color   = "text"
+
+[[element]]
+in   = "maghrib"
+type = "column"
+
+[[element]]
+in      = "maghrib"
+type    = "text"
+bind    = "prayer.up.maghrib"
+warn_at = 0.5
+format  = "{prayer.maghrib:minute}"
+size    = 12
+color   = "text"
+
+[[element]]
+id   = "isha"
+in   = "list"
+type = "row"
+gap  = 6
+
+[[element]]
+in      = "isha"
+type    = "bar"
+w       = 3
+bind    = "prayer.up.isha"
+warn_at = 0.5
+
+[[element]]
+in      = "isha"
+type    = "text"
+bind    = "prayer.up.isha"
+warn_at = 0.5
+format  = "Isha"
+size    = 12
+color   = "text"
+
+[[element]]
+in   = "isha"
+type = "column"
+
+[[element]]
+in      = "isha"
+type    = "text"
+bind    = "prayer.up.isha"
+warn_at = 0.5
+format  = "{prayer.isha:minute}"
+size    = 12
+color   = "text"
+
+# Where the times are for: the zone, every place of it under it, and last
+# where the times came from, so a fallback is never silent.
+[[element]]
+id   = "place-card"
+in   = "body"
+when = { show_source = true, places = true }
+type = "layers"
+h    = 96
+
+[[element]]
+in   = "place-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "place"
+in      = "place-card"
+type    = "column"
+padding = 8
+gap     = 2
+
+[[element]]
+in     = "place"
+type   = "text"
+h      = 15
+format = "{prayer.zone}"
+size   = 12
+color  = "accent"
+align  = "center"
+
+[[element]]
+in     = "place"
+type   = "text"
+h      = 14
+format = "{prayer.areas.0}"
+size   = 11
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in     = "place"
+type   = "text"
+h      = 14
+format = "{prayer.areas.1}"
+size   = 11
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in     = "place"
+type   = "text"
+h      = 14
+format = "{prayer.areas.2}"
+size   = 11
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in     = "place"
+type   = "text"
+h      = 15
+format = "{prayer.source}"
+size   = 12
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+id   = "from-card"
+in   = "body"
+when = { show_source = true, places = false }
+type = "layers"
+h    = 48
+
+[[element]]
+in   = "from-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "from"
+in      = "from-card"
+type    = "column"
+padding = 8
+gap     = 2
+
+[[element]]
+in     = "from"
+type   = "text"
+h      = 15
+format = "{prayer.zone}"
+size   = 12
+color  = "accent"
+align  = "center"
+
+[[element]]
+in     = "from"
+type   = "text"
+h      = 15
+format = "{prayer.source}"
+size   = 12
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+id   = "towns-card"
+in   = "body"
+when = { show_source = false, places = true }
+type = "layers"
+h    = 62
+
+[[element]]
+in   = "towns-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "towns"
+in      = "towns-card"
+type    = "column"
+padding = 8
+gap     = 2
+
+[[element]]
+in     = "towns"
+type   = "text"
+h      = 14
+format = "{prayer.areas.0}"
+size   = 11
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in     = "towns"
+type   = "text"
+h      = 14
+format = "{prayer.areas.1}"
+size   = 11
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in     = "towns"
+type   = "text"
+h      = 14
+format = "{prayer.areas.2}"
+size   = 11
+color  = "text_dim"
+align  = "center"

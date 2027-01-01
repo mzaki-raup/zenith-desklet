@@ -1,8 +1,8 @@
 [widget]
 name        = "Clock"
 description = "The time and date, as digits, a dial or rings of neon"
-size        = [272, 88]
-min_size    = [170, 84]
+size        = [288, 120]
+min_size    = [186, 120]
 
 [[source]]
 type     = "time"
@@ -57,6 +57,21 @@ key     = "date"
 type    = "switch"
 title   = "Show the Date"
 default = true
+
+# How the date is written: as Windows writes a short date, or one of three
+# forms that are the same everywhere.
+[[setting]]
+key     = "date_form"
+type    = "choice"
+title   = "Date Form"
+default = "windows"
+when    = { date = true }
+options = [
+    { value = "windows", name = "As Windows" },
+    { value = "short", name = "Short (31/12/2026)" },
+    { value = "medium", name = "Medium (31 Dec 2026)" },
+    { value = "long", name = "Long (31 December 2026)" },
+]
 
 [[setting]]
 key     = "numbers"
@@ -126,39 +141,39 @@ when    = { face = ["ring", "digital-ring"], ring_seconds = true }
 
 [[size]]
 when     = { face = "analog" }
-size     = [200, 216]
-min_size = [120, 136]
+size     = [216, 252]
+min_size = [136, 172]
 
 [[size]]
 when     = { face = "ring" }
-size     = [220, 236]
-min_size = [200, 216]
+size     = [236, 272]
+min_size = [216, 252]
 
 [[size]]
 when     = { face = ["analog-digital", "digital-ring"] }
-size     = [220, 268]
-min_size = [170, 218]
+size     = [236, 322]
+min_size = [186, 272]
 
 # The icon stands beside the time.
 [[size]]
 when     = { face = "digital", icons = true }
-size     = [272, 88]
-min_size = [200, 84]
+size     = [288, 120]
+min_size = [216, 120]
 
 # Without the date it is that much shorter: the date's line and the gap
 # over it.
 [[resize]]
 when = { date = false }
-add  = [0, -24]
+add  = [0, -44]
 
 # With a title it is that much taller: the title's line and the gap under it.
 [[resize]]
 when = { show_title = true, face = "digital" }
-add  = [0, 22]
+add  = [0, 26]
 
 [[resize]]
 when = { show_title = true, face = ["analog", "ring", "analog-digital", "digital-ring"] }
-add  = [0, 24]
+add  = [0, 26]
 
 [[setting]]
 key     = "icons"
@@ -189,11 +204,63 @@ group   = "Heading"
 default = "Clock"
 when    = { show_title = true }
 
+# A rounded card behind each clock and the date; off, they stay where they
+# are.
 [[setting]]
-key     = "brackets"
+key     = "cards"
 type    = "switch"
-title   = "Corner Brackets"
+title   = "Cards"
 default = true
+
+# What stands at each corner (FEAT-0117).
+[[setting]]
+key     = "corner"
+type    = "choice"
+title   = "Widget Corner"
+group   = "Corners"
+default = "bracket"
+options = [
+    { value = "none", name = "None" },
+    { value = "bracket", name = "Bracket" },
+    { value = "circle", name = "Circle" },
+    { value = "cross", name = "Cross" },
+    { value = "diamond", name = "Diamond" },
+    { value = "hexagon", name = "Hexagon" },
+    { value = "pentagon", name = "Pentagon" },
+    { value = "square", name = "Square" },
+    { value = "star", name = "Star" },
+    { value = "triangle", name = "Triangle" },
+]
+
+[[setting]]
+key     = "corner_outline"
+type    = "choice"
+title   = "Corner Outline"
+group   = "Corners"
+default = "normal"
+when    = { corner = ["bracket", "circle", "cross", "diamond", "hexagon", "pentagon", "square", "star", "triangle"] }
+options = [
+    { value = "normal", name = "Normal" },
+    { value = "bold", name = "Bold" },
+    { value = "double", name = "Double" },
+    { value = "filled", name = "Filled" },
+    { value = "glow", name = "Glow" },
+]
+
+# An embossed light on one corner, in place of the marks.
+[[setting]]
+key     = "reflection"
+type    = "choice"
+title   = "Corner Reflection"
+group   = "Corners"
+default = "off"
+options = [
+    { value = "off", name = "Off" },
+    { value = "north-east", name = "North East" },
+    { value = "north-west", name = "North West" },
+    { value = "south-east", name = "South East" },
+    { value = "south-west", name = "South West" },
+]
 
 # Read by Zenith itself: the dark edge a widget has on the Transparent
 # background.
@@ -203,7 +270,7 @@ type    = "switch"
 title   = "Halo on Transparent"
 default = true
 
-# The frame every Zenith Nova widget has: corner brackets around the whole
+# The frame every Zenith Nova widget has: corner marks around the whole
 # widget (DESIGN §13.3), under what the widget shows.
 [[element]]
 id      = "frame"
@@ -212,7 +279,6 @@ padding = 0
 
 [[element]]
 in   = "frame"
-when = { brackets = true }
 type = "brackets"
 
 # In the top left corner, which every face leaves free; with a title it is
@@ -230,8 +296,8 @@ when  = { icons = true, show_title = false }
 type  = "icon"
 name  = "clock"
 color = { setting = "icon_color" }
-x     = "0%"
-y     = "0%"
+x     = 6
+y     = 6
 w     = 16
 h     = 16
 
@@ -242,7 +308,7 @@ in      = "frame"
 when    = { face = ["analog", "analog-digital"] }
 type    = "column"
 padding = 12
-gap     = 6
+gap     = 8
 
 [[element]]
 id    = "analog-head"
@@ -270,10 +336,26 @@ color = "accent"
 
 # The time over or under it, on the face of two parts.
 [[element]]
-in     = "analog"
-when   = { face = "analog-digital", analog_digital_top = "digital" }
+id   = "card-1"
+in   = "analog"
+when = { face = "analog-digital", analog_digital_top = "digital" }
+type = "layers"
+h    = 44
+
+[[element]]
+in   = "card-1"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "card-1-in"
+in      = "card-1"
+type    = "column"
+padding = 8
+
+[[element]]
+in     = "card-1-in"
 type   = "text"
-h      = 28
 bind   = "time.now"
 format = "{:time}"
 lcd    = { setting = "lcd" }
@@ -283,7 +365,23 @@ role   = "widget_display"
 align  = "center"
 
 [[element]]
-in      = "analog"
+id   = "card-9"
+in   = "analog"
+type = "layers"
+
+[[element]]
+in   = "card-9"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "card-9-in"
+in      = "card-9"
+type    = "column"
+padding = 8
+
+[[element]]
+in      = "card-9-in"
 type    = "dial"
 bind    = "time.now"
 seconds = { setting = "second_hand" }
@@ -291,10 +389,26 @@ numbers = { setting = "numbers" }
 marks   = { setting = "marks" }
 
 [[element]]
-in     = "analog"
-when   = { face = "analog-digital", analog_digital_top = "analog" }
+id   = "card-2"
+in   = "analog"
+when = { face = "analog-digital", analog_digital_top = "analog" }
+type = "layers"
+h    = 44
+
+[[element]]
+in   = "card-2"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "card-2-in"
+in      = "card-2"
+type    = "column"
+padding = 8
+
+[[element]]
+in     = "card-2-in"
 type   = "text"
-h      = 28
 bind   = "time.now"
 format = "{:time}"
 lcd    = { setting = "lcd" }
@@ -304,12 +418,60 @@ role   = "widget_display"
 align  = "center"
 
 [[element]]
-in     = "analog"
-when   = { date = true }
+id   = "card-6"
+in   = "analog"
+when = { date = true }
+type = "layers"
+h    = 36
+
+[[element]]
+in   = "card-6"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "card-6-in"
+in      = "card-6"
+type    = "column"
+padding = 8
+
+[[element]]
+in     = "card-6-in"
+when   = { date_form = "windows" }
 type   = "text"
 bind   = "time.now"
 format = "{:date}"
-size   = 13
+size   = 15
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in     = "card-6-in"
+when   = { date_form = "short" }
+type   = "text"
+bind   = "time.now"
+format = "{:numberdate}"
+size   = 15
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in     = "card-6-in"
+when   = { date_form = "medium" }
+type   = "text"
+bind   = "time.now"
+format = "{:mediumdate}"
+size   = 15
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in     = "card-6-in"
+when   = { date_form = "long" }
+type   = "text"
+bind   = "time.now"
+format = "{:fulldate}"
+size   = 15
 color  = "text_dim"
 align  = "center"
 
@@ -322,7 +484,7 @@ in      = "frame"
 when    = { face = ["ring", "digital-ring"] }
 type    = "column"
 padding = 12
-gap     = 6
+gap     = 8
 
 [[element]]
 id    = "ring-head"
@@ -349,10 +511,26 @@ size  = 13
 color = "accent"
 
 [[element]]
-in     = "ring"
-when   = { face = "digital-ring", digital_ring_top = "digital" }
+id   = "card-3"
+in   = "ring"
+when = { face = "digital-ring", digital_ring_top = "digital" }
+type = "layers"
+h    = 44
+
+[[element]]
+in   = "card-3"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "card-3-in"
+in      = "card-3"
+type    = "column"
+padding = 8
+
+[[element]]
+in     = "card-3-in"
 type   = "text"
-h      = 28
 bind   = "time.now"
 format = "{:time}"
 lcd    = { setting = "lcd" }
@@ -362,9 +540,20 @@ role   = "widget_display"
 align  = "center"
 
 [[element]]
-id   = "ring-face"
+id   = "ring-card"
 in   = "ring"
 type = "layers"
+
+[[element]]
+in   = "ring-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "ring-face"
+in      = "ring-card"
+type    = "layers"
+padding = 8
 
 [[element]]
 in          = "ring-face"
@@ -517,10 +706,26 @@ role   = "widget_display"
 align  = "center"
 
 [[element]]
-in     = "ring"
-when   = { face = "digital-ring", digital_ring_top = "ring" }
+id   = "card-4"
+in   = "ring"
+when = { face = "digital-ring", digital_ring_top = "ring" }
+type = "layers"
+h    = 44
+
+[[element]]
+in   = "card-4"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "card-4-in"
+in      = "card-4"
+type    = "column"
+padding = 8
+
+[[element]]
+in     = "card-4-in"
 type   = "text"
-h      = 28
 bind   = "time.now"
 format = "{:time}"
 lcd    = { setting = "lcd" }
@@ -530,12 +735,60 @@ role   = "widget_display"
 align  = "center"
 
 [[element]]
-in     = "ring"
-when   = { date = true }
+id   = "card-7"
+in   = "ring"
+when = { date = true }
+type = "layers"
+h    = 36
+
+[[element]]
+in   = "card-7"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "card-7-in"
+in      = "card-7"
+type    = "column"
+padding = 8
+
+[[element]]
+in     = "card-7-in"
+when   = { date_form = "windows" }
 type   = "text"
 bind   = "time.now"
 format = "{:date}"
-size   = 13
+size   = 15
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in     = "card-7-in"
+when   = { date_form = "short" }
+type   = "text"
+bind   = "time.now"
+format = "{:numberdate}"
+size   = 15
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in     = "card-7-in"
+when   = { date_form = "medium" }
+type   = "text"
+bind   = "time.now"
+format = "{:mediumdate}"
+size   = 15
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in     = "card-7-in"
+when   = { date_form = "long" }
+type   = "text"
+bind   = "time.now"
+format = "{:fulldate}"
+size   = 15
 color  = "text_dim"
 align  = "center"
 
@@ -562,7 +815,7 @@ in      = "frame"
 when    = { face = "digital" }
 type    = "column"
 padding = 12
-gap     = 4
+gap     = 8
 
 [[element]]
 id    = "digital-head"
@@ -589,9 +842,25 @@ size  = 13
 color = "accent"
 
 [[element]]
-in     = "digital"
+id   = "card-5"
+in   = "digital"
+type = "layers"
+h    = 52
+
+[[element]]
+in   = "card-5"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "card-5-in"
+in      = "card-5"
+type    = "column"
+padding = 8
+
+[[element]]
+in     = "card-5-in"
 type   = "text"
-h      = 36
 bind   = "time.now"
 format = "{:time}"
 lcd    = { setting = "lcd" }
@@ -601,11 +870,59 @@ role   = "widget_display"
 align  = "center"
 
 [[element]]
-in     = "digital"
-when   = { date = true }
+id   = "card-8"
+in   = "digital"
+when = { date = true }
+type = "layers"
+h    = 36
+
+[[element]]
+in   = "card-8"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "card-8-in"
+in      = "card-8"
+type    = "column"
+padding = 8
+
+[[element]]
+in     = "card-8-in"
+when   = { date_form = "windows" }
 type   = "text"
 bind   = "time.now"
 format = "{:date}"
-size   = 13
+size   = 15
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in     = "card-8-in"
+when   = { date_form = "short" }
+type   = "text"
+bind   = "time.now"
+format = "{:numberdate}"
+size   = 15
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in     = "card-8-in"
+when   = { date_form = "medium" }
+type   = "text"
+bind   = "time.now"
+format = "{:mediumdate}"
+size   = 15
+color  = "text_dim"
+align  = "center"
+
+[[element]]
+in     = "card-8-in"
+when   = { date_form = "long" }
+type   = "text"
+bind   = "time.now"
+format = "{:fulldate}"
+size   = 15
 color  = "text_dim"
 align  = "center"

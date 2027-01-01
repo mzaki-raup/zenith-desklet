@@ -143,7 +143,7 @@ impl Provider for AudioProvider {
             (key(PEAK), Value::Percent(peak.clamp(0.0, 1.0))),
             (
                 key(STATE),
-                Value::Text(if muted { "muted" } else { "" }.into()),
+                Value::Text(if muted { "Muted" } else { "" }.into()),
             ),
         ])
     }
@@ -186,7 +186,7 @@ mod tests {
                 (key(VOLUME), Value::Percent(0.4)),
                 (key(MUTED), Value::Number(1.0)),
                 (key(PEAK), Value::Percent(1.0)),
-                (key(STATE), Value::Text("muted".into())),
+                (key(STATE), Value::Text("Muted".into())),
             ]
         );
         let values = sample(|| Ok(Some((0.4, false, 0.0)))).unwrap();

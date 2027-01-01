@@ -1,8 +1,8 @@
 [widget]
 name        = "System Monitor"
 description = "Processor, memory and graphics load, with a history"
-size        = [320, 200]
-min_size    = [310, 155]
+size        = [340, 283]
+min_size    = [330, 255]
 
 [[source]]
 type     = "cpu"
@@ -15,6 +15,28 @@ interval = "1s"
 [[source]]
 type     = "gpu"
 interval = "1s"
+
+# With no heading the widget is that much lower.
+[[resize]]
+when = { icons = false, show_title = false }
+add  = [0, -26]
+
+# The heading: its icon goes with the widget's other icons; the title has
+# a switch of its own.
+[[setting]]
+key     = "show_title"
+type    = "switch"
+title   = "Title"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "title"
+type    = "text"
+title   = "Title Text"
+group   = "Heading"
+default = "System Monitor"
+when    = { show_title = true }
 
 [[setting]]
 key     = "icons"
@@ -29,11 +51,86 @@ title   = "Icon Colour"
 default = "accent"
 when    = { icons = true }
 
+# How the three loads are shown.
 [[setting]]
-key     = "brackets"
+key     = "indicator"
+type    = "choice"
+title   = "Indicator"
+default = "meter"
+options = [
+    { value = "meter", name = "Meter" },
+    { value = "bullet", name = "Bullet Chart" },
+    { value = "donut", name = "Donut" },
+    { value = "needle", name = "Needle Gauge" },
+    { value = "bars", name = "Segmented Bars" },
+    { value = "tank", name = "Tank" },
+    { value = "waffle", name = "Waffle Chart" },
+]
+
+# The marks at each part of a hundred, on the two that have them.
+[[setting]]
+key     = "percent_marks"
 type    = "switch"
-title   = "Corner Brackets"
+title   = "Percent Marks"
 default = true
+when    = { indicator = ["bullet", "needle"] }
+
+# A rounded card behind each part; off, the parts stay where they are.
+[[setting]]
+key     = "cards"
+type    = "switch"
+title   = "Cards"
+default = true
+
+# What stands at each corner (FEAT-0117).
+[[setting]]
+key     = "corner"
+type    = "choice"
+title   = "Widget Corner"
+group   = "Corners"
+default = "bracket"
+options = [
+    { value = "none", name = "None" },
+    { value = "bracket", name = "Bracket" },
+    { value = "circle", name = "Circle" },
+    { value = "cross", name = "Cross" },
+    { value = "diamond", name = "Diamond" },
+    { value = "hexagon", name = "Hexagon" },
+    { value = "pentagon", name = "Pentagon" },
+    { value = "square", name = "Square" },
+    { value = "star", name = "Star" },
+    { value = "triangle", name = "Triangle" },
+]
+
+[[setting]]
+key     = "corner_outline"
+type    = "choice"
+title   = "Corner Outline"
+group   = "Corners"
+default = "normal"
+when    = { corner = ["bracket", "circle", "cross", "diamond", "hexagon", "pentagon", "square", "star", "triangle"] }
+options = [
+    { value = "normal", name = "Normal" },
+    { value = "bold", name = "Bold" },
+    { value = "double", name = "Double" },
+    { value = "filled", name = "Filled" },
+    { value = "glow", name = "Glow" },
+]
+
+# An embossed light on one corner, in place of the marks.
+[[setting]]
+key     = "reflection"
+type    = "choice"
+title   = "Corner Reflection"
+group   = "Corners"
+default = "off"
+options = [
+    { value = "off", name = "Off" },
+    { value = "north-east", name = "North East" },
+    { value = "north-west", name = "North West" },
+    { value = "south-east", name = "South East" },
+    { value = "south-west", name = "South West" },
+]
 
 # Read by Zenith itself: the dark edge a widget has on the Transparent
 # background.
@@ -43,7 +140,7 @@ type    = "switch"
 title   = "Halo on Transparent"
 default = true
 
-# The frame every Zenith Nova widget has: corner brackets around the whole
+# The frame every Zenith Nova widget has: corner marks around the whole
 # widget (DESIGN §13.3), under what the widget shows.
 [[element]]
 id      = "frame"
@@ -52,7 +149,6 @@ padding = 0
 
 [[element]]
 in   = "frame"
-when = { brackets = true }
 type = "brackets"
 
 [[element]]
@@ -62,14 +158,60 @@ type    = "column"
 padding = 12
 gap     = 8
 
+# The heading: an icon, a title, both or neither.
+[[element]]
+id    = "head"
+in    = "rows"
+title = true
+when  = { icons = true }
+type  = "row"
+h     = 18
+gap   = 8
+
+[[element]]
+in    = "head"
+type  = "icon"
+name  = "cpu"
+color = { setting = "icon_color" }
+w     = 16
+
+[[element]]
+in    = "head"
+when  = { show_title = true }
+type  = "text"
+text  = { setting = "title" }
+size  = 13
+color = "accent"
+
+[[element]]
+in    = "rows"
+title = true
+when  = { icons = false, show_title = true }
+type  = "text"
+h     = 18
+text  = { setting = "title" }
+size  = 13
+color = "accent"
+
 # A segmented ring for each load, its figure in the middle and its name in
 # the ring's gap.
 [[element]]
-id   = "rings"
+id   = "rings-card"
 in   = "rows"
-type = "row"
-gap  = 8
-h    = 92
+type = "layers"
+h    = 108
+
+[[element]]
+in   = "rings-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "rings"
+in      = "rings-card"
+type    = "row"
+padding = 8
+gap     = 8
 
 [[element]]
 id   = "cpu"
@@ -78,6 +220,7 @@ type = "layers"
 
 [[element]]
 in        = "cpu"
+when      = { indicator = "meter" }
 type      = "arc"
 bind      = "cpu.total"
 thickness = 6
@@ -88,8 +231,128 @@ glow      = { radius = 6, strength = 0.6 }
 animate   = { ease = "out-cubic", ms = 400 }
 
 [[element]]
+in          = "cpu"
+when        = { indicator = "donut" }
+type        = "arc"
+bind        = "cpu.total"
+start_angle = -90
+sweep       = 360
+thickness   = 6
+warn_at     = 0.75
+crit_at     = 0.9
+glow        = { radius = 6, strength = 0.6 }
+animate     = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "cpu"
+when      = { indicator = "bars" }
+type      = "arc"
+style     = "bars"
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "cpu.total"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "cpu"
+when      = { indicator = "tank" }
+type      = "arc"
+style     = "tank"
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "cpu.total"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "cpu"
+when      = { indicator = "waffle" }
+type      = "arc"
+style     = "waffle"
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "cpu.total"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "cpu"
+when      = { indicator = "bullet", percent_marks = true }
+type      = "arc"
+style     = "bullet"
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "cpu.total"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "cpu"
+when      = { indicator = "bullet", percent_marks = false }
+type      = "arc"
+style     = "bullet"
+marks     = false
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "cpu.total"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "cpu"
+when      = { indicator = "needle", percent_marks = true }
+type      = "arc"
+style     = "needle"
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "cpu.total"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "cpu"
+when      = { indicator = "needle", percent_marks = false }
+type      = "arc"
+style     = "needle"
+marks     = false
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "cpu.total"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
 in    = "cpu"
-when  = { icons = true }
+when  = { icons = true, indicator = ["meter", "donut"] }
 type  = "icon"
 name  = "cpu"
 color = { setting = "icon_color" }
@@ -100,6 +363,7 @@ h     = "18%"
 
 [[element]]
 in      = "cpu"
+when    = { indicator = ["meter", "donut"] }
 type    = "text"
 x       = "0%"
 y       = "0%"
@@ -114,6 +378,24 @@ align   = "center"
 warn_at = 0.75
 crit_at = 0.9
 
+# Under any other indicator.
+[[element]]
+in      = "cpu"
+when    = { indicator = ["bars", "bullet", "needle", "tank", "waffle"] }
+type    = "text"
+x       = "0%"
+y       = "60%"
+w       = "100%"
+h       = "22%"
+bind    = "cpu.total"
+format  = "{:.0}%"
+size    = 14
+color   = "text"
+role    = "widget_display"
+align   = "center"
+warn_at = 0.75
+crit_at = 0.9
+
 [[element]]
 in     = "cpu"
 type   = "text"
@@ -122,7 +404,7 @@ y      = "80%"
 w      = "100%"
 h      = "20%"
 format = "CPU"
-size   = 10
+size   = 11
 color  = "text_dim"
 align  = "center"
 
@@ -133,6 +415,7 @@ type = "layers"
 
 [[element]]
 in        = "ram"
+when      = { indicator = "meter" }
 type      = "arc"
 bind      = "memory.percent"
 thickness = 6
@@ -143,8 +426,128 @@ glow      = { radius = 6, strength = 0.6 }
 animate   = { ease = "out-cubic", ms = 400 }
 
 [[element]]
+in          = "ram"
+when        = { indicator = "donut" }
+type        = "arc"
+bind        = "memory.percent"
+start_angle = -90
+sweep       = 360
+thickness   = 6
+warn_at     = 0.75
+crit_at     = 0.9
+glow        = { radius = 6, strength = 0.6 }
+animate     = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "ram"
+when      = { indicator = "bars" }
+type      = "arc"
+style     = "bars"
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "memory.percent"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "ram"
+when      = { indicator = "tank" }
+type      = "arc"
+style     = "tank"
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "memory.percent"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "ram"
+when      = { indicator = "waffle" }
+type      = "arc"
+style     = "waffle"
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "memory.percent"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "ram"
+when      = { indicator = "bullet", percent_marks = true }
+type      = "arc"
+style     = "bullet"
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "memory.percent"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "ram"
+when      = { indicator = "bullet", percent_marks = false }
+type      = "arc"
+style     = "bullet"
+marks     = false
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "memory.percent"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "ram"
+when      = { indicator = "needle", percent_marks = true }
+type      = "arc"
+style     = "needle"
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "memory.percent"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "ram"
+when      = { indicator = "needle", percent_marks = false }
+type      = "arc"
+style     = "needle"
+marks     = false
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "memory.percent"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
 in    = "ram"
-when  = { icons = true }
+when  = { icons = true, indicator = ["meter", "donut"] }
 type  = "icon"
 name  = "memory"
 color = { setting = "icon_color" }
@@ -155,6 +558,7 @@ h     = "18%"
 
 [[element]]
 in      = "ram"
+when    = { indicator = ["meter", "donut"] }
 type    = "text"
 x       = "0%"
 y       = "0%"
@@ -169,6 +573,24 @@ align   = "center"
 warn_at = 0.75
 crit_at = 0.9
 
+# Under any other indicator.
+[[element]]
+in      = "ram"
+when    = { indicator = ["bars", "bullet", "needle", "tank", "waffle"] }
+type    = "text"
+x       = "0%"
+y       = "60%"
+w       = "100%"
+h       = "22%"
+bind    = "memory.percent"
+format  = "{:.0}%"
+size    = 14
+color   = "text"
+role    = "widget_display"
+align   = "center"
+warn_at = 0.75
+crit_at = 0.9
+
 [[element]]
 in     = "ram"
 type   = "text"
@@ -177,7 +599,7 @@ y      = "80%"
 w      = "100%"
 h      = "20%"
 format = "RAM"
-size   = 10
+size   = 11
 color  = "text_dim"
 align  = "center"
 
@@ -188,6 +610,7 @@ type = "layers"
 
 [[element]]
 in        = "gpu"
+when      = { indicator = "meter" }
 type      = "arc"
 bind      = "gpu.percent"
 thickness = 6
@@ -198,8 +621,128 @@ glow      = { radius = 6, strength = 0.6 }
 animate   = { ease = "out-cubic", ms = 400 }
 
 [[element]]
+in          = "gpu"
+when        = { indicator = "donut" }
+type        = "arc"
+bind        = "gpu.percent"
+start_angle = -90
+sweep       = 360
+thickness   = 6
+warn_at     = 0.75
+crit_at     = 0.9
+glow        = { radius = 6, strength = 0.6 }
+animate     = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "gpu"
+when      = { indicator = "bars" }
+type      = "arc"
+style     = "bars"
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "gpu.percent"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "gpu"
+when      = { indicator = "tank" }
+type      = "arc"
+style     = "tank"
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "gpu.percent"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "gpu"
+when      = { indicator = "waffle" }
+type      = "arc"
+style     = "waffle"
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "gpu.percent"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "gpu"
+when      = { indicator = "bullet", percent_marks = true }
+type      = "arc"
+style     = "bullet"
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "gpu.percent"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "gpu"
+when      = { indicator = "bullet", percent_marks = false }
+type      = "arc"
+style     = "bullet"
+marks     = false
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "gpu.percent"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "gpu"
+when      = { indicator = "needle", percent_marks = true }
+type      = "arc"
+style     = "needle"
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "gpu.percent"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
+in        = "gpu"
+when      = { indicator = "needle", percent_marks = false }
+type      = "arc"
+style     = "needle"
+marks     = false
+x         = "4%"
+y         = "2%"
+w         = "92%"
+h         = "56%"
+bind      = "gpu.percent"
+thickness = 5
+warn_at   = 0.75
+crit_at   = 0.9
+animate   = { ease = "out-cubic", ms = 400 }
+
+[[element]]
 in    = "gpu"
-when  = { icons = true }
+when  = { icons = true, indicator = ["meter", "donut"] }
 type  = "icon"
 name  = "gpu"
 color = { setting = "icon_color" }
@@ -210,6 +753,7 @@ h     = "18%"
 
 [[element]]
 in      = "gpu"
+when    = { indicator = ["meter", "donut"] }
 type    = "text"
 x       = "0%"
 y       = "0%"
@@ -224,6 +768,24 @@ align   = "center"
 warn_at = 0.75
 crit_at = 0.9
 
+# Under any other indicator.
+[[element]]
+in      = "gpu"
+when    = { indicator = ["bars", "bullet", "needle", "tank", "waffle"] }
+type    = "text"
+x       = "0%"
+y       = "60%"
+w       = "100%"
+h       = "22%"
+bind    = "gpu.percent"
+format  = "{:.0}%"
+size    = 14
+color   = "text"
+role    = "widget_display"
+align   = "center"
+warn_at = 0.75
+crit_at = 0.9
+
 [[element]]
 in     = "gpu"
 type   = "text"
@@ -232,13 +794,38 @@ y      = "80%"
 w      = "100%"
 h      = "20%"
 format = "GPU"
-size   = 10
+size   = 11
 color  = "text_dim"
 align  = "center"
 
 # The processor's last minute.
 [[element]]
-in    = "rows"
+id   = "load-card"
+in   = "rows"
+type = "layers"
+
+[[element]]
+in   = "load-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "load"
+in      = "load-card"
+type    = "column"
+padding = 8
+gap     = 4
+
+[[element]]
+in     = "load"
+type   = "text"
+h      = 15
+format = "CPU Load · Last Minute"
+size   = 12
+color  = "text_dim"
+
+[[element]]
+in    = "load"
 type  = "graph"
 bind  = "cpu.history"
 style = "area"
@@ -246,25 +833,82 @@ min   = 0
 max   = 1
 color = "accent"
 
+# Memory in use and in all: the PC's on the left, the graphics card's on
+# the right, each behind its icon, or its name without icons.
 [[element]]
-id   = "totals"
+id   = "totals-card"
 in   = "rows"
-type = "row"
-h    = 14
+type = "layers"
+h    = 34
 
 [[element]]
-in     = "totals"
+in   = "totals-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "totals"
+in      = "totals-card"
+type    = "row"
+padding = 8
+gap     = 8
+
+[[element]]
+id   = "total-ram"
+in   = "totals"
+type = "row"
+gap  = 5
+
+[[element]]
+in    = "total-ram"
+when  = { icons = true }
+type  = "icon"
+name  = "memory"
+color = { setting = "icon_color" }
+w     = 14
+
+[[element]]
+in     = "total-ram"
+when   = { icons = true }
 type   = "text"
-w      = "50%"
+format = "{memory.used:bytes} / {memory.total:bytes}"
+size   = 12
+color  = "text"
+
+[[element]]
+in     = "total-ram"
+when   = { icons = false }
+type   = "text"
 format = "RAM {memory.used:bytes} / {memory.total:bytes}"
 size   = 11
-color  = "text_dim"
+color  = "text"
 
 [[element]]
-in     = "totals"
+id   = "total-gpu"
+in   = "totals"
+type = "row"
+gap  = 5
+
+[[element]]
+in    = "total-gpu"
+when  = { icons = true }
+type  = "icon"
+name  = "gpu"
+color = { setting = "icon_color" }
+w     = 14
+
+[[element]]
+in     = "total-gpu"
+when   = { icons = true }
 type   = "text"
-w      = "50%"
+format = "{gpu.memory.used:bytes} / {gpu.memory.total:bytes}"
+size   = 12
+color  = "text"
+
+[[element]]
+in     = "total-gpu"
+when   = { icons = false }
+type   = "text"
 format = "GPU {gpu.memory.used:bytes} / {gpu.memory.total:bytes}"
 size   = 11
-color  = "text_dim"
-align  = "end"
+color  = "text"

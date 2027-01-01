@@ -23,6 +23,7 @@ pub mod logs;
 pub mod memory;
 pub mod net;
 pub mod network;
+pub mod prayer;
 pub mod runner;
 pub mod time;
 pub mod uptime;

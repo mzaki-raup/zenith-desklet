@@ -13,10 +13,10 @@ use zenith_core::shape::{
 use zenith_core::value::Key;
 use zenith_core::widget::Setting;
 use zenith_render::{
-    Action, Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Chart, ChartStyle, Code, Column,
-    Console, DataTable, Dial, Direction, Dock, Ease, Effect, Fit, Glow, Glyph, Graph, GraphStyle,
-    Histogram, Icon, Image, Kind, Layout, Length, Shape, SkyLook, Slice, Terminal, Text,
-    Thresholds, Token, Wireframe,
+    Action, Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Card, Chart, ChartStyle, Code,
+    Column, Console, DataTable, Dial, Direction, Dock, Ease, Effect, Fit, Gauge, Glow, Glyph,
+    Graph, GraphStyle, Histogram, Icon, Image, Kind, Layout, Length, Scenery, Shape, SkyLook,
+    Slice, Terminal, Text, Thresholds, Token, Vista, Wireframe,
 };
 
 use crate::built_in::{CODE_SOURCE, DOCK_SOURCE, LOG_SOURCE, TERMINAL_SOURCE};
@@ -228,6 +228,15 @@ const DIRECTIONS: &[(&str, Direction)] = &[
     ("left", Direction::Left),
     ("up", Direction::Up),
     ("down", Direction::Down),
+];
+
+const GAUGES: &[(&str, Gauge)] = &[
+    ("ring", Gauge::Ring),
+    ("bars", Gauge::Bars),
+    ("bullet", Gauge::Bullet),
+    ("needle", Gauge::Needle),
+    ("tank", Gauge::Tank),
+    ("waffle", Gauge::Waffle),
 ];
 
 const EASES: &[(&str, Ease)] = &[("linear", Ease::Linear), ("out-cubic", Ease::OutCubic)];
@@ -760,6 +769,8 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             arc.thresholds = thresholds(cx, &mut reader)?;
             arc.glow = glow(cx, &mut reader)?;
             arc.animate = animate(cx, &mut reader)?;
+            arc.style = reader.word(cx, "style", GAUGES)?.unwrap_or_default();
+            arc.marks = reader.flag(cx, "marks")?.unwrap_or(true);
             leaf.kind = Kind::Arc(arc);
             Body::Leaf(leaf)
         }
@@ -920,7 +931,37 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             brackets.thickness = reader.dips(cx, "thickness", brackets.thickness)?;
             brackets.inset = reader.dips(cx, "inset", brackets.inset)?;
             brackets.color = reader.token(cx, "color")?.unwrap_or(brackets.color);
+            let mark = reader.word(cx, "mark", &zenith_render::Mark::NAMES)?;
+            brackets.mark = mark.unwrap_or(brackets.mark);
+            let line = reader.word(cx, "outline", &zenith_render::MarkLine::NAMES)?;
+            brackets.line = line.unwrap_or(brackets.line);
+            brackets.shine = reader.word(cx, "shine", &zenith_render::Compass::NAMES)?;
             leaf.kind = Kind::Brackets(brackets);
+            Body::Leaf(leaf)
+        }
+        "card" => {
+            if leaf.bind.is_some() {
+                return Err(cx.err(line, "a card shows no value: it has no bind"));
+            }
+            let mut card = Card::default();
+            card.radius = reader.dips(cx, "radius", card.radius)?;
+            leaf.kind = Kind::Card(card);
+            Body::Leaf(leaf)
+        }
+        "scenery" => {
+            if leaf.bind.is_some() {
+                return Err(cx.err(line, "a scenery shows no value: it has no bind"));
+            }
+            let vista = reader.word(cx, "scene", &Vista::ALL)?.ok_or_else(|| {
+                let names = Vista::ALL.map(|(name, _)| name).join(", ");
+                cx.err(line, format!("scene is missing, one of {names}"))
+            })?;
+            let mut scenery = Scenery::new(vista);
+            speed(cx, &mut reader, &mut scenery.speed, &mut leaf.speed)?;
+            scenery.thickness = reader.dips(cx, "thickness", scenery.thickness)?;
+            scenery.color = reader.token(cx, "color")?.unwrap_or(scenery.color);
+            scenery.light = reader.token(cx, "light")?.unwrap_or(scenery.light);
+            leaf.kind = Kind::Scenery(scenery);
             Body::Leaf(leaf)
         }
         "wireframe" => {
@@ -973,6 +1014,7 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             } else {
                 icon.sky = reader.word(cx, "look", &SkyLook::NAMES)?;
             }
+            icon.moving = reader.flag(cx, "moving")?.unwrap_or(false);
             leaf.kind = Kind::Icon(icon);
             Body::Leaf(leaf)
         }

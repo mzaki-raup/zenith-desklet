@@ -482,6 +482,16 @@ fn read_instance(
             None => warn(item, "settings is not a table; ignored".into()),
         }
     }
+    // Corner Brackets was a switch before Widget Corner was a choice
+    // (FEAT-0117): off stays off.
+    if let Some(Setting::Bool(on)) = placed.settings.remove("brackets")
+        && !on
+        && !placed.settings.contains_key("corner")
+    {
+        placed
+            .settings
+            .insert("corner".into(), Setting::Text("none".into()));
+    }
     for (key, item) in table.iter() {
         if !KEYS.contains(&key) {
             warn(
@@ -920,6 +930,27 @@ entrance_easing = "spring"
         assert_eq!(load(&file).unwrap(), None);
         assert!(!file.exists());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// FEAT-0117: Corner Brackets was a switch.
+    #[test]
+    fn corner_brackets_switched_off_is_no_widget_corner() {
+        let read = |settings: &str| {
+            let text = format!(
+                "[[instance]]\nid = \"clock#1\"\ntype = \"zenith-nova/clock\"\nmonitor = 0\npos = [\"2%\", \"6%\"]\n{settings}"
+            );
+            let loaded = load_text("corners", &text).unwrap().unwrap();
+            loaded.instances[0].settings.clone()
+        };
+        let none = Setting::Text("none".into());
+        let off = read("settings = { brackets = false }\n");
+        assert_eq!(off, Settings::from([("corner".to_owned(), none)]));
+        // On is what a widget is without being told.
+        assert_eq!(read("settings = { brackets = true }\n"), Settings::new());
+        // What was chosen since is kept.
+        let star = Setting::Text("star".into());
+        let chosen = read("settings = { brackets = false, corner = \"star\" }\n");
+        assert_eq!(chosen, Settings::from([("corner".to_owned(), star)]));
     }
 
     #[test]
