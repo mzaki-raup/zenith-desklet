@@ -17,6 +17,7 @@ pub mod code;
 pub mod cpu;
 pub mod diskio;
 pub mod disks;
+pub mod feed;
 pub mod gpu;
 pub mod ip;
 pub mod location;

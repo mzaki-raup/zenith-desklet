@@ -817,6 +817,36 @@ again when the minute changes; the dot's rings move with a turning
 wireframe's frames, in 96 steps of 2.4 s, and one ring stands half-way when
 those are off. Nothing of it is drawn outside the map.
 
+### 4.29 `ticker`
+
+Headlines, on one line that moves or as a list (FEAT-0107,
+[feed.md](feed.md) §3.2).
+
+```toml
+[[element]]
+type    = "ticker"
+bind    = "feed.items"            # a table: title, source, link
+speed   = { setting = "speed" }   # or 0 to 60; 1 is four DIPs a second
+list    = false                   # true: a headline a row
+sources = true                    # where each headline is from
+```
+
+| Field | Default | |
+|---|---|---|
+| `bind` | none | A table with `title`, `source` and `link` columns |
+| `list` | `false` | A row for each headline, cut with "…" to fit |
+| `speed` | `10` | The line's pace; a number setting from 0 to 60 may hold it |
+| `sources` | `true` | The feed's name before a headline, or at the right of its row |
+| `role`, `size`, `row_height` | Widget text, 12, 1.7 × size | As a table's |
+| `color`, `source_color` | `text`, `accent_alt` | Theme tokens |
+
+The line is drawn once onto a strip, at most 12 000 pixels long, when the
+table, the size or the theme changes; a frame copies the part in view,
+fading at both ends. It moves only while it is longer than its room and
+scrolling is on; otherwise, and as a list, it is drawn on a change and
+never again. A click on a headline gives the scene's `click` its link
+(`Clicked::Open`); a headline with no link gives nothing.
+
 ## 5. Data
 
 None yet. Definitions are built in code until M3's loader; no `config.toml`

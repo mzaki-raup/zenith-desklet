@@ -845,6 +845,8 @@ pub struct TextInfo {
     pub default: String,
     /// It is a place on the earth ([`crate::place`]), not any words.
     pub place: bool,
+    /// It is a feed's address ([`crate::widget::is_address`]).
+    pub address: bool,
 }
 
 /// A colour of a widget's type: its icons'.
@@ -1385,6 +1387,9 @@ fn encode(message: &Message) -> String {
                         one.insert("default", text.default.as_str().into());
                         if text.place {
                             one.insert("place", true.into());
+                        }
+                        if text.address {
+                            one.insert("address", true.into());
                         }
                         one
                     });
@@ -2084,6 +2089,7 @@ fn texts(table: &Table) -> Result<Vec<TextInfo>, IpcError> {
             now: text("now")?,
             default: text("default")?,
             place: one.get("place").and_then(Value::as_bool) == Some(true),
+            address: one.get("address").and_then(Value::as_bool) == Some(true),
         })
     };
     let read = |one| read(one).ok_or_else(|| missing("texts"));
@@ -3509,6 +3515,7 @@ pub fn samples() -> Vec<Message> {
                             now: String::new(),
                             default: "Logs \"all\"".into(),
                             place: false,
+                            address: false,
                         },
                         TextInfo {
                             setting: "coordinates".into(),
@@ -3516,6 +3523,15 @@ pub fn samples() -> Vec<Message> {
                             now: "2°55'22\" N, 101.6572° E".into(),
                             default: "0, 0".into(),
                             place: true,
+                            address: false,
+                        },
+                        TextInfo {
+                            setting: "feed_1".into(),
+                            title: "Feed 1".into(),
+                            now: String::new(),
+                            default: "https://news.example/rss".into(),
+                            place: false,
+                            address: true,
                         },
                     ],
                     groups: vec![

@@ -62,6 +62,7 @@ anything else, so a skin never reaches a Windows call of its own.
 | Animation | 420 × 312 | none | A wireframe scene that moves: one of four ([animation.md](animation.md)) | none |
 | World Map | 420 × 270 | `time` 1 s, `place` | The coast of the world, the day and the night, a blinking dot at the place ([world-map.md](world-map.md)) | none |
 | IP Addresses | 480 × 190 | `ip` on a change, `public_ip` 30 min | Each connected adapter with its IPv4 and IPv6 address, and the public address once it is switched on ([ip.md](ip.md)) | none |
+| Feed Ticker | 560 × 84 (420 × 250 as a list) | `feed` 15 min | Headlines of up to ten RSS and Atom feeds, as a line that moves or a list; a click opens the page after asking once for its site ([feed.md](feed.md)) | a click on a headline |
 | Wireframe | 216 × 216 | `place` | A shape's outline, turning: one of 47 (§5); a planet's dot can follow the shared place | none |
 | Log Scroller | 420 × 220 | `log`, as lines arrive | The lines of the logs the user chose, in time order, a colour bar for each source | by level: warn, crit |
 | Network | 300 × 246 | `network` 1 s | Down and up rates with their histories, totals, the adapters counted | none |

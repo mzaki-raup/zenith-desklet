@@ -3794,6 +3794,7 @@ version = "0.0.0"
 dependencies = [
  "icu_calendar",
  "regex-lite",
+ "roxmltree",
  "serde_json",
  "thiserror 2.0.21",
  "toml_edit",

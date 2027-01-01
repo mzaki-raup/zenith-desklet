@@ -16,6 +16,8 @@ pub const SENSITIVE: &[&str] = &[
     "location",
     "eventlog",
     "public_ip",
+    // It asks the addresses a skin has its settings start with.
+    "feed",
     "clipboard",
     "input_activity",
     "file_tail",

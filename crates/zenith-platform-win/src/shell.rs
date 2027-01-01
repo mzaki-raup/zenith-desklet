@@ -39,6 +39,24 @@ pub fn open_in_notepad(path: &Path) -> io::Result<()> {
     execute(&HSTRING::from(notepad.as_os_str()), Some(&file))
 }
 
+/// Whether `link` is a web page's address and nothing else: `http://` or
+/// `https://`, one word.
+fn is_web(link: &str) -> bool {
+    let start = link.get(..8).unwrap_or(link).to_ascii_lowercase();
+    (start.starts_with("https://") || start.starts_with("http://"))
+        && !link.contains(|c: char| c.is_control() || c.is_whitespace() || c == '"')
+}
+
+/// Opens a web page in the user's browser. Anything that is not a web
+/// address is refused, whatever the caller checked: a file, a program or a
+/// `javascript:` line never reaches Windows from here.
+pub fn open_link(link: &str) -> io::Result<()> {
+    if !is_web(link) {
+        return Err(io::Error::other("that is not a web address"));
+    }
+    execute(&HSTRING::from(link), None)
+}
+
 /// Whether Windows calls opening a file of this one's kind unsafe: it may
 /// run what is in it.
 pub fn is_dangerous(path: &Path) -> bool {
@@ -298,6 +316,26 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::*;
+
+    #[test]
+    fn only_a_web_address_is_a_link() {
+        assert!(is_web("https://news.example/a?b=c"));
+        assert!(is_web("HTTP://news.example/"));
+        for not in [
+            "javascript:alert(1)",
+            "file:///C:/Windows/notepad.exe",
+            r"C:\Windows\notepad.exe",
+            "ms-settings:privacy",
+            "shell:startup",
+            "https://news.example/ calc.exe",
+            "https://news.example/\" calc.exe",
+            "",
+        ] {
+            assert!(!is_web(not), "{not}");
+            // Refused before Windows hears of it.
+            assert!(open_link(not).is_err(), "{not}");
+        }
+    }
 
     #[test]
     fn what_is_not_there_does_not_launch_and_is_no_shortcut() {

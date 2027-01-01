@@ -2323,6 +2323,18 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Docs: spec · elements.md · README · CHANGELOG
 - **Notes:** Drawn flat at first (a map of nodes, a brick wall, a rack); the owner the same day: "the network hack animaation not look good and impressive. Please change it to more impressive and creative" — redrawn in 3D over a floor, seen from a place that goes round it, the firewall a cage of bars round the server. "make it big" was taken as: a large network and many stages, not a larger widget — mine to confirm with the owner. A picture only: nothing is read from the PC's network.
 
+### BUG-0019 · Prayer Times keeps an old prayer's name and colour
+- **State:** In-Progress · **Spec:** docs/specs/elements.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2027-01-01 at night: "why is the prayer time widget not refresh, even i restarted the widget? It not reflect the real time of prayer time and collision between prayer time label"
+- [x] Seen on the desktop at 11:14 PM: "Fajr" written over "Maghrib" on the next-prayer card, and Maghrib's name still in the colour of the next one while Fajr's was not
+- [x] Test first: a shorter word after a longer one in a row leaves nothing of it; words coloured by a value follow the value (both failed)
+- [x] The fix: what a text leaves where it was is cleared when it is painted somewhere smaller; words whose colour comes from a value are no part of the static layer
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — Prayer Times watched over a prayer's time, and after a restart
+- [x] Docs: GOTCHAS · CHANGELOG
+- **Notes:** The times themselves were right (JAKIM's for WLY01, asked once and kept). Two mistakes in the renderer, in every widget, showed most here. A restart did not help because the values of the last run are shown until the first new ones come, and the static layer was drawn with those.
+
 ### CR-0024 · Prayer Times: the Hijri date is larger, still under the Gregorian one
 - **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
@@ -2623,18 +2635,18 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - **Notes:** Exit criterion 6. The owner, 2027-01-01: GeoJS for the public address ("GeoJS"), no endpoint of the user's own yet ("Not now" — so the third box is built without "an endpoint the user can change"), and the adapters as "A choice in the widget". The widget is **IP Addresses**; the public address's keys are `public_ip.address` and `public_ip.shown`, under the sensitive provider `public_ip`, not `ip.public`.
 
 ### FEAT-0107 · Feed ticker widget
-- **State:** Pending · **Spec:** docs/DESIGN.md §7 · **Milestone:** M4
+- **State:** In-Progress · **Spec:** docs/specs/feed.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** FEAT-0101
-- [ ] Spec first: the feed list, ticker and cards, an ADR for `feed-rs`
-- [ ] `feed` provider: RSS and Atom addresses the user added, caching headers kept, a size limit
-- [ ] A ticker or a card list; titles of any length end in "…"; the frame clock runs only while the ticker moves
-- [ ] A click opens the link through the confirmed-action function, once per domain; only http and https
-- [ ] Test: broken, huge and hostile feeds do no harm; a `javascript:` link is refused; conditional requests; golden images
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Spec first: the feed list, ticker and cards, an ADR for `feed-rs` — docs/specs/feed.md; ADR-061 (roxmltree in its place, Bernama as the first feed)
+- [x] `feed` provider: RSS and Atom addresses the user added, caching headers kept, a size limit
+- [x] A ticker or a card list; titles of any length end in "…"; the frame clock runs only while the ticker moves
+- [x] A click opens the link through the confirmed-action function, once per domain; only http and https
+- [x] Test: broken, huge and hostile feeds do no harm; a `javascript:` link is refused; conditional requests; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test — 971 passed, 0 failed (2027-01-02)
 - [ ] App: `--data-dir ./tmp-data` — two feeds, a click, a broken address; CPU while it moves and hidden
-- [ ] Docs: spec · DESIGN §7, §14 · DECISIONS · README · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 7.
+- [ ] Docs: spec · DESIGN §7, §14 · DECISIONS · README · CHANGELOG · CHECKLIST — all but CHECKLIST, which waits for the App check; DESIGN §14 needed no change
+- **Notes:** Exit criterion 7. Built 2027-01-02 and not yet looked at in the running app: no real feed has been asked (no test asks an outside service), so Bernama's feed itself, a click's question and the browser opening, and the CPU while the line moves are all unchecked. Decided while building, for the owner to confirm: an imported pack never brings feed addresses (they are dropped with a notice); `feed` is a provider an imported skin needs approval for; the Feed Ticker is not on a new desktop; an empty Feed 1 is Bernama again (write another address over it); the approval for a site is kept in `approvals.toml` as `web:<site>` beside the files Open File may open. The owner, 2027-01-01, by question: the parser is "roxmltree (Recommended)" (already in the build through resvg; our own reading of RSS 2.0, RSS 1.0 and Atom; no `feed-rs`); the feed list is "On each widget (Recommended)" (up to 10 addresses on each Feed Ticker, the same address on two widgets fetched once); a new Feed Ticker starts with "A starter feed", and which: "Bernama" — `https://www.bernama.com/en/rssfeed.php`, checked 2027-01-01: RSS 2.0, ISO-8859-1, 10 items of title, link and description, no dates, links `http://`.
 
 ### FEAT-0108 · The updater
 - **State:** Pending · **Spec:** docs/DESIGN.md §10, §11.3; docs/specs/ci-cd-and-releases.md · **Milestone:** M4

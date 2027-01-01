@@ -19,6 +19,7 @@ mod debug_providers;
 mod debug_test_host;
 mod definition_widget;
 mod dock;
+mod feed;
 mod folder;
 mod host;
 mod icon_packs;

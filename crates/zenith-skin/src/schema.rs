@@ -135,6 +135,11 @@ pub enum SettingKind {
     Place {
         default: String,
     },
+    /// The `https://` address of a feed (`zenith_core::widget::is_address`);
+    /// the default may be none.
+    Address {
+        default: String,
+    },
 }
 
 impl SettingSpec {
@@ -146,7 +151,8 @@ impl SettingSpec {
             SettingKind::Number { default, .. } => Setting::Integer(*default),
             SettingKind::Color { default }
             | SettingKind::Text { default }
-            | SettingKind::Place { default } => Setting::Text(default.clone()),
+            | SettingKind::Place { default }
+            | SettingKind::Address { default } => Setting::Text(default.clone()),
         }
     }
 }

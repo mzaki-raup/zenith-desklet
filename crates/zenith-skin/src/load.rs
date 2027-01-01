@@ -16,7 +16,7 @@ use zenith_render::{
     Action, Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Card, Chart, ChartStyle, Code,
     Column, Console, DataTable, Dial, Direction, Dock, Ease, Effect, Fit, Gauge, Glow, Glyph,
     Graph, GraphStyle, Histogram, Icon, Image, Kind, Layout, Length, Map, Scenery, Shape, SkyLook,
-    Slice, Terminal, Text, Thresholds, Token, Vista, Wireframe,
+    Slice, Terminal, Text, Thresholds, Ticker, Token, Vista, Wireframe,
 };
 
 use crate::built_in::{CODE_SOURCE, DOCK_SOURCE, LOG_SOURCE, TERMINAL_SOURCE};
@@ -869,6 +869,24 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             leaf.kind = Kind::Table(table);
             Body::Leaf(leaf)
         }
+        "ticker" => {
+            let mut ticker = Ticker::default();
+            // A speed of 1 is four DIPs a second.
+            let mut pace = ticker.speed / 4.0;
+            speed(cx, &mut reader, &mut pace, &mut leaf.speed)?;
+            ticker.speed = pace * 4.0;
+            ticker.list = reader.flag(cx, "list")?.unwrap_or(ticker.list);
+            ticker.sources = reader.flag(cx, "sources")?.unwrap_or(ticker.sources);
+            ticker.role = role(cx, &mut reader)?.unwrap_or(ticker.role);
+            (ticker.size, ticker.row_height) =
+                text_rows(cx, &mut reader, "row_height", ticker.size)?;
+            ticker.color = reader.token(cx, "color")?.unwrap_or(ticker.color);
+            ticker.source_color = reader
+                .token(cx, "source_color")?
+                .unwrap_or(ticker.source_color);
+            leaf.kind = Kind::Ticker(ticker);
+            Body::Leaf(leaf)
+        }
         "console" => {
             let mut console = Console::new("{text}").map_err(|e| cx.err(line, e.to_string()))?;
             leaf.format = reader.text(cx, "format")?.map(str::to_owned);
@@ -1595,11 +1613,23 @@ fn setting(cx: &mut Cx, mut reader: Reader) -> Result<SettingSpec, SkinError> {
                 default: default.to_owned(),
             }
         }
+        "address" => {
+            let default = reader.text(cx, "default")?.unwrap_or_default();
+            if !default.is_empty() && !zenith_core::widget::is_address(default) {
+                return Err(cx.err(
+                    line,
+                    "default must be an https:// address of at most 300 characters, or left out",
+                ));
+            }
+            SettingKind::Address {
+                default: default.to_owned(),
+            }
+        }
         other => {
             return Err(cx.err(
                 line,
                 format!(
-                    "{other} is not a setting type: switch, choice, number, color, text or place"
+                    "{other} is not a setting type: switch, choice, number, color, text, place or address"
                 ),
             ));
         }

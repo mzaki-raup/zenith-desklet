@@ -423,6 +423,8 @@ pub enum Clicked {
     Jumped,
     /// A line, whole, for the clipboard.
     Copy(String),
+    /// A headline of a `ticker`: the link it has.
+    Open(String),
 }
 
 /// How many rows `now` has after the last one of `held`.

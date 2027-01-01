@@ -38,6 +38,7 @@ use zenith_render::{
 use crate::code;
 use crate::consoles::{self, Consoles};
 use crate::dock;
+use crate::feed;
 use crate::folder::{self, FolderWindow, Has, LargerWindow};
 use crate::network;
 use crate::place;
@@ -467,6 +468,9 @@ struct HostApp {
     net: Arc<zenith_providers::net::Net>,
     /// *Look Up My Public IP Address*, as the provider that asks reads it.
     public_ip: Arc<std::sync::atomic::AtomicBool>,
+    /// Every feed asked since the start, so one address is asked once
+    /// whatever widgets show it.
+    feeds: Arc<zenith_providers::feed::Feeds>,
     /// `[privacy]` as the Data & Privacy page changes it.
     privacy: config::Privacy,
     /// Where the PC is, and the search for a place
@@ -710,6 +714,19 @@ impl App for HostApp {
                 tracing::info!(target: "activity", "dock: {} files dropped on it", files.len());
                 self.docks
                     .dropped(&shown.placed.id.to_string(), files, place);
+                return;
+            }
+            WidgetEvent::Link(link) => {
+                // Only a Feed Ticker shows links; asked once for a site.
+                let name = feed::approval_of(&link).filter(|_| feed::is_feed(&shown.definition));
+                if let Some(name) = name {
+                    let asked = self.approvals.allows_open(&name);
+                    let opened = Arc::clone(&self.opened);
+                    feed::open(link, asked, move || {
+                        opened.lock().unwrap_or_else(|e| e.into_inner()).push(name);
+                        widget::notify_settings();
+                    });
+                }
                 return;
             }
             WidgetEvent::Command(n) => {
@@ -1342,6 +1359,10 @@ impl HostApp {
                 self.subscribe_place(widget, definition);
                 continue;
             }
+            if wanted.kind == feed::KIND {
+                self.subscribe_feed(widget, definition, wanted.interval);
+                continue;
+            }
             if wanted.kind == zenith_providers::ip::PUBLIC_KIND {
                 // Asked of a service, and only once Data & Privacy says so.
                 use zenith_providers::ip;
@@ -1456,6 +1477,32 @@ impl HostApp {
         !adapter.is_empty()
     }
 
+    /// The feeds `widget` has in its settings, shared with every widget
+    /// that has the same ones.
+    fn subscribe_feed(&mut self, widget: WidgetId, definition: &Definition, interval: Duration) {
+        use zenith_providers::feed::{FeedProvider, keys, prefix, provider_key};
+        let Some(instance) = self.instances.get_mut(widget) else {
+            return;
+        };
+        let at = feed::at_key(&instance.id.to_string());
+        let addresses = feed::addresses_of(definition, &instance.settings);
+        self.bus.subscribe(widget, at.clone(), 0.0);
+        let provider = FeedProvider::new(
+            Arc::clone(&self.net),
+            Arc::clone(&self.feeds),
+            addresses.clone(),
+        );
+        self.scheduler.subscribe(
+            widget,
+            provider_key(&addresses),
+            Box::new(provider),
+            interval,
+            keys(&addresses).into_iter().map(|key| (key, 0.0)).collect(),
+        );
+        let told = Value::Text(prefix(&addresses).into());
+        self.bus.publish(vec![(at, told)]);
+    }
+
     /// Asks again for what the widget `key` shows, after a setting that
     /// says whose values they are.
     fn ask_again(&mut self, key: WidgetKey) {
@@ -1565,6 +1612,15 @@ impl HostApp {
             None => Value::Unavailable(Arc::from(weather::NO_PLACE)),
         };
         self.bus.publish(vec![(at, told)]);
+    }
+
+    /// `setting` of the widget `key` was set: its feeds are asked again if
+    /// it says which they are.
+    fn feeds_set(&mut self, key: WidgetKey, setting: &str) {
+        let sets = |shown: &Shown| feed::sets_feeds(&shown.definition, setting);
+        if self.widgets.get(&key).is_some_and(sets) {
+            self.ask_again(key);
+        }
     }
 
     /// Asks again for the weather of every Weather widget and the times of
@@ -3699,6 +3755,7 @@ impl HostApp {
                     if prayer::MOVED_BY.contains(&setting.as_str()) {
                         self.weather_moved(Some(key));
                     }
+                    self.feeds_set(key, &setting);
                     // Only above all windows can it be called back.
                     if setting == "auto_hide" && value != "never" {
                         widget::change(key, Change::ZOrder(ZOrder::Topmost));
@@ -3726,6 +3783,7 @@ impl HostApp {
                     if weather::PLACED_BY.contains(&setting.as_str()) {
                         self.weather_moved(Some(key));
                     }
+                    self.feeds_set(key, &setting);
                     widget::change(key, Change::Option(setting, words));
                     self.save_layout();
                 }
@@ -4195,6 +4253,7 @@ impl HostApp {
                         },
                         default: text.default.clone(),
                         place: text.place,
+                        address: text.address,
                     })
                     .collect(),
                 switches: shown
@@ -4607,6 +4666,7 @@ fn new_desktop() -> Vec<TypeId> {
                     | "animation"
                     | "world-map"
                     | "ip-addresses"
+                    | "feed-ticker"
                     | "weather"
                     | "uptime"
                     | "log-scroller"
@@ -4634,9 +4694,16 @@ fn can_hold(definition: &Definition, setting: &str, value: &Setting) -> bool {
                 s.setting == setting && (*text == s.default || Rgb::parse(text).is_some())
             };
             let words = |s: &zenith_render::TextChoice| {
-                s.setting == setting
-                    && zenith_core::widget::is_line(text)
-                    && (!s.place || text.is_empty() || zenith_core::place::parse(text).is_some())
+                if s.setting != setting {
+                    false
+                } else if s.address {
+                    text.is_empty() || zenith_core::widget::is_address(text)
+                } else {
+                    zenith_core::widget::is_line(text)
+                        && (!s.place
+                            || text.is_empty()
+                            || zenith_core::place::parse(text).is_some())
+                }
             };
             // Its first choice is its look, which its menu has too.
             (setting == consoles::COLLECTION
@@ -5104,6 +5171,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         folder: None,
         next_folder: FOLDER_WINDOWS,
         opened: Arc::default(),
+        feeds: Arc::default(),
         last_saved: None,
         data: data.to_path_buf(),
         backdrop_picture: loaded.backdrop_picture,

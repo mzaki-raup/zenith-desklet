@@ -151,6 +151,12 @@ pub(crate) fn build_leaf(
         Kind::Histogram(histogram) => histogram.bind = bind,
         Kind::Image(image) => image.bind = bind,
         Kind::Table(table) => table.bind = bind,
+        Kind::Ticker(ticker) => {
+            ticker.bind = bind;
+            if let Some(Setting::Integer(n)) = leaf.speed.as_deref().and_then(value) {
+                ticker.speed = n as f32 * 4.0;
+            }
+        }
         Kind::Console(console) => {
             console.bind = bind;
             if let Some(format) = &leaf.format {
@@ -331,6 +337,9 @@ impl Widget {
             }
             (SettingKind::Place { .. }, Setting::Text(text)) => {
                 zenith_core::place::parse(text).is_some()
+            }
+            (SettingKind::Address { .. }, Setting::Text(text)) => {
+                zenith_core::widget::is_address(text)
             }
             _ => false,
         });
@@ -527,9 +536,10 @@ impl Widget {
             })
             .collect();
         let texts = self.settings.iter().filter(applies).filter_map(|spec| {
-            let (default, place) = match &spec.kind {
-                SettingKind::Text { default } => (default, false),
-                SettingKind::Place { default } => (default, true),
+            let (default, place, address) = match &spec.kind {
+                SettingKind::Text { default } => (default, false, false),
+                SettingKind::Place { default } => (default, true, false),
+                SettingKind::Address { default } => (default, false, true),
                 _ => return None,
             };
             Some(TextChoice {
@@ -537,6 +547,7 @@ impl Widget {
                 title: spec.title.clone(),
                 default: default.clone(),
                 place,
+                address,
             })
         });
         let groups = self.settings.iter().filter(applies).filter_map(|spec| {

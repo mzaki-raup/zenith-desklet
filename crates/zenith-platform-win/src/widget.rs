@@ -285,6 +285,8 @@ pub enum Clicked {
     Copy(String),
     /// One of its [`WidgetContent::commands`].
     Command(usize),
+    /// A link it shows: the app's to open, once the user has said so.
+    Link(String),
     /// A menu of these names, whose first is the command `first`.
     Menu {
         names: Vec<String>,
@@ -448,6 +450,8 @@ pub enum WidgetEvent {
     /// One of its content's [`WidgetContent::commands`] was asked for; the
     /// content has done its part.
     Command(usize),
+    /// A link the content shows was clicked.
+    Link(String),
     /// The thing at the first place was carried to the second.
     Rearranged(usize, usize),
     /// The thing at this place was carried off the widget.
@@ -2709,6 +2713,7 @@ fn clicked(widget: &Widget, at: (i32, i32)) {
     match taken {
         None => emit(widget, WidgetEvent::Clicked),
         Some(Clicked::Command(n)) => command(widget, n),
+        Some(Clicked::Link(link)) => emit(widget, WidgetEvent::Link(link)),
         Some(Clicked::Menu {
             names,
             first,

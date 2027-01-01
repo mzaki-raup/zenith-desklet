@@ -18,7 +18,9 @@ use zenith_core::ipc::{
 };
 use zenith_core::layout::ZOrder;
 use zenith_core::snap::Rect;
-use zenith_core::widget::{LINE_CHARS, OUTLINE_WIDTH_MAX, Outline, Setting, Settings};
+use zenith_core::widget::{
+    ADDRESS_CHARS, LINE_CHARS, OUTLINE_WIDTH_MAX, Outline, Setting, Settings,
+};
 use zenith_skin::PADDING;
 use zenith_skin::pack::{CONSOLE_LIST, CONSOLE_OFF, CONSOLE_SETTING, USER_CONSOLE};
 
@@ -332,6 +334,9 @@ fn one_collection(ui: &mut egui::Ui, id: &str, runner: &RunnerInfo, asks: &mut V
 
 /// Whether `words` can be what `text` holds.
 fn fits(text: &TextInfo, words: &str) -> bool {
+    if text.address {
+        return words.is_empty() || zenith_core::widget::is_address(words);
+    }
     !text.place || words.is_empty() || zenith_core::place::parse(words).is_some()
 }
 
@@ -344,7 +349,11 @@ fn words_edit(ui: &mut egui::Ui, text: &TextInfo, instance: &str) -> Option<Stri
     let edit = form::line_edit(&mut words)
         .id(id)
         .hint_text(text.default.as_str())
-        .char_limit(LINE_CHARS)
+        .char_limit(if text.address {
+            ADDRESS_CHARS
+        } else {
+            LINE_CHARS
+        })
         .desired_width(CONTROL_WIDTH);
     let response = ui.add(edit);
     if response.lost_focus() && fits(text, words.trim()) {
@@ -359,8 +368,12 @@ fn words_edit(ui: &mut egui::Ui, text: &TextInfo, instance: &str) -> Option<Stri
     if wrong {
         ui.end_row();
         ui.allocate_exact_size(egui::Vec2::ZERO, egui::Sense::hover());
-        let example = zenith_core::place::EXAMPLE;
-        form::warning(ui, &format!("That is not a place. Write it as {example}"));
+        if text.address {
+            form::warning(ui, "That is not a feed's address. It begins with https://");
+        } else {
+            let example = zenith_core::place::EXAMPLE;
+            form::warning(ui, &format!("That is not a place. Write it as {example}"));
+        }
     }
     None
 }

@@ -669,12 +669,18 @@ fn settle(
         // for the user's approval.
         let layout = folder.join(layout::LAYOUT_FILE);
         if layout.exists() {
-            let (mut network, mut many) = (false, false);
+            let (mut network, mut many, mut feeds) = (false, false, false);
             let clean = edited(&layout, |doc| {
                 keep_log_sources(doc, &["zenith", "eventlog", "file", "folder"]);
+                feeds = drop_addresses(doc);
                 network = drop_network_paths(doc);
                 many = keep_first_of_each_type(doc);
             });
+            if feeds {
+                out.notices.push(format!(
+                    "{name} came with feed addresses: they were left out. Add the ones you want in each Feed Ticker's settings."
+                ));
+            }
             if network {
                 out.notices.push(format!(
                     "{name} pointed at another computer: those Dock items and pictures were left out."
@@ -1070,6 +1076,27 @@ fn drop_places(doc: &mut toml_edit::DocumentMut) {
     });
 }
 
+/// Leaves out of a layout every feed's address: one may hold a private
+/// token, and one a pack brought would be asked without the user having
+/// chosen it. Whether any was there.
+fn drop_addresses(doc: &mut toml_edit::DocumentMut) -> bool {
+    let mut any = false;
+    each_settings(doc, &mut |settings| {
+        let is_address =
+            |item: &toml_edit::Item| item.as_str().is_some_and(zenith_core::widget::is_address);
+        let addresses: Vec<String> = settings
+            .iter()
+            .filter(|(_, item)| is_address(item))
+            .map(|(key, _)| key.to_owned())
+            .collect();
+        any |= !addresses.is_empty();
+        for key in addresses {
+            settings.remove(&key);
+        }
+    });
+    any
+}
+
 /// Whether `path` is on another computer, or a device: Windows signs in
 /// there with the user's name as soon as it looks.
 fn is_network(path: &str) -> bool {
@@ -1323,6 +1350,7 @@ fn write_pack(part: &Path, from: &ExportFrom<'_>, ids: &[String]) -> io::Result<
                         }
                     });
                     drop_places(doc);
+                    drop_addresses(doc);
                 }
                 texts.append(&mut texts_of(doc));
                 consoles.append(&mut consoles_of(doc, &from.data.join(CONSOLES)));
@@ -2153,7 +2181,7 @@ items = [
         let file = from.join("skins/mine/layout.toml");
         let mut layout = fs::read_to_string(&file).expect("reads");
         layout.push_str(
-            "[instance.settings]\ncoordinates = \"2.9228° N, 101.6572° E\"\nplace_name = \"Putrajaya\"\ntitle = \"Home\"\n",
+            "[instance.settings]\ncoordinates = \"2.9228° N, 101.6572° E\"\nplace_name = \"Putrajaya\"\ntitle = \"Home\"\nfeed_1 = \"https://news.example/rss?token=secret\"\n",
         );
         fs::write(&file, layout).expect("written");
         for paths in [false, true] {
@@ -2165,6 +2193,8 @@ items = [
             entry.read_to_string(&mut packed).expect("reads");
             assert_eq!(packed.contains("2.9228"), paths);
             assert_eq!(packed.contains("Putrajaya"), paths);
+            // A feed's address may hold a token of the user's.
+            assert_eq!(packed.contains("news.example"), paths);
             assert!(packed.contains("Home"));
         }
     }

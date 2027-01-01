@@ -112,6 +112,7 @@ fn there_are_seventeen_built_in_widgets_each_with_its_own_type() {
             "zenith-nova/animation",
             "zenith-nova/world-map",
             "zenith-nova/ip-addresses",
+            "zenith-nova/feed-ticker",
             "zenith-nova/wireframe",
             "zenith-nova/code-scroller",
             "zenith-nova/console-runner",

@@ -1,0 +1,338 @@
+# Feed Ticker (docs/specs/feed.md): the headlines of the RSS and Atom
+# feeds the user added, on one line that moves or as a list. A click on a
+# headline opens its page, after asking once for each site.
+
+[widget]
+name        = "Feed Ticker"
+description = "Headlines from the news feeds you add, as a moving line or a list"
+size        = [560, 84]
+min_size    = [240, 64]
+
+# Asked a quarter of an hour apart at the soonest, and only for what has
+# changed; the same address on two widgets is asked once.
+[[source]]
+type     = "feed"
+interval = "15m"
+
+[[setting]]
+key     = "icons"
+type    = "switch"
+title   = "Icon"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+group   = "Heading"
+default = "accent"
+when    = { icons = true }
+
+[[setting]]
+key     = "show_title"
+type    = "switch"
+title   = "Title"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "title"
+type    = "text"
+title   = "Title Text"
+group   = "Heading"
+default = "News"
+when    = { show_title = true }
+
+[[setting]]
+key     = "style"
+type    = "choice"
+title   = "Show As"
+group   = "Headlines"
+default = "ticker"
+options = [
+    { value = "list", name = "List" },
+    { value = "ticker", name = "Ticker" },
+]
+
+[[setting]]
+key     = "speed"
+type    = "number"
+title   = "Speed"
+group   = "Headlines"
+min     = 1
+max     = 60
+default = 10
+when    = { style = "ticker" }
+
+# Where each headline is from, before it on the line and after it in the
+# list.
+[[setting]]
+key     = "sources"
+type    = "switch"
+title   = "Feed Names"
+group   = "Headlines"
+default = true
+
+# Up to ten feeds. The first starts as Bernama's English news (ADR-061);
+# write another address over it.
+[[setting]]
+key     = "feeds"
+type    = "choice"
+title   = "Feeds"
+group   = "Feeds"
+default = "1"
+options = [
+    { value = "1", name = "01" },
+    { value = "2", name = "02" },
+    { value = "3", name = "03" },
+    { value = "4", name = "04" },
+    { value = "5", name = "05" },
+    { value = "6", name = "06" },
+    { value = "7", name = "07" },
+    { value = "8", name = "08" },
+    { value = "9", name = "09" },
+    { value = "10", name = "10" },
+]
+
+[[setting]]
+key     = "feed_1"
+type    = "address"
+title   = "Feed 1 Address"
+group   = "Feeds"
+default = "https://www.bernama.com/en/rssfeed.php"
+
+[[setting]]
+key     = "feed_2"
+type    = "address"
+title   = "Feed 2 Address"
+group   = "Feeds"
+when    = { feeds = ["2", "3", "4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "feed_3"
+type    = "address"
+title   = "Feed 3 Address"
+group   = "Feeds"
+when    = { feeds = ["3", "4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "feed_4"
+type    = "address"
+title   = "Feed 4 Address"
+group   = "Feeds"
+when    = { feeds = ["4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "feed_5"
+type    = "address"
+title   = "Feed 5 Address"
+group   = "Feeds"
+when    = { feeds = ["5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "feed_6"
+type    = "address"
+title   = "Feed 6 Address"
+group   = "Feeds"
+when    = { feeds = ["6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "feed_7"
+type    = "address"
+title   = "Feed 7 Address"
+group   = "Feeds"
+when    = { feeds = ["7", "8", "9", "10"] }
+
+[[setting]]
+key     = "feed_8"
+type    = "address"
+title   = "Feed 8 Address"
+group   = "Feeds"
+when    = { feeds = ["8", "9", "10"] }
+
+[[setting]]
+key     = "feed_9"
+type    = "address"
+title   = "Feed 9 Address"
+group   = "Feeds"
+when    = { feeds = ["9", "10"] }
+
+[[setting]]
+key     = "feed_10"
+type    = "address"
+title   = "Feed 10 Address"
+group   = "Feeds"
+when    = { feeds = ["10"] }
+
+[[setting]]
+key     = "cards"
+type    = "switch"
+title   = "Cards"
+default = true
+
+# What stands at each corner (FEAT-0117).
+[[setting]]
+key     = "corner"
+type    = "choice"
+title   = "Widget Corner"
+group   = "Corners"
+default = "bracket"
+options = [
+    { value = "none", name = "None" },
+    { value = "bracket", name = "Bracket" },
+    { value = "circle", name = "Circle" },
+    { value = "cross", name = "Cross" },
+    { value = "diamond", name = "Diamond" },
+    { value = "hexagon", name = "Hexagon" },
+    { value = "pentagon", name = "Pentagon" },
+    { value = "square", name = "Square" },
+    { value = "star", name = "Star" },
+    { value = "triangle", name = "Triangle" },
+]
+
+[[setting]]
+key     = "corner_outline"
+type    = "choice"
+title   = "Corner Outline"
+group   = "Corners"
+default = "normal"
+when    = { corner = ["bracket", "circle", "cross", "diamond", "hexagon", "pentagon", "square", "star", "triangle"] }
+options = [
+    { value = "normal", name = "Normal" },
+    { value = "bold", name = "Bold" },
+    { value = "double", name = "Double" },
+    { value = "filled", name = "Filled" },
+    { value = "glow", name = "Glow" },
+]
+
+# An embossed light on one corner, in place of the marks.
+[[setting]]
+key     = "reflection"
+type    = "choice"
+title   = "Corner Reflection"
+group   = "Corners"
+default = "off"
+options = [
+    { value = "off", name = "Off" },
+    { value = "north-east", name = "North East" },
+    { value = "north-west", name = "North West" },
+    { value = "south-east", name = "South East" },
+    { value = "south-west", name = "South West" },
+]
+
+# Read by Zenith itself: the dark edge a widget has on the Transparent
+# background.
+[[setting]]
+key     = "halo"
+type    = "switch"
+title   = "Halo on Transparent"
+default = true
+
+# A list has room for its rows.
+[[size]]
+when     = { style = "list" }
+size     = [420, 250]
+min_size = [240, 110]
+
+# The frame every Zenith Nova widget has: corner marks around the whole
+# widget (DESIGN §13.3), under what the widget shows.
+
+[[element]]
+id      = "frame"
+type    = "layers"
+padding = 0
+
+[[element]]
+in   = "frame"
+type = "brackets"
+
+[[element]]
+id      = "body"
+in      = "frame"
+type    = "column"
+padding = 12
+gap     = 6
+
+# The heading, and after it what is wrong with a feed, if anything is.
+[[element]]
+id    = "head"
+in    = "body"
+title = true
+type  = "row"
+h     = 18
+gap   = 8
+
+[[element]]
+in    = "head"
+when  = { icons = true }
+type  = "icon"
+name  = "globe"
+color = { setting = "icon_color" }
+w     = 16
+
+[[element]]
+in     = "head"
+when   = { show_title = true }
+type   = "text"
+text   = { setting = "title" }
+size   = 13
+color  = "accent"
+
+[[element]]
+in     = "head"
+type   = "text"
+format = "{feed.status}"
+size   = 10
+color  = "text_dim"
+align  = "end"
+
+[[element]]
+id   = "news-card"
+in   = "body"
+type = "layers"
+
+[[element]]
+in   = "news-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "news"
+in      = "news-card"
+type    = "layers"
+padding = 6
+
+[[element]]
+in      = "news"
+when    = { style = "ticker", sources = true }
+type    = "ticker"
+bind    = "feed.items"
+speed   = { setting = "speed" }
+size    = 13
+
+[[element]]
+in      = "news"
+when    = { style = "ticker", sources = false }
+type    = "ticker"
+bind    = "feed.items"
+speed   = { setting = "speed" }
+size    = 13
+sources = false
+
+[[element]]
+in      = "news"
+when    = { style = "list", sources = true }
+type    = "ticker"
+bind    = "feed.items"
+list    = true
+size    = 12
+
+[[element]]
+in      = "news"
+when    = { style = "list", sources = false }
+type    = "ticker"
+bind    = "feed.items"
+list    = true
+size    = 12
+sources = false

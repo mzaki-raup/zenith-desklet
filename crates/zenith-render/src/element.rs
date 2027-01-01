@@ -36,6 +36,7 @@ mod shapes;
 mod sky;
 mod spread;
 mod terminal;
+mod ticker;
 mod wireframe;
 
 pub use code::{Code, Cursor, Motion, Playing};
@@ -54,6 +55,7 @@ pub use shapes::{Anim, Brackets, Card, Chart, ChartStyle, Compass, Effect, Mark,
 pub use sky::SkyLook;
 pub use spread::{FolderCards, Opening, Spread};
 pub use terminal::{Palette, Terminal};
+pub use ticker::Ticker;
 pub use wireframe::{Map, Pin, Shape, Tint, Wireframe, dusk, sun};
 
 /// A distance: device-independent pixels, or a part of the parent's width
@@ -167,6 +169,7 @@ pub enum Kind {
     Wireframe(Wireframe),
     /// A wireframe scene that moves (docs/specs/animation.md).
     Scenery(Scenery),
+    Ticker(Ticker),
     Map(Map),
     Icon(Icon),
     Code(Code),
@@ -560,6 +563,8 @@ struct Node {
     code: Option<Box<code::State>>,
     /// How far a `terminal` has got.
     terminal: Option<Box<terminal::State>>,
+    /// The line or the list a `ticker` made.
+    ticker: Option<Box<ticker::State>>,
     /// How a `dock` is being pointed at and moves, and its icons in another
     /// colouring.
     dock: dock_live::State,
@@ -614,6 +619,18 @@ fn each_code(element: &Element, node: &mut Node, f: &mut dyn FnMut(&Code, &mut N
             }
         }
         Kind::Code(code) => f(code, node),
+        _ => {}
+    }
+}
+
+fn each_ticker(element: &Element, node: &mut Node, f: &mut dyn FnMut(&Ticker, &mut Node)) {
+    match &element.kind {
+        Kind::Group(group) => {
+            for (child, node) in group.children.iter().zip(&mut node.children) {
+                each_ticker(child, node, f);
+            }
+        }
+        Kind::Ticker(ticker) => f(ticker, node),
         _ => {}
     }
 }
@@ -1029,7 +1046,31 @@ impl Scene {
                 clicked = console.click(&mut node.look, lines, at, locale);
             }
         });
-        clicked
+        clicked.or_else(|| self.link_at(at).map(Clicked::Open))
+    }
+
+    /// The link of the headline a `ticker` shows at `at`, if it has one.
+    fn link_at(&mut self, at: (f32, f32)) -> Option<String> {
+        let mut link = None;
+        each_ticker(&self.root, &mut self.node, &mut |ticker, node| {
+            if !node.rect.holds(at.0, at.1) {
+                return;
+            }
+            let (Some(state), Some((_, Shown::Sky(Some(Value::Table(table)), _)))) =
+                (&node.ticker, &node.painted)
+            else {
+                return;
+            };
+            let row = ticker.hit(state, node.rect, at);
+            let cells = row.and_then(|row| table.rows.get(row));
+            let at = table.column("link");
+            if let Some(Value::Text(text)) = at.and_then(|at| cells?.get(at))
+                && !text.is_empty()
+            {
+                link = Some(text.to_string());
+            }
+        });
+        link
     }
 
     /// Calls `f` for every dock that has been drawn, with its items, its
@@ -1589,7 +1630,9 @@ fn build(
             let id = user_fonts.resolve(role, None, own.for_role(role), None);
             node.numerals = Some(fonts.face(&id, role));
         }
-        Kind::Table(DataTable { role, .. }) | Kind::Console(Console { role, .. }) => {
+        Kind::Table(DataTable { role, .. })
+        | Kind::Console(Console { role, .. })
+        | Kind::Ticker(Ticker { role, .. }) => {
             let id = user_fonts.resolve(*role, None, own.for_role(*role), None);
             node.face = Some(fonts.face(&id, *role));
         }
@@ -1775,6 +1818,7 @@ fn collect_keys(element: &Element, keys: &mut Vec<Key>) {
         Kind::Histogram(histogram) => &histogram.bind,
         Kind::Image(image) => &image.bind,
         Kind::Table(table) => &table.bind,
+        Kind::Ticker(ticker) => &ticker.bind,
         Kind::Console(console) => &console.bind,
         Kind::Anim(anim) => &anim.bind,
         Kind::Code(code) => &code.bind,
@@ -1968,9 +2012,10 @@ fn layout(element: &Element, node: &mut Node, rect: Px, scale: f32) {
     }
 }
 
-/// A text that shows no value: drawn once, into the static layer.
+/// A text that shows no value and takes its colour from none: drawn
+/// once, into the static layer.
 fn is_label(element: &Element) -> bool {
-    matches!(&element.kind, Kind::Text(text) if !text.format.has_fields())
+    matches!(&element.kind, Kind::Text(text) if !text.format.has_fields() && text.bind.is_none())
 }
 
 /// A part of the static layer is not where it was drawn.
@@ -2326,6 +2371,20 @@ fn update(
             });
             (Shown::Sky(None, part.unwrap_or(0) as u32), 0)
         }
+        Kind::Ticker(ticker) => {
+            // A line longer than its room moves, a sixtieth of a second
+            // a step; a list and a line that fits are still.
+            let moves = !ticker.list
+                && frame.scrolling
+                && node.ticker.as_ref().is_none_or(|state| state.moves);
+            let step = if moves {
+                moving.turning = true;
+                (frame.now.as_millis() / 16) as u32
+            } else {
+                0
+            };
+            (Shown::Sky(value(&ticker.bind), step), 0)
+        }
         Kind::Map(map) => {
             // A minute moves the line of dusk a quarter of a degree.
             let minute = match value(&map.bind) {
@@ -2368,13 +2427,31 @@ fn update(
         .painted
         .as_ref()
         .is_some_and(|(rect, was)| *rect == node.rect && *was == shown);
+    // Where it was painted, if that is not where it is now: what is
+    // left there is cleared too.
+    let was = node.painted.as_ref().map(|(rect, _)| *rect);
+    let was = was.filter(|was| *was != node.rect && was.w > 0.0 && was.h > 0.0);
     if dirty {
         node.painted = Some((node.rect, shown));
     }
     // An effect that is not playing covers nothing: what is under it is
     // not painted again with every value around it.
     let nothing = matches!(node.painted, Some((_, Shown::Anim(None)))) && !dirty;
-    let area = if nothing { Px::default() } else { node.rect };
+    let area = match was {
+        _ if nothing => Px::default(),
+        Some(was) => {
+            let (x, y) = (was.x.min(node.rect.x), was.y.min(node.rect.y));
+            let right = (was.x + was.w).max(node.rect.x + node.rect.w);
+            let bottom = (was.y + was.h).max(node.rect.y + node.rect.h);
+            Px {
+                x,
+                y,
+                w: right - x,
+                h: bottom - y,
+            }
+        }
+        None => node.rect,
+    };
     leaves.push(Leaf {
         bounds: Bounds::of(area, pad, size.0, size.1),
         dirty,
@@ -2633,6 +2710,12 @@ fn paint_dynamic(
         }
         (Kind::Scenery(scenery), Shown::Sky(_, part)) => {
             scenery.paint(part as f32 / 100_000.0, rect, frame, pixmap);
+        }
+        (Kind::Ticker(ticker), Shown::Sky(value, _)) => {
+            if let Some(face) = node.face.clone() {
+                let state = node.ticker.get_or_insert_with(Box::default);
+                ticker.paint(value.as_ref(), rect, frame, (fonts, &face), state, pixmap);
+            }
         }
         (Kind::Map(map), Shown::Map(minute, at, signal)) => {
             map.paint(minute, at, signal, rect, frame, pixmap);
@@ -4997,6 +5080,191 @@ mod tests {
         assert_eq!(scene.static_builds(), 2);
         let right = |pixmap: &Pixmap| bounds(pixmap).unwrap().2;
         assert!(right(&long) > right(&short));
+    }
+
+    /// A text in a row is as wide as its words: a shorter word leaves
+    /// nothing of the longer one it follows (BUG-0019).
+    #[test]
+    fn a_shorter_word_leaves_nothing_of_the_longer_one_before_it() {
+        let row = || {
+            let mut word = label("{}", 14.0);
+            word.bind = key("a");
+            Element::new(Kind::Group(Group {
+                layout: Layout::Row,
+                children: vec![Element::new(Kind::Text(word))],
+                ..Group::default()
+            }))
+        };
+        let word = |word: &str| [("a", Value::Text(Arc::from(word)))];
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(row(), &mut fonts, &UserFonts::default());
+        show(&mut scene, &mut fonts, &word("Maghrib"), 0, true);
+        let (after, ..) = show(&mut scene, &mut fonts, &word("Isha"), 0, true);
+        let mut fresh = Scene::new(row(), &mut fonts, &UserFonts::default());
+        let (alone, ..) = show(&mut fresh, &mut fonts, &word("Isha"), 0, true);
+        assert_eq!(bounds(&after), bounds(&alone));
+        assert_eq!(after.data(), alone.data());
+    }
+
+    /// Words that are always the same but take their colour from a value
+    /// are drawn again when it changes (BUG-0019).
+    #[test]
+    fn a_label_coloured_by_a_value_follows_it() {
+        let named = || {
+            let mut name = label("Maghrib", 14.0);
+            name.bind = key("a");
+            name.thresholds.warn_at = Some(0.5);
+            Element::new(Kind::Text(name)).at(dip(4.0, 4.0, 120.0, 24.0))
+        };
+        let up = |n: f64| [("a", Value::Number(n))];
+        let mut fonts = Fonts::bundled();
+        let mut scene = Scene::new(named(), &mut fonts, &UserFonts::default());
+        let (lit, ..) = show(&mut scene, &mut fonts, &up(1.0), 0, true);
+        let (after, ..) = show(&mut scene, &mut fonts, &up(0.0), 0, true);
+        let mut fresh = Scene::new(named(), &mut fonts, &UserFonts::default());
+        let (plain, ..) = show(&mut fresh, &mut fonts, &up(0.0), 0, true);
+        assert_ne!(lit.data(), plain.data());
+        assert_eq!(after.data(), plain.data());
+        assert_eq!(scene.static_builds(), 1);
+    }
+
+    /// A table of headlines: a title and a link each, all from "Src".
+    fn news(of: &[(&str, &str)]) -> Value {
+        let text = |text: &str| Value::Text(Arc::from(text));
+        Value::Table(Arc::new(Table {
+            columns: ["title", "source", "link"].map(Key::from).to_vec(),
+            rows: of
+                .iter()
+                .map(|(title, link)| vec![text(title), text("Src"), text(link)])
+                .collect(),
+        }))
+    }
+
+    /// Draws a scene of one ticker at `ms`: the picture, whether anything
+    /// was drawn again, and whether it asks for the next frame.
+    fn tick(
+        scene: &mut Scene,
+        fonts: &mut Fonts,
+        value: &Value,
+        ms: u64,
+        scrolling: bool,
+    ) -> (Pixmap, bool, bool) {
+        let theme = Theme::nova();
+        let locale = Locale::fallback();
+        let lookup = |key: &str| (key == "a").then(|| value.clone());
+        let frame = Frame {
+            theme: &theme,
+            locale: &locale,
+            values: &lookup,
+            scale: 1.0,
+            background: Color::TRANSPARENT,
+            radius: 0.0,
+            now: Duration::from_millis(ms),
+            animations: true,
+            picture: None,
+            halo: false,
+            effects: true,
+            turning: true,
+            scrolling,
+        };
+        let drawn = scene.render(fonts, &frame, W, H).unwrap();
+        assert!(!drawn.animating, "a ticker never asks for the full rate");
+        (drawn.pixmap.clone(), drawn.changed.is_some(), drawn.turning)
+    }
+
+    fn ticker(list: bool) -> Element {
+        Element::new(Kind::Ticker(Ticker {
+            bind: key("a"),
+            list,
+            sources: false,
+            row_height: Some(20.0),
+            ..Ticker::default()
+        }))
+        .at(dip(0.0, 0.0, W as f32, H as f32))
+    }
+
+    /// A line that fits its room is still; a longer one moves, and stands
+    /// at its start when scrolling is switched off (FEAT-0107).
+    #[test]
+    fn a_ticker_moves_only_while_its_line_is_longer_than_its_room() {
+        let mut fonts = Fonts::bundled();
+        let short = news(&[("Hi", "https://a.example/1")]);
+        let mut scene = Scene::new(ticker(false), &mut fonts, &UserFonts::default());
+        let (first, ..) = tick(&mut scene, &mut fonts, &short, 0, true);
+        assert!(bounds(&first).is_some());
+        tick(&mut scene, &mut fonts, &short, 500, true);
+        let (later, changed, moving) = tick(&mut scene, &mut fonts, &short, 3000, true);
+        assert!(!changed && !moving, "a line that fits is still");
+        assert_eq!(later.data(), first.data());
+
+        let long = news(&[
+            ("The first of several long headlines", "https://a.example/1"),
+            ("And a second one after it", "https://a.example/2"),
+        ]);
+        let mut scene = Scene::new(ticker(false), &mut fonts, &UserFonts::default());
+        let (start, ..) = tick(&mut scene, &mut fonts, &long, 0, true);
+        let (moved, changed, moving) = tick(&mut scene, &mut fonts, &long, 1000, true);
+        assert!(changed && moving);
+        assert_ne!(moved.data(), start.data());
+        // The headlines are shaped once, not each frame.
+        let shaped = fonts.shapes();
+        tick(&mut scene, &mut fonts, &long, 2000, true);
+        assert_eq!(fonts.shapes(), shaped);
+
+        // Switched off: at its start, whatever the time, and still.
+        let mut scene = Scene::new(ticker(false), &mut fonts, &UserFonts::default());
+        tick(&mut scene, &mut fonts, &long, 700, false);
+        let (still, changed, moving) = tick(&mut scene, &mut fonts, &long, 5000, false);
+        assert!(!changed && !moving);
+        assert_eq!(still.data(), start.data());
+        // No value: nothing, and still.
+        let none = Value::Unavailable(Arc::from("unavailable"));
+        let mut scene = Scene::new(ticker(false), &mut fonts, &UserFonts::default());
+        tick(&mut scene, &mut fonts, &none, 0, true);
+        let (empty, _, moving) = tick(&mut scene, &mut fonts, &none, 900, true);
+        assert!(bounds(&empty).is_none() && !moving);
+    }
+
+    /// A click on a headline gives its link, on the line and in the list,
+    /// and a list's long headline is cut to its room (FEAT-0107).
+    #[test]
+    fn a_click_on_a_headline_gives_its_link() {
+        let mut fonts = Fonts::bundled();
+        let locale = Locale::fallback();
+        let items = news(&[
+            (
+                "The first of several long headlines here",
+                "https://a.example/1",
+            ),
+            ("One with no link", ""),
+            ("A third", "https://a.example/3"),
+        ]);
+        let mut scene = Scene::new(ticker(false), &mut fonts, &UserFonts::default());
+        assert_eq!(scene.click((30.0, 30.0), &locale), None);
+        tick(&mut scene, &mut fonts, &items, 0, true);
+        let open = |link: &str| Some(Clicked::Open(link.to_owned()));
+        assert_eq!(
+            scene.click((30.0, 30.0), &locale),
+            open("https://a.example/1")
+        );
+
+        let mut scene = Scene::new(ticker(true), &mut fonts, &UserFonts::default());
+        let (list, _, moving) = tick(&mut scene, &mut fonts, &items, 0, true);
+        assert!(!moving, "a list is still");
+        assert_eq!(
+            scene.click((30.0, 10.0), &locale),
+            open("https://a.example/1")
+        );
+        assert_eq!(scene.click((30.0, 30.0), &locale), None);
+        assert_eq!(
+            scene.click((30.0, 50.0), &locale),
+            open("https://a.example/3")
+        );
+        // Cut with its room: nothing is drawn up to the very edge.
+        let (_, _, right, bottom) = bounds(&list).unwrap();
+        assert!(right < W && bottom <= H, "{right} {bottom}");
+        let (_, changed, _) = tick(&mut scene, &mut fonts, &items, 4000, true);
+        assert!(!changed);
     }
 
     /// The whole canvas, for `ink`.

@@ -160,6 +160,8 @@ pub struct DefinitionWidget {
     prayer_at: Key,
     /// Where it is told what its adapter's keys start with (`crate::network`).
     network_at: Key,
+    /// Where it is told what its feeds' keys start with (`crate::feed`).
+    feed_at: Key,
     console: Rc<consoles::Feed>,
     /// The same for its `dock.items`; what is on it, and the item the
     /// pointer is on.
@@ -334,6 +336,7 @@ impl DefinitionWidget {
             place_at: String::new(),
             prayer_at: Key::from(""),
             network_at: Key::from(""),
+            feed_at: Key::from(""),
             console: Rc::default(),
             dock_items: Key::from(""),
             dock: Rc::default(),
@@ -383,6 +386,7 @@ impl DefinitionWidget {
         self.place_at = crate::place::at(&id);
         self.prayer_at = crate::prayer::at_key(&id);
         self.network_at = crate::network::at_key(&id);
+        self.feed_at = crate::feed::at_key(&id);
         self.dock_items = crate::dock::key(&id);
         self.id = id;
         self
@@ -935,6 +939,7 @@ impl WidgetContent for DefinitionWidget {
         let place_at = &self.place_at;
         let prayer_at = &self.prayer_at;
         let network_at = &self.network_at;
+        let feed_at = &self.feed_at;
         // A widget has no lines but its own.
         let values = |key: &str| {
             if key.starts_with(crate::logs::PREFIX) {
@@ -969,6 +974,12 @@ impl WidgetContent for DefinitionWidget {
                         Some(Value::Text(why))
                     }
                     none => none,
+                }
+            } else if let Some(name) = key.strip_prefix(crate::feed::PREFIX) {
+                // The feeds it has in its settings.
+                match bus.get(feed_at) {
+                    Some(Value::Text(prefix)) => bus.get(&format!("{prefix}{name}")),
+                    _ => None,
                 }
             } else if let Some(name) = key.strip_prefix(crate::place::PREFIX) {
                 bus.get(&format!("{place_at}{name}"))
@@ -1383,6 +1394,7 @@ impl WidgetContent for DefinitionWidget {
             .map(|clicked| match clicked {
                 zenith_render::Clicked::Jumped => Clicked::Taken,
                 zenith_render::Clicked::Copy(line) => Clicked::Copy(line),
+                zenith_render::Clicked::Open(link) => Clicked::Link(link),
             })
             .or_else(|| {
                 let playing = self.playing?;

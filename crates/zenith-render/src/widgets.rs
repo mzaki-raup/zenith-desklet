@@ -95,6 +95,8 @@ pub struct TextChoice {
     pub default: String,
     /// It is a place on the earth (`zenith_core::place`), not any words.
     pub place: bool,
+    /// It is a feed's address (`zenith_core::widget::is_address`).
+    pub address: bool,
 }
 
 /// One instance's widget, ready to be drawn.
@@ -530,6 +532,45 @@ pub fn sample(state: &str, key: &str) -> Option<Value> {
             }))
         }
         "public_ip.address" | "public_ip.shown" => text("203.0.113.42"),
+        // Made-up headlines of made-up sites.
+        "feed.items" => {
+            let rows = [
+                [
+                    "Harbour bridge reopens after a year of repairs",
+                    "Example News",
+                    "1",
+                ],
+                [
+                    "Rain expected across the north through Friday",
+                    "Daily Sample",
+                    "2",
+                ],
+                [
+                    "City library stays open late during exam weeks",
+                    "Example News",
+                    "3",
+                ],
+                [
+                    "Night market returns to the old town square",
+                    "Daily Sample",
+                    "4",
+                ],
+                [
+                    "New tram line to the airport opens in March",
+                    "Example News",
+                    "5",
+                ],
+            ];
+            let row = |[title, source, n]: [&str; 3]| {
+                let link = format!("https://news.example/{n}");
+                vec![text(title), text(source), text(&link)]
+            };
+            Value::Table(Arc::new(Table {
+                columns: ["title", "source", "link"].map(Key::from).to_vec(),
+                rows: rows.into_iter().map(row).collect(),
+            }))
+        }
+        "feed.status" => text(""),
         "time.second" => Value::Number(9.0),
         "time.minute" => Value::Number(5.0),
         "time.hour" => Value::Number(2.0),

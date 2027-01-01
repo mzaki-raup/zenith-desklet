@@ -107,6 +107,23 @@ pub fn is_line(text: &str) -> bool {
     text.chars().count() <= LINE_CHARS && !text.contains(char::is_control)
 }
 
+/// How long a feed's address may be.
+pub const ADDRESS_CHARS: usize = 300;
+
+/// `text` can be an address setting: `https://`, a site with no name and
+/// password before it, one line.
+pub fn is_address(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix("https://") else {
+        return false;
+    };
+    let site = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    text.len() <= ADDRESS_CHARS
+        && !site.is_empty()
+        && !site.starts_with(':')
+        && !site.contains('@')
+        && !text.contains(|c: char| c.is_control() || c.is_whitespace())
+}
+
 /// Settings by name.
 pub type Settings = BTreeMap<String, Setting>;
 

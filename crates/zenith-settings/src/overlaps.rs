@@ -90,6 +90,7 @@ fn instances() -> Vec<InstanceInfo> {
                 now: String::new(),
                 default: t.default.clone(),
                 place: t.place,
+                address: t.address,
             })
             .collect();
         one.groups.clone_from(&definition.groups);

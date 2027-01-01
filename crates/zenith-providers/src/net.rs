@@ -52,6 +52,10 @@ pub struct Request<'a> {
     /// How many redirects are followed. With none, a redirect is the answer.
     pub redirects: u32,
     pub timeout: Duration,
+    /// What the asker has already, by the server's own names for it: the
+    /// answer is 304 and empty if that is still what there is.
+    pub if_none_match: Option<&'a str>,
+    pub if_modified_since: Option<&'a str>,
 }
 
 impl<'a> Request<'a> {
@@ -63,6 +67,8 @@ impl<'a> Request<'a> {
             max_bytes: MAX_BYTES,
             redirects: 3,
             timeout: TIMEOUT,
+            if_none_match: None,
+            if_modified_since: None,
         }
     }
 }
@@ -72,6 +78,9 @@ impl<'a> Request<'a> {
 pub struct Response {
     pub status: u16,
     pub body: Vec<u8>,
+    /// The server's names for this answer, to ask with the next time.
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
 }
 
 /// Why nothing came back. The sentences are shown to the user and logged,
@@ -106,7 +115,7 @@ pub struct Service {
 }
 
 /// Every service this version has, in the order the page lists them.
-pub const SERVICES: [Service; 6] = [
+pub const SERVICES: [Service; 7] = [
     Service {
         name: crate::location::SEARCH,
         title: "Place Search",
@@ -136,6 +145,11 @@ pub const SERVICES: [Service; 6] = [
         name: crate::ip::PUBLIC_KIND,
         title: "Public IP Address",
         host: "get.geojs.io",
+    },
+    Service {
+        name: crate::feed::KIND,
+        title: "News Feeds",
+        host: "the addresses on each Feed Ticker",
     },
 ];
 
@@ -282,9 +296,14 @@ impl Net {
         if cancel.is_cancelled() {
             return Err(NetError::Cancelled);
         }
-        let mut response = self
-            .agent
-            .get(request.url)
+        let mut asking = self.agent.get(request.url);
+        if let Some(etag) = request.if_none_match {
+            asking = asking.header("If-None-Match", etag);
+        }
+        if let Some(since) = request.if_modified_since {
+            asking = asking.header("If-Modified-Since", since);
+        }
+        let mut response = asking
             .config()
             .max_redirects(request.redirects)
             .max_redirects_will_error(false)
@@ -293,6 +312,12 @@ impl Net {
             .call()
             .map_err(|e| failure(&e))?;
         let status = response.status().as_u16();
+        let header = |name: &str| {
+            let value = response.headers().get(name)?.to_str().ok()?;
+            // A name for an answer is short; a long one is not kept.
+            (value.len() <= 200).then(|| value.to_owned())
+        };
+        let (etag, last_modified) = (header("etag"), header("last-modified"));
         let mut reader = response.body_mut().as_reader();
         let mut body = Vec::new();
         let mut chunk = [0u8; CHUNK];
@@ -311,7 +336,12 @@ impl Net {
             }
             body.extend_from_slice(&chunk[..n]);
         }
-        Ok(Response { status, body })
+        Ok(Response {
+            status,
+            body,
+            etag,
+            last_modified,
+        })
     }
 }
 
@@ -428,7 +458,9 @@ mod tests {
             got,
             Ok(Response {
                 status: 200,
-                body: b"hello".to_vec()
+                body: b"hello".to_vec(),
+                etag: None,
+                last_modified: None,
             })
         );
         let request = requests.recv().unwrap();

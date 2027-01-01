@@ -760,6 +760,28 @@ fn the_ip_addresses_of_every_adapter_and_without_ipv6() {
     check_definition("widget-ip-addresses-v4", &short, "normal");
 }
 
+/// The Feed Ticker as a list, with and without its feeds' names
+/// (FEAT-0107).
+#[test]
+fn the_feed_ticker_as_a_list() {
+    let list = Settings::from([("style".to_owned(), Setting::Text("list".into()))]);
+    check_definition(
+        "widget-feed-ticker-list",
+        &made("feed-ticker", &list),
+        "normal",
+    );
+    let bare = Settings::from([
+        ("style".to_owned(), Setting::Text("list".into())),
+        ("sources".to_owned(), Setting::Bool(false)),
+        ("cards".to_owned(), Setting::Bool(false)),
+    ]);
+    check_definition(
+        "widget-feed-ticker-list-bare",
+        &made("feed-ticker", &bare),
+        "normal",
+    );
+}
+
 /// The Weather's sky in words is never cut short: the longest of them
 /// fits its line (the owner, 2027-01-01).
 #[test]

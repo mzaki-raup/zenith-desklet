@@ -2110,3 +2110,35 @@ the service and "Not now" for an endpoint of the user's own.
 service must. The answer is IPv4 or IPv6, whichever the connection to
 GeoJS used; only one is shown. DESIGN §7's row now names GeoJS and the
 keys `public_ip.address` and `public_ip.shown`.
+
+## ADR-061 · Feeds read with roxmltree, and Bernama as the first feed
+
+**Status:** Accepted 2027-01-01 · **Milestone:** M4 · **Date:** 2027-01-02
+
+**Context.** FEAT-0107 shows the headlines of RSS and Atom feeds. DESIGN
+named `feed-rs` for the parsing. `roxmltree` is in the build already,
+through `resvg`. Asked on 2027-01-01, the owner chose "roxmltree" for the
+parser, "On each widget" for where the list of feeds lives, "A starter
+feed" for what a new Feed Ticker shows, and "Bernama" for which.
+
+**Decision.**
+
+- **`roxmltree` 0.21, and our own reading** of RSS 2.0, RSS 1.0 and Atom:
+  a title and a link for each item. No `feed-rs`, so no new crate in the
+  lock file. Document types are refused (`allow_dtd: false`) and a
+  document is at most 50 000 nodes.
+- **A new endpoint, chosen by the user:** any `https://` address typed
+  into a Feed Ticker. It is asked through the shared fetcher under the
+  service `feed`, "News Feeds", which Data & Privacy can switch off.
+- **The first feed is Bernama's English news,**
+  `https://www.bernama.com/en/rssfeed.php`, the default of Feed 1. It is
+  asked only once the user adds a Feed Ticker; the widget is not on a new
+  desktop.
+- **A new setting type, `address`,** for a feed's address: longer than a
+  text setting, `https://` only, left out of packs like a place.
+
+**Consequences.** Formats and fields `feed-rs` reads and we don't (dates,
+authors, summaries, JSON Feed) are not shown. A feed in an encoding other
+than UTF-8 or Latin-1 shows wrong letters. Bernama's own terms for its
+feed were not read; its links are `http://`, which the browser is given as
+they are. A pack never brings feed addresses into use.

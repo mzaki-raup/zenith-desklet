@@ -193,6 +193,7 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
                 zenith_providers::prayer::provider::PREFIX,
                 crate::place::PREFIX,
                 "public_ip.",
+                crate::feed::PREFIX,
             ];
             for key in definition.root.keys() {
                 if let Some(made_up) = asked
