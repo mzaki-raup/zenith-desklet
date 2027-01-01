@@ -10,6 +10,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: Animation → Scene → Network Intrusion: a made-up break-in on a network of sixteen machines — hop by hop through relays, through a firewall to a server, out with what is in it, and the way back cut before it can be followed (FEAT-0124)
+- Added: Animation → Scene → Building a Skyscraper: a pair of towers after the KLCC towers going up from the piles to the masts in 3D, with cranes and hoists, seen from a place that circles them, then lit and taken down for the next loop (FEAT-0123)
+- Removed: the Animation scenes Car Windscreen, Deep Sea Porthole, Neon Grid and Plane Window; a widget set to one of them plays Spaceship Cockpit (CR-0027)
+- Added: the IP Addresses widget: each connected adapter with its IPv4 and IPv6 address, right again when a network comes or goes, Hardware Only or All Connected, and the public address from GeoJS once Look Up My Public IP Address is on in Data & Privacy (FEAT-0106)
+- Changed: the Weather widget shows the sky in words on a line of its own across the card, so a long one ("Thunderstorm with slight hail") is no longer cut short (CR-0026)
 - Added: Animation → Scene → World War Simulation: a war room's map of the world with a made-up exchange of missiles between fourteen places and three submarines, some caught in the air, and every place back at the end of the loop (FEAT-0122)
 - Added: World Map → Other Places: up to ten places more, each with its coordinates, dot colour, signal colour and signal size; Dot Colour, Signal Colour and Signal Size for your own place; and Shaded Land, the land a shade darker than the sea (FEAT-0121)
 - Added: Wireframe → Follow My Location on Planet and Earth: the dot goes to the place of Data & Privacy, and the title is that place's name unless you typed your own; while no place is known the Coordinates count. A place Windows found has no name, and none is looked up (FEAT-0093)

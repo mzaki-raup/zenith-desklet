@@ -511,6 +511,25 @@ pub fn sample(state: &str, key: &str) -> Option<Value> {
         "place.title" => text("Kuala Lumpur"),
         "place.coords" => text("3.15° N, 101.70° E"),
         "place.point" => Value::Series(Arc::from([3.15_f32, 101.7])),
+        // Addresses kept for examples, none anybody's.
+        "ip.local" | "ip.local.all" => {
+            let mut rows = vec![
+                [
+                    "Ethernet",
+                    "192.0.2.24",
+                    "2001:db8:85a3:8d3:1319:8a2e:370:7348",
+                ],
+                ["Wi-Fi", "198.51.100.107", "2001:db8::1f"],
+            ];
+            if key == "ip.local.all" {
+                rows.push(["vEthernet (WSL)", "203.0.113.1", ""]);
+            }
+            Value::Table(Arc::new(Table {
+                columns: ["name", "ipv4", "ipv6"].map(Key::from).to_vec(),
+                rows: rows.into_iter().map(|row| row.map(text).to_vec()).collect(),
+            }))
+        }
+        "public_ip.address" | "public_ip.shown" => text("203.0.113.42"),
         "time.second" => Value::Number(9.0),
         "time.minute" => Value::Number(5.0),
         "time.hour" => Value::Number(2.0),

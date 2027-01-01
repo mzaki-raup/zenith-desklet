@@ -59,8 +59,9 @@ anything else, so a skin never reaches a Windows call of its own.
 | Battery | 176 × 202 | `battery` (event-driven) | Charge as an arc and a figure, the state, the time left | falling: warn 0.2, crit 0.1 |
 | System Monitor | 340 × 283 | `cpu`, `memory`, `gpu` 1 s | Three segmented rings, the CPU history, RAM and GPU memory used and total | warn 0.75, crit 0.9 |
 | Disk Space | 320 × (134 + 34 per volume) | `disks` 30 s, `diskio` 1 s | Per volume: letter, label, free of total, a bar; read and write rates with their histories | bar: warn 0.85, crit 0.95 |
-| Animation | 420 × 312 | none | A wireframe scene that moves: one of six ([animation.md](animation.md)) | none |
+| Animation | 420 × 312 | none | A wireframe scene that moves: one of four ([animation.md](animation.md)) | none |
 | World Map | 420 × 270 | `time` 1 s, `place` | The coast of the world, the day and the night, a blinking dot at the place ([world-map.md](world-map.md)) | none |
+| IP Addresses | 480 × 190 | `ip` on a change, `public_ip` 30 min | Each connected adapter with its IPv4 and IPv6 address, and the public address once it is switched on ([ip.md](ip.md)) | none |
 | Wireframe | 216 × 216 | `place` | A shape's outline, turning: one of 47 (§5); a planet's dot can follow the shared place | none |
 | Log Scroller | 420 × 220 | `log`, as lines arrive | The lines of the logs the user chose, in time order, a colour bar for each source | by level: warn, crit |
 | Network | 300 × 246 | `network` 1 s | Down and up rates with their histories, totals, the adapters counted | none |

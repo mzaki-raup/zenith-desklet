@@ -340,6 +340,7 @@ mod tests {
                 ("air", true, ""),
                 ("prayer", true, ""),
                 ("location", true, "Just now: the network is switched off"),
+                ("public_ip", true, ""),
             ]
         );
     }

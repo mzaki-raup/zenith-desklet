@@ -5,8 +5,10 @@
 //! business.
 
 use std::cell::{Cell, RefCell};
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::time::{Duration, Instant};
 
+use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_NO_DATA, HANDLE, WIN32_ERROR};
 use windows::Win32::Foundation::{ERROR_SUCCESS, RPC_E_CHANGED_MODE};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1,
@@ -15,8 +17,15 @@ use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterI
 use windows::Win32::Media::Audio::{
     IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender,
 };
-use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
+use windows::Win32::NetworkManagement::IpHelper::{
+    FreeMibTable, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
+    GetAdaptersAddresses, GetIfTable2, IP_ADAPTER_ADDRESSES_LH, MIB_IF_ROW2, MIB_IF_TABLE2,
+    MIB_NOTIFICATION_TYPE, MIB_UNICASTIPADDRESS_ROW, NotifyUnicastIpAddressChange,
+};
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+use windows::Win32::Networking::WinSock::{
+    AF_INET, AF_INET6, AF_UNSPEC, IpDadStatePreferred, SOCKADDR_IN, SOCKADDR_IN6,
+};
 use windows::Win32::Storage::FileSystem::{
     GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
 };
@@ -236,6 +245,18 @@ pub fn volumes() -> Vec<(char, String, u64, u64)> {
 /// received and sent. Filters and virtual adapters are left out, so nothing
 /// is counted twice. `None` if Windows doesn't answer.
 pub fn network_adapters() -> Option<Vec<(String, u64, u64)>> {
+    hardware_rows(|row| {
+        let end = row.Alias.iter().position(|&c| c == 0).unwrap_or(0);
+        (
+            String::from_utf16_lossy(&row.Alias[..end]),
+            row.InOctets,
+            row.OutOctets,
+        )
+    })
+}
+
+/// What `take` makes of the row of every connected hardware adapter.
+fn hardware_rows<T>(take: impl Fn(&MIB_IF_ROW2) -> T) -> Option<Vec<T>> {
     /// `HardwareInterface` and `FilterInterface` in the row's flags.
     const HARDWARE: u8 = 0b01;
     const FILTER: u8 = 0b10;
@@ -254,18 +275,144 @@ pub fn network_adapters() -> Option<Vec<(String, u64, u64)>> {
             let flags = row.InterfaceAndOperStatusFlags._bitfield;
             row.OperStatus == IfOperStatusUp && flags & HARDWARE != 0 && flags & FILTER == 0
         })
-        .map(|row| {
-            let end = row.Alias.iter().position(|&c| c == 0).unwrap_or(0);
-            (
-                String::from_utf16_lossy(&row.Alias[..end]),
-                row.InOctets,
-                row.OutOctets,
-            )
-        })
+        .map(take)
         .collect();
     // SAFETY: the table GetIfTable2 allocated, freed once.
     unsafe { FreeMibTable(table.cast()) };
     Some(adapters)
+}
+
+/// A connected adapter with an address: its Windows name, whether it is
+/// hardware as [`network_adapters`] counts it, and its IPv4 and IPv6
+/// address.
+pub type IpAdapter = (String, bool, Option<Ipv4Addr>, Option<Ipv6Addr>);
+
+/// Every connected adapter that has an address, but the loopback: virtual
+/// ones too. Of several IPv6 addresses the first that is not link-local
+/// is taken, a link-local one only when there is no other. `None` if
+/// Windows doesn't answer.
+pub fn ip_adapters() -> Option<Vec<IpAdapter>> {
+    /// `IF_TYPE_SOFTWARE_LOOPBACK`.
+    const LOOPBACK: u32 = 24;
+    // SAFETY: reading the whole value of a union of plain numbers.
+    let hardware = hardware_rows(|row| unsafe { row.InterfaceLuid.Value })?;
+    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    let mut size = 16 * 1024u32;
+    // Of u64, so that the list is aligned as its structs need.
+    let mut buffer: Vec<u64> = Vec::new();
+    let mut tries = 0;
+    loop {
+        buffer.resize((size as usize).div_ceil(8), 0);
+        // SAFETY: a buffer of `size` bytes; Windows writes the list into
+        // it, or the size it needs into `size`.
+        let status = unsafe {
+            GetAdaptersAddresses(
+                u32::from(AF_UNSPEC.0),
+                flags,
+                None,
+                Some(buffer.as_mut_ptr().cast()),
+                &mut size,
+            )
+        };
+        tries += 1;
+        match WIN32_ERROR(status) {
+            ERROR_SUCCESS => break,
+            ERROR_NO_DATA => return Some(Vec::new()),
+            // The list grew between two calls: once more with its size.
+            ERROR_BUFFER_OVERFLOW if tries < 3 => {}
+            _ => return None,
+        }
+    }
+    let mut adapters = Vec::new();
+    let mut next = buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+    while !next.is_null() {
+        // SAFETY: an entry of the list Windows wrote into the buffer,
+        // which lives to the end of this function.
+        let adapter = unsafe { &*next };
+        next = adapter.Next;
+        if adapter.OperStatus != IfOperStatusUp || adapter.IfType == LOOPBACK {
+            continue;
+        }
+        let (mut v4, mut v6, mut link_local) = (None, None, None);
+        let mut address = adapter.FirstUnicastAddress;
+        while !address.is_null() {
+            // SAFETY: an entry of the adapter's list, in the same buffer.
+            let unicast = unsafe { &*address };
+            address = unicast.Next;
+            let sockaddr = unicast.Address.lpSockaddr;
+            if sockaddr.is_null() || unicast.DadState != IpDadStatePreferred {
+                continue;
+            }
+            // SAFETY: the family says which struct the address is, and
+            // Windows wrote the whole of it.
+            match unsafe { (*sockaddr).sa_family } {
+                AF_INET if v4.is_none() => {
+                    // SAFETY: as above; the address is four bytes in
+                    // network order.
+                    let octets = unsafe { (*sockaddr.cast::<SOCKADDR_IN>()).sin_addr.S_un.S_addr };
+                    v4 = Some(Ipv4Addr::from(octets.to_ne_bytes()));
+                }
+                AF_INET6 => {
+                    // SAFETY: as above; sixteen bytes.
+                    let octets = unsafe { (*sockaddr.cast::<SOCKADDR_IN6>()).sin6_addr.u.Byte };
+                    let found = Ipv6Addr::from(octets);
+                    if found.segments()[0] & 0xffc0 == 0xfe80 {
+                        link_local = link_local.or(Some(found));
+                    } else {
+                        v6 = v6.or(Some(found));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let v6 = v6.or(link_local);
+        if v4.is_none() && v6.is_none() {
+            continue;
+        }
+        // SAFETY: a NUL-terminated name in the same buffer.
+        let name = unsafe { adapter.FriendlyName.to_string() }.unwrap_or_default();
+        // SAFETY: the whole value of a union of plain numbers.
+        let luid = unsafe { adapter.Luid.Value };
+        adapters.push((name, hardware.contains(&luid), v4, v6));
+    }
+    Some(adapters)
+}
+
+/// What [`watch_addresses`] calls.
+static ADDRESSES_TOLD: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Windows calls this on a thread of its own when an address of this PC
+/// came, went or changed.
+unsafe extern "system" fn addresses_changed(
+    _context: *const std::ffi::c_void,
+    _row: *const MIB_UNICASTIPADDRESS_ROW,
+    _kind: MIB_NOTIFICATION_TYPE,
+) {
+    if let Some(tell) = ADDRESSES_TOLD.get() {
+        tell();
+    }
+}
+
+/// Has `tell` called, on a thread of Windows' own, whenever an address of
+/// this PC comes, goes or changes, until the process ends. Once: a second
+/// call changes nothing. `false` if Windows refused.
+pub fn watch_addresses(tell: fn()) -> bool {
+    if ADDRESSES_TOLD.set(tell).is_err() {
+        return true;
+    }
+    let mut handle = HANDLE::default();
+    // SAFETY: a callback that lives as long as the process, no context,
+    // and a handle that is never cancelled.
+    let status = unsafe {
+        NotifyUnicastIpAddressChange(
+            AF_UNSPEC,
+            Some(addresses_changed),
+            None,
+            false.into(),
+            &mut handle,
+        )
+    };
+    status == ERROR_SUCCESS
 }
 
 /// The power status as `GetSystemPowerStatus` gives it.
@@ -530,6 +677,13 @@ mod tests {
 
     #[test]
     fn the_other_sources_answer_or_say_there_is_none() {
+        // Whatever this PC has: each adapter has a name and an address.
+        let with_addresses = ip_adapters().expect("the addresses");
+        assert!(
+            with_addresses
+                .iter()
+                .all(|(name, _, v4, v6)| { !name.is_empty() && (v4.is_some() || v6.is_some()) })
+        );
         let adapters = network_adapters().expect("the adapter table");
         assert!(adapters.iter().all(|(name, ..)| !name.is_empty()));
         let power = power().expect("the power status");

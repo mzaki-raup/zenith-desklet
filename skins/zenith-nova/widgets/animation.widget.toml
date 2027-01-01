@@ -1,6 +1,6 @@
 [widget]
 name        = "Animation"
-description = "A wireframe scene that moves: a cockpit, a windscreen, a plane's window and more"
+description = "A wireframe scene that moves: a spaceship's cockpit, a skyscraper going up, a network intrusion, a war room's map"
 size        = [420, 312]
 min_size    = [168, 150]
 
@@ -10,10 +10,8 @@ type    = "choice"
 title   = "Scene"
 default = "cockpit"
 options = [
-    { value = "car", name = "Car Windscreen" },
-    { value = "porthole", name = "Deep Sea Porthole" },
-    { value = "grid", name = "Neon Grid" },
-    { value = "plane", name = "Plane Window" },
+    { value = "tower", name = "Building a Skyscraper" },
+    { value = "hack", name = "Network Intrusion" },
     { value = "cockpit", name = "Spaceship Cockpit" },
     { value = "war", name = "World War Simulation" },
 ]
@@ -205,13 +203,6 @@ padding = 8
 
 [[element]]
 in    = "scene"
-when  = { scene = "car" }
-type  = "scenery"
-scene = "car"
-speed = { setting = "speed" }
-
-[[element]]
-in    = "scene"
 when  = { scene = "cockpit" }
 type  = "scenery"
 scene = "cockpit"
@@ -219,23 +210,16 @@ speed = { setting = "speed" }
 
 [[element]]
 in    = "scene"
-when  = { scene = "grid" }
+when  = { scene = "tower" }
 type  = "scenery"
-scene = "grid"
+scene = "tower"
 speed = { setting = "speed" }
 
 [[element]]
 in    = "scene"
-when  = { scene = "plane" }
+when  = { scene = "hack" }
 type  = "scenery"
-scene = "plane"
-speed = { setting = "speed" }
-
-[[element]]
-in    = "scene"
-when  = { scene = "porthole" }
-type  = "scenery"
-scene = "porthole"
+scene = "hack"
 speed = { setting = "speed" }
 
 [[element]]

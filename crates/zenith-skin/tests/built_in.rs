@@ -111,6 +111,7 @@ fn there_are_seventeen_built_in_widgets_each_with_its_own_type() {
             "zenith-nova/weather",
             "zenith-nova/animation",
             "zenith-nova/world-map",
+            "zenith-nova/ip-addresses",
             "zenith-nova/wireframe",
             "zenith-nova/code-scroller",
             "zenith-nova/console-runner",
@@ -681,6 +682,31 @@ fn a_calendar_shows_the_calendar_it_is_set_to() {
     // It subscribes to every one, so another is there when it is chosen.
     assert_eq!(both.keys(), maya.keys());
     assert!(has(both.keys(), "calendar.system.attic.today.0"));
+}
+
+/// The scenes an Animation has, and what one set to a scene that is no
+/// more plays (CR-0027).
+#[test]
+fn an_animation_set_to_a_scene_that_is_gone_plays_the_first_it_had() {
+    fn scene(element: &Element) -> Option<zenith_render::Vista> {
+        match &element.kind {
+            Kind::Scenery(scenery) => Some(scenery.scene),
+            Kind::Group(group) => group.children.iter().find_map(scene),
+            _ => None,
+        }
+    }
+    let set = |value: &str| {
+        let settings = Settings::from([("scene".to_owned(), Setting::Text(value.into()))]);
+        scene(&made("animation", &settings, None).root)
+    };
+    use zenith_render::Vista;
+    assert_eq!(scene(&plain("animation").root), Some(Vista::Cockpit));
+    for (value, vista) in Vista::ALL {
+        assert_eq!(set(value), Some(vista), "{value}");
+    }
+    for gone in ["car", "grid", "plane", "porthole"] {
+        assert_eq!(set(gone), Some(Vista::Cockpit), "{gone}");
+    }
 }
 
 #[test]

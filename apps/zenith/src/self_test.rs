@@ -192,6 +192,7 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
                 zenith_providers::weather::PREFIX,
                 zenith_providers::prayer::provider::PREFIX,
                 crate::place::PREFIX,
+                "public_ip.",
             ];
             for key in definition.root.keys() {
                 if let Some(made_up) = asked

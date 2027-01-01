@@ -483,6 +483,8 @@ pub enum AppEvent {
     Resumed,
     /// The battery's charge changed, or the PC was plugged in or unplugged.
     PowerChanged,
+    /// An address of this PC came, went or changed.
+    NetworkChanged,
     /// A theme was chosen in the tray; the menus are already drawn in it.
     Theme(MenuTheme),
     /// Start with Windows was clicked in the tray.
@@ -617,6 +619,24 @@ const WM_APP_SETTINGS: u32 = WM_APP + 3;
 pub(crate) const WM_APP_BAR: u32 = WM_APP + 4;
 /// A button went down off every widget: a selected one no longer is.
 const WM_APP_UNSELECT: u32 = WM_APP + 5;
+/// An address of this PC changed ([`network_changed`]).
+const WM_APP_NETWORK: u32 = WM_APP + 6;
+/// One is on its way to the control window: Windows tells of each address
+/// of each adapter, and one message says it all.
+static NETWORK_TOLD: AtomicBool = AtomicBool::new(false);
+
+/// Tells the control window, from Windows' own thread, that an address
+/// changed: the app hears [`AppEvent::NetworkChanged`].
+fn network_changed() {
+    let hwnd = HWND(DIRTY_TARGET.load(Ordering::Acquire) as *mut _);
+    if hwnd.is_invalid() || NETWORK_TOLD.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    // SAFETY: a message with no pointers in it, as for notify_dirty.
+    if unsafe { PostMessageW(Some(hwnd), WM_APP_NETWORK, WPARAM(0), LPARAM(0)) }.is_err() {
+        NETWORK_TOLD.store(false, Ordering::Release);
+    }
+}
 /// DIPs from an edge of a selected widget within which it is held to be
 /// resized; twice that along each edge from a corner.
 const GRIP: i32 = 8;
@@ -854,6 +874,9 @@ pub fn start(app: Box<dyn App>) -> Result<()> {
         APP.with_borrow_mut(|a| *a = Some(app));
         CONTROL.set(hwnd.0 as usize);
         DIRTY_TARGET.store(hwnd.0 as usize, Ordering::Release);
+        if !crate::metrics::watch_addresses(network_changed) {
+            tracing::warn!(target: "provider", "address changes are not reported");
+        }
     }
     Ok(())
 }
@@ -2579,6 +2602,11 @@ extern "system" fn control_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
         }
         WM_APP_SETTINGS => {
             emit_app(AppEvent::Settings);
+            LRESULT(0)
+        }
+        WM_APP_NETWORK => {
+            NETWORK_TOLD.store(false, Ordering::Release);
+            emit_app(AppEvent::NetworkChanged);
             LRESULT(0)
         }
         WM_APP_BAR => {

@@ -34,8 +34,10 @@ weather wireframe icon".
   and its own **Icon Colour** as every widget's heading icon is, and a
   title, "Weather" or the user's own **Title Text** (CR-0017).
 - Now: a large drawing of the sky that follows it, the temperature
-  with its unit, and the sky in words ("Moderate rain showers"). Beside
-  them, at the far edge, the place's name and, smaller under it, where it
+  with its unit. Under them, across the whole card, the sky in words
+  ("Thunderstorm with slight hail"): on a line of its own so that none of
+  them is ever cut short (the owner, 2027-01-01, CR-0026). Beside
+  the temperature, at the far edge, the place's name and, smaller under it, where it
   is to a hundredth of a degree ("3.14° N, 101.69° E"); **Place Name** and
   **Coordinates** switch them off. The coordinates are drawn, never
   logged ([location.md](location.md)).

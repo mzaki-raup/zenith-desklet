@@ -6,7 +6,7 @@
 ## 1. Purpose
 
 A widget that shows a wireframe scene in motion, chosen from a list: what is
-seen from a seat in a spaceship, a car, a plane and more. It shows no data;
+seen from a seat in a spaceship, a skyscraper going up, a network being broken into, a war room's map. It shows no data;
 it is there to be looked at.
 
 ## 2. User stories
@@ -31,12 +31,10 @@ and instruments in `accent_alt`. A to Z in the list:
 
 | Scene | `scene` | What is seen |
 |---|---|---|
-| Car Windscreen | `car` | The road ahead from a **right-hand-drive** car in the left lane: the broken middle line, trees and buildings on both sides, cars stopped on the left, cars coming the other way on the right with their lamps lit, one car ahead, hills on the horizon; inside, the bonnet, the dashboard, the pillars, the mirror, and the steering wheel with its dials **on the right**. |
-| Deep Sea Porthole | `porthole` | A bolted round window: light from above, the sea bed going by with weed that sways, fish both ways with their tails going, bubbles rising. |
-| Neon Grid | `grid` | A lit grid running to a low sun with bands sinking through it, mountains on both sides, stars that twinkle. |
-| Plane Window | `plane` | The window seat: the horizon with mountains for half the way round and sea for the rest, waves, an island, clouds above and below, the wing with a lamp that blinks at its tip, the blind a little down; the plane banks a little. |
-| World War Simulation | `war` | A war room's map of the world with a made-up exchange on it (§4.2). |
+| Building a Skyscraper | `tower` | A pair of tall towers going up, seen from all round (§4.3). |
+| Network Intrusion | `hack` | A network of machines, and somebody getting at a server through it unseen (§4.4). |
 | Spaceship Cockpit | `cockpit` | Stars coming out of the middle, meteors of every size tumbling past on the left and the right, the top of a planet below with its grid, craters and ranges turning, under a canopy with its panel, a sight and a scanner; the ship rolls and sways. The first one. |
+| World War Simulation | `war` | A war room's map of the world with a made-up exchange on it (§4.2). |
 
 ### 4.2 World War Simulation
 
@@ -66,12 +64,83 @@ renderer, the same every loop.
 - **The end:** at 0.93 of the loop it is over; the lamps go out and every
   place comes back, so the loop ends as it began.
 
+### 4.3 Building a Skyscraper
+
+A pair of tall towers built from nothing in one loop, in three dimensions
+(the owner, 2027-01-01: "from foundation to the top tower antenna", "make a
+klcc as model", "spinning while the building progress to finish"). The
+model is the KLCC towers as the Wireframe's Twin Towers shape has them: a
+star of sixteen points that steps in as it rises.
+
+- **What is built, in order of height:** eight piles under each tower, the
+  slab, the two towers floor by floor with their five steps in, the round
+  annexe behind each, the legs and the two decks of the bridge between
+  them as the floors pass it, then each pinnacle's cone, ball and mast.
+  Only what is below the height reached is drawn, so every line grows
+  upward.
+- **The eye** goes round the pair twice in a loop, a little above it,
+  looking at the floor being made, and draws back as the towers grow. The
+  far side of each tower is fainter than the near one.
+- **While it is built:** the floor being made is lit; a crane stands on
+  each tower, its jib going round with a load on its line; a hoist runs up
+  and down each tower's outer side.
+- **A staff at the side** with a mark at the height reached.
+- **Finished** (0.82 of the build): a lamp blinks on each mast and a band
+  of light climbs each tower twice. Then it is taken down from the top
+  (0.94 to 1), which is the next loop's beginning.
+- **Standing still** (animations off) it is the finished pair: its loop is
+  counted from there.
+
+The scenes the widget began with and no longer has — Car Windscreen, Deep
+Sea Porthole, Neon Grid, Plane Window — were removed on the owner's word
+(2027-01-01, CR-0027). A widget that was set to one of them plays
+Spaceship Cockpit.
+
+### 4.4 Network Intrusion
+
+A made-up break-in as a film shows one (the owner, 2027-01-01: "how hackers
+bounce from node to node and proxying some network to hack a server
+without being trace", "make it big"; then "not look good and impressive.
+Please change it to more impressive and creative", which made it what it
+is now: in 3D, seen from a place that goes round it). It is a picture and a
+fixed list of stages in the renderer: nothing is read from this PC's
+network and nothing in it is a way to do it.
+
+- **The place:** a floor of squares, seen from above and to one side by an
+  eye that goes round it once a loop and sways. Sixteen machines hang over
+  it at their own heights, each with a thread down to a ring on the floor;
+  27 lines join them, each an arch, with something going along every one.
+- **The machines:** the fourteen relays are boxes that turn slowly. The
+  intruder's own is a stone turning over a stand. The **server** is four
+  machines one on the other on the floor with what it keeps, a stone, over
+  them, inside a **cage** of bars that goes round, which is its firewall.
+- **Looking round** (0.02 to 0.10): hoops go out over the floor from the
+  intruder.
+- **Hop by hop** (0.10 to 0.43): eleven hops by a roundabout way, never the
+  straight one. Each is a lit arch that grows. The relay it reaches is
+  then in the intruder's hands: it turns fast, a stone in it, a light
+  standing on it, part of a hoop going round under it. A row of squares at
+  the foot counts them.
+- **The cage** (0.43 to 0.54): tried three times, each ending in a flash on
+  its bars; the fourth opens a gap in it that stays.
+- **Through** (0.54 to 0.58): the lit line reaches the server.
+- **Out with it** (0.58 to 0.80): dots go in and small stones come out, all
+  the way along; a light goes up and down the server and the stone over it
+  grows small.
+- **Followed** (from 0.70): a thick line in the accent colour comes back
+  from the server along the way taken, a light from above on its head and
+  a sight going round on the floor under it.
+- **Cut** (0.80): the intruder cuts an arch behind itself, with a burst,
+  and the way from there back to its own machine goes dark, hop by hop.
+  The one who follows reaches the relay before the cut (0.85), looks
+  about, and draws back.
+- **As it was** (0.93): the cage whole, the stone its own size.
+
 ### 4.1 The loop
 
 A scene is placed wholly by **the part of its loop that has passed**. Every
 thing in it goes round a whole number of times in one loop, so the end of a
-loop is its beginning and there is no seam. What stands beside the car's
-road comes round after 432 m, which is one loop.
+loop is its beginning and there is no seam.
 
 **Speed** is 1 to 20, 5 at first: a loop takes 120 seconds divided by it
 (24 seconds at 5). The moment is counted within one loop, so it stays exact

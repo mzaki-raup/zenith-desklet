@@ -574,7 +574,7 @@ Every widget is a **live, multi-source, interactive card** (the idea taken from 
 | **Wireframe** | none | An outline shape that keeps turning, one of 47: solids, planets and spacecraft, buildings, landmarks and emblems of Malaysia, heads, animals and objects ([specs/elements.md](specs/elements.md) §4.22) | Speed per shape; on the planet and the earth a blinking dot at the coordinates the user sets; a title under it, off at first. Not on a new desktop: it never rests while shown (§14). |
 | **Network Monitor** | `network` (`GetIfTable2` deltas; per interface) | Up/down graphs and totals | Selectable interface or auto (default route). |
 | **World Map Location** 🔒🌐 | `geo` (Windows Location API, or IP geolocation as fallback) | Equirectangular map with a blinking dot in the secondary colour where you are, rings going out from it like a signal (owner, 2026-12-28), and the day/night terminator | Map asset: **Natural Earth** (public domain), the 1:110m coastline as points in the exe, the same the Earth wireframe has. The place is the shared one or a town of its own; the widget asks nobody ([specs/world-map.md](specs/world-map.md)). |
-| **Local and Public IP** 🌐(public) | `ip.local` (`GetAdaptersAddresses`) and `ip.public` 🔒 (an `ipify`-style endpoint, user-configurable) | Table: interface, IPv4, IPv6, public IP | Public IP is off until enabled. Refreshes on network change. |
+| **Local and Public IP** 🌐(public) | `ip.local` and `ip.local.all` (`GetAdaptersAddresses`), and `public_ip.address` 🔒 (GeoJS, ADR-060; [specs/ip.md](specs/ip.md)) | Table: adapter, IPv4, IPv6; the public IP in a line under it | Public IP is off until enabled. Refreshes on network change, not on a timer. |
 
 ### 7.1 Suggested extra widgets (Claude's suggestions)
 

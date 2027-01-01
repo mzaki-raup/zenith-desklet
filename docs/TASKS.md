@@ -2214,6 +2214,28 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Docs: widgets.md · CHANGELOG
 - **Notes:** A widget already on the desktop keeps its saved size.
 
+### CR-0026 · Weather: the sky in words is never cut short
+- **State:** In-Progress · **Spec:** docs/specs/weather.md §3 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2027-01-01: "For weather widget -> weather status, don't truncate the status using ... Put all the full status text."
+- [x] The sky in words on a line of its own across the Now card, centred, instead of in the 88-wide column under the temperature
+- [x] Test: golden image with the longest of them, "Thunderstorm with slight hail"
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the widget on the desktop
+- [x] Docs: weather.md · CHANGELOG
+- **Notes:** The widget's size is unchanged.
+
+### CR-0027 · Animation: four scenes removed
+- **State:** In-Progress · **Spec:** docs/specs/animation.md §4 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2027-01-01: "Some of the animation inside the animation widget need to be removed: Please remove Car WIndscreen, Deepsea porthole, neon grid and plane windows."
+- [x] Car Windscreen, Deep Sea Porthole, Neon Grid and Plane Window gone from the list, the renderer and the golden images
+- [x] Test: a widget set to a removed scene plays Spaceship Cockpit
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the Scene list
+- [x] Docs: animation.md · elements.md · widgets.md · README · CHANGELOG
+- **Notes:** Of the six there were, Spaceship Cockpit and World War Simulation are left; Building a Skyscraper (FEAT-0123) and Network Intrusion (FEAT-0124) came the same day.
+
 ### FEAT-0119 · The Weather's moving icon looks lifelike and loops without a seam
 - **State:** In-Progress · **Spec:** docs/specs/weather.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
@@ -2270,6 +2292,36 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [ ] App: `--data-dir ./tmp-data` — the scene watched through a loop; CPU while it plays
 - [ ] Docs: spec · elements.md · CHANGELOG
 - **Notes:** It is fiction, and says so in the spec: a fixed list in the renderer, nothing fetched. The scene's name in the list is "World War Simulation". The golden image is the loop's beginning, where nothing is yet in the air.
+
+### FEAT-0123 · Animation: a Building a Skyscraper scene
+- **State:** In-Progress · **Spec:** docs/specs/animation.md §4.3 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2027-01-01: "for animation widget, can you add another animation such as building a tall skyscraper. It show wireframe in 3d where showing how tall building being develop, from foundation to the top tower antenna. make a klcc as  model. the user point of viewer is not static, it spinning while the building progress to finish."
+- **Depends on:** FEAT-0120
+- [x] Spec first: what is built in which order, the eye, the loop's end
+- [x] **Scene → Building a Skyscraper**: the pair after the KLCC towers, in 3D, from the piles to the masts
+- [x] The eye goes round it while it rises, and draws back as it grows
+- [x] Mine: cranes, hoists, the lit working floor, the staff at the side, the lamps and the band of light when finished
+- [x] Test: the model stands between its piles and its masts, alike on both sides; golden image
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the scene watched through a loop; CPU while it plays
+- [x] Docs: spec · elements.md · README · CHANGELOG
+- **Notes:** Standing still it is the finished pair, so its loop is counted from there.
+
+### FEAT-0124 · Animation: a Network Intrusion scene
+- **State:** In-Progress · **Spec:** docs/specs/animation.md §4.4 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2027-01-01: "And add a new animation for animation widget. THe animation showing multiple network nodes showing how hackers bounce from node to node and proxying some network to hack a server without being trace. Show object of target of hacking (server), source of hacking (pc), animated dot flowing along network line (line connecting nodes), firewall, etc. Use brilliant, beautiful, unique style/object/animation, to picture how the hack is made." and "make it big"
+- **Depends on:** FEAT-0120
+- [x] Spec first: the network, the stages, how the loop ends as it began
+- [x] **Scene → Network Intrusion**: the intruder's machine, fourteen relays, the firewall, the server, dots along every line
+- [x] Hop by hop to the firewall, through it, out with what is behind it
+- [x] Mine: the way back followed and cut, the lock, the gauge, the count of hops, the arcs round the relays taken
+- [x] Test: the way is along lines the network has and the stages are in order; golden image
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the scene watched through a loop; CPU while it plays
+- [x] Docs: spec · elements.md · README · CHANGELOG
+- **Notes:** Drawn flat at first (a map of nodes, a brick wall, a rack); the owner the same day: "the network hack animaation not look good and impressive. Please change it to more impressive and creative" — redrawn in 3D over a floor, seen from a place that goes round it, the firewall a cage of bars round the server. "make it big" was taken as: a large network and many stages, not a larger widget — mine to confirm with the owner. A picture only: nothing is read from the PC's network.
 
 ### CR-0024 · Prayer Times: the Hijri date is larger, still under the Gregorian one
 - **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M4
@@ -2558,17 +2610,17 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - **Notes:** The Windows Location API gives a place, not its name. The owner, 2027-01-01: "Name from IP service" — the name is the one the IP service or the user gave; a place Windows found has none, the title stays the user's or the widget's own, and no list of towns is downloaded. Built on the `place` source of FEAT-0105: a planet's `wireframe` binds `place.point`, and the title is `place.title`. Title Text cannot be empty, so the words it came with ("Wireframe") stand for "none". Test · Gate · App · Docs is one box and stays open until the app check: the tests (`place::tests`, the loader's and the built-in skin's) and gate g151 (948 passed) ran; the app check did not.
 
 ### FEAT-0106 · Local and Public IP widget
-- **State:** Pending · **Spec:** docs/DESIGN.md §7 · **Milestone:** M4
+- **State:** In-Progress · **Spec:** docs/specs/ip.md · docs/DESIGN.md §7 · ADR-060 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** FEAT-0101
-- [ ] Spec first: the keys and the table
-- [ ] `ip.local` from `GetAdaptersAddresses`, again on a network change, not polled
-- [ ] `ip.public`, off until enabled, from an endpoint the user can change; its answer checked as an address
-- [ ] Test: an answer that is not an address is unavailable; public IP off sends nothing; the address is masked in logs
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Spec first: the keys and the table
+- [x] `ip.local` from `GetAdaptersAddresses`, again on a network change, not polled
+- [x] `ip.public`, off until enabled, from an endpoint the user can change; its answer checked as an address
+- [x] Test: an answer that is not an address is unavailable; public IP off sends nothing; the address is masked in logs
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — the table with a network change; public IP enabled and off again
 - [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 6.
+- **Notes:** Exit criterion 6. The owner, 2027-01-01: GeoJS for the public address ("GeoJS"), no endpoint of the user's own yet ("Not now" — so the third box is built without "an endpoint the user can change"), and the adapters as "A choice in the widget". The widget is **IP Addresses**; the public address's keys are `public_ip.address` and `public_ip.shown`, under the sensitive provider `public_ip`, not `ip.public`.
 
 ### FEAT-0107 · Feed ticker widget
 - **State:** Pending · **Spec:** docs/DESIGN.md §7 · **Milestone:** M4

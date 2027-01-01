@@ -50,7 +50,7 @@ nothing to count until the first release.
 
 What runs today (`ZenithDesklet.exe`):
 
-- **Seventeen widgets** — Animation (a wireframe scene that moves: a spaceship's cockpit, a car's windscreen, a plane's window and more), Clock (digital, in plain or LCD digits, analog, rings of hours, minutes and
+- **Eighteen widgets** — Animation (a wireframe scene that moves: a spaceship's cockpit, a skyscraper being built, a network intrusion, a war room's map of the world), Clock (digital, in plain or LCD digits, analog, rings of hours, minutes and
   seconds, or two of them together in the order you choose), Calendar (in any
   of seventeen calendars, from Gregorian and Islamic to Chinese and Maya, with
   a second one's date under each day if you like),
@@ -59,7 +59,7 @@ What runs today (`ZenithDesklet.exe`):
   a cube to a spaceship, the KLCC towers, a tiger or a skull; the Earth shows a blinking
   dot at the coordinates you set or at your own place, each can have a title, and 40 of them can be
   drawn in the real thing's colours), World Map (the coast of the world with the day and the
-  night on it, and a dot that blinks where you are), Log Scroller (Windows event logs, files, a file in WSL or on
+  night on it, and a dot that blinks where you are), IP Addresses (each network adapter's IPv4 and IPv6 address, and your public address once you switch it on), Log Scroller (Windows event logs, files, a file in WSL or on
   a server you reach by SSH, or what any command prints, in one timeline),
   Code Scroller (a file, a folder or a pasted text that types and scrolls by
   itself in an editor's colours), Console Runner (a make-believe hacker's console

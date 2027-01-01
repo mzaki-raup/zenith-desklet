@@ -62,6 +62,7 @@ OmniToaster file or id, that is where it was learned.
 - **PowerShell variable names ignore case.** `$P` and `$p` are one variable; a load script that stored processes in `$hogs` beside a `-Hogs` parameter left 32 busy loops running for an hour. Give variables names that differ by more than case, and check `Get-Process` after any load test.
 - **Shell functions that take a plain string still need COM on their thread.** `AssocIsDangerous` works without `CoInitializeEx`, until another thread is the last to leave COM and Windows unloads what the call is using: `STATUS_ACCESS_VIOLATION`, one run in thirteen, with no failed test named. Enter COM around any `shell32`/`shlwapi` call (`shell::in_com`). To find such a crash, loop the test program with one suspect left out at a time (BUG-0003).
 - **`pwsh -File script.ps1 -At a,b` passes one string, not an array.** Use `-Command` for array parameters.
+- **The `windows` crate wants a `BOOLEAN` as `u8`, not `bool`.** `NotifyUnicastIpAddressChange(…, false, …)` fails with "expected `u8`, found `bool`"; write `false.into()` (FEAT-0106).
 
 ## Build and Dependency Gotchas (Rust)
 - **A new dependency can break code that never names it.** Adding `rhai` made `String + &String` in an older test ambiguous ("type annotations needed"), because the crate adds `Add` impls the compiler now has to choose between. Write `+ other.as_str()`.
@@ -125,6 +126,8 @@ OmniToaster file or id, that is where it was learned.
 - **"On the page" must mean all of the line, not its upper edge.** The Code Scroller began a line whose first pixel had come up, and short lines are typed faster than the page glides, so the cursor worked below the edge. Compare a row's lower edge with the page before anything happens in it (BUG-0011).
 
 - **An element that moves its picture aside must still stop at its own rect.** The Console Runner's glitch drew a few lines 40 % of a line's height to the right; the line's picture is as wide as the element, so its end landed in the widget's padding, where the next draw (which clears only the element's rect) never took it away: bright marks at the right edge of every line, for good (BUG-0018). The copy is now cut at the end of the room. A test draws a glitching console for 42 s and counts the pixels beside it.
+- **A scene that stands still is the beginning of its loop.** With animations off an Animation shows part 0, so a scene that builds something up (Building a Skyscraper) showed an empty site. Count such a loop from the finished thing (`fr(p + offset)`), and look at part 0 from the side a still picture wants (FEAT-0123).
+- **`unwrap_or(table[n - len])` works the index out even when it is not wanted.** The war room's `SITES.get(n).copied().unwrap_or(SUBS[n - SITES.len()])` panicked with "attempt to subtract with overflow" for every ordinary place; use a `match` or `unwrap_or_else` (FEAT-0122).
 
 ## Settings App (egui)
 - **eframe without its default features has no clipboard.** The toolkit falls back to one inside the window, silently: copy and paste between its own fields work, so it looks right until something from another program is pasted. Keep `clipboard` in eframe's features, and check a field by pasting from a browser (BUG-0010).

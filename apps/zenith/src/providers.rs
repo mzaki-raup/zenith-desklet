@@ -9,7 +9,7 @@ use zenith_core::provider::{Provider, ProviderKey};
 use zenith_core::value::Key;
 use zenith_platform_win::{metrics, system};
 use zenith_providers::{
-    audio, battery, calendar, cpu, diskio, disks, gpu, memory, network, time, uptime,
+    audio, battery, calendar, cpu, diskio, disks, gpu, ip, memory, network, time, uptime,
 };
 
 /// The traffic of one adapter alone, by its Windows name.
@@ -250,6 +250,12 @@ pub fn system(volume_control: &audio::Control, prayer_cache: Option<&Path>) -> V
                 network::NAMES,
             ]),
             interval: SECOND,
+        },
+        Source {
+            key: ip::provider_key(),
+            provider: Box::new(ip::IpProvider::new(metrics::ip_adapters)),
+            keys: keys(&[ip::LOCAL, ip::LOCAL_ALL]),
+            interval: Duration::from_secs(60),
         },
         Source {
             key: battery::provider_key(),

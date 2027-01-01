@@ -278,12 +278,20 @@ in   = "now-card"
 when = { cards = true }
 type = "card"
 
+# The drawing, the temperature and the place, and under them the sky in
+# words across the whole card, so that none of them is ever cut short.
 [[element]]
-id      = "now"
+id      = "now-lines"
 in      = "now-card"
-type    = "row"
+type    = "column"
 padding = 8
-gap     = 12
+gap     = 2
+
+[[element]]
+id   = "now"
+in   = "now-lines"
+type = "row"
+gap  = 12
 
 [[element]]
 in     = "now"
@@ -327,14 +335,6 @@ color  = "text"
 role   = "widget_display"
 
 [[element]]
-in     = "now-words"
-type   = "text"
-h      = 16
-format = "{weather.sky}"
-size   = 11
-color  = "text_dim"
-
-[[element]]
 in   = "now-words"
 type = "column"
 
@@ -372,6 +372,15 @@ align  = "end"
 [[element]]
 in   = "where"
 type = "column"
+
+[[element]]
+in     = "now-lines"
+type   = "text"
+h      = 16
+format = "{weather.sky}"
+size   = 11
+color  = "text_dim"
+align  = "center"
 
 # The small figures, three across, each behind its own drawing.
 [[element]]

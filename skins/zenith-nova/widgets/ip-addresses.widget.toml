@@ -1,0 +1,292 @@
+# Local and Public IP (docs/specs/ip.md): the addresses this PC has on its
+# own networks, and the one the internet sees.
+
+[widget]
+name        = "IP Addresses"
+description = "This PC's address on each network, and the one the internet sees"
+size        = [480, 190]
+min_size    = [300, 130]
+
+# Windows says when an address comes or goes; the interval is not used.
+[[source]]
+type     = "ip"
+interval = "60s"
+
+# Asked of a service, and only once Data & Privacy says it may be.
+[[source]]
+type     = "public_ip"
+interval = "30m"
+
+[[setting]]
+key     = "icons"
+type    = "switch"
+title   = "Icon"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+group   = "Heading"
+default = "accent"
+when    = { icons = true }
+
+[[setting]]
+key     = "show_title"
+type    = "switch"
+title   = "Title"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "title"
+type    = "text"
+title   = "Title Text"
+group   = "Heading"
+default = "IP Addresses"
+when    = { show_title = true }
+
+# Hardware Only is Ethernet and Wi-Fi, as the Network widget counts them;
+# All Connected has the virtual ones too (a VPN, WSL, Hyper-V).
+[[setting]]
+key     = "adapters"
+type    = "choice"
+title   = "Adapters"
+group   = "Addresses"
+default = "hardware"
+options = [
+    { value = "all", name = "All Connected" },
+    { value = "hardware", name = "Hardware Only" },
+]
+
+[[setting]]
+key     = "ipv6"
+type    = "switch"
+title   = "IPv6"
+group   = "Addresses"
+default = true
+
+# Shown once Look Up My Public IP Address is on in Data & Privacy.
+[[setting]]
+key     = "public"
+type    = "switch"
+title   = "Public IP Address"
+group   = "Addresses"
+default = true
+
+[[setting]]
+key     = "cards"
+type    = "switch"
+title   = "Cards"
+default = true
+
+# What stands at each corner (FEAT-0117).
+[[setting]]
+key     = "corner"
+type    = "choice"
+title   = "Widget Corner"
+group   = "Corners"
+default = "bracket"
+options = [
+    { value = "none", name = "None" },
+    { value = "bracket", name = "Bracket" },
+    { value = "circle", name = "Circle" },
+    { value = "cross", name = "Cross" },
+    { value = "diamond", name = "Diamond" },
+    { value = "hexagon", name = "Hexagon" },
+    { value = "pentagon", name = "Pentagon" },
+    { value = "square", name = "Square" },
+    { value = "star", name = "Star" },
+    { value = "triangle", name = "Triangle" },
+]
+
+[[setting]]
+key     = "corner_outline"
+type    = "choice"
+title   = "Corner Outline"
+group   = "Corners"
+default = "normal"
+when    = { corner = ["bracket", "circle", "cross", "diamond", "hexagon", "pentagon", "square", "star", "triangle"] }
+options = [
+    { value = "normal", name = "Normal" },
+    { value = "bold", name = "Bold" },
+    { value = "double", name = "Double" },
+    { value = "filled", name = "Filled" },
+    { value = "glow", name = "Glow" },
+]
+
+# An embossed light on one corner, in place of the marks.
+[[setting]]
+key     = "reflection"
+type    = "choice"
+title   = "Corner Reflection"
+group   = "Corners"
+default = "off"
+options = [
+    { value = "off", name = "Off" },
+    { value = "north-east", name = "North East" },
+    { value = "north-west", name = "North West" },
+    { value = "south-east", name = "South East" },
+    { value = "south-west", name = "South West" },
+]
+
+# Read by Zenith itself: the dark edge a widget has on the Transparent
+# background.
+[[setting]]
+key     = "halo"
+type    = "switch"
+title   = "Halo on Transparent"
+default = true
+
+# The frame every Zenith Nova widget has: corner marks around the whole
+# widget (DESIGN §13.3), under what the widget shows.
+
+[[element]]
+id      = "frame"
+type    = "layers"
+padding = 0
+
+[[element]]
+in   = "frame"
+type = "brackets"
+
+[[element]]
+id      = "body"
+in      = "frame"
+type    = "column"
+padding = 12
+gap     = 6
+
+[[element]]
+id    = "head"
+in    = "body"
+title = true
+when  = { icons = true }
+type  = "row"
+h     = 18
+gap   = 8
+
+[[element]]
+in    = "head"
+type  = "icon"
+name  = "globe"
+color = { setting = "icon_color" }
+w     = 16
+
+[[element]]
+in     = "head"
+when   = { show_title = true }
+type   = "text"
+text   = { setting = "title" }
+size   = 13
+color  = "accent"
+
+[[element]]
+in     = "body"
+title  = true
+when   = { icons = false, show_title = true }
+type   = "text"
+h      = 18
+text   = { setting = "title" }
+size   = 13
+color  = "accent"
+
+# A little air under the heading.
+[[element]]
+in   = "body"
+when = { icons = true }
+type = "column"
+h    = 1
+
+[[element]]
+in   = "body"
+when = { icons = false, show_title = true }
+type = "column"
+h    = 1
+
+[[element]]
+id   = "local-card"
+in   = "body"
+type = "layers"
+
+[[element]]
+in   = "local-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "local"
+in      = "local-card"
+type    = "layers"
+padding = 8
+
+[[element]]
+in      = "local"
+when    = { adapters = "hardware", ipv6 = true }
+type    = "table"
+bind    = "ip.local"
+size    = 11
+columns = [
+    { key = "name", title = "Adapter" },
+    { key = "ipv4", title = "IPv4", w = 104 },
+    { key = "ipv6", title = "IPv6", w = 262 },
+]
+
+[[element]]
+in      = "local"
+when    = { adapters = "hardware", ipv6 = false }
+type    = "table"
+bind    = "ip.local"
+size    = 11
+columns = [
+    { key = "name", title = "Adapter" },
+    { key = "ipv4", title = "IPv4", w = 104 },
+]
+
+[[element]]
+in      = "local"
+when    = { adapters = "all", ipv6 = true }
+type    = "table"
+bind    = "ip.local.all"
+size    = 11
+columns = [
+    { key = "name", title = "Adapter" },
+    { key = "ipv4", title = "IPv4", w = 104 },
+    { key = "ipv6", title = "IPv6", w = 262 },
+]
+
+[[element]]
+in      = "local"
+when    = { adapters = "all", ipv6 = false }
+type    = "table"
+bind    = "ip.local.all"
+size    = 11
+columns = [
+    { key = "name", title = "Adapter" },
+    { key = "ipv4", title = "IPv4", w = 104 },
+]
+
+# The address the internet sees, or why there is none.
+[[element]]
+id   = "public"
+in   = "body"
+when = { public = true }
+type = "row"
+h    = 16
+gap  = 8
+
+[[element]]
+in     = "public"
+type   = "text"
+format = "Public"
+size   = 11
+color  = "text_dim"
+
+[[element]]
+in     = "public"
+type   = "text"
+format = "{public_ip.shown}"
+size   = 12
+color  = "accent_alt"
+role   = "widget_mono"

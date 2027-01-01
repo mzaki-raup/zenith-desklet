@@ -2084,3 +2084,29 @@ requests a sample instead of one, on the same worker thread. The line
 between hazy and not is one figure of ours and may want tuning. The test
 answer is written by hand in the service's documented shape, not
 recorded from it.
+
+## ADR-060 · The public IP address from GeoJS, and no endpoint of the user's own
+
+**Status:** Accepted 2027-01-01 · **Milestone:** M4 · **Date:** 2027-01-01
+
+**Context.** FEAT-0106 shows the address the internet sees this PC by.
+DESIGN §7 said "an `ipify`-style endpoint, user-configurable" without
+choosing one. GeoJS is already asked where the PC is when the user picks
+By IP Address (ADR-057). Asked on 2027-01-01, the owner chose "GeoJS" for
+the service and "Not now" for an endpoint of the user's own.
+
+**Decision.**
+
+- **One request,** `https://get.geojs.io/v1/ip.json`, whose answer is
+  `{"ip":"…"}`. No key. No new host: `get.geojs.io` is in the Services
+  table already.
+- **Its own service, `public_ip`,** "Public IP Address", with its own row
+  and switch, and behind *Look Up My Public IP Address*, which is off at
+  first.
+- **No typed endpoint.** A URL the user types lets the app ask any host;
+  it would need its own checks and is left for its own item.
+
+**Consequences.** GeoJS sees the address it is asked about, as any such
+service must. The answer is IPv4 or IPv6, whichever the connection to
+GeoJS used; only one is shown. DESIGN §7's row now names GeoJS and the
+keys `public_ip.address` and `public_ip.shown`.

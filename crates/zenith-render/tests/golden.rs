@@ -743,6 +743,44 @@ fn wireframes_in_their_real_colours() {
 }
 
 /// A title under a shape: a short one, and one too long for the widget.
+/// IP Addresses with every connected adapter and without IPv6 (FEAT-0106).
+#[test]
+fn the_ip_addresses_of_every_adapter_and_without_ipv6() {
+    let all = Settings::from([("adapters".to_owned(), Setting::Text("all".into()))]);
+    check_definition(
+        "widget-ip-addresses-all",
+        &made("ip-addresses", &all),
+        "normal",
+    );
+    let short = Settings::from([
+        ("ipv6".to_owned(), Setting::Bool(false)),
+        ("public".to_owned(), Setting::Bool(false)),
+    ]);
+    let short = made("ip-addresses", &short);
+    check_definition("widget-ip-addresses-v4", &short, "normal");
+}
+
+/// The Weather's sky in words is never cut short: the longest of them
+/// fits its line (the owner, 2027-01-01).
+#[test]
+fn the_weathers_longest_sky_is_shown_whole() {
+    let definition = made("weather", &Settings::new());
+    let value = |key: &str| {
+        (key == "weather.sky")
+            .then(|| Value::Text("Thunderstorm with slight hail".into()))
+            .or_else(|| zenith_render::widgets::sample("normal", key))
+    };
+    check_with("widget-weather-long-sky", &|scale| {
+        render_sized(
+            definition.root.clone(),
+            scale,
+            definition.size,
+            definition.radius,
+            &value,
+        )
+    });
+}
+
 #[test]
 fn a_world_map_with_other_places() {
     let settings = Settings::from([
@@ -1499,7 +1537,7 @@ fn system_monitor_with_each_indicator() {
 /// (FEAT-0120); nothing in it that does not fit.
 #[test]
 fn the_animation_with_each_scene() {
-    for scene in ["car", "cockpit", "grid", "plane", "porthole", "war"] {
+    for scene in ["cockpit", "hack", "tower", "war"] {
         let mut settings = Settings::new();
         settings.insert("scene".to_owned(), Setting::Text(scene.into()));
         let one = made("animation", &settings);

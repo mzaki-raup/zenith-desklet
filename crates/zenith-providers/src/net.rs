@@ -106,7 +106,7 @@ pub struct Service {
 }
 
 /// Every service this version has, in the order the page lists them.
-pub const SERVICES: [Service; 5] = [
+pub const SERVICES: [Service; 6] = [
     Service {
         name: crate::location::SEARCH,
         title: "Place Search",
@@ -130,6 +130,11 @@ pub const SERVICES: [Service; 5] = [
     Service {
         name: crate::location::BY_IP,
         title: "Location by IP Address",
+        host: "get.geojs.io",
+    },
+    Service {
+        name: crate::ip::PUBLIC_KIND,
+        title: "Public IP Address",
         host: "get.geojs.io",
     },
 ];

@@ -12,27 +12,21 @@ use crate::theme::Token;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Vista {
-    /// The road ahead through the windscreen of a right-hand-drive car.
-    Car,
     /// A spaceship's cockpit, among meteors over a planet.
     Cockpit,
-    /// A lit grid running to a low sun.
-    Grid,
-    /// The window seat of a plane.
-    Plane,
-    /// A submarine's porthole.
-    Porthole,
+    /// A network, and somebody getting at a server through it unseen.
+    Hack,
+    /// A pair of tall towers being built, seen from all round.
+    Tower,
     /// A war room's map of the world: a made-up exchange of missiles.
     War,
 }
 
 impl Vista {
-    pub const ALL: [(&'static str, Self); 6] = [
-        ("car", Self::Car),
+    pub const ALL: [(&'static str, Self); 4] = [
         ("cockpit", Self::Cockpit),
-        ("grid", Self::Grid),
-        ("plane", Self::Plane),
-        ("porthole", Self::Porthole),
+        ("hack", Self::Hack),
+        ("tower", Self::Tower),
         ("war", Self::War),
     ];
 }
@@ -81,11 +75,9 @@ impl Scenery {
             thick: (self.thickness * frame.scale).max(1.0),
         };
         match self.scene {
-            Vista::Car => car(&mut pen, part),
             Vista::Cockpit => cockpit(&mut pen, part),
-            Vista::Grid => grid(&mut pen, part),
-            Vista::Plane => plane(&mut pen, part),
-            Vista::Porthole => porthole(&mut pen, part),
+            Vista::Hack => hack(&mut pen, part),
+            Vista::Tower => tower(&mut pen, part),
             Vista::War => war(&mut pen, part),
         }
         pen.flush();
@@ -259,16 +251,6 @@ fn rnd(n: usize, salt: u32) -> f32 {
     x = x.wrapping_mul(0x297A_2D39);
     x ^= x >> 15;
     (x & 0x00FF_FFFF) as f32 / 16_777_216.0
-}
-
-/// A line of hills that comes round again every 2 of `x`: 0 to 1.
-fn ridge(x: f32, salt: u32) -> f32 {
-    let mut high = 0.0;
-    for k in 1..=5usize {
-        let size = 1.0 / k as f32;
-        high += size * (0.5 + 0.5 * wave(k as f32 * x / 2.0 + rnd(k, salt)));
-    }
-    (high / 2.28).powf(1.5)
 }
 
 /// The twelve edges of a box between two corners, each seen through `see`.
@@ -462,497 +444,749 @@ fn cockpit(pen: &mut Pen<'_>, p: f32) {
     );
 }
 
-/// How far the road goes in one loop, in metres: what stands beside it
-/// comes round again after that.
-const TRIP: f32 = 432.0;
+/// The levels of one tower of the pair being built, after the KLCC
+/// towers: from which height it is how far out, of a star of sixteen
+/// points. Above the last it is the pinnacle.
+const STOREYS: [(f32, f32); 5] = [
+    (0.0, 0.15),
+    (1.08, 0.128),
+    (1.32, 0.104),
+    (1.5, 0.076),
+    (1.6, 0.05),
+];
+/// Where a tower's body ends and its pinnacle begins, and where the
+/// pinnacle's mast ends.
+const ROOF: f32 = 1.68;
+const TOP: f32 = 2.02;
+/// How deep the piles go.
+const DEEP: f32 = 0.14;
+/// How far each tower stands from the middle.
+const APART: f32 = 0.28;
+/// The part of the loop at which the pair is finished, and at which it is
+/// taken down again for the next loop.
+const BUILT: f32 = 0.82;
+const CLEARED: f32 = 0.94;
 
-fn car(pen: &mut Pen<'_>, p: f32) {
+type Point3 = [f32; 3];
+
+/// Every line of the finished pair of towers, each given to `line`: the
+/// piles and the slab they stand on, the two towers with their floors,
+/// their pinnacles, the round annexes behind them and the bridge between.
+fn towers(line: &mut dyn FnMut(Point3, Point3)) {
+    let star: [(f32, f32); 16] = std::array::from_fn(|n| {
+        let (sin, cos) = (n as f32 / 16.0 * TAU).sin_cos();
+        let out = if n % 2 == 0 { 1.0 } else { 0.84 };
+        (cos * out, sin * out)
+    });
+    // The slab.
+    let (sx, sz) = (0.56, 0.34);
+    for y in [-0.03, 0.03] {
+        let corners = [[-sx, y, -sz], [sx, y, -sz], [sx, y, sz], [-sx, y, sz]];
+        for n in 0..4 {
+            line(corners[n], corners[(n + 1) % 4]);
+        }
+    }
+    for (x, z) in [(-sx, -sz), (sx, -sz), (sx, sz), (-sx, sz)] {
+        line([x, -0.03, z], [x, 0.03, z]);
+    }
+    for side in [-1.0f32, 1.0] {
+        let x = side * APART;
+        // Eight piles under it.
+        for n in 0..8 {
+            let (u, v) = star[n * 2];
+            let at = [x + u * 0.1, 0.0, v * 0.1];
+            line([at[0], -DEEP, at[2]], [at[0], -0.03, at[2]]);
+        }
+        let mut ring = |y: f32, out: f32, points: usize| {
+            let step = 16 / points;
+            for n in 0..points {
+                let (a, b) = (star[n * step], star[(n + 1) * step % 16]);
+                line([x + a.0 * out, y, a.1 * out], [x + b.0 * out, y, b.1 * out]);
+            }
+        };
+        // The body: a floor every so often, and where it steps in both
+        // the wider and the narrower one.
+        for (n, &(from, out)) in STOREYS.iter().enumerate() {
+            let to = STOREYS.get(n + 1).map_or(ROOF, |next| next.0);
+            let floors = ((to - from) / 0.06).round().max(1.0) as usize;
+            for floor in 0..=floors {
+                ring(from + (to - from) * floor as f32 / floors as f32, out, 16);
+            }
+        }
+        // The pinnacle: a cone, a ball and a mast.
+        for (y, out) in [(ROOF, 0.034), (1.74, 0.024), (1.8, 0.014)] {
+            ring(y, out, 8);
+        }
+        ring(1.83, 0.024, 8);
+        for (n, &(from, out)) in STOREYS.iter().enumerate() {
+            let to = STOREYS.get(n + 1).map_or(ROOF, |next| next.0);
+            for (u, v) in star {
+                line([x + u * out, from, v * out], [x + u * out, to, v * out]);
+            }
+        }
+        for n in 0..8 {
+            let (u, v) = star[n * 2];
+            line(
+                [x + u * 0.034, ROOF, v * 0.034],
+                [x + u * 0.014, 1.8, v * 0.014],
+            );
+        }
+        line([x, 1.8, 0.0], [x, TOP, 0.0]);
+        // The round annexe behind it.
+        let (ax, az, out) = (side * (APART + 0.05), -0.2, 0.075);
+        for n in 0..8 {
+            let (a, b) = (star[n * 2], star[(n + 1) * 2 % 16]);
+            for y in [0.24, 0.48, 0.72] {
+                line(
+                    [ax + a.0 * out, y, az + a.1 * out],
+                    [ax + b.0 * out, y, az + b.1 * out],
+                );
+            }
+            line(
+                [ax + a.0 * out, 0.03, az + a.1 * out],
+                [ax + a.0 * out, 0.72, az + a.1 * out],
+            );
+        }
+        // A leg of the bridge, leaning in.
+        for z in [-0.02, 0.02] {
+            line([side * 0.135, 0.5, z], [side * 0.008, 0.72, z]);
+        }
+    }
+    // The bridge of two decks.
+    for z in [-0.025, 0.025] {
+        for y in [0.72, 0.755, 0.79] {
+            line([-0.14, y, z], [0.14, y, z]);
+        }
+        for n in 0..=6 {
+            let x = n as f32 * 0.046 - 0.138;
+            line([x, 0.72, z], [x, 0.79, z]);
+        }
+    }
+}
+
+/// How far out a tower's body is at the height `y`.
+fn storey(y: f32) -> f32 {
+    let at = STOREYS.iter().rev().find(|(from, _)| y >= *from);
+    at.map_or(STOREYS[0].1, |(_, out)| *out)
+}
+
+/// A pair of towers going up, from the piles to the masts, seen from a
+/// place that goes round them twice while they rise and draws back as
+/// they grow; finished, they stand lit for a while and are taken down.
+fn tower(pen: &mut Pen<'_>, p: f32) {
+    // Its loop is counted from the finished pair: that is what stands
+    // when nothing moves.
+    let p = fr(p + (BUILT + CLEARED) / 2.0);
     let r = pen.rect;
-    let (w, h) = (r.w, r.h);
-    let horizon = r.y + h * 0.46;
-    let middle = r.x + w * 0.5;
-    let focal = w * 0.95;
-    // The driver sits on the right of a car in the left lane, and steers a
-    // little from side to side.
-    let eye = (-1.3 + 0.15 * wave(p * 2.0), 1.25);
-    let see = move |x: f32, y: f32, z: f32| {
-        (
-            middle + focal * (x - eye.0) / z,
-            horizon + focal * (eye.1 - y) / z,
-        )
+    let whole = TOP + DEEP;
+    // How high it stands: what is above is not built yet.
+    let done = if p < BUILT {
+        p / BUILT
+    } else if p < CLEARED {
+        1.0
+    } else {
+        1.0 - (p - CLEARED) / (1.0 - CLEARED)
     };
-    let near = 2.4;
-    let clear = |z: f32| ((130.0 - z) / 45.0).clamp(0.0, 1.0);
-    let ahead = |base: f32, times: f32| (base - p * TRIP * times).rem_euclid(TRIP);
-    // Hills on the horizon.
-    pen.ink(false, 0.45, 0.8);
-    let hills: Vec<Point> = (0..=32usize)
-        .map(|n| {
-            let u = n as f32 / 32.0;
-            (r.x + u * w, horizon - h * 0.07 * ridge(u * 4.0, 41))
-        })
-        .collect();
-    pen.poly(&hills, false);
-    pen.line((r.x, horizon), (r.x + w, horizon));
-    // The road, its edges and the broken line down its middle.
-    pen.ink(false, 0.9, 1.2);
-    for x in [-3.6f32, 3.6] {
-        pen.line(see(x, 0.0, near), see(x, 0.0, 160.0));
+    let cap = -DEEP + whole * done;
+    let building = p < BUILT;
+    // The eye: round the pair twice, a little above, looking at what is
+    // being built, nearer while it is low.
+    // Turned so that the finished pair is seen side by side when still.
+    let (sin, cos) = ((p * 2.0 + 0.31) * TAU).sin_cos();
+    let (tilt_sin, tilt_cos) = 0.24f32.sin_cos();
+    let look = 0.35 + 0.6 * done;
+    let far = 4.2;
+    let size = r.h.min(r.w * 0.8) * (0.74 - 0.34 * done);
+    let middle = (r.x + r.w * 0.54, r.y + r.h * 0.56);
+    let turned = |[x, y, z]: Point3| -> Point3 {
+        let (x, z) = (x * cos - z * sin, x * sin + z * cos);
+        let y = y - look;
+        [x, y * tilt_cos - z * tilt_sin, y * tilt_sin + z * tilt_cos]
+    };
+    let see = |at: Point3| -> Point {
+        let [x, y, z] = turned(at);
+        let scale = size * far / (far + z);
+        (middle.0 + x * scale, middle.1 - y * scale)
+    };
+    // The site: a grid on the ground, and the pit's edge.
+    pen.ink(false, 0.25, 0.8);
+    for n in -3..=3 {
+        let at = n as f32 * 0.3;
+        pen.line(see([at, 0.0, -0.9]), see([at, 0.0, 0.9]));
+        pen.line(see([-0.9, 0.0, at]), see([0.9, 0.0, at]));
     }
-    pen.ink(false, 0.8, 1.0);
-    let gone = fr(p * 48.0) * 9.0;
-    for k in 0..16usize {
-        let from = k as f32 * 9.0 - gone + near;
-        pen.line(see(0.0, 0.0, from.max(near)), see(0.0, 0.0, from + 3.0));
+    // What is built, the far side fainter than the near one.
+    for near in [false, true] {
+        pen.ink(
+            false,
+            if near { 0.875 } else { 0.375 },
+            if near { 1.0 } else { 0.8 },
+        );
+        towers(&mut |a, b| {
+            let (a, b) = if a[1] <= b[1] { (a, b) } else { (b, a) };
+            if a[1] > cap {
+                return;
+            }
+            // Cut where the building has got to.
+            let b = if b[1] > cap {
+                let t = (cap - a[1]) / (b[1] - a[1]);
+                [a[0] + (b[0] - a[0]) * t, cap, a[2] + (b[2] - a[2]) * t]
+            } else {
+                b
+            };
+            // Nearer than the axis of the tower it belongs to.
+            let axis = if a[0] + b[0] < 0.0 { -APART } else { APART };
+            let depth = (turned(a)[2] + turned(b)[2]) / 2.0 - turned([axis, a[1], 0.0])[2];
+            if (depth < 0.0) == near {
+                pen.line(see(a), see(b));
+            }
+        });
     }
-    // Trees on both sides.
-    for n in 0..18usize {
-        let z = ahead(rnd(n, 11) * TRIP, 1.0);
-        if !(near..130.0).contains(&z) {
+    let top = cap.clamp(0.0, ROOF);
+    for (n, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+        let x = side * APART;
+        if building && cap > 0.03 && cap < ROOF {
+            // The floor being made, lit.
+            let out = storey(top);
+            pen.ink(true, 1.0, 1.2);
+            for k in 0..16 {
+                let at = |k: usize| {
+                    let (v, u) = (k as f32 / 16.0 * TAU).sin_cos();
+                    let out = if k % 2 == 0 { out } else { out * 0.84 };
+                    see([x + u * out, top, v * out])
+                };
+                pen.line(at(k), at(k + 1));
+            }
+            // A crane on it, its jib going round three times, a load
+            // hanging from it.
+            let (v, u) = ((p * 3.0 + n as f32 * 0.5) * TAU).sin_cos();
+            let tip = [x + u * 0.24, top + 0.17, v * 0.24];
+            let tail = [x - u * 0.08, top + 0.17, -v * 0.08];
+            let hung = [x + u * 0.17, top + 0.17, v * 0.17];
+            pen.ink(true, 0.875, 1.0);
+            pen.line(see([x, top, 0.0]), see([x, top + 0.21, 0.0]));
+            pen.line(see(tail), see(tip));
+            pen.line(see([x, top + 0.21, 0.0]), see(tip));
+            pen.line(see([x, top + 0.21, 0.0]), see(tail));
+            let swing = 0.5 + 0.5 * wave(p * 9.0 + n as f32 * 0.3);
+            pen.line(see(hung), see([hung[0], top + 0.03 + 0.1 * swing, hung[2]]));
+            // A hoist going up and down its outer side.
+            let way = fr(p * 10.0 + n as f32 * 0.5);
+            let high = top * (1.0 - (way * 2.0 - 1.0).abs());
+            let at = x + side * (storey(high) + 0.02);
+            boxed(
+                pen,
+                &|x, y, z| see([x, y, z]),
+                (at, at + side * 0.03),
+                (high, high + 0.04),
+                (-0.015, 0.015),
+            );
+            pen.ink(true, 0.375, 0.8);
+            pen.line(see([at, 0.03, 0.0]), see([at, top, 0.0]));
+        }
+        if !building && p < CLEARED {
+            // Finished: a lamp blinks on each mast, and a band of light
+            // climbs each tower twice.
+            let lamp = see([x, TOP, 0.0]);
+            if fr(p * 30.0) < 0.5 {
+                pen.ink(true, 1.0, 1.2);
+                let u = r.h * 0.012;
+                pen.ring(lamp, (u, u), (0.0, 1.0));
+            }
+            let high = ROOF * fr((p - BUILT) / (CLEARED - BUILT) * 2.0);
+            let out = storey(high);
+            pen.ink(true, 0.75, 1.2);
+            for k in 0..16 {
+                let at = |k: usize| {
+                    let (v, u) = (k as f32 / 16.0 * TAU).sin_cos();
+                    let out = if k % 2 == 0 { out } else { out * 0.84 };
+                    see([x + u * out, high, v * out])
+                };
+                pen.line(at(k), at(k + 1));
+            }
+        }
+    }
+    // How high it has got, on a staff at the side.
+    let (foot, head) = (pen.at(0.05, 0.92), pen.at(0.05, 0.1));
+    pen.ink(false, 0.5, 0.8);
+    pen.line(foot, head);
+    for n in 0..=10 {
+        let y = foot.1 + (head.1 - foot.1) * n as f32 / 10.0;
+        let long = if n % 5 == 0 { 0.02 } else { 0.01 };
+        pen.line((foot.0, y), (foot.0 + r.w * long, y));
+    }
+    let y = foot.1 + (head.1 - foot.1) * done;
+    let u = r.w * 0.012;
+    pen.ink(true, 1.0, 1.2);
+    pen.poly(
+        &[
+            (foot.0 + u * 2.2, y),
+            (foot.0 + u * 3.6, y - u),
+            (foot.0 + u * 3.6, y + u),
+        ],
+        true,
+    );
+}
+
+/// The network of the intrusion: where each node is, by parts of the
+/// area. The first is the intruder's own machine, the last the server it
+/// is after, behind its firewall; the others relay.
+const NODES: [(f32, f32); 16] = [
+    (0.06, 0.50),
+    (0.17, 0.24),
+    (0.18, 0.74),
+    (0.28, 0.48),
+    (0.33, 0.14),
+    (0.35, 0.84),
+    (0.43, 0.34),
+    (0.44, 0.66),
+    (0.54, 0.12),
+    (0.55, 0.50),
+    (0.56, 0.88),
+    (0.65, 0.30),
+    (0.66, 0.70),
+    (0.74, 0.14),
+    (0.76, 0.50),
+    (0.93, 0.50),
+];
+
+/// Which nodes have a line between them.
+const LINKS: [(usize, usize); 27] = [
+    (0, 1),
+    (0, 2),
+    (0, 3),
+    (1, 3),
+    (1, 4),
+    (2, 3),
+    (2, 5),
+    (3, 6),
+    (3, 7),
+    (4, 6),
+    (4, 8),
+    (5, 7),
+    (5, 10),
+    (6, 8),
+    (6, 9),
+    (7, 9),
+    (7, 10),
+    (8, 11),
+    (8, 13),
+    (9, 11),
+    (9, 12),
+    (10, 12),
+    (11, 13),
+    (11, 14),
+    (12, 14),
+    (13, 14),
+    (9, 14),
+];
+
+/// The way the intruder takes, node by node: never the straight one.
+const ROUTE: [usize; 12] = [0, 2, 5, 7, 3, 6, 8, 13, 11, 9, 12, 14];
+/// The hop of the route that is cut behind the intruder, so that who
+/// follows the way back finds its end there.
+const CUT: usize = 6;
+/// When the first hop is made, and how long each takes, of a loop.
+const HOP_FROM: f32 = 0.10;
+const HOP: f32 = 0.03;
+/// When the firewall is first tried, when it gives, when what is behind
+/// it begins to flow, when the way back is followed, when the hop is cut,
+/// and when all is as it was.
+const PROBE: f32 = 0.43;
+const BREACH: f32 = 0.538;
+const FLOW: f32 = 0.58;
+const TRACE: f32 = 0.70;
+const BURN: f32 = 0.80;
+const RESET: f32 = 0.93;
+
+/// A network hung over a floor, seen from a place that goes round it, and
+/// somebody getting at a server through it unseen: hop by hop by way of
+/// other people's machines, through the cage round the server, out with
+/// what was in it, and gone before the way back can be followed. Made
+/// up, as a film shows it.
+fn hack(pen: &mut Pen<'_>, p: f32) {
+    let r = pen.rect;
+    let live = p < RESET;
+    // How much of a hop is made, and whether it has been wiped since.
+    let laid = |k: usize| ((p - HOP_FROM - k as f32 * HOP) / HOP).clamp(0.0, 1.0);
+    let wiped = |k: usize| k <= CUT && p >= BURN + (CUT - k) as f32 * 0.01;
+    let taken = |n: usize| {
+        let hop = ROUTE.iter().position(|&node| node == n);
+        hop.is_some_and(|k| k > 0 && live && laid(k - 1) >= 1.0 && !wiped(k - 1))
+    };
+    let cut = (ROUTE[CUT], ROUTE[CUT + 1]);
+    let burnt = live && p >= BURN;
+    let open = live && p >= BREACH;
+    let trying = (PROBE..BREACH).contains(&p);
+    let flowing = (FLOW..BURN).contains(&p);
+
+    // Where everything is: the machines hang at their own heights, the
+    // server stands on the floor.
+    let last = NODES.len() - 1;
+    let place = |n: usize| -> Point3 {
+        let high = if n == last {
+            0.22
+        } else {
+            0.14 + 0.2 * rnd(n, 9)
+        };
+        [(NODES[n].0 - 0.5) * 2.5, high, (NODES[n].1 - 0.5) * 1.8]
+    };
+    let (home, gateway, server) = (place(0), place(ROUTE[ROUTE.len() - 1]), place(last));
+    // The eye goes round once, above it all, and sways.
+    let (sin, cos) = ((p + 0.06) * TAU).sin_cos();
+    let (tilt_sin, tilt_cos) = (0.58 + 0.06 * wave(p * 2.0)).sin_cos();
+    let far = 4.6;
+    let size = (r.w * 0.27).min(r.h * 0.44);
+    let middle = (r.x + r.w * 0.5, r.y + r.h * 0.6);
+    let see = |[x, y, z]: Point3| -> Point {
+        let (x, z) = (x * cos - z * sin, x * sin + z * cos);
+        let (y, z) = (y * tilt_cos - z * tilt_sin, y * tilt_sin + z * tilt_cos);
+        let scale = size * far / (far + z);
+        (middle.0 + x * scale, middle.1 - y * scale)
+    };
+    // A line between two machines rises over the floor on its way.
+    let arc = |a: Point3, b: Point3, t: f32| -> Point3 {
+        let long = (b[0] - a[0]).hypot(b[2] - a[2]);
+        let lift = (0.08 + 0.2 * long) * 4.0 * t * (1.0 - t);
+        [
+            a[0] + (b[0] - a[0]) * t,
+            a[1] + (b[1] - a[1]) * t + lift,
+            a[2] + (b[2] - a[2]) * t,
+        ]
+    };
+    let span = |pen: &mut Pen<'_>, a: Point3, b: Point3, part: f32, steps: usize| {
+        for n in 0..steps {
+            let (from, to) = (
+                part * n as f32 / steps as f32,
+                part * (n + 1) as f32 / steps as f32,
+            );
+            pen.line(see(arc(a, b, from)), see(arc(a, b, to)));
+        }
+    };
+    let cube = |pen: &mut Pen<'_>, c: Point3, half: f32, turn: f32| {
+        let (sin, cos) = (turn * TAU).sin_cos();
+        let corner = |n: usize| {
+            let x = if n & 1 == 0 { -half } else { half };
+            let y = if n & 2 == 0 { -half } else { half };
+            let z = if n & 4 == 0 { -half } else { half };
+            see([c[0] + x * cos - z * sin, c[1] + y, c[2] + x * sin + z * cos])
+        };
+        for n in 0..8usize {
+            for bit in [1usize, 2, 4] {
+                if n & bit == 0 {
+                    pen.line(corner(n), corner(n | bit));
+                }
+            }
+        }
+    };
+    let gem = |pen: &mut Pen<'_>, c: Point3, out: f32, turn: f32| {
+        let round: [Point; 4] = std::array::from_fn(|n| {
+            let (sin, cos) = ((turn + n as f32 / 4.0) * TAU).sin_cos();
+            see([c[0] + cos * out, c[1], c[2] + sin * out])
+        });
+        let (up, down) = (
+            see([c[0], c[1] + out * 1.5, c[2]]),
+            see([c[0], c[1] - out * 1.5, c[2]]),
+        );
+        for n in 0..4 {
+            pen.line(round[n], round[(n + 1) % 4]);
+            pen.line(round[n], up);
+            pen.line(round[n], down);
+        }
+    };
+    // Part of a hoop lying flat round `c`, from `from` to `to` in turns.
+    let hoop = |pen: &mut Pen<'_>, c: Point3, out: f32, (from, to): Point| {
+        let steps = (((to - from).abs() * 28.0).ceil() as usize).max(2);
+        let at = |n: usize| {
+            let (sin, cos) = ((from + (to - from) * n as f32 / steps as f32) * TAU).sin_cos();
+            see([c[0] + cos * out, c[1], c[2] + sin * out])
+        };
+        for n in 0..steps {
+            pen.line(at(n), at(n + 1));
+        }
+    };
+    let floor = |[x, _, z]: Point3| -> Point3 { [x, 0.0, z] };
+    let unit = r.w.min(r.h) * 0.012;
+
+    // The floor, and each machine's foot on it.
+    pen.ink(false, 0.25, 0.8);
+    for n in -5..=5 {
+        let at = n as f32 * 0.3;
+        pen.line(see([at, 0.0, -1.2]), see([at, 0.0, 1.2]));
+    }
+    for n in -4..=4 {
+        let at = n as f32 * 0.3;
+        pen.line(see([-1.5, 0.0, at]), see([1.5, 0.0, at]));
+    }
+    for n in 0..last {
+        pen.line(see(place(n)), see(floor(place(n))));
+        hoop(pen, floor(place(n)), 0.04, (0.0, 1.0));
+    }
+    // Every line of the network, and something going along each.
+    pen.ink(false, 0.375, 0.8);
+    for &(a, b) in &LINKS {
+        if !(burnt && (a, b) == cut) {
+            span(pen, place(a), place(b), 1.0, 8);
+        }
+    }
+    pen.ink(false, 0.875, 2.0);
+    for (n, &(a, b)) in LINKS.iter().enumerate() {
+        if burnt && (a, b) == cut {
             continue;
         }
-        let side = if n % 2 == 0 { -1.0 } else { 1.0 };
-        let x = side * (6.0 + 3.0 * rnd(n, 12));
-        let tall = 4.0 + 3.0 * rnd(n, 13);
-        pen.ink(false, clear(z), 1.0);
-        pen.line(see(x, 0.0, z), see(x, tall * 0.35, z));
-        if n % 3 == 0 {
-            let crown = (see(x, tall * 0.7, z), focal * tall * 0.3 / z);
-            pen.ring(crown.0, (crown.1, crown.1), (0.0, 1.0));
+        let along = fr(p * (2 + n % 4) as f32 + rnd(n, 5));
+        let along = if rnd(n, 6) < 0.5 { along } else { 1.0 - along };
+        let c = see(arc(place(a), place(b), along));
+        pen.ring(c, (unit * 0.25, unit * 0.25), (0.0, 1.0));
+    }
+    // The relays: a box each, turning slowly.
+    pen.ink(false, 0.875, 1.0);
+    for n in 1..last {
+        if !taken(n) {
+            cube(pen, place(n), 0.045, p * 2.0 + rnd(n, 3));
+        }
+    }
+    // One in the intruder's hands turns fast, with a light standing on it
+    // and a hoop under it.
+    for n in 1..last {
+        if taken(n) {
+            let c = place(n);
+            pen.ink(true, 1.0, 1.3);
+            cube(pen, c, 0.058, p * 9.0 + rnd(n, 3));
+            gem(pen, c, 0.022, -p * 9.0);
+            let turn = fr(p * 6.0 + n as f32 * 0.13);
+            hoop(pen, floor(c), 0.11, (turn, turn + 0.6));
+            pen.ink(true, 0.375, 1.0);
+            pen.line(
+                see([c[0], c[1] + 0.06, c[2]]),
+                see([c[0], c[1] + 0.5, c[2]]),
+            );
+        }
+    }
+
+    // The server: four machines one on the other, and over them what it
+    // keeps, which grows small as it is taken.
+    let base = floor(server);
+    pen.ink(false, 1.0, 1.0);
+    for n in 0..4 {
+        let low = n as f32 * 0.1;
+        boxed(
+            pen,
+            &|x, y, z| see([x, y, z]),
+            (base[0] - 0.09, base[0] + 0.09),
+            (low, low + 0.085),
+            (base[2] - 0.09, base[2] + 0.09),
+        );
+    }
+    let kept = if !live || p < FLOW {
+        1.0
+    } else {
+        1.0 - ((p - FLOW) / (BURN - FLOW)).min(1.0)
+    };
+    pen.ink(flowing, 1.0, 1.3);
+    gem(pen, [base[0], 0.62, base[2]], 0.03 + 0.07 * kept, p * 4.0);
+    if flowing {
+        // It is being emptied: its light goes up and down the machines.
+        let high = 0.4 * fr(p * 30.0);
+        hoop(pen, [base[0], high, base[2]], 0.14, (0.0, 1.0));
+    }
+    // The cage round it: bars that go round, and three hoops. Where it
+    // gave, towards the last relay, there are none.
+    let towards = (gateway[2] - base[2]).atan2(gateway[0] - base[0]) / TAU;
+    let gap = |turn: f32| open && (fr(turn - towards + 0.5) - 0.5).abs() < 0.085;
+    let cage = 0.34;
+    let flash = trying && fr((p - PROBE) / 0.03) > 0.6;
+    pen.ink(flash, 0.875, 1.0);
+    for n in 0..20 {
+        let turn = fr(n as f32 / 20.0 + p * 2.0);
+        if gap(turn) {
+            continue;
+        }
+        let (sin, cos) = (turn * TAU).sin_cos();
+        let (x, z) = (base[0] + cos * cage, base[2] + sin * cage);
+        pen.line(see([x, 0.0, z]), see([x, 0.5, z]));
+    }
+    for high in [0.0, 0.25, 0.5] {
+        let c = [base[0], high, base[2]];
+        if open {
+            hoop(pen, c, cage, (towards + 0.085, towards + 0.915));
         } else {
-            for (low, high, wide) in [(0.3, 0.7, 1.3), (0.55, 1.0, 0.9)] {
-                pen.poly(
-                    &[
-                        see(x - wide, tall * low, z),
-                        see(x, tall * high, z),
-                        see(x + wide, tall * low, z),
-                    ],
-                    true,
+            hoop(pen, c, cage, (0.0, 1.0));
+        }
+    }
+
+    // The intruder's own machine: a stone turning over a stand.
+    pen.ink(true, 1.0, 1.2);
+    gem(pen, home, 0.06, p * 5.0);
+    for n in 0..4 {
+        let (sin, cos) = ((n as f32 / 4.0 + 0.125) * TAU).sin_cos();
+        let foot = [home[0] + cos * 0.1, 0.0, home[2] + sin * 0.1];
+        pen.line(see(foot), see([home[0], home[1] - 0.1, home[2]]));
+    }
+    // It looks round first: hoops go out over the floor.
+    if (0.02..HOP_FROM).contains(&p) {
+        for k in 0..3 {
+            let gone = fr((p - 0.02) / (HOP_FROM - 0.02) * 2.0 + k as f32 / 3.0);
+            pen.ink(true, 1.0 - gone, 0.8);
+            hoop(pen, floor(home), 0.1 + gone * 1.1, (0.0, 1.0));
+        }
+    }
+
+    // Who follows the way back: from the server, hop by hop, to where
+    // the way was cut; there it stands, and gives up.
+    let core = [base[0], 0.22, base[2]];
+    let back = [
+        core,
+        gateway,
+        place(ROUTE[10]),
+        place(ROUTE[9]),
+        place(ROUTE[8]),
+        place(ROUTE[7]),
+    ];
+    let hops = (back.len() - 1) as f32;
+    let traced = if p < TRACE {
+        0.0
+    } else if p < 0.85 {
+        (p - TRACE) / (0.85 - TRACE) * hops
+    } else if p < 0.88 {
+        hops
+    } else {
+        hops * (1.0 - ((p - 0.88) / (RESET - 0.88)).min(1.0))
+    };
+    if traced > 0.0 {
+        pen.ink(false, 1.0, 3.2);
+        for (k, pair) in back.windows(2).enumerate() {
+            let part = (traced - k as f32).clamp(0.0, 1.0);
+            if part > 0.0 {
+                span(pen, pair[0], pair[1], part, 10);
+            }
+        }
+        // Its head: a light from above, and a sight going round on the
+        // floor under it.
+        let k = (traced.ceil() as usize).clamp(1, back.len() - 1);
+        let head = arc(back[k - 1], back[k], traced - (k - 1) as f32);
+        pen.ink(false, 1.0, 1.4);
+        pen.line(see(floor(head)), see([head[0], 1.1, head[2]]));
+        let turn = fr(p * 12.0);
+        for quarter in 0..4 {
+            let from = turn + quarter as f32 * 0.25;
+            hoop(pen, floor(head), 0.16, (from, from + 0.15));
+        }
+        hoop(pen, floor(head), 0.07, (0.0, 1.0));
+        if (0.85..0.88).contains(&p) {
+            // Nothing beyond: it looks about.
+            for k in 0..2 {
+                let gone = fr((p - 0.85) / 0.03 * 2.0 + k as f32 / 2.0);
+                pen.ink(false, 1.0 - gone, 0.8);
+                hoop(pen, floor(head), 0.16 + gone * 0.5, (0.0, 1.0));
+            }
+        }
+    }
+
+    // The way taken, as far as it is made and not wiped.
+    pen.ink(true, 1.0, 1.8);
+    for k in 0..ROUTE.len() - 1 {
+        let part = laid(k);
+        if live && part > 0.0 && !wiped(k) {
+            span(pen, place(ROUTE[k]), place(ROUTE[k + 1]), part, 12);
+        }
+    }
+    let through = ((p - BREACH) / (FLOW - BREACH)).clamp(0.0, 1.0);
+    if open && through > 0.0 {
+        span(pen, gateway, core, through, 12);
+    }
+    // A relay just reached: a hoop goes out from under it.
+    for k in 0..ROUTE.len() - 1 {
+        let since = (p - HOP_FROM - (k + 1) as f32 * HOP) / HOP;
+        if live && (0.0..1.0).contains(&since) {
+            pen.ink(true, 1.0 - since, 1.0);
+            hoop(
+                pen,
+                floor(place(ROUTE[k + 1])),
+                0.11 + since * 0.3,
+                (0.0, 1.0),
+            );
+        }
+    }
+    if burnt {
+        // Where it was cut: a burst, and the ends left hanging.
+        let (a, b) = (place(cut.0), place(cut.1));
+        let c = see(arc(a, b, 0.5));
+        let since = ((p - BURN) / 0.04).min(1.0);
+        pen.ink(true, 1.0, 1.2);
+        span(pen, a, b, 0.3, 4);
+        span(pen, b, a, 0.3, 4);
+        if since < 1.0 {
+            pen.ink(true, 1.0 - since, 1.2);
+            for ray in 0..10 {
+                let (sin, cos) = (ray as f32 / 10.0 * TAU).sin_cos();
+                let (near, out) = (unit * (1.0 + since * 5.0), unit * (2.5 + since * 9.0));
+                pen.line(
+                    (c.0 + cos * near, c.1 + sin * near),
+                    (c.0 + cos * out, c.1 + sin * out),
                 );
             }
         }
     }
-    // Buildings behind them, with their floors marked on the near wall.
-    for n in 0..8usize {
-        let z = ahead(rnd(n, 14) * TRIP, 1.0);
-        if !(near + 1.0..130.0).contains(&z) {
-            continue;
-        }
-        let side = if n % 2 == 0 { -1.0 } else { 1.0 };
-        let inner = side * (12.0 + 4.0 * rnd(n, 15));
-        let (tall, deep) = (6.0 + 12.0 * rnd(n, 16), 8.0 + 6.0 * rnd(n, 17));
-        pen.ink(false, clear(z) * 0.85, 1.0);
-        boxed(
-            pen,
-            &see,
-            (inner, inner + side * 7.0),
-            (0.0, tall),
-            (z, z + deep),
-        );
-        let mut floor = 3.0;
-        while floor < tall {
-            pen.line(see(inner, floor, z), see(inner, floor, z + deep));
-            floor += 3.0;
-        }
-    }
-    // Cars: stopped on the left, coming the other way on the right, and
-    // one ahead in this lane.
-    let motor = |pen: &mut Pen<'_>, x: f32, z: f32, lamps: Option<f32>| {
-        if !(near + 0.5..130.0).contains(&z) {
-            return;
-        }
-        pen.ink(false, clear(z), 1.0);
-        boxed(pen, &see, (x - 0.9, x + 0.9), (0.25, 0.85), (z, z + 4.2));
-        boxed(
-            pen,
-            &see,
-            (x - 0.75, x + 0.75),
-            (0.85, 1.4),
-            (z + 1.0, z + 3.2),
-        );
-        if let Some(wide) = lamps {
-            pen.ink(true, clear(z), 1.0);
-            let lamp = focal * wide / z;
-            for side in [-0.65f32, 0.65] {
-                pen.ring(see(x + side, 0.65, z), (lamp, lamp), (0.0, 1.0));
+    // The cage tried three times, and the fourth goes through.
+    if trying {
+        let turn = fr((p - PROBE) / 0.03);
+        let (sin, cos) = (towards * TAU).sin_cos();
+        let bar = [base[0] + cos * cage, 0.25, base[2] + sin * cage];
+        if turn < 0.6 {
+            pen.ink(true, 1.0, 2.0);
+            let c = see(arc(gateway, bar, turn / 0.6));
+            pen.ring(c, (unit * 0.5, unit * 0.5), (0.0, 1.0));
+        } else {
+            let gone = (turn - 0.6) / 0.4;
+            let c = see(bar);
+            pen.ink(true, 1.0 - gone, 1.0);
+            for ray in 0..8 {
+                let (sin, cos) = (ray as f32 / 8.0 * TAU).sin_cos();
+                let (near, out) = (unit * (0.8 + gone * 2.0), unit * (2.0 + gone * 5.0));
+                pen.line(
+                    (c.0 + cos * near, c.1 + sin * near),
+                    (c.0 + cos * out, c.1 + sin * out),
+                );
             }
         }
-    };
-    for n in 0..3usize {
-        motor(pen, -5.3, ahead(rnd(n, 18) * TRIP, 1.0), None);
-        motor(pen, 1.8, ahead(rnd(n, 19) * TRIP, 2.0), Some(0.14));
     }
-    motor(pen, -1.8, 24.0 + 4.0 * wave(p), Some(0.1));
-    // Inside: the bonnet, the dashboard, the pillars and the mirror.
-    pen.ink(false, 1.0, 1.6);
-    pen.trace(
-        &[(0.0, 0.8), (0.25, 0.745), (0.75, 0.745), (1.0, 0.8)],
-        false,
-    );
-    pen.ink(false, 1.0, 2.0);
-    pen.trace(&[(0.0, 0.87), (0.5, 0.845), (1.0, 0.87)], false);
-    pen.trace(
-        &[(0.0, 0.62), (0.09, 0.03), (0.91, 0.03), (1.0, 0.62)],
-        false,
-    );
-    pen.ink(false, 1.0, 1.2);
-    pen.trace(
-        &[(0.41, 0.06), (0.59, 0.06), (0.585, 0.13), (0.415, 0.13)],
-        true,
-    );
-    pen.trace(&[(0.5, 0.03), (0.5, 0.06)], false);
-    // The wheel is on the right, and the dials behind it.
-    let hub = pen.at(0.74, 1.04);
-    let rim = h * 0.3;
-    pen.ink(false, 1.0, 2.0);
-    pen.ring(hub, (rim, rim), (0.5, 1.0));
-    pen.ring(hub, (rim * 0.86, rim * 0.86), (0.5, 1.0));
-    let steer = 0.16 * wave(p * 2.0);
-    pen.ink(false, 1.0, 1.4);
-    for spoke in [-0.5f32, 0.0, 0.5] {
-        let a = -FRAC_PI_2 + spoke * 2.2 + steer;
-        pen.line(
-            (hub.0 + rim * 0.2 * a.cos(), hub.1 + rim * 0.2 * a.sin()),
-            (hub.0 + rim * 0.86 * a.cos(), hub.1 + rim * 0.86 * a.sin()),
-        );
-    }
-    pen.ink(true, 0.9, 1.0);
-    let dial = h * 0.045;
-    for (u, swing) in [(0.66f32, 0.0f32), (0.82, 0.3)] {
-        let at = pen.at(u, 0.905);
-        pen.ring(at, (dial, dial), (0.5, 1.0));
-        let a = PI * (1.2 + 0.5 * (0.5 + 0.5 * wave(p * 3.0 + swing)));
-        pen.line(at, (at.0 + dial * a.cos(), at.1 + dial * a.sin()));
-    }
-    pen.trace(
-        &[(0.36, 0.89), (0.52, 0.885), (0.52, 0.97), (0.36, 0.975)],
-        true,
-    );
-}
-
-fn plane(pen: &mut Pen<'_>, p: f32) {
-    let r = pen.rect;
-    // The window: taller than wide, its corners very round.
-    let tall = r.h * 0.86;
-    let wide = (tall * 0.68).min(r.w * 0.7);
-    let window = Px {
-        x: r.x + (r.w - wide) / 2.0,
-        y: r.y + (r.h - tall) / 2.0,
-        w: wide,
-        h: tall,
-    };
-    let radius = wide * 0.42;
-    let c = (window.x + wide / 2.0, window.y + tall / 2.0);
-    // The plane banks a little one way and the other.
-    let (sin, cos) = (0.05 * wave(p)).sin_cos();
-    let level = tall * (0.04 + 0.02 * wave(p * 2.0));
-    // A place outside, from the middle of the horizon.
-    let out = move |x: f32, y: f32| {
-        let y = y + level;
-        (c.0 + x * cos - y * sin, c.1 + x * sin + y * cos)
-    };
-    pen.round = Some((window, radius));
-    // The horizon, with mountains for half the way round and sea for the
-    // rest.
-    pen.ink(false, 0.9, 1.0);
-    let land = |x: f32| (wave(x / 2.0 + 0.1) * 1.6).clamp(0.0, 1.0);
-    let far: Vec<Point> = (0..=48usize)
-        .map(|n| {
-            let u = n as f32 / 24.0 - 1.0;
-            let x = u + p * 2.0;
-            out(u * wide * 0.8, -tall * 0.09 * ridge(x * 3.0, 51) * land(x))
-        })
-        .collect();
-    pen.poly(&far, false);
-    pen.ink(false, 0.5, 0.8);
-    pen.line(out(-wide, 0.0), out(wide, 0.0));
-    // The sea: short waves, nearer ones larger and faster.
-    for row in 1..8usize {
-        let t = row as f32 / 7.0;
-        let y = tall * 0.5 * t.powf(1.6);
-        pen.ink(false, 0.3 + 0.5 * t, 0.8);
-        for k in 0..6usize {
-            let x = (1.0 - 2.0 * fr(rnd(row * 7 + k, 52) + p * (1 + row) as f32)) * wide * 0.8;
-            let long = wide * 0.03 * (0.5 + t);
-            pen.line(out(x - long, y), out(x + long, y));
+    // What is asked for going in, and what is taken coming out, all the
+    // way along.
+    if flowing {
+        let along = |q: f32| {
+            let q = q.clamp(0.0, 0.9999) * ROUTE.len() as f32;
+            let k = q as usize;
+            let to = ROUTE.get(k + 1).map_or(core, |&n| place(n));
+            arc(place(ROUTE[k]), to, q - k as f32)
+        };
+        pen.ink(true, 1.0, 2.0);
+        for m in 0..6 {
+            let c = see(along(fr(p * 20.0 + m as f32 / 6.0)));
+            pen.ring(c, (unit * 0.3, unit * 0.3), (0.0, 1.0));
+        }
+        pen.ink(true, 1.0, 1.2);
+        for m in 0..8 {
+            gem(
+                pen,
+                along(1.0 - fr(p * 14.0 + m as f32 / 8.0)),
+                0.016,
+                p * 20.0,
+            );
         }
     }
-    // An island goes by below.
-    pen.ink(false, 0.8, 1.0);
-    let isle = (1.0 - 2.0 * fr(p + 0.3)) * wide * 1.4;
-    let shore: Vec<Point> = (0..14usize)
-        .map(|k| {
-            let a = k as f32 / 14.0 * TAU;
-            let reach = 0.7 + 0.5 * rnd(k, 53);
-            out(
-                isle + wide * 0.34 * reach * a.cos(),
-                tall * (0.2 + 0.035 * reach * a.sin()),
-            )
-        })
-        .collect();
-    pen.poly(&shore, true);
-    for k in 0..3usize {
-        let x = isle + wide * (k as f32 * 0.12 - 0.14);
-        let peak = tall * (0.03 + 0.02 * rnd(k, 54));
+
+    // How many machines it has gone through, in a row at the foot.
+    for k in 0..ROUTE.len() - 1 {
+        let made = live && laid(k) >= 1.0 && !wiped(k);
+        pen.ink(made, if made { 1.0 } else { 0.25 }, 0.8);
+        let x = r.x + r.w * (0.04 + k as f32 * 0.028);
+        let y = r.y + r.h * 0.95;
+        let side = unit * 1.2;
         pen.poly(
-            &[
-                out(x - wide * 0.06, tall * 0.2),
-                out(x, tall * 0.2 - peak),
-                out(x + wide * 0.06, tall * 0.2),
-            ],
-            false,
-        );
-    }
-    // Clouds, above the horizon and under the plane.
-    for n in 0..8usize {
-        let x = (1.0 - 2.0 * fr(rnd(n, 55) + p * (1 + n % 2) as f32)) * wide * 1.3;
-        let low = n % 4 == 3;
-        let y = if low {
-            tall * (0.08 + 0.1 * rnd(n, 56))
-        } else {
-            -tall * (0.1 + 0.28 * rnd(n, 56))
-        };
-        let size = wide * (0.13 + 0.14 * rnd(n, 57));
-        pen.ink(false, if low { 0.9 } else { 0.6 }, 1.0);
-        let puff: Vec<Point> = (0..=20usize)
-            .map(|k| {
-                let a = PI + k as f32 / 20.0 * PI;
-                let lump = 1.0 + 0.3 * (k as f32 / 20.0 * PI * 4.0 + rnd(n, 58) * TAU).sin().abs();
-                out(x + size * a.cos(), y + size * 0.4 * lump * a.sin())
-            })
-            .collect();
-        pen.poly(&puff, true);
-    }
-    // The wing, which bends a little in the air.
-    let bend = tall * 0.006 * wave(p * 6.0);
-    let wing = |u: f32, v: f32| (window.x + u * wide, window.y + v * tall + bend * u);
-    pen.ink(false, 1.0, 1.6);
-    pen.poly(
-        &[
-            wing(-0.05, 0.74),
-            wing(0.74, 0.6),
-            wing(0.8, 0.595),
-            wing(0.82, 0.62),
-            wing(-0.05, 0.92),
-        ],
-        false,
-    );
-    pen.poly(
-        &[
-            wing(0.74, 0.6),
-            wing(0.83, 0.52),
-            wing(0.86, 0.525),
-            wing(0.82, 0.62),
-        ],
-        false,
-    );
-    pen.ink(false, 0.7, 1.0);
-    pen.line(wing(-0.05, 0.86), wing(0.7, 0.655));
-    for u in [0.15f32, 0.35, 0.55] {
-        let (top, foot) = (0.75 - 0.177 * u, 0.88 - 0.345 * u);
-        pen.line(wing(u, top), wing(u + 0.03, foot));
-    }
-    // The lamp at its tip, which blinks.
-    if fr(p * 24.0) < 0.2 {
-        pen.ink(true, 1.0, 1.4);
-        let lamp = wide * 0.018;
-        pen.ring(wing(0.845, 0.52), (lamp, lamp), (0.0, 1.0));
-    }
-    // The blind, a little down.
-    pen.ink(false, 0.6, 1.0);
-    let blind = window.y + tall * 0.1;
-    pen.line((window.x, blind), (window.x + wide, blind));
-    pen.round = None;
-    // The window's frame and the wall round it.
-    pen.ink(false, 1.0, 2.0);
-    rounded(pen, window, radius);
-    pen.ink(false, 0.6, 1.2);
-    let edge = wide * 0.07;
-    let outer = Px {
-        x: window.x - edge,
-        y: window.y - edge,
-        w: wide + 2.0 * edge,
-        h: tall + 2.0 * edge,
-    };
-    rounded(pen, outer, radius + edge);
-    pen.ink(false, 0.35, 1.0);
-    for v in [0.2f32, 0.8] {
-        pen.line(pen.at(0.0, v), (outer.x, r.y + v * r.h));
-        pen.line((outer.x + outer.w, r.y + v * r.h), pen.at(1.0, v));
-    }
-}
-
-/// The outline of a box with corners of `radius`.
-fn rounded(pen: &mut Pen<'_>, b: Px, radius: f32) {
-    let radius = radius.min(b.w / 2.0).min(b.h / 2.0);
-    let (left, right) = (b.x + radius, b.x + b.w - radius);
-    let (top, foot) = (b.y + radius, b.y + b.h - radius);
-    pen.line((left, b.y), (right, b.y));
-    pen.line((left, b.y + b.h), (right, b.y + b.h));
-    pen.line((b.x, top), (b.x, foot));
-    pen.line((b.x + b.w, top), (b.x + b.w, foot));
-    let turns = [
-        ((right, top), 0.75),
-        ((right, foot), 0.0),
-        ((left, foot), 0.25),
-        ((left, top), 0.5),
-    ];
-    for (c, from) in turns {
-        pen.ring(c, (radius, radius), (from, from + 0.25));
-    }
-}
-
-fn grid(pen: &mut Pen<'_>, p: f32) {
-    let r = pen.rect;
-    let (w, h) = (r.w, r.h);
-    let m = w.min(h);
-    let horizon = r.y + h * 0.58;
-    let middle = r.x + w * 0.5;
-    let foot = r.y + h;
-    // Stars that twinkle.
-    for n in 0..36usize {
-        let at = (r.x + rnd(n, 61) * w, r.y + rnd(n, 62) * h * 0.5);
-        let lit = 0.5 + 0.5 * wave(p * (2 + n % 3) as f32 + rnd(n, 63));
-        pen.ink(false, 0.25 + 0.75 * lit, 1.0);
-        pen.line((at.0 - 0.6, at.1), (at.0 + 0.6, at.1));
-    }
-    // The sun, low, with bands that sink through it.
-    let sun = m * 0.27;
-    pen.ink(true, 1.0, 1.4);
-    pen.ring((middle, horizon), (sun, sun), (0.5, 1.0));
-    pen.ink(true, 0.8, 1.0);
-    for j in 0..7usize {
-        let t = fr(j as f32 / 7.0 + p * 2.0);
-        let up = sun * (1.0 - t) * 0.95;
-        let half = (sun * sun - up * up).max(0.0).sqrt();
-        pen.line((middle - half, horizon - up), (middle + half, horizon - up));
-    }
-    // Mountains to the left and to the right of it.
-    pen.ink(false, 0.9, 1.2);
-    for side in [-1.0f32, 1.0] {
-        let range: Vec<Point> = (0..=14usize)
-            .map(|n| {
-                let u = n as f32 / 14.0;
-                let peak = if n % 2 == 1 {
-                    h * 0.2 * u * (0.45 + 0.55 * rnd(n + 20 * usize::from(side > 0.0), 64))
-                } else {
-                    h * 0.06 * u
-                };
-                (
-                    middle + side * (sun * 1.05 + u * (w * 0.5 - sun)),
-                    horizon - peak,
-                )
-            })
-            .collect();
-        pen.poly(&range, false);
-    }
-    pen.line((r.x, horizon), (r.x + w, horizon));
-    // The ground: lines to the horizon, and lines across that come nearer.
-    pen.ink(false, 0.7, 1.0);
-    for k in -14i32..=14 {
-        let k = k as f32;
-        pen.line(
-            (middle + k * w * 0.03, horizon),
-            (middle + k * w * 0.3, foot),
-        );
-    }
-    for j in 0..14usize {
-        let z = fr(j as f32 / 14.0 + p * 4.0);
-        let y = horizon + (foot - horizon) * z.powf(2.4);
-        pen.ink(false, 0.3 + 0.7 * z, 1.0);
-        pen.line((r.x, y), (r.x + w, y));
-    }
-}
-
-fn porthole(pen: &mut Pen<'_>, p: f32) {
-    let r = pen.rect;
-    let glass = r.w.min(r.h) * 0.41;
-    let c = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-    let window = Px {
-        x: c.0 - glass,
-        y: c.1 - glass,
-        w: glass * 2.0,
-        h: glass * 2.0,
-    };
-    pen.round = Some((window, glass));
-    // Light from above.
-    pen.ink(false, 0.25, 1.0);
-    for n in 0..5usize {
-        let x = c.0 + glass * (n as f32 * 0.4 - 0.8 + 0.05 * wave(p * 2.0 + rnd(n, 71)));
-        pen.line((x, c.1 - glass), (x - glass * 0.35, c.1 + glass * 0.5));
-    }
-    // The sea bed goes by, with weed that sways on it.
-    let floor = |u: f32| c.1 + glass * (0.72 - 0.16 * ridge((u + p * 2.0) * 3.0, 72));
-    pen.ink(false, 0.9, 1.2);
-    let bed: Vec<Point> = (0..=40usize)
-        .map(|n| {
-            let u = n as f32 / 20.0 - 1.0;
-            (c.0 + u * glass, floor(u))
-        })
-        .collect();
-    pen.poly(&bed, false);
-    pen.ink(false, 0.7, 1.0);
-    for n in 0..7usize {
-        let u = fr(rnd(n, 73) - p) * 2.0 - 1.0;
-        let tall = glass * (0.2 + 0.3 * rnd(n, 74));
-        let weed: Vec<Point> = (0..=8usize)
-            .map(|k| {
-                let t = k as f32 / 8.0;
-                let sway = glass * 0.05 * t * wave(p * 6.0 + t * 0.6 + rnd(n, 75));
-                (c.0 + u * glass + sway, floor(u) - tall * t)
-            })
-            .collect();
-        pen.poly(&weed, false);
-    }
-    // Fish, each way, their tails going.
-    for n in 0..10usize {
-        let way = if n % 2 == 0 { 1.0 } else { -1.0 };
-        let x = c.0 + way * (2.0 * fr(rnd(n, 76) + p * (1 + n % 3) as f32) - 1.0) * glass * 1.4;
-        let y = c.1 + (rnd(n, 77) - 0.55) * glass * 1.1 + glass * 0.03 * wave(p * 4.0 + rnd(n, 78));
-        let size = glass * (0.06 + 0.08 * rnd(n, 79));
-        pen.ink(false, 0.6 + 0.4 * rnd(n, 80), 1.0);
-        pen.ring((x, y), (size, size * 0.42), (0.0, 1.0));
-        let wag = size * 0.3 * wave(p * 24.0 + rnd(n, 81));
-        let tail = x - way * size;
-        pen.poly(
-            &[
-                (tail, y),
-                (tail - way * size * 0.6, y - size * 0.4 + wag),
-                (tail - way * size * 0.6, y + size * 0.4 + wag),
-            ],
+            &[(x, y), (x + side, y), (x + side, y + side), (x, y + side)],
             true,
         );
-        let eye = size * 0.07;
-        pen.ring(
-            (x + way * size * 0.55, y - size * 0.1),
-            (eye, eye),
-            (0.0, 1.0),
-        );
-    }
-    // Bubbles rise.
-    pen.ink(true, 0.8, 0.8);
-    for n in 0..16usize {
-        let rise = fr(rnd(n, 82) + p * (1 + n % 2) as f32);
-        let x = c.0 + (rnd(n, 83) - 0.5) * glass * 1.6 + glass * 0.03 * wave(p * 8.0 + rnd(n, 84));
-        let size = glass * (0.012 + 0.03 * rnd(n, 85));
-        pen.ring(
-            (x, c.1 + glass - rise * glass * 2.0),
-            (size, size),
-            (0.0, 1.0),
-        );
-    }
-    pen.round = None;
-    // The frame, bolted.
-    pen.ink(false, 1.0, 2.0);
-    pen.ring(c, (glass, glass), (0.0, 1.0));
-    let frame = glass * 1.17;
-    pen.ring(c, (frame, frame), (0.0, 1.0));
-    pen.ink(false, 0.8, 1.0);
-    let bolt = glass * 0.03;
-    for n in 0..12usize {
-        let a = (n as f32 + 0.5) / 12.0 * TAU;
-        let at = (c.0 + glass * 1.085 * a.cos(), c.1 + glass * 1.085 * a.sin());
-        pen.ring(at, (bolt, bolt), (0.0, 1.0));
     }
 }
 
@@ -1233,16 +1467,59 @@ mod tests {
         assert_eq!(clipped(within.0, within.1, area), Some(within));
     }
 
-    /// What a scene is placed by comes round: the hills meet themselves.
     #[test]
-    fn the_hills_come_round_again() {
-        for n in 0..20 {
-            let x = n as f32 * 0.37;
-            assert!((ridge(x, 41) - ridge(x + 2.0, 41)).abs() < 1e-3, "{x}");
-            assert!((0.0..=1.0).contains(&ridge(x, 41)), "{x}");
-        }
+    fn what_places_a_scenes_things_is_always_the_same() {
         assert!((0.0..1.0).contains(&rnd(7, 3)));
         assert_eq!(rnd(7, 3), rnd(7, 3));
+    }
+
+    /// The intruder's way is along lines the network has, never twice
+    /// through one machine, and everything is as it was before the loop
+    /// ends.
+    #[test]
+    fn the_intruders_way_is_one_the_network_has() {
+        for pair in ROUTE.windows(2) {
+            let linked = |a, b| LINKS.contains(&(a, b)) || LINKS.contains(&(b, a));
+            assert!(linked(pair[0], pair[1]), "{pair:?}");
+        }
+        let mut seen = ROUTE.to_vec();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), ROUTE.len());
+        assert_eq!((ROUTE[0], NODES.len() - 1), (0, 15));
+        assert!(LINKS.iter().all(|&(a, b)| a < b && b < NODES.len() - 1));
+        // The last hop is made before the firewall is tried, and each
+        // stage follows the one before.
+        let made = HOP_FROM + (ROUTE.len() - 1) as f32 * HOP;
+        let stages = [made, PROBE, BREACH, FLOW, TRACE, BURN, RESET, 1.0];
+        assert!(
+            stages.windows(2).all(|pair| pair[0] <= pair[1]),
+            "{stages:?}"
+        );
+        // The hop that is cut is on the way back that is followed.
+        assert!(LINKS.contains(&(ROUTE[CUT], ROUTE[CUT + 1])));
+    }
+
+    /// The towers are whole between the piles' feet and the masts' tops,
+    /// alike on both sides, and narrower the higher they are.
+    #[test]
+    fn the_towers_stand_between_their_piles_and_their_masts() {
+        let (mut low, mut high, mut sum, mut lines) = (f32::MAX, f32::MIN, 0.0, 0);
+        towers(&mut |a, b| {
+            for at in [a, b] {
+                low = low.min(at[1]);
+                high = high.max(at[1]);
+                sum += at[0];
+            }
+            lines += 1;
+        });
+        assert_eq!((low, high), (-DEEP, TOP));
+        assert!(sum.abs() < 1e-2, "{sum}");
+        assert!((500..2500).contains(&lines), "{lines}");
+        assert_eq!(
+            (storey(0.5), storey(1.4), storey(1.65)),
+            (0.15, 0.104, 0.05)
+        );
     }
 
     /// The war room's loop has no seam: every flight, and what came of it,

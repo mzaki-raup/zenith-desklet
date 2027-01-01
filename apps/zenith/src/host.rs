@@ -465,6 +465,8 @@ struct HostApp {
     /// Everything asked of the internet goes through it; `[privacy]
     /// allow_network` switches it (docs/specs/network.md).
     net: Arc<zenith_providers::net::Net>,
+    /// *Look Up My Public IP Address*, as the provider that asks reads it.
+    public_ip: Arc<std::sync::atomic::AtomicBool>,
     /// `[privacy]` as the Data & Privacy page changes it.
     privacy: config::Privacy,
     /// Where the PC is, and the search for a place
@@ -847,6 +849,10 @@ impl App for HostApp {
         match event {
             AppEvent::ClockChanged | AppEvent::Resumed => self.scheduler.replan(),
             AppEvent::PowerChanged => self.scheduler.poke(zenith_providers::battery::KIND),
+            AppEvent::NetworkChanged => {
+                self.scheduler.poke(zenith_providers::ip::KIND);
+                self.scheduler.poke(zenith_providers::ip::PUBLIC_KIND);
+            }
             AppEvent::Theme(theme) => {
                 if let Some(tray) = &self.tray {
                     tray.set_theme(theme);
@@ -1334,6 +1340,20 @@ impl HostApp {
             }
             if wanted.kind == place::KIND {
                 self.subscribe_place(widget, definition);
+                continue;
+            }
+            if wanted.kind == zenith_providers::ip::PUBLIC_KIND {
+                // Asked of a service, and only once Data & Privacy says so.
+                use zenith_providers::ip;
+                let provider =
+                    ip::PublicIpProvider::new(Arc::clone(&self.net), Arc::clone(&self.public_ip));
+                self.scheduler.subscribe(
+                    widget,
+                    ip::public_key(),
+                    Box::new(provider),
+                    wanted.interval,
+                    vec![(Key::from(ip::ADDRESS), 0.0), (Key::from(ip::SHOWN), 0.0)],
+                );
                 continue;
             }
             if wanted.kind == prayer::KIND {
@@ -4453,6 +4473,11 @@ impl HostApp {
     fn apply_privacy(&mut self, privacy: config::Privacy) {
         self.net.set_allowed(privacy.allow_network);
         self.net.set_off(&privacy.off);
+        self.public_ip
+            .store(privacy.public_ip, std::sync::atomic::Ordering::Relaxed);
+        // Whatever changed, the public address is looked at again: it is
+        // asked for, or forgotten, at once.
+        self.scheduler.poke(zenith_providers::ip::PUBLIC_KIND);
         let moved = (self.privacy.location, &self.privacy.manual_location)
             != (privacy.location, &privacy.manual_location);
         // The units, or a switch that lets the weather be asked again.
@@ -4581,6 +4606,7 @@ fn new_desktop() -> Vec<TypeId> {
                 "wireframe"
                     | "animation"
                     | "world-map"
+                    | "ip-addresses"
                     | "weather"
                     | "uptime"
                     | "log-scroller"
@@ -5064,6 +5090,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
             },
         ),
         net,
+        public_ip: Arc::new(std::sync::atomic::AtomicBool::new(loaded.privacy.public_ip)),
         privacy: loaded.privacy.clone(),
         start_with_windows,
         state_file: state_file.clone(),
