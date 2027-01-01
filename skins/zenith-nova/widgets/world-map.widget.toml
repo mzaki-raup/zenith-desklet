@@ -1,0 +1,269 @@
+# The World Map (docs/specs/world-map.md): the world laid flat, the day
+# and the night on it, and a blinking dot where you are.
+
+[widget]
+name        = "World Map"
+description = "The world with the day and the night on it, and a dot where you are"
+size        = [420, 270]
+min_size    = [220, 150]
+
+# The time, for the line between the day and the night.
+[[source]]
+type     = "time"
+interval = "1s"
+
+# The place the dot is at: the host tells it (docs/specs/location.md).
+[[source]]
+type     = "place"
+interval = "1m"
+
+[[setting]]
+key     = "icons"
+type    = "switch"
+title   = "Icon"
+group   = "Heading"
+default = true
+
+[[setting]]
+key     = "icon_color"
+type    = "color"
+title   = "Icon Colour"
+group   = "Heading"
+default = "accent"
+when    = { icons = true }
+
+[[setting]]
+key     = "show_title"
+type    = "switch"
+title   = "Title"
+group   = "Heading"
+default = true
+
+# Left as it is, the title is the name of the place, and World Map while
+# there is none.
+[[setting]]
+key     = "title"
+type    = "text"
+title   = "Title Text"
+group   = "Heading"
+default = "World Map"
+when    = { show_title = true }
+
+# Off, the dot is at the town named below rather than at the shared
+# place of Data & Privacy.
+[[setting]]
+key     = "my_location"
+type    = "switch"
+title   = "Use My Location"
+group   = "Place"
+default = true
+
+[[setting]]
+key     = "place_name"
+type    = "text"
+title   = "Name"
+group   = "Place"
+default = "Greenwich"
+when    = { my_location = false }
+
+[[setting]]
+key     = "coordinates"
+type    = "place"
+title   = "Coordinates"
+group   = "Place"
+default = "51.4779° N, 0° E"
+when    = { my_location = false }
+
+[[setting]]
+key     = "show_coords"
+type    = "switch"
+title   = "Coordinates Line"
+group   = "Place"
+default = true
+
+[[setting]]
+key     = "dot"
+type    = "switch"
+title   = "Dot at the Place"
+group   = "Map"
+default = true
+
+[[setting]]
+key     = "daylight"
+type    = "switch"
+title   = "Day and Night"
+group   = "Map"
+default = true
+
+[[setting]]
+key     = "grid"
+type    = "switch"
+title   = "Grid Lines"
+group   = "Map"
+default = true
+
+[[setting]]
+key     = "cards"
+type    = "switch"
+title   = "Cards"
+default = true
+
+# What stands at each corner (FEAT-0117).
+[[setting]]
+key     = "corner"
+type    = "choice"
+title   = "Widget Corner"
+group   = "Corners"
+default = "bracket"
+options = [
+    { value = "none", name = "None" },
+    { value = "bracket", name = "Bracket" },
+    { value = "circle", name = "Circle" },
+    { value = "cross", name = "Cross" },
+    { value = "diamond", name = "Diamond" },
+    { value = "hexagon", name = "Hexagon" },
+    { value = "pentagon", name = "Pentagon" },
+    { value = "square", name = "Square" },
+    { value = "star", name = "Star" },
+    { value = "triangle", name = "Triangle" },
+]
+
+[[setting]]
+key     = "corner_outline"
+type    = "choice"
+title   = "Corner Outline"
+group   = "Corners"
+default = "normal"
+when    = { corner = ["bracket", "circle", "cross", "diamond", "hexagon", "pentagon", "square", "star", "triangle"] }
+options = [
+    { value = "normal", name = "Normal" },
+    { value = "bold", name = "Bold" },
+    { value = "double", name = "Double" },
+    { value = "filled", name = "Filled" },
+    { value = "glow", name = "Glow" },
+]
+
+# An embossed light on one corner, in place of the marks.
+[[setting]]
+key     = "reflection"
+type    = "choice"
+title   = "Corner Reflection"
+group   = "Corners"
+default = "off"
+options = [
+    { value = "off", name = "Off" },
+    { value = "north-east", name = "North East" },
+    { value = "north-west", name = "North West" },
+    { value = "south-east", name = "South East" },
+    { value = "south-west", name = "South West" },
+]
+
+# Read by Zenith itself: the dark edge a widget has on the Transparent
+# background.
+[[setting]]
+key     = "halo"
+type    = "switch"
+title   = "Halo on Transparent"
+default = true
+
+# The frame every Zenith Nova widget has: corner marks around the whole
+# widget (DESIGN §13.3), under what the widget shows.
+
+[[element]]
+id      = "frame"
+type    = "layers"
+padding = 0
+
+[[element]]
+in   = "frame"
+type = "brackets"
+
+[[element]]
+id      = "body"
+in      = "frame"
+type    = "column"
+padding = 12
+gap     = 6
+
+[[element]]
+id    = "head"
+in    = "body"
+title = true
+when  = { icons = true }
+type  = "row"
+h     = 18
+gap   = 8
+
+[[element]]
+in    = "head"
+type  = "icon"
+name  = "globe"
+color = { setting = "icon_color" }
+w     = 16
+
+[[element]]
+in     = "head"
+when   = { show_title = true }
+type   = "text"
+format = "{place.title}"
+size   = 13
+color  = "accent"
+
+[[element]]
+in     = "body"
+title  = true
+when   = { icons = false, show_title = true }
+type   = "text"
+h      = 18
+format = "{place.title}"
+size   = 13
+color  = "accent"
+
+# A little air under the heading.
+[[element]]
+in   = "body"
+when = { icons = true }
+type = "column"
+h    = 1
+
+[[element]]
+in   = "body"
+when = { icons = false, show_title = true }
+type = "column"
+h    = 1
+
+[[element]]
+id   = "map-card"
+in   = "body"
+type = "layers"
+
+[[element]]
+in   = "map-card"
+when = { cards = true }
+type = "card"
+
+[[element]]
+id      = "map"
+in      = "map-card"
+type    = "layers"
+padding = 8
+
+[[element]]
+in       = "map"
+type     = "map"
+bind     = "time.now"
+place    = "place.point"
+dot      = { setting = "dot" }
+daylight = { setting = "daylight" }
+grid     = { setting = "grid" }
+
+# Where the dot is, or why there is none.
+[[element]]
+in     = "body"
+when   = { show_coords = true }
+type   = "text"
+h      = 14
+format = "{place.coords}"
+size   = 11
+color  = "text_dim"
+align  = "center"

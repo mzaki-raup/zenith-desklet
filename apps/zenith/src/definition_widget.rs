@@ -152,6 +152,9 @@ pub struct DefinitionWidget {
     weather_at: Key,
     weather_place: Key,
     weather_coords: Key,
+    /// What the keys it is told its map's place by start with
+    /// (`crate::place`).
+    place_at: String,
     /// Where it is told what its prayer times' keys start with
     /// (`crate::prayer`).
     prayer_at: Key,
@@ -328,6 +331,7 @@ impl DefinitionWidget {
             weather_at: Key::from(""),
             weather_place: Key::from(""),
             weather_coords: Key::from(""),
+            place_at: String::new(),
             prayer_at: Key::from(""),
             network_at: Key::from(""),
             console: Rc::default(),
@@ -376,6 +380,7 @@ impl DefinitionWidget {
         self.weather_at = crate::weather::at_key(&id);
         self.weather_place = crate::weather::name_key(&id);
         self.weather_coords = crate::weather::coords_key(&id);
+        self.place_at = crate::place::at(&id);
         self.prayer_at = crate::prayer::at_key(&id);
         self.network_at = crate::network::at_key(&id);
         self.dock_items = crate::dock::key(&id);
@@ -927,6 +932,7 @@ impl WidgetContent for DefinitionWidget {
         let (dock_items, console_lines) = (&self.dock_items, &self.console_lines);
         let (weather_at, weather_place) = (&self.weather_at, &self.weather_place);
         let weather_coords = &self.weather_coords;
+        let place_at = &self.place_at;
         let prayer_at = &self.prayer_at;
         let network_at = &self.network_at;
         // A widget has no lines but its own.
@@ -964,6 +970,8 @@ impl WidgetContent for DefinitionWidget {
                     }
                     none => none,
                 }
+            } else if let Some(name) = key.strip_prefix(crate::place::PREFIX) {
+                bus.get(&format!("{place_at}{name}"))
             } else if let Some(name) = key.strip_prefix(crate::network::PREFIX) {
                 // The adapter it chose; all of them when it chose none.
                 match bus.get(network_at) {

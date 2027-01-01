@@ -33,6 +33,8 @@ pub enum Glyph {
     Uptime,
     /// A dome between two minarets.
     Mosque,
+    /// The earth with its equator and a meridian.
+    Globe,
     // The sky (docs/specs/weather.md §5).
     Sun,
     Moon,
@@ -60,7 +62,7 @@ pub enum Glyph {
 
 impl Glyph {
     /// Every glyph by the name a widget file and a value have for it.
-    pub const NAMES: [(&'static str, Self); 33] = [
+    pub const NAMES: [(&'static str, Self); 34] = [
         ("cpu", Self::Cpu),
         ("memory", Self::Memory),
         ("gpu", Self::Gpu),
@@ -76,6 +78,7 @@ impl Glyph {
         ("console", Self::Console),
         ("uptime", Self::Uptime),
         ("mosque", Self::Mosque),
+        ("globe", Self::Globe),
         ("sun", Self::Sun),
         ("moon", Self::Moon),
         ("cloud-sun", Self::CloudSun),
@@ -101,7 +104,7 @@ impl Glyph {
         found.map(|(_, glyph)| *glyph)
     }
 
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::Cpu,
         Self::Memory,
         Self::Gpu,
@@ -117,6 +120,7 @@ impl Glyph {
         Self::Console,
         Self::Uptime,
         Self::Mosque,
+        Self::Globe,
         Self::Sun,
         Self::Moon,
         Self::CloudSun,
@@ -237,6 +241,11 @@ impl Pen {
                 self.line(&[(12.0, tail), (12.0, head)]);
                 self.line(&[(7.0, wing), (12.0, head), (17.0, wing)]);
                 self.line(&[(3.0, 16.0), (3.0, 21.0), (21.0, 21.0), (21.0, 16.0)]);
+            }
+            Glyph::Globe => {
+                self.arc((12.0, 12.0), 10.0, 0.0, 360.0);
+                self.line(&[(2.0, 12.0), (22.0, 12.0)]);
+                self.line(&globe_meridian());
             }
             Glyph::Uptime => {
                 self.arc((12.0, 13.0), 8.5, -55.0, 290.0);
@@ -382,6 +391,16 @@ impl Icon {
             pixmap.stroke_path(&path, &solid(color), &stroke, Transform::identity(), None);
         }
     }
+}
+
+/// The meridian of the globe's icon: a narrow oval from pole to pole.
+pub(super) fn globe_meridian() -> Vec<(f32, f32)> {
+    (0..=24)
+        .map(|step| {
+            let (sin, cos) = (step as f32 * 15.0).to_radians().sin_cos();
+            (12.0 + 4.4 * cos, 12.0 + 10.0 * sin)
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ mod emblems;
 mod flower;
 mod landmarks;
 mod lines;
+mod map;
 mod models;
 mod racer;
 
@@ -15,6 +16,7 @@ use std::sync::OnceLock;
 use tiny_skia::{Color, FillRule, PathBuilder, Pixmap, Transform};
 
 use self::lines::Trace;
+pub use self::map::{Map, dusk, sun};
 use super::{Frame, Px, solid};
 use crate::theme::{Ink, Token};
 

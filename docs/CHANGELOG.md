@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: the World Map widget: the coast of the world, the half with the day lit and the line of dusk, moved every minute, and a dot in the secondary colour that blinks with signal rings at your place or at a town of its own; its heading is the place's name unless you type your own; a `map` element and a globe icon for skins (FEAT-0105)
 - Added: the Animation widget: a wireframe scene that moves, chosen from Car Windscreen (right-hand drive), Deep Sea Porthole, Neon Grid, Plane Window and Spaceship Cockpit, each looping without a seam, with its speed, title, icon, card and corners to set (FEAT-0120).
 - Added: a widget is resized on the desktop itself: click an unlocked widget to select it, drag one of the eight grips on its accent frame (an edge or a corner), and click anywhere off the widgets to unselect it; never under its least size, and not for a locked or click-through widget or the Dock (FEAT-0114).
 - Added: Widget Corner in place of Corner Brackets on every widget: None, Bracket, Circle, Cross, Diamond, Hexagon, Pentagon, Square, Star or Triangle, with a Corner Outline of Normal, Bold, Double, Filled or Glow; and Corner Reflection, an embossed light on one corner (North East, North West, South East, South West) in place of the marks, and on the widget's cards too (FEAT-0117)

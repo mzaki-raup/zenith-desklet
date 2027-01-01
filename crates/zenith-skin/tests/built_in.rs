@@ -93,7 +93,7 @@ fn the_table_of_files_is_the_folder() {
 }
 
 #[test]
-fn there_are_sixteen_built_in_widgets_each_with_its_own_type() {
+fn there_are_seventeen_built_in_widgets_each_with_its_own_type() {
     let all: Vec<Definition> = widgets().iter().map(|w| plain(&w.id)).collect();
     let ids: Vec<&str> = all.iter().map(|d| d.widget.id.as_str()).collect();
     assert_eq!(
@@ -110,6 +110,7 @@ fn there_are_sixteen_built_in_widgets_each_with_its_own_type() {
             "zenith-nova/prayer-times",
             "zenith-nova/weather",
             "zenith-nova/animation",
+            "zenith-nova/world-map",
             "zenith-nova/wireframe",
             "zenith-nova/code-scroller",
             "zenith-nova/console-runner",

@@ -35,6 +35,7 @@ pub const PROVIDERS: &[&str] = &[
     "uptime",
     "weather",
     "prayer",
+    "place",
     LOG_SOURCE,
     CODE_SOURCE,
     TERMINAL_SOURCE,
@@ -88,6 +89,10 @@ const WIDGETS: &[(&str, &str)] = &[
     (
         "widgets/animation.widget.toml",
         include_str!("../../../skins/zenith-nova/widgets/animation.widget.toml"),
+    ),
+    (
+        "widgets/world-map.widget.toml",
+        include_str!("../../../skins/zenith-nova/widgets/world-map.widget.toml"),
     ),
     (
         "widgets/wireframe.widget.toml",

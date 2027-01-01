@@ -19,9 +19,9 @@ pub use element::{
     Clicked, Code, Column, Compass, Console, Cursor, DataTable, Dial, Direction, Dock, DockClick,
     DockHover, DockMark, DockRow, DockTint, Drawn, Ease, Edge, Effect, Element, Fit, FolderCards,
     FolderEntry, FolderHit, FolderView, Frame, Gauge, Glow, Glyph, Graph, GraphStyle, Group,
-    Histogram, Icon, Image, Kind, LARGEST, Larger, Layout, Length, LetGo, Mark, MarkLine, Motion,
-    Opening, Palette, Playing, Scene, Scenery, Shape, SkyLook, Slice, Spread, Terminal, Text,
-    Vista, Wireframe, dock_rows, grips, outline,
+    Histogram, Icon, Image, Kind, LARGEST, Larger, Layout, Length, LetGo, Map, Mark, MarkLine,
+    Motion, Opening, Palette, Playing, Scene, Scenery, Shape, SkyLook, Slice, Spread, Terminal,
+    Text, Vista, Wireframe, dock_rows, dusk, grips, outline, sun,
 };
 pub use frame_clock::{ClockEvent, FrameClock};
 pub use text::{Face, FontNotice, Fonts, Line, LocateSystemFont};

@@ -15,7 +15,7 @@ use zenith_core::widget::Setting;
 use zenith_render::{
     Action, Align, Anim, Animate, ArcMeter, Area, Bar, Brackets, Card, Chart, ChartStyle, Code,
     Column, Console, DataTable, Dial, Direction, Dock, Ease, Effect, Fit, Gauge, Glow, Glyph,
-    Graph, GraphStyle, Histogram, Icon, Image, Kind, Layout, Length, Scenery, Shape, SkyLook,
+    Graph, GraphStyle, Histogram, Icon, Image, Kind, Layout, Length, Map, Scenery, Shape, SkyLook,
     Slice, Terminal, Text, Thresholds, Token, Vista, Wireframe,
 };
 
@@ -962,6 +962,24 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             scenery.color = reader.token(cx, "color")?.unwrap_or(scenery.color);
             scenery.light = reader.token(cx, "light")?.unwrap_or(scenery.light);
             leaf.kind = Kind::Scenery(scenery);
+            Body::Leaf(leaf)
+        }
+        "map" => {
+            let mut map = Map::default();
+            map.place = reader.text(cx, "place")?.map(Key::from);
+            switchable(cx, &mut reader, "grid", &mut map.grid, &mut leaf.flags)?;
+            switchable(
+                cx,
+                &mut reader,
+                "daylight",
+                &mut map.daylight,
+                &mut leaf.flags,
+            )?;
+            switchable(cx, &mut reader, "dot", &mut map.dot, &mut leaf.flags)?;
+            map.thickness = reader.dips(cx, "thickness", map.thickness)?;
+            map.color = reader.token(cx, "color")?.unwrap_or(map.color);
+            map.light = reader.token(cx, "light")?.unwrap_or(map.light);
+            leaf.kind = Kind::Map(map);
             Body::Leaf(leaf)
         }
         "wireframe" => {

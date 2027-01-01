@@ -174,6 +174,17 @@ pub(crate) fn build_leaf(
             }
         }
         Kind::Anim(anim) => anim.bind = bind,
+        Kind::Map(map) => {
+            map.bind = bind;
+            for (field, setting) in &leaf.flags {
+                let on = value(setting) == Some(Setting::Bool(true));
+                match *field {
+                    "grid" => map.grid = on,
+                    "daylight" => map.daylight = on,
+                    _ => map.dot = on,
+                }
+            }
+        }
         Kind::Scenery(scenery) => {
             if let Some(Setting::Integer(n)) = leaf.speed.as_deref().and_then(value) {
                 scenery.speed = n as f32;

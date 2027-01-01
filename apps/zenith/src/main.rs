@@ -25,6 +25,7 @@ mod icon_packs;
 mod location;
 mod logs;
 mod network;
+mod place;
 mod prayer;
 mod providers;
 mod reload;

@@ -186,11 +186,12 @@ pub fn run(data_dir: Option<&Path>) -> ExitCode {
             };
             let id = definition.widget.id.clone();
             // The weather and the prayer times are asked of the internet
-            // for a place, which a self-test does not do: drawn from
-            // made-up ones.
+            // for a place, which a self-test does not do, and a map's
+            // place is the host's to tell: drawn from made-up ones.
             let asked = [
                 zenith_providers::weather::PREFIX,
                 zenith_providers::prayer::provider::PREFIX,
+                crate::place::PREFIX,
             ];
             for key in definition.root.keys() {
                 if let Some(made_up) = asked

@@ -40,6 +40,7 @@ use crate::consoles::{self, Consoles};
 use crate::dock;
 use crate::folder::{self, FolderWindow, Has, LargerWindow};
 use crate::network;
+use crate::place;
 use crate::prayer;
 use crate::skins::{self, definition_of};
 use crate::weather;
@@ -1331,6 +1332,10 @@ impl HostApp {
                 self.subscribe_weather(widget, definition, wanted.interval);
                 continue;
             }
+            if wanted.kind == place::KIND {
+                self.subscribe_place(widget, definition);
+                continue;
+            }
             if wanted.kind == prayer::KIND {
                 self.subscribe_prayer(widget, definition, wanted.interval);
                 continue;
@@ -1453,6 +1458,20 @@ impl HostApp {
         })
     }
 
+    /// Tells `widget` the place its map's dot is at, its heading and the
+    /// line under it. Nobody is asked anything.
+    fn subscribe_place(&mut self, widget: WidgetId, definition: &Definition) {
+        let Some(instance) = self.instances.get_mut(widget) else {
+            return;
+        };
+        let id = instance.id.to_string();
+        let told = place::told(&id, definition, &instance.settings, self.location.place());
+        for key in place::keys(&id) {
+            self.bus.subscribe(widget, key, 0.0);
+        }
+        self.bus.publish(told);
+    }
+
     /// The weather of the place `widget` shows, shared with every widget
     /// of that place; with no place nobody is asked, and the widget says
     /// so.
@@ -1538,6 +1557,7 @@ impl HostApp {
             .filter(|(key, shown)| {
                 only.is_none_or(|only| only == **key)
                     && (weather::is_weather(&shown.definition)
+                        || place::is_placed(&shown.definition)
                         || prayer::is_prayer(&shown.definition))
             })
             .map(|(key, _)| *key)
@@ -3673,7 +3693,10 @@ impl HostApp {
             }
             ipc::Change::Words(setting, words) => {
                 if self.set_own(key, &setting, Setting::Text(words.clone())) {
-                    if weather::PLACED_BY.contains(&setting.as_str()) {
+                    // A map's heading is its place's name while it has none.
+                    if weather::PLACED_BY.contains(&setting.as_str())
+                        || setting == place::TITLE_SETTING
+                    {
                         self.weather_moved(Some(key));
                     }
                     widget::change(key, Change::Option(setting, words));
@@ -4550,6 +4573,7 @@ fn new_desktop() -> Vec<TypeId> {
                 id.name(),
                 "wireframe"
                     | "animation"
+                    | "world-map"
                     | "weather"
                     | "uptime"
                     | "log-scroller"

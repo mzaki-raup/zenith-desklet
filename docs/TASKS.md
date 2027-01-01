@@ -2502,18 +2502,18 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - **Notes:** Exit criterion 5. Nothing of JAKIM's is bundled (owner, 2026-12-31), so step 4 finds nothing. Built (2026-12-31): the calculation, the reader, the zone lookup, the provider with the order of sources, the widget and the Calendar's date; gate g128 green, 916 passed. Not yet tried in the running app, and e-Solat itself has never been asked from this PC: every test uses a local server and the recorded month. The Test box stays open for the reference tables elsewhere. The Calendar follows JAKIM's date while any month of JAKIM's is kept, and does not say which calendar it shows. "approximate" stands beside the zone's code, not after the source, so that both lines fit the narrow shapes. On a month's last night the next prayer is that day's Fajr a day on, found while answering the owner's question about the new year, with a test. The date is in full (`fulldate`, owner: "use full gregorian date such as 31 December 2026"). Reworked the same day at the owner's word ("replace with mosque icon instead of cresent. ANd hightlight the next approaching prayer time. Put a countdown too. Put Gregorian date and year too. and put real time current time too. List all location tied with the location code too."): a `mosque` icon, the countdown by the second, the date and the clock, the next prayer in the `warn` colour, the zone's places on the widget and in the zone list. The zone list, its towns and the recorded answers are copied from OmniToaster. No reference table for a city outside Malaysia is at hand: those tests check order and the two Asr schools, not published times.
 
 ### FEAT-0105 · World Map widget
-- **State:** Pending · **Spec:** docs/DESIGN.md §7; docs/specs/elements.md · **Milestone:** M4
+- **State:** In-Progress · **Spec:** docs/specs/world-map.md; docs/specs/elements.md §4.28; docs/DESIGN.md §7 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** FEAT-0102
-- [ ] Spec first: the `map` element and the widget
-- [ ] An equirectangular map from the Natural Earth coastline already in the repository, in the static layer
-- [ ] A blinking dot in the secondary colour with signal rings at the place; the day/night line, moved once a minute
-- [ ] The frame clock runs only for the dot, and stops with animations off or hidden
-- [ ] Test: a place lands on its pixel; the terminator at an equinox and a solstice; golden images; the static layer is not rebuilt for the dot
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Spec first: the `map` element and the widget
+- [x] An equirectangular map from the Natural Earth coastline already in the repository, in the static layer
+- [x] A blinking dot in the secondary colour with signal rings at the place; the day/night line, moved once a minute
+- [x] The frame clock runs only for the dot, and stops with animations off or hidden
+- [x] Test: a place lands on its pixel; the terminator at an equinox and a solstice; golden images; the static layer is not rebuilt for the dot
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — the map on the desktop with a manual place; CPU while the dot blinks and hidden
 - [ ] Docs: spec · DESIGN §7, §14 · README · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 6. Its title follows FEAT-0093's rule.
+- **Notes:** Exit criterion 6. Its title follows FEAT-0093's rule: the place's name unless the user changed Title Text; a text setting cannot be empty, so the words it came with ("World Map") stand for "none". The place comes from a `place` source the host answers itself (`apps/zenith/src/place.rs`): the shared place or a town of its own, by a Weather widget's settings. The map is in the accent and the dot in the secondary colour with no colour settings of their own. Not on a new desktop. A globe icon was added for its heading. The dot's rings go in 96 steps of 2.4 s, so a blinking map is drawn at most 40 times a second.
 
 ### FEAT-0093 · Follow My Location for the Wireframe's dot
 - **State:** Pending · **Spec:** docs/specs/elements.md §4.22; docs/DESIGN.md §6.5, §7.4 · **Milestone:** M4

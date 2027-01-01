@@ -54,7 +54,7 @@ pub use shapes::{Anim, Brackets, Card, Chart, ChartStyle, Compass, Effect, Mark,
 pub use sky::SkyLook;
 pub use spread::{FolderCards, Opening, Spread};
 pub use terminal::{Palette, Terminal};
-pub use wireframe::{Shape, Wireframe};
+pub use wireframe::{Map, Shape, Wireframe, dusk, sun};
 
 /// A distance: device-independent pixels, or a part of the parent's width
 /// (for x and w) or height (for y and h).
@@ -167,6 +167,7 @@ pub enum Kind {
     Wireframe(Wireframe),
     /// A wireframe scene that moves (docs/specs/animation.md).
     Scenery(Scenery),
+    Map(Map),
     Icon(Icon),
     Code(Code),
     Terminal(Terminal),
@@ -647,6 +648,8 @@ enum Shown {
     Shares(Option<Vec<u16>>),
     /// How far through its effect an `anim` is, in ten-thousandths.
     Anim(Option<u16>),
+    /// A map's minute, the place of its dot and how far its signal is.
+    Map(Option<i64>, Option<(f32, f32)>, Option<u8>),
     /// How far round a wireframe is, in 65,536ths of a turn, and how far
     /// its dot's signal is while it moves.
     Turn(u16, Option<u8>),
@@ -1778,6 +1781,10 @@ fn collect_keys(element: &Element, keys: &mut Vec<Key>) {
         Kind::Terminal(terminal) => &terminal.bind,
         Kind::Dock(dock) => &dock.bind,
         Kind::Icon(icon) => &icon.bind,
+        Kind::Map(map) => {
+            keys.extend(map.place.iter().cloned());
+            &map.bind
+        }
         Kind::Brackets(_) | Kind::Card(_) | Kind::Wireframe(_) | Kind::Scenery(_) => &None,
         Kind::Chart(chart) => {
             keys.extend(chart.slices.iter().map(|slice| slice.bind.clone()));
@@ -1978,6 +1985,7 @@ fn static_moved(element: &Element, node: &Node) -> bool {
         | Kind::Dial(_)
         | Kind::Table(_)
         | Kind::Chart(_)
+        | Kind::Map(_)
         | Kind::Card(_) => node.static_rect != Some(node.rect),
         _ => is_label(element) && node.static_rect != Some(node.rect),
     }
@@ -2056,6 +2064,12 @@ fn paint_static(
                     stroke_arc(arc, Some(1.0), at, frame.scale, whole(arc.color), shape);
                 })
             });
+        }
+        Kind::Map(map) => {
+            node.static_rect = Some(rect);
+            if room {
+                map.still(rect, frame, pixmap);
+            }
         }
         Kind::Dial(dial) => {
             node.static_rect = Some(rect);
@@ -2310,6 +2324,21 @@ fn update(
                 (frame.now.as_millis() % ms) * 100_000 / ms
             });
             (Shown::Sky(None, part.unwrap_or(0) as u32), 0)
+        }
+        Kind::Map(map) => {
+            // A minute moves the line of dusk a quarter of a degree.
+            let minute = match value(&map.bind) {
+                Some(Value::Time(time)) => Some(time.unix_ms.div_euclid(60_000)),
+                _ => None,
+            };
+            let at = match value(&map.place) {
+                Some(Value::Series(at)) if at.len() == 2 => Some((at[0], at[1])),
+                _ => None,
+            };
+            let blinking = frame.turning && map.dot && at.is_some();
+            moving.turning |= blinking;
+            let signal = blinking.then(|| map.signal(frame.now));
+            (Shown::Map(minute, at, signal), 0)
         }
         Kind::Wireframe(wireframe) => {
             let turning = frame.turning && wireframe.speed > 0.0;
@@ -2597,6 +2626,9 @@ fn paint_dynamic(
         }
         (Kind::Scenery(scenery), Shown::Sky(_, part)) => {
             scenery.paint(part as f32 / 100_000.0, rect, frame, pixmap);
+        }
+        (Kind::Map(map), Shown::Map(minute, at, signal)) => {
+            map.paint(minute, at, signal, rect, frame, pixmap);
         }
         (Kind::Wireframe(wireframe), Shown::Turn(round, signal)) => {
             wireframe.paint(f32::from(round) / 65_536.0, signal, rect, frame, pixmap);
@@ -5392,6 +5424,62 @@ mod tests {
         // Too slow to be seen turning, its signal still moves.
         let moving = look(0.001, 0.0, &[0, 100, 500]);
         assert!(moving[2].1 && moving[1].0 != moving[2].0, "{moving:?}");
+    }
+
+    #[test]
+    fn a_maps_coast_is_drawn_once_and_its_dot_blinks_at_the_place() {
+        use zenith_core::value::Time;
+        let mut fonts = Fonts::bundled();
+        let map = Map {
+            bind: Some(Key::from("now")),
+            place: Some(Key::from("at")),
+            ..Map::default()
+        };
+        let mut scene = Scene::new(
+            Element::new(Kind::Map(map)),
+            &mut fonts,
+            &UserFonts::default(),
+        );
+        let time = |unix_ms: i64| {
+            let offset_minutes = 0;
+            Value::Time(Time {
+                unix_ms,
+                offset_minutes,
+            })
+        };
+        let at = Value::Series(Arc::from([0.0_f32, 0.0]));
+        // The secondary colour is the one with red in it.
+        let red = |pixmap: &Pixmap| pixmap.pixels().iter().filter(|p| p.red() > 40).count();
+        // With no place there is the map and no dot.
+        let nowhere = [("now", time(60_000_000))];
+        let (pixmap, changed, _) = show(&mut scene, &mut fonts, &nowhere, 0, true);
+        assert!(changed.is_some() && red(&pixmap) == 0);
+        assert!(pixmap.pixels().iter().any(|p| p.alpha() > 200));
+        let built = scene.static_builds();
+        let placed = [("now", time(60_000_000)), ("at", at.clone())];
+        let (pixmap, changed, _) = show(&mut scene, &mut fonts, &placed, 0, true);
+        assert!(changed.is_some() && red(&pixmap) > 10);
+        // A second on, in the same minute and at the same moment of the
+        // signal, nothing is drawn.
+        let second = [("now", time(60_001_000)), ("at", at.clone())];
+        assert!(show(&mut scene, &mut fonts, &second, 0, true).1.is_none());
+        // The signal moves, and so does the line of dusk in a new minute.
+        assert!(show(&mut scene, &mut fonts, &second, 500, true).1.is_some());
+        let minute = [("now", time(60_060_000)), ("at", at.clone())];
+        assert!(show(&mut scene, &mut fonts, &minute, 500, true).1.is_some());
+        // With animations off it stands: a later moment draws nothing.
+        assert!(
+            show(&mut scene, &mut fonts, &minute, 500, false)
+                .1
+                .is_some()
+        );
+        assert!(
+            show(&mut scene, &mut fonts, &minute, 900, false)
+                .1
+                .is_none()
+        );
+        // None of it made the coast be drawn again.
+        assert_eq!(scene.static_builds(), built);
     }
 
     #[test]

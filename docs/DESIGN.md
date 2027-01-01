@@ -179,7 +179,7 @@ A **widget** is one desktop window. It contains a tree of **elements**:
 | `table` | Rows and columns under a header: the first rows that fit (scrolling arrives with the Log Scroller) | Table |
 | `console` | Monospace lines, newest at the bottom, coloured by severity | Table |
 | `image` | Static, tinted or bound image | Image / Text (path) |
-| `map` | Equirectangular world map with pins | Geo |
+| `map` | Equirectangular world map with the day and the night on it and a blinking dot at a place | Time, Series (latitude, longitude) |
 | `group` | Layout container (stack, grid, absolute) | — |
 | `anim` | A short effect (pulse, sweep, scanline, rotate) that plays once when its value changes, or when the widget appears, and stops | any, or none |
 
@@ -573,7 +573,7 @@ Every widget is a **live, multi-source, interactive card** (the idea taken from 
 | **Volume** | `audio` (Core Audio `IAudioEndpointVolume` plus `IAudioMeterInformation` for peaks) | Volume level and live VU meter | Scroll to change volume, click to mute. The VU meter animates only while audio plays. |
 | **Wireframe** | none | An outline shape that keeps turning, one of 47: solids, planets and spacecraft, buildings, landmarks and emblems of Malaysia, heads, animals and objects ([specs/elements.md](specs/elements.md) §4.22) | Speed per shape; on the planet and the earth a blinking dot at the coordinates the user sets; a title under it, off at first. Not on a new desktop: it never rests while shown (§14). |
 | **Network Monitor** | `network` (`GetIfTable2` deltas; per interface) | Up/down graphs and totals | Selectable interface or auto (default route). |
-| **World Map Location** 🔒🌐 | `geo` (Windows Location API, or IP geolocation as fallback) | Equirectangular map with a blinking dot in the secondary colour where you are, rings going out from it like a signal (owner, 2026-12-28), and the day/night terminator | Map asset: **Natural Earth** (public domain), pre-rendered to a compact vector or PNG at build time. |
+| **World Map Location** 🔒🌐 | `geo` (Windows Location API, or IP geolocation as fallback) | Equirectangular map with a blinking dot in the secondary colour where you are, rings going out from it like a signal (owner, 2026-12-28), and the day/night terminator | Map asset: **Natural Earth** (public domain), the 1:110m coastline as points in the exe, the same the Earth wireframe has. The place is the shared one or a town of its own; the widget asks nobody ([specs/world-map.md](specs/world-map.md)). |
 | **Local and Public IP** 🌐(public) | `ip.local` (`GetAdaptersAddresses`) and `ip.public` 🔒 (an `ipify`-style endpoint, user-configurable) | Table: interface, IPv4, IPv6, public IP | Public IP is off until enabled. Refreshes on network change. |
 
 ### 7.1 Suggested extra widgets (Claude's suggestions)

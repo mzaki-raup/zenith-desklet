@@ -359,6 +359,14 @@ impl Art {
                     fine.push_circle(x, 5.7, 0.45);
                 }
             }
+            Glyph::Globe => {
+                body.push_circle(12.0, 12.0, 10.0);
+                line(on, &super::icon::globe_meridian());
+                line(on, &[(2.2, 12.0), (21.8, 12.0)]);
+                for (y, half) in [(7.0, 8.5), (17.0, 8.5)] {
+                    line(fine, &[(12.0 - half, y), (12.0 + half, y)]);
+                }
+            }
             Glyph::Uptime => {
                 body.push_circle(12.0, 12.0, 10.0);
                 push_arc(on, 12.0, 12.8, 4.9, -52.0, 232.0);

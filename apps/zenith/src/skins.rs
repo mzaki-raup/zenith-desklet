@@ -705,7 +705,7 @@ mod tests {
     #[test]
     fn the_built_in_skin_loads_and_every_source_is_a_provider_this_app_has() {
         assert_eq!(load_error(), None);
-        assert_eq!(types().len(), 16);
+        assert_eq!(types().len(), 17);
         let have: Vec<String> =
             crate::providers::system(&zenith_providers::audio::Control::default(), None)
                 .iter()
@@ -716,6 +716,7 @@ mod tests {
         let from_feed = [
             crate::weather::KIND,
             crate::prayer::KIND,
+            crate::place::KIND,
             zenith_skin::LOG_SOURCE,
             zenith_skin::CODE_SOURCE,
             zenith_skin::TERMINAL_SOURCE,

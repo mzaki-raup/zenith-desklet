@@ -780,6 +780,38 @@ It shows no value, so it has no `bind`. It is drawn with a turning
 wireframe's frames and stands still, at the beginning of its loop, when
 those are off. Nothing of it is drawn outside its area.
 
+### 4.28 `map`
+
+The world laid flat, equirectangular, from the Natural Earth coastline the
+Earth wireframe has (FEAT-0105, [world-map.md](world-map.md)).
+
+```toml
+[[element]]
+type     = "map"
+bind     = "time.now"             # the time the day is drawn for
+place    = "place.point"          # a series: latitude, longitude
+dot      = { setting = "dot" }    # or true, false
+daylight = { setting = "daylight" }
+grid     = { setting = "grid" }
+```
+
+| Field | Default | |
+|---|---|---|
+| `bind` | none | A time; without one there is no day and night |
+| `place` | none | The key of the dot's place; without one, or while it is unavailable, there is no dot |
+| `dot` | true | The dot and its rings |
+| `daylight` | true | The lit half and the line of dusk |
+| `grid` | true | A line every 30° |
+| `thickness` | 1 | The coast, in DIPs |
+| `color` | `accent` | The coast, the grid and the day |
+| `light` | `accent_alt` | The dot and its rings |
+
+The map is twice as wide as it is high, as large as fits, in the middle of
+its area. The coast and the grid are in the static layer. The day is drawn
+again when the minute changes; the dot's rings move with a turning
+wireframe's frames, in 96 steps of 2.4 s, and one ring stands half-way when
+those are off. Nothing of it is drawn outside the map.
+
 ## 5. Data
 
 None yet. Definitions are built in code until M3's loader; no `config.toml`
