@@ -4,6 +4,12 @@ description = "A globe, a spaceship, a skyline or another outline shape, turning
 size        = [216, 216]
 min_size    = [96, 96]
 
+# The place a planet's dot follows and the title it gives: the host tells
+# it (docs/specs/location.md).
+[[source]]
+type     = "place"
+interval = "1m"
+
 [[setting]]
 key     = "shape"
 type    = "choice"
@@ -561,6 +567,15 @@ title   = "Location Dot"
 default = true
 when    = { shape = ["planet", "earth"] }
 
+# On, the dot is at the place of Data & Privacy, and the title is that
+# place's name; while no place is known, the coordinates below count.
+[[setting]]
+key     = "my_location"
+type    = "switch"
+title   = "Follow My Location"
+default = false
+when    = { shape = ["planet", "earth"], place = true }
+
 # Pasted from a map: 2.9228° N, 101.6572° E and the like.
 [[setting]]
 key     = "coordinates"
@@ -699,7 +714,7 @@ padding = 8
 [[element]]
 in    = "title-top-in"
 type  = "text"
-text  = { setting = "title" }
+format = "{place.title}"
 size  = 13
 align = "center"
 color = "accent"
@@ -778,6 +793,7 @@ speed = { setting = "planet_speed" }
 colors = { setting = "colours" }
 dot   = { setting = "place" }
 place = { setting = "coordinates" }
+bind  = "place.point"
 
 [[element]]
 in    = "shape"
@@ -788,6 +804,7 @@ speed = { setting = "earth_speed" }
 colors = { setting = "colours" }
 dot   = { setting = "place" }
 place = { setting = "coordinates" }
+bind  = "place.point"
 
 [[element]]
 in    = "shape"
@@ -1115,7 +1132,7 @@ padding = 8
 [[element]]
 in    = "title-bottom-in"
 type  = "text"
-text  = { setting = "title" }
+format = "{place.title}"
 size  = 13
 align = "center"
 color = "accent"

@@ -2241,6 +2241,21 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [ ] Docs: spec · widgets.md · README · CHANGELOG
 - **Notes:** Five scenes: Car Windscreen, Deep Sea Porthole, Neon Grid, Plane Window, Spaceship Cockpit. The heading's icon is the `console` glyph until it has its own. Not on a new desktop: the user adds it. Test box open: there are golden images of each scene and a test that the hills come round, but none yet that a whole scene's last frame meets its first, nor that nothing is drawn while hidden.
 
+### FEAT-0121 · World Map: other places, signal size and shaded land
+- **State:** In-Progress · **Spec:** docs/specs/world-map.md §3, §4.1 · elements.md §4.28 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2027-01-01: "For world map widget, can you add user can add other up to 10 coordinate with it own dot color and signal wave color? And can you add setting where user can resize signal wave radius for each coordinate including own location. And add an option for user to add some slightly shade to the land mass to differentiate with the sea."
+- **Depends on:** FEAT-0105
+- [x] Spec first: the places, their colours and reach, the land
+- [x] **Other Places**, none to ten, each with its Coordinates, **Dot Colour** and **Signal Colour**
+- [x] **Signal Size** 1 to 10 for each place and for the widget's own
+- [x] **Shaded Land**: the land a shade darker than the sea, in the static layer
+- [x] Test: the widget's settings reach the map; the land is the coasts' inside and a sea within it is not; golden image with places
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — places added and coloured in Settings, ring sizes, land on and off
+- [ ] Docs: spec · elements.md · README · CHANGELOG
+- **Notes:** A skin file has at most 64 settings and a place takes four, so the places are counted by one choice (**Other Places**) rather than switched on one by one, and a place has no name of its own. The own dot got **Dot Colour** and **Signal Colour** too. Shaded Land is on at first. The places start at ten cities the file names, in the `warn` colour, so a new one is seen at once. Two places never send their rings out at the same moment.
+
 ### CR-0024 · Prayer Times: the Hijri date is larger, still under the Gregorian one
 - **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
@@ -2516,16 +2531,16 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - **Notes:** Exit criterion 6. Its title follows FEAT-0093's rule: the place's name unless the user changed Title Text; a text setting cannot be empty, so the words it came with ("World Map") stand for "none". The place comes from a `place` source the host answers itself (`apps/zenith/src/place.rs`): the shared place or a town of its own, by a Weather widget's settings. The map is in the accent and the dot in the secondary colour with no colour settings of their own. Not on a new desktop. A globe icon was added for its heading. The dot's rings go in 96 steps of 2.4 s, so a blinking map is drawn at most 40 times a second.
 
 ### FEAT-0093 · Follow My Location for the Wireframe's dot
-- **State:** Pending · **Spec:** docs/specs/elements.md §4.22; docs/DESIGN.md §6.5, §7.4 · **Milestone:** M4
+- **State:** In-Progress · **Spec:** docs/specs/elements.md §4.22; docs/DESIGN.md §6.5, §7.4 · **Milestone:** M4
 - **Source:** the owner, 2026-12-29: "Yes, file it for M4", and "if location detection enable, please change the title to location detected, and still user can custom put it"
 - **Depends on:** FEAT-0092, FEAT-0102, FEAT-0105
-- [ ] Spec: the switch, where the name of the place comes from, and what is shown while it is not known
-- [ ] **Follow My Location** on Planet and Earth, off at first; the dot goes where the shared location is; with location off, or not known, the Coordinates box counts
-- [ ] The title is the name of the place that was found while Title Text is empty; the user's own words always win
-- [ ] World Map (M4) has the same title and the same rule
-- [ ] Nothing is asked of Windows or a service until the user turned location on in Data & Privacy; the place never reaches a log or, unless ticked, a pack
+- [x] Spec: the switch, where the name of the place comes from, and what is shown while it is not known
+- [x] **Follow My Location** on Planet and Earth, off at first; the dot goes where the shared location is; with location off, or not known, the Coordinates box counts
+- [x] The title is the name of the place that was found while Title Text is empty; the user's own words always win
+- [x] World Map (M4) has the same title and the same rule
+- [x] Nothing is asked of Windows or a service until the user turned location on in Data & Privacy; the place never reaches a log or, unless ticked, a pack
 - [ ] Test · Gate · App · Docs
-- **Notes:** The Windows Location API gives a place, not its name. Proposed: the nearest town from a small list that comes with Zenith, so no other service is told where the user is; the list needs the owner's word (a download, Natural Earth's populated places or GeoNames).
+- **Notes:** The Windows Location API gives a place, not its name. The owner, 2027-01-01: "Name from IP service" — the name is the one the IP service or the user gave; a place Windows found has none, the title stays the user's or the widget's own, and no list of towns is downloaded. Built on the `place` source of FEAT-0105: a planet's `wireframe` binds `place.point`, and the title is `place.title`. Title Text cannot be empty, so the words it came with ("Wireframe") stand for "none". Test · Gate · App · Docs is one box and stays open until the app check: the tests (`place::tests`, the loader's and the built-in skin's) and gate g151 (948 passed) ran; the app check did not.
 
 ### FEAT-0106 · Local and Public IP widget
 - **State:** Pending · **Spec:** docs/DESIGN.md §7 · **Milestone:** M4

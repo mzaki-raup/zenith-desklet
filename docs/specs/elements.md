@@ -494,6 +494,7 @@ FEAT-0056).
 | `colors` | `"accent"`: every line in `color`. `"real"`: each part in its own colour. Or `{ setting = "name" }` for a `choice` of those two | `"accent"` |
 | `dot` | `planet` and `earth` only: a dot at a place on it, sending a signal. `true`, `false` or `{ setting = "name" }` for a switch | `false` |
 | `place` | Where the dot is: a latitude and a longitude as [skin-format.md](skin-format.md) §4.5 has them (`"2.9228° N, 101.6572° E"`), or `{ setting = "name" }` for a `place` setting | 0, 0 |
+| `bind` | `planet` and `earth` only: the key of a place the dot follows in `place`'s stead, a series of a latitude and a longitude (`place.point`, FEAT-0093). While it is unavailable `place` counts. Any other shape shows no value and has no `bind` | none |
 | `dot_color` | | `accent_alt` |
 
 The shapes (the first seven FEAT-0056; the rest FEAT-0074, 0091, 0094,
@@ -802,9 +803,13 @@ grid     = { setting = "grid" }
 | `dot` | true | The dot and its rings |
 | `daylight` | true | The lit half and the line of dusk |
 | `grid` | true | A line every 30° |
+| `land` | false | The land a shade darker than the sea |
 | `thickness` | 1 | The coast, in DIPs |
-| `color` | `accent` | The coast, the grid and the day |
-| `light` | `accent_alt` | The dot and its rings |
+| `color` | `accent` | The coast, the grid, the land and the day |
+| `dot_color`, `ring_color` | `accent_alt` | The dot at `place` and the rings of its signal: a token, or `{ setting = "name" }` for a color setting |
+| `reach` | 5 | 1 to 10, or `{ setting = "name" }` for such a number: how far the rings go, 5 being 0.11 of the map's height |
+| `pins` | none | Up to ten other places: `pins = [{ place = "a", dot = "b", ring = "c", reach = "d" }, …]`, each naming a place, two color and a number setting |
+| `count` | all | `{ setting = "name" }` for a choice of numbers: how many of `pins` are marked |
 
 The map is twice as wide as it is high, as large as fits, in the middle of
 its area. The coast and the grid are in the static layer. The day is drawn

@@ -38,6 +38,10 @@ const MAX_REPEAT: i64 = 256;
 const MAX_LIST: usize = 16;
 /// The most settings of a widget, and options of a choice.
 const MAX_SETTINGS: usize = 64;
+/// The other places a map can mark.
+const MAX_PINS: usize = 10;
+/// The reach a map's rings have when nothing says: the middle of 1 to 10.
+const MAP_REACH: f64 = 5.0;
 /// The panel's corner radius when a widget gives none.
 const RADIUS: f32 = 10.0;
 
@@ -683,6 +687,8 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
         color: None,
         text: None,
         look: None,
+        names: Vec::new(),
+        pins: Vec::new(),
     });
     let padded = std::cell::Cell::new(false);
     let group = |layout, reader: &mut Reader, cx: &Cx| -> Result<Body, SkinError> {
@@ -976,16 +982,51 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
                 &mut leaf.flags,
             )?;
             switchable(cx, &mut reader, "dot", &mut map.dot, &mut leaf.flags)?;
+            switchable(cx, &mut reader, "land", &mut map.land, &mut leaf.flags)?;
             map.thickness = reader.dips(cx, "thickness", map.thickness)?;
             map.color = reader.token(cx, "color")?.unwrap_or(map.color);
-            map.light = reader.token(cx, "light")?.unwrap_or(map.light);
+            // A colour, a number or a count of its own, or a setting's.
+            for key in ["dot_color", "ring_color", "reach", "count"] {
+                if reader.table.get(key).is_some_and(Item::is_table_like) {
+                    if let Some(mut table) = reader.table(cx, key)? {
+                        leaf.names
+                            .push((key, table.need(cx, "setting")?.to_owned()));
+                        table.finish(cx);
+                    }
+                    continue;
+                }
+                match key {
+                    "dot_color" => {
+                        map.light.token = reader.token(cx, key)?.unwrap_or(map.light.token);
+                    }
+                    "ring_color" => {
+                        map.ring.token = reader.token(cx, key)?.unwrap_or(map.ring.token);
+                    }
+                    "reach" => {
+                        let n = reader.number(cx, key)?.unwrap_or(MAP_REACH);
+                        if !(1.0..=10.0).contains(&n) {
+                            return Err(cx.err(line, "reach must be from 1 to 10"));
+                        }
+                        map.reach = (n / MAP_REACH) as f32;
+                    }
+                    // Every place in `pins`, unless a setting says how many.
+                    _ => {}
+                }
+            }
+            if reader.table.get("pins").is_some() {
+                for mut pin in inline_tables(cx, &mut reader, "pins", MAX_PINS)? {
+                    let mut names = [const { String::new() }; 4];
+                    for (name, key) in names.iter_mut().zip(["place", "dot", "ring", "reach"]) {
+                        *name = pin.need(cx, key)?.to_owned();
+                    }
+                    pin.finish(cx);
+                    leaf.pins.push(names);
+                }
+            }
             leaf.kind = Kind::Map(map);
             Body::Leaf(leaf)
         }
         "wireframe" => {
-            if leaf.bind.is_some() {
-                return Err(cx.err(line, "a wireframe shows no value: it has no bind"));
-            }
             let shape = reader.word(cx, "shape", &Shape::ALL)?.ok_or_else(|| {
                 let names = Shape::ALL.map(|(name, _)| name).join(", ");
                 cx.err(line, format!("shape is missing, one of {names}"))
@@ -997,6 +1038,13 @@ fn element(cx: &mut Cx, mut reader: Reader) -> Result<Raw, SkinError> {
             switchable(cx, &mut reader, "dot", &mut wireframe.dot, &mut leaf.flags)?;
             if (wireframe.dot || !leaf.flags.is_empty()) && !shape.is_planet() {
                 return Err(cx.err(line, "only a planet or the earth has a dot"));
+            }
+            // The place its dot follows, and nothing else.
+            if leaf.bind.is_some() && !shape.is_planet() {
+                return Err(cx.err(
+                    line,
+                    "a wireframe shows no value: it has no bind, but for the place a planet's dot follows",
+                ));
             }
             wireframe.dot_color = reader
                 .token(cx, "dot_color")?
@@ -1341,6 +1389,42 @@ impl Checker<'_> {
                 return Err(self.cx.err(
                     line,
                     format!("color names {setting}, which is not a color [[setting]]"),
+                ));
+            }
+        }
+        // A map's colours, reach and count, and those of its other places.
+        let reach = |kind: &SettingKind| matches!(kind, SettingKind::Number { min, max, .. } if *min >= 1 && *max <= 10);
+        let color = |kind: &SettingKind| matches!(kind, SettingKind::Color { .. });
+        let count = |kind: &SettingKind| match kind {
+            SettingKind::Choice { options, .. } => options
+                .iter()
+                .all(|(value, _)| value.parse::<usize>().is_ok_and(|n| n <= MAX_PINS)),
+            _ => false,
+        };
+        let place = |kind: &SettingKind| matches!(kind, SettingKind::Place { .. });
+        let pins = leaf.pins.iter().flat_map(|pin| {
+            ["place", "dot_color", "ring_color", "reach"]
+                .into_iter()
+                .zip(pin)
+        });
+        for (field, setting) in leaf.names.iter().map(|(f, s)| (*f, s)).chain(pins) {
+            let kind = self.settings.iter().find(|spec| &spec.key == setting);
+            let fits = kind.is_some_and(|spec| match field {
+                "place" => place(&spec.kind),
+                "reach" => reach(&spec.kind),
+                "count" => count(&spec.kind),
+                _ => color(&spec.kind),
+            });
+            if !fits {
+                let wanted = match field {
+                    "place" => "a place",
+                    "reach" => "a number from 1 to 10",
+                    "count" => "a choice of numbers up to 10",
+                    _ => "a color",
+                };
+                return Err(self.cx.err(
+                    line,
+                    format!("{field} names {setting}, which is not {wanted} [[setting]]"),
                 ));
             }
         }

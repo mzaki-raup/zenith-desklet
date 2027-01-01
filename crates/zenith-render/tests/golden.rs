@@ -744,6 +744,20 @@ fn wireframes_in_their_real_colours() {
 
 /// A title under a shape: a short one, and one too long for the widget.
 #[test]
+fn a_world_map_with_other_places() {
+    let settings = Settings::from([
+        ("places".to_owned(), Setting::Text("4".into())),
+        ("dot_2".to_owned(), Setting::Text("#FFD400".into())),
+        ("ring_2".to_owned(), Setting::Text("accent".into())),
+        ("size_2".to_owned(), Setting::Integer(10)),
+        ("size_3".to_owned(), Setting::Integer(1)),
+        ("ring_size".to_owned(), Setting::Integer(8)),
+    ]);
+    let definition = made("world-map", &settings);
+    check_definition("widget-world-map-places", &definition, "normal");
+}
+
+#[test]
 fn a_wireframe_with_a_title() {
     for (name, title) in [
         ("title", "Cyberjaya"),
@@ -755,7 +769,19 @@ fn a_wireframe_with_a_title() {
             ("title".to_owned(), Setting::Text(title.into())),
         ]);
         let definition = made("wireframe", &settings);
-        check_definition(&format!("wireframe-{name}"), &definition, "normal");
+        // The host gives it its title, and no place to follow.
+        check_with(&format!("wireframe-{name}"), &|scale| {
+            render_sized(
+                definition.root.clone(),
+                scale,
+                definition.size,
+                definition.radius,
+                &|key| match key {
+                    "place.title" => Some(Value::Text(Arc::from(title))),
+                    _ => None,
+                },
+            )
+        });
     }
 }
 

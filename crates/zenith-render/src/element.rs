@@ -54,7 +54,7 @@ pub use shapes::{Anim, Brackets, Card, Chart, ChartStyle, Compass, Effect, Mark,
 pub use sky::SkyLook;
 pub use spread::{FolderCards, Opening, Spread};
 pub use terminal::{Palette, Terminal};
-pub use wireframe::{Map, Shape, Wireframe, dusk, sun};
+pub use wireframe::{Map, Pin, Shape, Tint, Wireframe, dusk, sun};
 
 /// A distance: device-independent pixels, or a part of the parent's width
 /// (for x and w) or height (for y and h).
@@ -652,7 +652,7 @@ enum Shown {
     Map(Option<i64>, Option<(f32, f32)>, Option<u8>),
     /// How far round a wireframe is, in 65,536ths of a turn, and how far
     /// its dot's signal is while it moves.
-    Turn(u16, Option<u8>),
+    Turn(u16, Option<u8>, Option<(f32, f32)>),
     /// How often a `code` or a `terminal` has looked different.
     Code(u32),
     /// The glyph an icon that moves follows, and the moment it is drawn
@@ -1785,7 +1785,8 @@ fn collect_keys(element: &Element, keys: &mut Vec<Key>) {
             keys.extend(map.place.iter().cloned());
             &map.bind
         }
-        Kind::Brackets(_) | Kind::Card(_) | Kind::Wireframe(_) | Kind::Scenery(_) => &None,
+        Kind::Wireframe(wireframe) => &wireframe.bind,
+        Kind::Brackets(_) | Kind::Card(_) | Kind::Scenery(_) => &None,
         Kind::Chart(chart) => {
             keys.extend(chart.slices.iter().map(|slice| slice.bind.clone()));
             &None
@@ -2335,7 +2336,8 @@ fn update(
                 Some(Value::Series(at)) if at.len() == 2 => Some((at[0], at[1])),
                 _ => None,
             };
-            let blinking = frame.turning && map.dot && at.is_some();
+            let marked = (map.dot && at.is_some()) || !map.pins.is_empty();
+            let blinking = frame.turning && marked;
             moving.turning |= blinking;
             let signal = blinking.then(|| map.signal(frame.now));
             (Shown::Map(minute, at, signal), 0)
@@ -2353,7 +2355,12 @@ fn update(
             let round = f64::from(wireframe.angle) / 360.0 + node.turned;
             let signal = wireframe.signal(frame.now).filter(|_| turning);
             let round = (round.rem_euclid(1.0) * 65_536.0) as u16;
-            (Shown::Turn(round, signal), 0)
+            // The place its dot follows, while one is known.
+            let at = match value(&wireframe.bind) {
+                Some(Value::Series(at)) if at.len() == 2 => Some((at[0], at[1])),
+                _ => None,
+            };
+            (Shown::Turn(round, signal, at), 0)
         }
     };
     moving.animating |= node.tween.is_some() || node.play.is_some();
@@ -2630,8 +2637,8 @@ fn paint_dynamic(
         (Kind::Map(map), Shown::Map(minute, at, signal)) => {
             map.paint(minute, at, signal, rect, frame, pixmap);
         }
-        (Kind::Wireframe(wireframe), Shown::Turn(round, signal)) => {
-            wireframe.paint(f32::from(round) / 65_536.0, signal, rect, frame, pixmap);
+        (Kind::Wireframe(wireframe), Shown::Turn(round, signal, at)) => {
+            wireframe.paint(f32::from(round) / 65_536.0, signal, at, rect, frame, pixmap);
         }
         (Kind::Code(code), Shown::Code(_)) => {
             if let Some(state) = &mut node.code {

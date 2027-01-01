@@ -2520,6 +2520,16 @@ impl HostApp {
                     .insert(other.to_owned(), Setting::Text(off.into()));
             }
         }
+        // Its heading and its dot may be another's now (`crate::place`).
+        if let Some(shown) = self.widgets.get(&key)
+            && place::is_placed(&shown.definition)
+            && let Some(instance) = self.instances.get_mut(WidgetId(key))
+        {
+            let id = instance.id.to_string();
+            let shared = self.location.place();
+            let told = place::told(&id, &shown.definition, &instance.settings, shared);
+            self.bus.publish(told);
+        }
         // The window is told of the setting first.
         self.docks_moved |= DOCK_SHOWN_BY.contains(&setting);
         true
@@ -3693,10 +3703,7 @@ impl HostApp {
             }
             ipc::Change::Words(setting, words) => {
                 if self.set_own(key, &setting, Setting::Text(words.clone())) {
-                    // A map's heading is its place's name while it has none.
-                    if weather::PLACED_BY.contains(&setting.as_str())
-                        || setting == place::TITLE_SETTING
-                    {
+                    if weather::PLACED_BY.contains(&setting.as_str()) {
                         self.weather_moved(Some(key));
                     }
                     widget::change(key, Change::Option(setting, words));

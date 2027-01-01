@@ -61,7 +61,7 @@ anything else, so a skin never reaches a Windows call of its own.
 | Disk Space | 320 × (134 + 34 per volume) | `disks` 30 s, `diskio` 1 s | Per volume: letter, label, free of total, a bar; read and write rates with their histories | bar: warn 0.85, crit 0.95 |
 | Animation | 420 × 312 | none | A wireframe scene that moves: one of five ([animation.md](animation.md)) | none |
 | World Map | 420 × 270 | `time` 1 s, `place` | The coast of the world, the day and the night, a blinking dot at the place ([world-map.md](world-map.md)) | none |
-| Wireframe | 216 × 216 | none | A shape's outline, turning: one of 47 (§5) | none |
+| Wireframe | 216 × 216 | `place` | A shape's outline, turning: one of 47 (§5); a planet's dot can follow the shared place | none |
 | Log Scroller | 420 × 220 | `log`, as lines arrive | The lines of the logs the user chose, in time order, a colour bar for each source | by level: warn, crit |
 | Network | 300 × 246 | `network` 1 s | Down and up rates with their histories, totals, the adapters counted | none |
 
@@ -232,9 +232,18 @@ anything else, so a skin never reaches a Windows call of its own.
   on the real thing. Planet and Earth have a **Location Dot**: a
   switch (on), and its **Coordinates**, a place as a map writes it
   ([skin-format.md](skin-format.md) §4.5), Greenwich until the user sets
-  them; no location is looked up (M4: FEAT-0093). Every shape can have a
+  them. **Follow My Location** (FEAT-0093; off at first, shown with the
+  dot) puts the dot at the place of Data & Privacy instead
+  ([location.md](location.md)); while that is off or no place is known the
+  Coordinates count. The widget looks nothing up itself: the host tells it
+  through the `place` source a World Map has ([world-map.md](world-map.md)
+  §4). Every shape can have a
   **Title** under it (FEAT-0092; off at first), the user's own words
-  (**Title Text**, up to 60 characters; empty is Wireframe) on one line, in
+  (**Title Text**, up to 60 characters; empty is Wireframe) on one line;
+  while it follows a place that has a name and Title Text is as it came,
+  the title is that name (the owner, 2026-12-29). The name is the one the
+  IP service or the user gave: a place Windows found has none, and no town
+  is looked up for it (the owner, 2027-01-01). It is in
   the accent colour and cut with an ellipsis where they are too long; the
   shape is drawn in the room above it. All shapes are one size, so another
   shape keeps the size the user gave; a clock's faces are not, and start at their

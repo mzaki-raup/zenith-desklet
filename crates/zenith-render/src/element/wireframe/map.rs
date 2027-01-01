@@ -1,15 +1,17 @@
 //! The world laid flat, with the day on it and a dot at a place
 //! (docs/specs/elements.md §4.28).
 
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use tiny_skia::{Color, FillRule, PathBuilder, Pixmap, Transform};
+use zenith_core::config::Rgb;
 use zenith_core::value::Key;
 
 use super::coast::COAST;
 use super::lines::{self, Trace};
 use crate::element::{Frame, Px, solid};
-use crate::theme::Token;
+use crate::theme::{Theme, Token, own_colour};
 
 /// How long a ring of the dot's signal is on its way.
 const SIGNAL: Duration = Duration::from_millis(2400);
@@ -24,6 +26,45 @@ const DOT: f32 = 2.4;
 /// The degrees between two lines of the grid.
 const GRID: i16 = 30;
 
+/// A colour of the theme's, or the user's own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tint {
+    pub token: Token,
+    pub own: Option<Rgb>,
+}
+
+impl Tint {
+    pub const fn of(token: Token) -> Self {
+        Self { token, own: None }
+    }
+
+    fn color(self, theme: &Theme) -> Color {
+        self.own.map_or_else(|| theme.color(self.token), own_colour)
+    }
+}
+
+/// A place marked on a map: a dot and the rings of its signal.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pin {
+    /// Its latitude and longitude in degrees.
+    pub at: (f32, f32),
+    pub dot: Tint,
+    pub ring: Tint,
+    /// How far its rings go, of the usual way: 0.2 to 2.
+    pub reach: f32,
+}
+
+impl Pin {
+    pub const fn at(at: (f32, f32)) -> Self {
+        Self {
+            at,
+            dot: Tint::of(Token::AccentAlt),
+            ring: Tint::of(Token::AccentAlt),
+            reach: 1.0,
+        }
+    }
+}
+
 /// An equirectangular map of the world: twice as wide as it is high, in
 /// the middle of its room.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,8 +77,15 @@ pub struct Map {
     pub place: Option<Key>,
     /// The coast, the grid and the day.
     pub color: Token,
-    /// The dot and its rings.
-    pub light: Token,
+    /// The dot at `place`, the rings of its signal and how far they go
+    /// of the usual way.
+    pub light: Tint,
+    pub ring: Tint,
+    pub reach: f32,
+    /// The land a shade darker than the sea.
+    pub land: bool,
+    /// Other places, each with its own dot and rings.
+    pub pins: Vec<Pin>,
     /// The coast's thickness in DIPs.
     pub thickness: f32,
     pub grid: bool,
@@ -51,7 +99,11 @@ impl Default for Map {
             bind: None,
             place: None,
             color: Token::Accent,
-            light: Token::AccentAlt,
+            light: Tint::of(Token::AccentAlt),
+            ring: Tint::of(Token::AccentAlt),
+            reach: 1.0,
+            land: false,
+            pins: Vec::new(),
             thickness: 1.0,
             grid: true,
             daylight: true,
@@ -73,6 +125,31 @@ impl Map {
         };
         let color = frame.theme.color(self.color);
         let thin = frame.scale.max(1.0);
+        if self.land {
+            let mut shade = PathBuilder::new();
+            for ring in land() {
+                for (n, (lat, lon)) in ring.iter().enumerate() {
+                    let (x, y) = spot(area, *lat, *lon);
+                    if n == 0 {
+                        shade.move_to(x, y);
+                    } else {
+                        shade.line_to(x, y);
+                    }
+                }
+                shade.close();
+            }
+            // A sea inside a land is a ring inside its ring.
+            if let Some(shade) = shade.finish() {
+                let paint = solid(faded(color, 0.14));
+                pixmap.fill_path(
+                    &shade,
+                    &paint,
+                    FillRule::EvenOdd,
+                    Transform::identity(),
+                    None,
+                );
+            }
+        }
         if self.grid {
             let mut grid = Trace::default();
             for lon in (-180..=180).step_by(GRID as usize) {
@@ -121,40 +198,21 @@ impl Map {
         if let Some(minute) = minute.filter(|_| self.daylight) {
             self.day(sun(minute), area, thin, frame, pixmap);
         }
-        let Some((lat, lon)) = at.filter(|_| self.dot) else {
-            return;
-        };
-        let whole = frame.theme.color(self.light);
-        let (x, y) = spot(area, lat, lon);
         let thickness = (self.thickness * frame.scale).max(1.0);
-        // Still, one ring stands half-way.
-        let (rings, along) = match signal {
-            Some(part) => (RINGS, f32::from(part) / STEPS as f32),
-            None => (1, 0.5),
-        };
-        for n in 0..rings {
-            let gone = (along + n as f32 / RINGS as f32) % 1.0;
-            let radius = thickness * DOT + gone * REACH * area.h;
-            let mut ring = Trace::default();
-            let mut drawing = false;
-            for t in 0..=40 {
-                let (sin, cos) = (t as f32 / 40.0 * std::f32::consts::TAU).sin_cos();
-                let p = (x + cos * radius, y + sin * radius);
-                let inside = within(area, p);
-                match (inside, drawing) {
-                    (true, true) => ring.line_to(p.0, p.1),
-                    (true, false) => ring.move_to(p.0, p.1),
-                    (false, _) => {}
-                }
-                drawing = inside;
-            }
-            lines::stroke(pixmap, &ring, thickness, faded(whole, 1.0 - gone));
+        // No two places send their rings out at the same moment.
+        for (n, pin) in self.pins.iter().enumerate() {
+            let signal =
+                signal.map(|part| ((u32::from(part) + n as u32 * 13) % STEPS as u32) as u8);
+            mark(pin, signal, area, thickness, frame.theme, pixmap);
         }
-        if let Some(dot) = PathBuilder::from_circle(x, y, thickness * DOT) {
-            // Bright as each ring leaves it.
-            let part = signal.map_or(1.0, |_| 1.0 - 0.6 * (along * RINGS as f32 % 1.0));
-            let paint = solid(faded(whole, part));
-            pixmap.fill_path(&dot, &paint, FillRule::Winding, Transform::identity(), None);
+        if let Some(at) = at.filter(|_| self.dot) {
+            let own = Pin {
+                at,
+                dot: self.light,
+                ring: self.ring,
+                reach: self.reach,
+            };
+            mark(&own, signal, area, thickness, frame.theme, pixmap);
         }
     }
 
@@ -191,6 +249,92 @@ impl Map {
         }
         lines::stroke(pixmap, &line, thin, faded(color, 0.45));
     }
+}
+
+/// The dot of `pin` and its rings, `signal` of [`STEPS`] on their way, or
+/// one standing half-way. Nothing of it is drawn outside `area`.
+fn mark(
+    pin: &Pin,
+    signal: Option<u8>,
+    area: Px,
+    thickness: f32,
+    theme: &Theme,
+    pixmap: &mut Pixmap,
+) {
+    let (x, y) = spot(area, pin.at.0, pin.at.1);
+    let (rings, along) = match signal {
+        Some(part) => (RINGS, f32::from(part) / STEPS as f32),
+        None => (1, 0.5),
+    };
+    let whole = pin.ring.color(theme);
+    for n in 0..rings {
+        let gone = (along + n as f32 / RINGS as f32) % 1.0;
+        let radius = thickness * DOT + gone * REACH * pin.reach * area.h;
+        let mut ring = Trace::default();
+        let mut drawing = false;
+        for t in 0..=40 {
+            let (sin, cos) = (t as f32 / 40.0 * std::f32::consts::TAU).sin_cos();
+            let p = (x + cos * radius, y + sin * radius);
+            let inside = within(area, p);
+            match (inside, drawing) {
+                (true, true) => ring.line_to(p.0, p.1),
+                (true, false) => ring.move_to(p.0, p.1),
+                (false, _) => {}
+            }
+            drawing = inside;
+        }
+        lines::stroke(pixmap, &ring, thickness, faded(whole, 1.0 - gone));
+    }
+    if let Some(dot) =
+        PathBuilder::from_circle(x, y, thickness * DOT).filter(|_| within(area, (x, y)))
+    {
+        // Bright as each ring leaves it.
+        let part = signal.map_or(1.0, |_| 1.0 - 0.6 * (along * RINGS as f32 % 1.0));
+        let paint = solid(faded(pin.dot.color(theme), part));
+        pixmap.fill_path(&dot, &paint, FillRule::Winding, Transform::identity(), None);
+    }
+}
+
+/// The land as rings of latitudes and longitudes: the coast's closed
+/// lines, and its open ones joined end to end and closed along the edge
+/// of the map, by way of the pole where they end on both sides of it.
+fn land() -> &'static [Vec<(f32, f32)>] {
+    static LAND: OnceLock<Vec<Vec<(f32, f32)>>> = OnceLock::new();
+    LAND.get_or_init(|| {
+        type Line = Vec<[i16; 2]>;
+        let (mut rings, mut open): (Vec<Line>, Vec<Line>) = COAST
+            .iter()
+            .map(|line| line.to_vec())
+            .partition(|line| line.first() == line.last());
+        while let Some(mut chain) = open.pop() {
+            // From its end, then from its beginning.
+            for _ in 0..2 {
+                while let Some(n) = open
+                    .iter()
+                    .position(|line| line.first() == chain.last() || line.last() == chain.last())
+                {
+                    let mut next = open.swap_remove(n);
+                    if next.last() == chain.last() {
+                        next.reverse();
+                    }
+                    chain.extend(next.into_iter().skip(1));
+                }
+                chain.reverse();
+            }
+            if let (Some(&[from, lat]), Some(&[to, _])) = (chain.first(), chain.last())
+                && from != to
+            {
+                let pole = if lat < 0 { -900 } else { 900 };
+                chain.extend([[to, pole], [from, pole]]);
+            }
+            rings.push(chain);
+        }
+        let degrees = |[lon, lat]: [i16; 2]| (f32::from(lat) / 10.0, f32::from(lon) / 10.0);
+        rings
+            .into_iter()
+            .map(|ring| ring.into_iter().map(degrees).collect())
+            .collect()
+    })
 }
 
 fn faded(mut color: Color, part: f32) -> Color {
@@ -340,6 +484,47 @@ mod tests {
         assert!(dusk(june, 90.0).abs() < 0.01);
         // In December it is the other way up.
         assert!((dusk((-23.44, 0.0), 0.0) - 66.56).abs() < 0.01);
+    }
+
+    /// Whether the place is on the land, as the shade is filled.
+    fn is_land(lat: f32, lon: f32) -> bool {
+        let mut crossed = 0;
+        for ring in land() {
+            let closed = ring.iter().zip(ring.iter().cycle().skip(1));
+            for (&(a_lat, a_lon), &(b_lat, b_lon)) in closed {
+                if (a_lat > lat) != (b_lat > lat) {
+                    let at = a_lon + (lat - a_lat) / (b_lat - a_lat) * (b_lon - a_lon);
+                    crossed += usize::from(at > lon);
+                }
+            }
+        }
+        crossed % 2 == 1
+    }
+
+    #[test]
+    fn the_land_is_the_coasts_inside_and_a_sea_within_it_is_not() {
+        // The Americas, Europe with Asia and Africa, Antarctica and the
+        // end of Siberia beyond the date line are each joined to one.
+        let open = COAST.iter().filter(|l| l.first() != l.last()).count();
+        assert_eq!(open, 8);
+        assert_eq!(land().len(), COAST.len() - open + 4);
+        for (name, lat, lon, land) in [
+            ("Kuala Lumpur", 3.15, 101.7, true),
+            ("Brazil", -10.0, -55.0, true),
+            ("Kansas", 38.5, -98.0, true),
+            ("Sahara", 23.0, 10.0, true),
+            ("Siberia", 62.0, 100.0, true),
+            ("Chukotka", 67.0, -178.0, true),
+            ("Australia", -25.0, 134.0, true),
+            ("the South Pole", -88.0, 0.0, true),
+            ("the Pacific", 0.0, -140.0, false),
+            ("the Atlantic", 30.0, -40.0, false),
+            ("the Indian Ocean", -30.0, 80.0, false),
+            ("the Caspian Sea", 41.5, 51.0, false),
+            ("the Arctic Ocean", 88.0, 0.0, false),
+        ] {
+            assert_eq!(is_land(lat, lon), land, "{name}");
+        }
     }
 
     #[test]

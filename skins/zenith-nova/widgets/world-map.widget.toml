@@ -103,6 +103,402 @@ group   = "Map"
 default = true
 
 [[setting]]
+key     = "dot_color"
+type    = "color"
+title   = "Dot Colour"
+group   = "Map"
+default = "accent_alt"
+when    = { dot = true }
+
+[[setting]]
+key     = "ring_color"
+type    = "color"
+title   = "Signal Colour"
+group   = "Map"
+default = "accent_alt"
+when    = { dot = true }
+
+# How far the rings of the signal go: 5 is a ninth of the map's height.
+[[setting]]
+key     = "ring_size"
+type    = "number"
+title   = "Signal Size"
+group   = "Map"
+min     = 1
+max     = 10
+default = 5
+when    = { dot = true }
+
+# The land a shade darker than the sea.
+[[setting]]
+key     = "land"
+type    = "switch"
+title   = "Shaded Land"
+group   = "Map"
+default = true
+
+# Up to ten places more, each with a dot and a signal of its own.
+[[setting]]
+key     = "places"
+type    = "choice"
+title   = "Other Places"
+group   = "Other Places"
+default = "0"
+options = [
+    { value = "0", name = "None" },
+    { value = "1", name = "01" },
+    { value = "2", name = "02" },
+    { value = "3", name = "03" },
+    { value = "4", name = "04" },
+    { value = "5", name = "05" },
+    { value = "6", name = "06" },
+    { value = "7", name = "07" },
+    { value = "8", name = "08" },
+    { value = "9", name = "09" },
+    { value = "10", name = "10" },
+]
+
+[[setting]]
+key     = "place_1"
+type    = "place"
+title   = "Place 1"
+group   = "Other Places"
+default = "35.6762° N, 139.6503° E"
+when    = { places = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "dot_1"
+type    = "color"
+title   = "Place 1 Dot Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "ring_1"
+type    = "color"
+title   = "Place 1 Signal Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "size_1"
+type    = "number"
+title   = "Place 1 Signal Size"
+group   = "Other Places"
+min     = 1
+max     = 10
+default = 5
+when    = { places = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "place_2"
+type    = "place"
+title   = "Place 2"
+group   = "Other Places"
+default = "51.5074° N, 0.1278° W"
+when    = { places = ["2", "3", "4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "dot_2"
+type    = "color"
+title   = "Place 2 Dot Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["2", "3", "4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "ring_2"
+type    = "color"
+title   = "Place 2 Signal Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["2", "3", "4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "size_2"
+type    = "number"
+title   = "Place 2 Signal Size"
+group   = "Other Places"
+min     = 1
+max     = 10
+default = 5
+when    = { places = ["2", "3", "4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "place_3"
+type    = "place"
+title   = "Place 3"
+group   = "Other Places"
+default = "40.7128° N, 74.0060° W"
+when    = { places = ["3", "4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "dot_3"
+type    = "color"
+title   = "Place 3 Dot Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["3", "4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "ring_3"
+type    = "color"
+title   = "Place 3 Signal Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["3", "4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "size_3"
+type    = "number"
+title   = "Place 3 Signal Size"
+group   = "Other Places"
+min     = 1
+max     = 10
+default = 5
+when    = { places = ["3", "4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "place_4"
+type    = "place"
+title   = "Place 4"
+group   = "Other Places"
+default = "21.4225° N, 39.8262° E"
+when    = { places = ["4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "dot_4"
+type    = "color"
+title   = "Place 4 Dot Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "ring_4"
+type    = "color"
+title   = "Place 4 Signal Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "size_4"
+type    = "number"
+title   = "Place 4 Signal Size"
+group   = "Other Places"
+min     = 1
+max     = 10
+default = 5
+when    = { places = ["4", "5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "place_5"
+type    = "place"
+title   = "Place 5"
+group   = "Other Places"
+default = "33.8688° S, 151.2093° E"
+when    = { places = ["5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "dot_5"
+type    = "color"
+title   = "Place 5 Dot Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "ring_5"
+type    = "color"
+title   = "Place 5 Signal Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "size_5"
+type    = "number"
+title   = "Place 5 Signal Size"
+group   = "Other Places"
+min     = 1
+max     = 10
+default = 5
+when    = { places = ["5", "6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "place_6"
+type    = "place"
+title   = "Place 6"
+group   = "Other Places"
+default = "1.3521° N, 103.8198° E"
+when    = { places = ["6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "dot_6"
+type    = "color"
+title   = "Place 6 Dot Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "ring_6"
+type    = "color"
+title   = "Place 6 Signal Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "size_6"
+type    = "number"
+title   = "Place 6 Signal Size"
+group   = "Other Places"
+min     = 1
+max     = 10
+default = 5
+when    = { places = ["6", "7", "8", "9", "10"] }
+
+[[setting]]
+key     = "place_7"
+type    = "place"
+title   = "Place 7"
+group   = "Other Places"
+default = "48.8566° N, 2.3522° E"
+when    = { places = ["7", "8", "9", "10"] }
+
+[[setting]]
+key     = "dot_7"
+type    = "color"
+title   = "Place 7 Dot Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["7", "8", "9", "10"] }
+
+[[setting]]
+key     = "ring_7"
+type    = "color"
+title   = "Place 7 Signal Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["7", "8", "9", "10"] }
+
+[[setting]]
+key     = "size_7"
+type    = "number"
+title   = "Place 7 Signal Size"
+group   = "Other Places"
+min     = 1
+max     = 10
+default = 5
+when    = { places = ["7", "8", "9", "10"] }
+
+[[setting]]
+key     = "place_8"
+type    = "place"
+title   = "Place 8"
+group   = "Other Places"
+default = "30.0444° N, 31.2357° E"
+when    = { places = ["8", "9", "10"] }
+
+[[setting]]
+key     = "dot_8"
+type    = "color"
+title   = "Place 8 Dot Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["8", "9", "10"] }
+
+[[setting]]
+key     = "ring_8"
+type    = "color"
+title   = "Place 8 Signal Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["8", "9", "10"] }
+
+[[setting]]
+key     = "size_8"
+type    = "number"
+title   = "Place 8 Signal Size"
+group   = "Other Places"
+min     = 1
+max     = 10
+default = 5
+when    = { places = ["8", "9", "10"] }
+
+[[setting]]
+key     = "place_9"
+type    = "place"
+title   = "Place 9"
+group   = "Other Places"
+default = "23.5505° S, 46.6333° W"
+when    = { places = ["9", "10"] }
+
+[[setting]]
+key     = "dot_9"
+type    = "color"
+title   = "Place 9 Dot Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["9", "10"] }
+
+[[setting]]
+key     = "ring_9"
+type    = "color"
+title   = "Place 9 Signal Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["9", "10"] }
+
+[[setting]]
+key     = "size_9"
+type    = "number"
+title   = "Place 9 Signal Size"
+group   = "Other Places"
+min     = 1
+max     = 10
+default = 5
+when    = { places = ["9", "10"] }
+
+[[setting]]
+key     = "place_10"
+type    = "place"
+title   = "Place 10"
+group   = "Other Places"
+default = "55.7558° N, 37.6173° E"
+when    = { places = ["10"] }
+
+[[setting]]
+key     = "dot_10"
+type    = "color"
+title   = "Place 10 Dot Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["10"] }
+
+[[setting]]
+key     = "ring_10"
+type    = "color"
+title   = "Place 10 Signal Colour"
+group   = "Other Places"
+default = "warn"
+when    = { places = ["10"] }
+
+[[setting]]
+key     = "size_10"
+type    = "number"
+title   = "Place 10 Signal Size"
+group   = "Other Places"
+min     = 1
+max     = 10
+default = 5
+when    = { places = ["10"] }
+
+[[setting]]
 key     = "cards"
 type    = "switch"
 title   = "Cards"
@@ -256,6 +652,23 @@ place    = "place.point"
 dot      = { setting = "dot" }
 daylight = { setting = "daylight" }
 grid     = { setting = "grid" }
+land     = { setting = "land" }
+dot_color  = { setting = "dot_color" }
+ring_color = { setting = "ring_color" }
+reach    = { setting = "ring_size" }
+count    = { setting = "places" }
+pins     = [
+    { place = "place_1", dot = "dot_1", ring = "ring_1", reach = "size_1" },
+    { place = "place_2", dot = "dot_2", ring = "ring_2", reach = "size_2" },
+    { place = "place_3", dot = "dot_3", ring = "ring_3", reach = "size_3" },
+    { place = "place_4", dot = "dot_4", ring = "ring_4", reach = "size_4" },
+    { place = "place_5", dot = "dot_5", ring = "ring_5", reach = "size_5" },
+    { place = "place_6", dot = "dot_6", ring = "ring_6", reach = "size_6" },
+    { place = "place_7", dot = "dot_7", ring = "ring_7", reach = "size_7" },
+    { place = "place_8", dot = "dot_8", ring = "ring_8", reach = "size_8" },
+    { place = "place_9", dot = "dot_9", ring = "ring_9", reach = "size_9" },
+    { place = "place_10", dot = "dot_10", ring = "ring_10", reach = "size_10" },
+]
 
 # Where the dot is, or why there is none.
 [[element]]

@@ -9,7 +9,8 @@ use zenith_core::value::Key;
 use zenith_core::widget::{Setting, Settings};
 use zenith_core::widget::{TypeId, WidgetType};
 use zenith_render::{
-    ColorChoice, Definition, Element, Group, Kind, Looks, Number, Source, Switch, TextChoice,
+    ColorChoice, Definition, Element, Group, Kind, Looks, Number, Pin, Source, Switch, TextChoice,
+    Tint,
 };
 
 use crate::schema::{
@@ -181,8 +182,51 @@ pub(crate) fn build_leaf(
                 match *field {
                     "grid" => map.grid = on,
                     "daylight" => map.daylight = on,
+                    "land" => map.land = on,
                     _ => map.dot = on,
                 }
+            }
+            fn tint(tint: &mut Tint, picked: Option<Setting>) {
+                let Some(Setting::Text(text)) = picked else {
+                    return;
+                };
+                match Picked::parse(&text) {
+                    Some(Picked::Token(token)) => *tint = Tint::of(token),
+                    Some(Picked::Own(own)) => tint.own = Some(own),
+                    None => {}
+                }
+            }
+            // 1 to 10 of a setting, the middle being the usual way.
+            let reach = |picked: Option<Setting>| match picked {
+                Some(Setting::Integer(n)) => Some(n.clamp(1, 10) as f32 / 5.0),
+                _ => None,
+            };
+            let mut count = leaf.pins.len();
+            for (field, setting) in &leaf.names {
+                match *field {
+                    "dot_color" => tint(&mut map.light, value(setting)),
+                    "ring_color" => tint(&mut map.ring, value(setting)),
+                    "reach" => map.reach = reach(value(setting)).unwrap_or(map.reach),
+                    _ => {
+                        if let Some(Setting::Text(text)) = value(setting) {
+                            count = text.parse().unwrap_or(count);
+                        }
+                    }
+                }
+            }
+            map.pins.clear();
+            for [place, dot, ring, far] in leaf.pins.iter().take(count) {
+                let Some(Setting::Text(text)) = value(place) else {
+                    continue;
+                };
+                let Some((lat, lon)) = zenith_core::place::parse(&text) else {
+                    continue;
+                };
+                let mut pin = Pin::at((lat as f32, lon as f32));
+                tint(&mut pin.dot, value(dot));
+                tint(&mut pin.ring, value(ring));
+                pin.reach = reach(value(far)).unwrap_or(pin.reach);
+                map.pins.push(pin);
             }
         }
         Kind::Scenery(scenery) => {
@@ -191,6 +235,7 @@ pub(crate) fn build_leaf(
             }
         }
         Kind::Wireframe(wireframe) => {
+            wireframe.bind = bind;
             if let Some(Setting::Integer(n)) = leaf.speed.as_deref().and_then(value) {
                 wireframe.speed = n as f32;
             }

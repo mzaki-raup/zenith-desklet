@@ -14,9 +14,10 @@ use std::f32::consts::{PI, TAU};
 use std::sync::OnceLock;
 
 use tiny_skia::{Color, FillRule, PathBuilder, Pixmap, Transform};
+use zenith_core::value::Key;
 
 use self::lines::Trace;
-pub use self::map::{Map, dusk, sun};
+pub use self::map::{Map, Pin, Tint, dusk, sun};
 use super::{Frame, Px, solid};
 use crate::theme::{Ink, Token};
 
@@ -178,6 +179,9 @@ pub struct Wireframe {
     pub latitude: f32,
     pub longitude: f32,
     pub dot_color: Token,
+    /// A place the dot follows in their stead while it is known: a series
+    /// of a latitude and a longitude.
+    pub bind: Option<Key>,
 }
 
 type Point = [f32; 3];
@@ -231,6 +235,7 @@ impl Wireframe {
             latitude: 0.0,
             longitude: 0.0,
             dot_color: Token::AccentAlt,
+            bind: None,
         }
     }
 
@@ -246,6 +251,7 @@ impl Wireframe {
         &self,
         round: f32,
         signal: Option<u8>,
+        at: Option<(f32, f32)>,
         rect: Px,
         frame: &Frame<'_>,
         pixmap: &mut Pixmap,
@@ -278,7 +284,8 @@ impl Wireframe {
         if !(self.dot && self.shape.is_planet()) {
             return;
         }
-        let place = models::on_ball(self.latitude, self.longitude);
+        let (latitude, longitude) = at.unwrap_or((self.latitude, self.longitude));
+        let place = models::on_ball(latitude, longitude);
         let out = models::ground(self.shape, place);
         // Beyond this the ground itself is in the way.
         let shown = |p: (f32, f32, f32)| p.2 > out * out / AWAY;

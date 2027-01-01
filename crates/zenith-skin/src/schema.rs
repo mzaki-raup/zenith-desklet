@@ -270,6 +270,11 @@ pub(crate) struct Leaf {
     pub text: Option<String>,
     /// The choice an icon's look follows, if it follows one.
     pub look: Option<String>,
+    /// A map's fields that follow a setting: the field, the setting.
+    pub names: Vec<(&'static str, String)>,
+    /// A map's other places: the settings of each one's place, dot
+    /// colour, ring colour and reach.
+    pub pins: Vec<[String; 4]>,
 }
 
 /// The theme tokens by the names a skin writes.

@@ -51,7 +51,13 @@ pub fn told(
     settings: &Settings,
     shared: Option<&Place>,
 ) -> Vec<(Key, Value)> {
-    let place = weather::place_of(definition, settings, shared);
+    // A widget that is not shown the switch follows nothing.
+    let place = definition
+        .switches
+        .iter()
+        .any(|switch| switch.setting == weather::MY_LOCATION)
+        .then(|| weather::place_of(definition, settings, shared))
+        .flatten();
     // The widget file's words are nobody's own.
     let first = definition
         .texts
@@ -128,6 +134,25 @@ mod tests {
         // The user's own words always win.
         settings.insert(TITLE_SETTING.into(), Setting::Text("Home".into()));
         assert_eq!(text(&told_at(&settings, kl.as_ref()), 0), "Home");
+        // A wireframe follows only when told to, and only a planet can.
+        let wireframe = |settings: &Settings| {
+            let id = zenith_core::widget::TypeId::new("zenith-nova/wireframe");
+            let definition = crate::skins::definition_of(&id, settings).expect("the Wireframe");
+            told("wireframe#1", &definition, settings, kl.as_ref())
+        };
+        let mut shape = Settings::new();
+        assert_eq!(text(&wireframe(&shape), 0), "Wireframe");
+        shape.insert("shape".into(), Setting::Text("earth".into()));
+        let own = wireframe(&shape);
+        assert_eq!(text(&own, 0), "Wireframe");
+        assert_eq!(own[2].1, Value::Series(Arc::from([51.4779_f32, 0.0])));
+        shape.insert(weather::MY_LOCATION.into(), Setting::Bool(true));
+        let follows = wireframe(&shape);
+        assert_eq!(text(&follows, 0), "Kuala Lumpur");
+        assert_eq!(follows[2].1, Value::Series(Arc::from([3.15_f32, 101.7])));
+        shape.insert("shape".into(), Setting::Text("cube".into()));
+        assert_eq!(text(&wireframe(&shape), 0), "Wireframe");
+        assert!(matches!(wireframe(&shape)[2].1, Value::Unavailable(_)));
         // A town of its own, in place of the shared one.
         // The words it came with are not the user's.
         settings.insert(TITLE_SETTING.into(), Setting::Text("World Map".into()));

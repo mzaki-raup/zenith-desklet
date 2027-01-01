@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: World Map → Other Places: up to ten places more, each with its coordinates, dot colour, signal colour and signal size; Dot Colour, Signal Colour and Signal Size for your own place; and Shaded Land, the land a shade darker than the sea (FEAT-0121)
+- Added: Wireframe → Follow My Location on Planet and Earth: the dot goes to the place of Data & Privacy, and the title is that place's name unless you typed your own; while no place is known the Coordinates count. A place Windows found has no name, and none is looked up (FEAT-0093)
 - Added: the World Map widget: the coast of the world, the half with the day lit and the line of dusk, moved every minute, and a dot in the secondary colour that blinks with signal rings at your place or at a town of its own; its heading is the place's name unless you type your own; a `map` element and a globe icon for skins (FEAT-0105)
 - Added: the Animation widget: a wireframe scene that moves, chosen from Car Windscreen (right-hand drive), Deep Sea Porthole, Neon Grid, Plane Window and Spaceship Cockpit, each looping without a seam, with its speed, title, icon, card and corners to set (FEAT-0120).
 - Added: a widget is resized on the desktop itself: click an unlocked widget to select it, drag one of the eight grips on its accent frame (an edge or a corner), and click anywhere off the widgets to unselect it; never under its least size, and not for a locked or click-through widget or the Dock (FEAT-0114).

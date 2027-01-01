@@ -137,8 +137,8 @@ fn there_are_seventeen_built_in_widgets_each_with_its_own_type() {
 fn every_key_a_widget_shows_comes_from_one_of_its_sources() {
     for widget in widgets() {
         let definition = plain(&widget.id);
-        // A wireframe alone shows no value, and so asks for none.
-        let valueless = matches!(widget.id.as_str(), "wireframe" | "animation");
+        // An animation alone shows no value, and so asks for none.
+        let valueless = widget.id == "animation";
         assert_eq!(definition.keys().is_empty(), valueless, "{}", widget.id);
         assert_eq!(definition.sources.is_empty(), valueless, "{}", widget.id);
         for key in definition.keys() {
@@ -681,6 +681,63 @@ fn a_calendar_shows_the_calendar_it_is_set_to() {
     // It subscribes to every one, so another is there when it is chosen.
     assert_eq!(both.keys(), maya.keys());
     assert!(has(both.keys(), "calendar.system.attic.today.0"));
+}
+
+#[test]
+fn a_world_map_marks_as_many_other_places_as_it_is_set_to_each_in_its_colours() {
+    fn map(element: &Element) -> Option<&zenith_render::Map> {
+        match &element.kind {
+            Kind::Map(map) => Some(map),
+            Kind::Group(group) => group.children.iter().find_map(map),
+            _ => None,
+        }
+    }
+    let at = |settings: &[(&str, Setting)]| {
+        let settings = settings
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), value.clone()))
+            .collect();
+        made("world-map", &settings, None)
+    };
+    let text = |text: &str| Setting::Text(text.into());
+    // At first: its own dot in the secondary colour, the land shaded,
+    // and no other place.
+    let first = plain("world-map");
+    let plain = map(&first.root).expect("a map");
+    assert!(plain.dot && plain.land && plain.daylight && plain.grid);
+    assert_eq!(plain.light.token, Token::AccentAlt);
+    assert_eq!((plain.reach, plain.pins.len()), (1.0, 0));
+    // Its own dot's colours and reach, and three places of ten.
+    let definition = at(&[
+        ("dot_color", text("#102030")),
+        ("ring_color", text("accent")),
+        ("ring_size", Setting::Integer(10)),
+        ("land", Setting::Bool(false)),
+        ("places", text("3")),
+        ("place_2", text("3.15° N, 101.7° E")),
+        ("dot_2", text("#FFD400")),
+        ("ring_2", text("text")),
+        ("size_2", Setting::Integer(1)),
+        // Beyond the three: not shown.
+        ("dot_4", text("#FFFFFF")),
+    ]);
+    let set = map(&definition.root).expect("a map");
+    assert_eq!(set.light.own, Some(Rgb(0x10, 0x20, 0x30)));
+    assert_eq!((set.ring.token, set.ring.own), (Token::Accent, None));
+    assert_eq!((set.reach, set.land), (2.0, false));
+    assert_eq!(set.pins.len(), 3);
+    // Tokyo as the file has it, in the file's colour and at the usual reach.
+    assert_eq!(set.pins[0].at, (35.6762, 139.6503));
+    assert_eq!(set.pins[0].dot.token, Token::Warn);
+    assert_eq!(set.pins[0].reach, 1.0);
+    assert_eq!(set.pins[1].at, (3.15, 101.7));
+    assert_eq!(set.pins[1].dot.own, Some(Rgb(0xFF, 0xD4, 0x00)));
+    assert_eq!(set.pins[1].ring.token, Token::Text);
+    assert_eq!(set.pins[1].reach, 0.2);
+    // Its settings show only the places it has.
+    let shown = |d: &Definition, setting: &str| d.numbers.iter().any(|n| n.setting == setting);
+    assert!(shown(&definition, "size_3") && !shown(&definition, "size_4"));
+    assert!(!shown(&first, "size_1"));
 }
 
 #[test]
