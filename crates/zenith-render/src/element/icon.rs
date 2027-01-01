@@ -44,6 +44,8 @@ pub enum Glyph {
     Fog,
     /// A sun over dust in the air.
     Haze,
+    /// A moon over dust in the air.
+    HazeMoon,
     Drizzle,
     Rain,
     /// Rain and snow together.
@@ -62,7 +64,7 @@ pub enum Glyph {
 
 impl Glyph {
     /// Every glyph by the name a widget file and a value have for it.
-    pub const NAMES: [(&'static str, Self); 34] = [
+    pub const NAMES: [(&'static str, Self); 35] = [
         ("cpu", Self::Cpu),
         ("memory", Self::Memory),
         ("gpu", Self::Gpu),
@@ -86,6 +88,7 @@ impl Glyph {
         ("cloud", Self::Cloud),
         ("fog", Self::Fog),
         ("haze", Self::Haze),
+        ("haze-moon", Self::HazeMoon),
         ("drizzle", Self::Drizzle),
         ("rain", Self::Rain),
         ("sleet", Self::Sleet),
@@ -104,7 +107,7 @@ impl Glyph {
         found.map(|(_, glyph)| *glyph)
     }
 
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 35] = [
         Self::Cpu,
         Self::Memory,
         Self::Gpu,
@@ -128,6 +131,7 @@ impl Glyph {
         Self::Cloud,
         Self::Fog,
         Self::Haze,
+        Self::HazeMoon,
         Self::Drizzle,
         Self::Rain,
         Self::Sleet,

@@ -154,6 +154,7 @@ widget's last line says why:
 Line drawings on the icon element's grid of 24 (elements.md §4.25), in
 every look of the Appearance page: `sun`, `moon`, `cloud-sun`,
 `cloud-moon`, `cloud`, `fog`, `haze` (a sun over two waves of dust),
+`haze-moon` (a moon over them, for the night),
 `drizzle`, `rain`, `sleet`, `snow`,
 `storm` for the sky, and `thermometer`, `humidity`, `wind`, `umbrella`
 (the chance of rain), `sunrise`, `sunset` for the figures. The fuller
@@ -193,7 +194,8 @@ of `https://air-quality-api.open-meteo.com/v1/air-quality` for the same
 rounded place: `current=us_aqi,pm2_5`. When the fine dust (PM2.5) is 35.5
 µg/m³ or more — where the US index passes 100 — or, with no dust told, the
 index is over 100, a sky that is clear, partly cloudy or overcast becomes
-`haze` and "Haze". Rain, snow, fog and thunder stay what they are, and so
+`haze` and "Haze" — `haze-moon` when the forecast says it is night
+(BUG-0020). Rain, snow, fog and thunder stay what they are, and so
 do the five days. A figure that is not a number, or not a possible one, is
 not used. The answer is kept beside the weather's as
 `cache/weather/<id>.air.json` and counts for three hours when offline; no

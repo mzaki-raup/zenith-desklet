@@ -2335,6 +2335,17 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Docs: GOTCHAS · CHANGELOG
 - **Notes:** The times themselves were right (JAKIM's for WLY01, asked once and kept). Two mistakes in the renderer, in every widget, showed most here. A restart did not help because the values of the last run are shown until the first new ones come, and the static layer was drawn with those.
 
+### BUG-0020 · Weather shows a sun over haze at night
+- **State:** In-Progress · **Spec:** docs/specs/weather.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2027-01-02: "For weather widget, in the night, the weather status icon should not display sun, right? it should show moon, even it is haze"
+- [x] Test first: hazy air over a forecast that says night gives `haze-moon`, by day still `haze`
+- [x] The fix: a `haze-moon` icon (a moon over the two waves of dust) in every look, and the Weather uses it when the forecast's `is_day` is 0
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the Weather at night over hazy air shows the moon
+- [x] Docs: weather.md · elements.md · CHANGELOG
+- **Notes:** Haze replaced the sky's icon with one drawing, whatever the hour (FEAT-0111). The five days keep their day icons. The test and the fix were written together: CI was using this PC, so the test was not seen failing first.
+
 ### CR-0024 · Prayer Times: the Hijri date is larger, still under the Gregorian one
 - **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater

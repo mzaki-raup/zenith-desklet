@@ -9,7 +9,7 @@ use tiny_skia::{
 
 use super::icon::{GRID, Glyph};
 use super::icon_art::{
-    DETAILS_FROM, HAZE_RAYS, Put, RAISED, WHOLE, flake, flake_of, line, push, rays, wave,
+    DETAILS_FROM, HAZE_RAYS, OVER_HAZE, Put, RAISED, WHOLE, flake, flake_of, line, push, rays, wave,
 };
 use super::{Px, solid};
 use crate::theme::pigment::sky::{
@@ -239,6 +239,15 @@ impl Sky {
         });
     }
 
+    /// Two waves of dust in the air, sliding past each other.
+    fn dust(&mut self, at: Motion) {
+        self.lines(DUST, 1.2, |p| {
+            let (upper, lower) = (0.7 * at.sway(6.0, 0.0), 0.7 * at.sway(6.0, 0.5));
+            wave(p, (4.0 + upper, 20.0 + upper), 15.8);
+            wave(p, (6.0 + lower, 18.0 + lower), 20.0);
+        });
+    }
+
     /// `glyph` in pieces, if it is one of the weather's. A `small` one has
     /// no small details. With a moment in `at` it is drawn as it is then:
     /// the sun's rays go round, clouds drift, rain falls, snow sways, stars
@@ -295,11 +304,11 @@ impl Sky {
                 sky.lines(SUN, 1.0, |p| rays(p, (12.0, 8.6), (5.6, 7.6), &HAZE_RAYS));
                 let r = 3.6 * (1.0 + 0.05 * at.sway(3.0, 0.0));
                 sky.add(SUN, Made::Orb, |p| p.push_circle(12.0, 8.6, r));
-                sky.lines(DUST, 1.2, |p| {
-                    let (upper, lower) = (0.7 * at.sway(6.0, 0.0), 0.7 * at.sway(6.0, 0.5));
-                    wave(p, (4.0 + upper, 20.0 + upper), 15.8);
-                    wave(p, (6.0 + lower, 18.0 + lower), 20.0);
-                });
+                sky.dust(at);
+            }
+            Glyph::HazeMoon => {
+                sky.add(MOON, Made::Orb, |p| OVER_HAZE.moon(p));
+                sky.dust(at);
             }
             Glyph::Drizzle => {
                 sky.raised(CLOUD, at);
@@ -660,7 +669,8 @@ impl Canvas {
 /// Whether `glyph` in a look of the weather's has anything that moves.
 pub(super) fn moves(glyph: Glyph) -> bool {
     use Glyph::{
-        Cloud, CloudMoon, CloudSun, Drizzle, Fog, Haze, Moon, Rain, Sleet, Snow, Storm, Sun,
+        Cloud, CloudMoon, CloudSun, Drizzle, Fog, Haze, HazeMoon, Moon, Rain, Sleet, Snow, Storm,
+        Sun,
     };
     matches!(
         glyph,
@@ -670,6 +680,7 @@ pub(super) fn moves(glyph: Glyph) -> bool {
             | Cloud
             | Fog
             | Haze
+            | HazeMoon
             | Drizzle
             | Rain
             | Sleet
@@ -758,7 +769,7 @@ mod tests {
             );
         }
         // Every icon the weather has, and none of the others.
-        assert_eq!(drawn, 18);
+        assert_eq!(drawn, 19);
         assert!(Sky::of(Glyph::Clock, false, Motion(None)).is_none());
         for (name, look) in SkyLook::NAMES {
             assert_eq!(SkyLook::named(name), Some(look));

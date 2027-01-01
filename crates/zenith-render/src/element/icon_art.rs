@@ -105,6 +105,9 @@ pub(super) fn push(onto: &mut PathBuilder, shape: PathBuilder) {
     }
 }
 
+/// The moon over haze: small, where the sun over haze is.
+pub(super) const OVER_HAZE: Put = Put(6.8, 3.0, 0.45);
+
 /// Where a sun over haze has its rays: up and to its sides.
 pub(super) const HAZE_RAYS: [f32; 5] = [180.0, 225.0, 270.0, 315.0, 0.0];
 
@@ -452,6 +455,11 @@ impl Art {
             Glyph::Haze => {
                 body.push_circle(12.0, 8.6, 3.6);
                 rays(legs, (12.0, 8.6), (5.6, 7.6), &HAZE_RAYS);
+                wave(legs, (4.0, 20.0), 15.8);
+                wave(legs, (6.0, 18.0), 20.0);
+            }
+            Glyph::HazeMoon => {
+                OVER_HAZE.moon(body);
                 wave(legs, (4.0, 20.0), 15.8);
                 wave(legs, (6.0, 18.0), 20.0);
             }

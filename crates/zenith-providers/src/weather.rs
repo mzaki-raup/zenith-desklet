@@ -371,9 +371,23 @@ fn air(body: &[u8]) -> Option<(Option<f64>, Option<f64>)> {
     (index.is_some() || dust.is_some()).then_some((index, dust))
 }
 
+/// Whether the forecast in `body` says it is night where it is for.
+fn night(body: &[u8]) -> bool {
+    let answer: Option<Json> = serde_json::from_slice(body).ok();
+    let day = answer
+        .as_ref()
+        .and_then(|a| a.get("current")?.get("is_day")?.as_i64());
+    day == Some(0)
+}
+
 /// Puts the air into `values`: the index, and a hazy sky in place of a
-/// clear or a cloudy one when the dust says so. Rain, snow and fog stay.
-fn with_air(values: &mut [(String, Value)], (index, dust): (Option<f64>, Option<f64>)) {
+/// clear or a cloudy one when the dust says so, under the moon at `night`.
+/// Rain, snow and fog stay.
+fn with_air(
+    values: &mut [(String, Value)],
+    (index, dust): (Option<f64>, Option<f64>),
+    night: bool,
+) {
     let hazy = dust.map_or(index.is_some_and(|i| i > 100.0), |d| d >= HAZE_FROM);
     let clear = values.iter().any(|(name, value)| {
         let dry = ["sun", "moon", "cloud-sun", "cloud-moon", "cloud"];
@@ -382,7 +396,9 @@ fn with_air(values: &mut [(String, Value)], (index, dust): (Option<f64>, Option<
     for (name, value) in values.iter_mut() {
         match name.as_str() {
             "aqi" => *value = index.map_or_else(|| unavailable("not reported"), Value::Number),
-            "icon" if hazy && clear => *value = Value::Text("haze".into()),
+            "icon" if hazy && clear => {
+                *value = Value::Text(if night { "haze-moon" } else { "haze" }.into());
+            }
             "sky" if hazy && clear => *value = Value::Text("Haze".into()),
             _ => {}
         }
@@ -461,7 +477,7 @@ impl WeatherProvider {
 
     /// Asks for the air and puts it into `values`. No answer, or the
     /// service switched off, is a sky without haze and nothing kept.
-    fn fetch_air(&self, values: &mut [(String, Value)]) {
+    fn fetch_air(&self, values: &mut [(String, Value)], night: bool) {
         let asked = self
             .net
             .get(&Request::new(AIR, &self.air_url), &Cancel::new());
@@ -471,7 +487,7 @@ impl WeatherProvider {
             .and_then(|answer| Some((air(&answer.body)?, answer.body)));
         match read {
             Some((found, body)) => {
-                with_air(values, found);
+                with_air(values, found, night);
                 if let Err(e) = std::fs::write(self.air_file(), body) {
                     tracing::warn!(target: "error", "the air could not be kept for later: {e}");
                 }
@@ -511,7 +527,7 @@ impl WeatherProvider {
         if let Err(e) = kept {
             tracing::warn!(target: "error", "the weather could not be kept for later: {e}");
         }
-        self.fetch_air(&mut values);
+        self.fetch_air(&mut values, night(&answer.body));
         Ok(values)
     }
 
@@ -526,7 +542,7 @@ impl WeatherProvider {
         let body = std::fs::read(&file).ok()?;
         let mut values = parse(&body, self.spot.units, &age_text(age)).ok()?;
         if let Some(found) = self.kept_air(now) {
-            with_air(&mut values, found);
+            with_air(&mut values, found, night(&body));
         }
         Some(values)
     }
@@ -821,7 +837,7 @@ mod tests {
         // Overcast over Kuala Lumpur.
         let mut values = parse(KUALA_LUMPUR.as_bytes(), Units::Metric, "").unwrap();
         assert_eq!(icon(&values), "cloud");
-        with_air(&mut values, found);
+        with_air(&mut values, found, false);
         let got: BTreeMap<_, _> = values.iter().cloned().collect();
         assert_eq!(text(&got["icon"]), "haze");
         assert_eq!(text(&got["sky"]), "Haze");
@@ -832,10 +848,20 @@ mod tests {
         );
         // Clean air, and the index alone when no dust is told.
         let mut values = parse(KUALA_LUMPUR.as_bytes(), Units::Metric, "").unwrap();
-        with_air(&mut values, (Some(40.0), Some(9.0)));
+        with_air(&mut values, (Some(40.0), Some(9.0)), false);
         assert_eq!(icon(&values), "cloud");
-        with_air(&mut values, (Some(120.0), None));
+        with_air(&mut values, (Some(120.0), None), false);
         assert_eq!(icon(&values), "haze");
+        // By night the haze is under the moon, never under a sun.
+        assert!(!night(KUALA_LUMPUR.as_bytes()));
+        let dark = KUALA_LUMPUR.replace("\"is_day\": 1", "\"is_day\": 0");
+        let dark = dark.replace("\"is_day\":1", "\"is_day\":0");
+        assert!(night(dark.as_bytes()));
+        let mut values = parse(dark.as_bytes(), Units::Metric, "").unwrap();
+        with_air(&mut values, found, night(dark.as_bytes()));
+        assert_eq!(icon(&values), "haze-moon");
+        let got: BTreeMap<_, _> = values.iter().cloned().collect();
+        assert_eq!(text(&got["sky"]), "Haze");
         // What falls is said before what floats.
         let mut wet = parse(KUALA_LUMPUR.as_bytes(), Units::Metric, "").unwrap();
         for (name, value) in &mut wet {
@@ -843,7 +869,7 @@ mod tests {
                 *value = Value::Text("rain".into());
             }
         }
-        with_air(&mut wet, found);
+        with_air(&mut wet, found, false);
         assert_eq!(icon(&wet), "rain");
         // A figure that cannot be is not one; an answer with none is no answer.
         let odd = br#"{"current":{"us_aqi":-4,"pm2_5":"much"}}"#;

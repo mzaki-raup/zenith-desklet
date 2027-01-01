@@ -691,7 +691,7 @@ the icon is drawn with the values, again only when the name changes.
 
 | Field | Default | |
 |---|---|---|
-| `name` | required without `bind` | `cpu`, `memory`, `gpu`, `download`, `upload`, `drive`, `volume`, `calendar`, `clock`, `battery`, `log`, `code`, `console`, `uptime`, `mosque`; and for the weather `sun`, `moon`, `cloud-sun`, `cloud-moon`, `cloud`, `fog`, `haze`, `drizzle`, `rain`, `sleet`, `snow`, `storm`, `thermometer`, `humidity`, `wind`, `umbrella`, `sunrise` or `sunset` |
+| `name` | required without `bind` | `cpu`, `memory`, `gpu`, `download`, `upload`, `drive`, `volume`, `calendar`, `clock`, `battery`, `log`, `code`, `console`, `uptime`, `mosque`; and for the weather `sun`, `moon`, `cloud-sun`, `cloud-moon`, `cloud`, `fog`, `haze`, `haze-moon`, `drizzle`, `rain`, `sleet`, `snow`, `storm`, `thermometer`, `humidity`, `wind`, `umbrella`, `sunrise` or `sunset` |
 | `bind` | none | A key whose text names the glyph |
 | `color` | `accent` | A theme token, or `{ setting = "…" }` naming a `color` setting ([skin-format.md](skin-format.md) §4.5) |
 | `thickness` | 1.25 | The line, in DIPs; thinner where the icon is very small |
