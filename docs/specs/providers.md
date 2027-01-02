@@ -184,7 +184,7 @@ past the next local midnight or after its interval, whichever is sooner.
 | `calendar.today.<0–41>` | Text | Today's number in today's cell, empty elsewhere |
 | `calendar.system.<system>.title`, `.day.<n>`, `.today.<n>` | Text | The same month grid in one of the systems below |
 | `calendar.system.<system>.with` | Table | A row for each cell of that grid and a column for each other system: the number that day has there |
-| `calendar.system.<system>.date` | Text | Today's whole date in it: `17 Rajab 1448 AH` |
+| `calendar.system.<system>.date` | Text | Today's whole date in it: `17 Rejab 1448 AH`, the Hijri months as JAKIM writes them (Muharam, Safar, Rabiulawal, Rabiulakhir, Jamadilawal, Jamadilakhir, Rejab, Syaaban, Ramadan, Syawal, Zulkaedah, Zulhijah) |
 
 **The systems** (FEAT-0064, ADR-043), each by the civil day, midnight to
 midnight, though several of them begin a day at sunset:

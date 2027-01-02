@@ -263,14 +263,14 @@ fn a_clocks_settings_choose_its_face_its_date_its_numbers_and_its_second_hand() 
 }
 
 #[test]
-fn the_calendar_has_a_title_seven_heads_and_forty_two_days() {
+fn the_calendar_has_todays_date_seven_heads_and_forty_two_days() {
     let calendar = plain("calendar");
-    // Its own calendar's, and the plain title the scanline goes by.
-    assert_eq!(calendar.root.keys().len(), 1 + 1 + 7 + 42 * 2);
+    // Its own calendar's date, which the scanline goes by too (CR-0029).
+    assert_eq!(calendar.root.keys().len(), 1 + 7 + 42 * 2);
+    assert!(!has(calendar.keys(), "calendar.system.gregorian.title"));
     for name in [
-        "calendar.title",
         "calendar.weekday.6",
-        "calendar.system.gregorian.title",
+        "calendar.system.gregorian.date",
         "calendar.system.gregorian.day.0",
         "calendar.system.gregorian.today.41",
     ] {

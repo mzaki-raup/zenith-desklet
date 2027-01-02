@@ -251,7 +251,7 @@ mod tests {
             assert!(!shown(&values, &system_key(system, "date")).is_empty());
         }
         let title = shown(&values, &system_key("islamic", "title"));
-        assert_eq!(title, "Rajab 1448 AH");
+        assert_eq!(title, "Rejab 1448 AH");
         assert_eq!(shown(&values, &system_key("gregorian", "today.19")), "19");
     }
 
@@ -276,14 +276,14 @@ mod tests {
                 assert_eq!(numbers, of_month, "{system}: {n}");
             }
         }
-        // Saturday 19 December 2026 is 10 Rajab 1448; the 10th is the 1st.
+        // Saturday 19 December 2026 is 10 Rejab 1448; the 10th is the 1st.
         let Value::Table(table) = find(&system_key("gregorian", "with")) else {
             panic!("no table");
         };
         let islamic = table.column("islamic").expect("a column");
         assert_eq!(table.rows[19][islamic], Value::Number(10.0));
         assert_eq!(table.rows[10][islamic], Value::Number(1.0));
-        // Jumada II, from 11 November, had 29 days.
+        // Jamadilakhir, from 11 November, had 29 days.
         assert_eq!(table.rows[9][islamic], Value::Number(29.0));
     }
 
@@ -314,13 +314,13 @@ mod tests {
         std::fs::create_dir_all(&cache).unwrap();
         let month = include_str!("prayer_fixtures/SGR01-month.json");
         std::fs::write(cache.join("SGR01-2026-11.json"), month).unwrap();
-        // 2026-11-20 04:00 UTC, noon in Malaysia: JAKIM has 10 Jumada II.
+        // 2026-11-20 04:00 UTC, noon in Malaysia: JAKIM has 10 Jamadilakhir.
         let now = UNIX_EPOCH + Duration::from_secs(1_795_147_200);
         let mut jakims = CalendarProvider::new(|| 480, || 0).with_jakim(&cache);
         assert!(jakims.is_blocking());
         let values = jakims.sample(&mut SampleCtx { now }).expect("a sample");
         let date = system_key("islamic", "date");
-        assert_eq!(shown(&values, &date), "10 Jumada II 1448 AH");
+        assert_eq!(shown(&values, &date), "10 Jamadilakhir 1448 AH");
         // Its grid marks today as that day too.
         let marks = (0..CELLS).map(|n| system_key("islamic", &format!("today.{n}")));
         let marked: Vec<String> = marks

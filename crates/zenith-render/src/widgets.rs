@@ -390,7 +390,7 @@ fn prayer_sample(name: &str) -> Option<Value> {
         "now" => text("dhuhr"),
         "source" => text("JAKIM e-Solat"),
         "zone" => text("WLY01"),
-        "hijri" => text("10 Rajab 1448 AH"),
+        "hijri" => text("10 Jamadilakhir 1448 AH"),
         _ => return None,
     })
 }
@@ -472,9 +472,10 @@ pub fn sample(state: &str, key: &str) -> Option<Value> {
     // Monday, today the 19th.
     // Any other calendar is drawn as the Gregorian one, but for its date.
     if let Some(rest) = key.strip_prefix("calendar.system.") {
-        let (_, name) = rest.split_once('.')?;
+        let (system, name) = rest.split_once('.')?;
         return match name {
-            "date" => Some(text("10 Rajab 1448 AH")),
+            "date" if system == "gregorian" => Some(text("19 December 2026")),
+            "date" => Some(text("10 Jamadilakhir 1448 AH")),
             // The Islamic month that began on the 10th.
             "with" => Some(Value::Table(Arc::new(Table {
                 columns: vec![Key::from("islamic")],

@@ -2,7 +2,7 @@
 name        = "Calendar"
 description = "This month in any of seventeen calendars, with today marked"
 size        = [272, 270]
-min_size    = [206, 214]
+min_size    = [244, 214]
 
 [[source]]
 type     = "calendar"
@@ -160,7 +160,8 @@ type    = "column"
 padding = 12
 gap     = 8
 
-# The month, and with a second calendar its date under it, on a card.
+# Today's date (CR-0029), and with a second calendar its date under it, on
+# a card. Each is small enough for the longest month's name.
 [[element]]
 id    = "month-card"
 in    = "rows"
@@ -206,8 +207,8 @@ x      = "0%"
 y      = "0%"
 w      = "100%"
 h      = "100%"
-format = "{calendar.system.${setting.system}.title}"
-size   = 14
+format = "{calendar.system.${setting.system}.date}"
+size   = 11
 color  = "accent"
 role   = "widget_display"
 align  = "center"
@@ -217,12 +218,12 @@ align  = "center"
 in     = "head"
 when   = { system = ["islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
 type   = "text"
-x      = "10%"
+x      = "8%"
 y      = "0%"
-w      = "80%"
+w      = "84%"
 h      = "100%"
-format = "{calendar.system.${setting.system}.title}"
-size   = 11
+format = "{calendar.system.${setting.system}.date}"
+size   = 10
 color  = "accent"
 role   = "widget_display"
 align  = "center"
@@ -271,8 +272,8 @@ x      = "0%"
 y      = "0%"
 w      = "100%"
 h      = "100%"
-format = "{calendar.system.${setting.system}.title}"
-size   = 16
+format = "{calendar.system.${setting.system}.date}"
+size   = 11
 color  = "accent"
 role   = "widget_display"
 align  = "center"
@@ -282,12 +283,12 @@ align  = "center"
 in     = "head-two"
 when   = { system = ["islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
 type   = "text"
-x      = "10%"
+x      = "8%"
 y      = "0%"
-w      = "80%"
+w      = "84%"
 h      = "100%"
-format = "{calendar.system.${setting.system}.title}"
-size   = 13
+format = "{calendar.system.${setting.system}.date}"
+size   = 10
 color  = "accent"
 role   = "widget_display"
 align  = "center"
@@ -297,7 +298,7 @@ in     = "months"
 type   = "text"
 h      = 18
 format = "{calendar.system.${setting.also}.date}"
-size   = 13
+size   = 11
 color  = "accent_alt"
 align  = "center"
 
@@ -424,6 +425,6 @@ align  = "center"
 in        = "frame"
 type      = "anim"
 effect    = "scanline"
-bind      = "calendar.title"
+bind      = "calendar.system.${setting.system}.date"
 thickness = 1
 ms        = 500

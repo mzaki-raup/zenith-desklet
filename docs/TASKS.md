@@ -2077,6 +2077,34 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Docs: spec · DESIGN §4.5, §5.1, §13 · README · CHANGELOG · CHECKLIST
 - **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: dragging by the shape and its empty corners, the preview in Settings, and each shape over every background. Not made: dragging by the shape and clicking its empty corners. The owner said to take it as passed, 2026-12-30. Checked by Claude in the release, 2026-12-30: shapes and flips came back after a restart, and `layout.toml` was the same after the next one. 150 % by Claude with the owner's OK, 2026-12-30: Circle, Notched, Hexagon, Leaf and Shield on Clock, Volume, System Monitor and Calendar, sharp and nothing cut off, and each back at its size and place at 100 %. The preview in Settings was not checked. Gate 2026-12-30: 829 tests, and 834 with FEAT-0096. Waiting for the owner: everything in the running app. Possible because each widget is a window with per-pixel transparency. The hard part is content fit. The owner's rule (2026-12-22): on choosing a shape the content follows it, rearranged to what the shape allows, not merely shrunk into a rectangle inside it. Layout today is rectangular, so this needs a shape-aware pass in `zenith-render`'s layout, done on a shape or size change only, never per frame. A triangle still leaves under half its box, so text-heavy widgets need a larger size there; that is why triangles come second. The owner placed it in M3 and answered on 2026-12-30: all the shapes proposed, set app-wide and per widget, a skin may start with one that the user can change, and lines of text follow the outline row by row while the calendar keeps one grid.
 
+## v0.0.6 — In-Progress
+
+What the owner asked for after M4 closed, before M5 is filed.
+
+### CR-0029 · The Calendar's title is today's date, not the month alone
+- **State:** In-Progress · **Spec:** docs/specs/widgets.md; docs/DESIGN.md §7 · **Milestone:** M5
+- **Branch:** batch/v0.0.6
+- **Source:** the owner, 2027-01-02: "can you put the day/date also on the title instead only the month and year, for exampl2 2 JANUARY 2027 and 23 REJAB 1448 AH. And the title will auto refresh when starting new day."
+- [x] Spec first: widgets.md says the title is the day, the month and the year, in whichever calendar is chosen
+- [x] The change: the title shows `calendar.system.<system>.date`; the scanline goes by it too, so it crosses once a day
+- [x] The Hijri months in JAKIM's Malay spelling, on the Calendar and Prayer Times (the owner, 2027-01-02: "Change all twelve to JAKIM's Malay spelling")
+- [x] The title and a second calendar's date one size for every calendar (11; long calendars 10), and the Calendar never narrower than 244 (was 206), so that "10 Jamadilakhir 1448 AH" is whole in every shape
+- [x] Test: the built-in Calendar asks for its calendar's date and no longer for its month's title; the provider is due just past midnight (as before); the Islamic calendar's title fits inside every shape, with the longest month's name as the sample
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the title in the Gregorian and the Islamic calendar, with Also Show; over a midnight
+- [x] Docs: widgets.md · DESIGN §7 · README · CHANGELOG
+- **Notes:** The provider already made each calendar's date for Also Show, and is sampled again just past local midnight, so nothing new is asked or timed. `calendar.title` is still published for other skins. The sample Hijri date of the golden images is now the longest, "10 Jamadilakhir 1448 AH". A row with the icon and the date beside it was tried and was worse inside shapes. Dates of the other fifteen calendars are not in the fit test. Found on the way: BUG-0024.
+
+### BUG-0024 · The Calendar's days are too low in some shapes with Also Show on
+- **State:** Pending · **Spec:** docs/specs/widgets.md; docs/specs/panel-shapes.md · **Milestone:** M5
+- **Source:** found while testing CR-0029, 2027-01-02
+- [ ] Test: `widgets_fit_inside_every_shape` with the faces "islamic/gregorian" and "gregorian/islamic"; it fails now
+- [ ] The fix: room for a day and the other calendar's day under it in every shape, at the default and the smallest size
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a Calendar with Also Show in Capsule, Circle and Diamond, at its default and its smallest size
+- [ ] Docs: widgets.md · CHANGELOG · GOTCHAS
+- **Notes:** With the two faces added, a day's text 16 px high has 12 to 15 px and the other calendar's 14 px has 10 to 13 px, in Capsule, Circle, Diamond, Oval, Octagon, SideTriangle, CornerCurve and others, at the default size too; in the plain panel only at the smallest size (330 high). Older than CR-0029: the fit test never had a Calendar with a second calendar.
+
 ## v0.0.5 — Done 2027-01-02
 
 Milestone M4 — network and location widgets and the updater

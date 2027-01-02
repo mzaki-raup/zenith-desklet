@@ -51,7 +51,7 @@ nothing to count until the first release.
 What runs today (`ZenithDesklet.exe`):
 
 - **Nineteen widgets** — Animation (a wireframe scene that moves: a spaceship's cockpit, a skyscraper being built, a network intrusion, a war room's map of the world), Clock (digital, in plain or LCD digits, analog, rings of hours, minutes and
-  seconds, or two of them together in the order you choose), Calendar (in any
+  seconds, or two of them together in the order you choose), Calendar (today's date over the month, in any
   of seventeen calendars, from Gregorian and Islamic to Chinese and Maya, with
   a second one's date under each day if you like),
   Volume, Battery (on a PC that has one), System Monitor, Disk Space,

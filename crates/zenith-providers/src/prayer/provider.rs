@@ -700,7 +700,7 @@ mod tests {
         assert_eq!(text(&got["now"]), "");
         assert_eq!(text(&got["source"]), "JAKIM e-Solat");
         assert_eq!(text(&got["zone"]), "SGR01");
-        assert_eq!(text(&got["hijri"]), "10 Jumada II 1448 AH");
+        assert_eq!(text(&got["hijri"]), "10 Jamadilakhir 1448 AH");
         assert_eq!(got["on.fajr"], Value::Number(0.0));
         // Where it landed, and nowhere else.
         let kept = cache.join("SGR01-2026-11.json");

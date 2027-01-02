@@ -2121,6 +2121,11 @@ fn widgets_fit_inside(name: &str, shapes: &[(PanelShape, Flip)]) {
                 "digital+",
                 "digital-ring+",
             ],
+            // The title is a whole date, and the longest is a Hijri one
+            // (CR-0029). With another calendar's date under each day the
+            // days are too low in some shapes (BUG-0024), so not yet
+            // "islamic/gregorian" and "gregorian/islamic".
+            "calendar" => &["", "islamic"],
             _ => &[""],
         };
         let mut problems = Vec::new();
@@ -2129,7 +2134,15 @@ fn widgets_fit_inside(name: &str, shapes: &[(PanelShape, Flip)]) {
             for &shape in shapes {
                 let title = if face.ends_with('+') { "true" } else { "false" };
                 let face_is = [("face", face.trim_end_matches('+')), ("show_title", title)];
-                let settings = if face.is_empty() { &[][..] } else { &face_is };
+                let (system, also) = face.split_once('/').unwrap_or((face, "none"));
+                let calendar_is = [("system", system), ("also", also)];
+                let settings = if face.is_empty() {
+                    &[][..]
+                } else if id == "calendar" {
+                    &calendar_is
+                } else {
+                    &face_is
+                };
                 let definition = in_shape(id, shape, settings);
                 assert_eq!((definition.shape, definition.flip), shape);
                 let (w, h) = definition.size;

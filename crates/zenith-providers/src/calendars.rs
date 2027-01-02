@@ -48,19 +48,20 @@ pub struct Month {
 /// 1970-01-01 as the calendar library counts days.
 const EPOCH: i64 = 719_163;
 
+/// The Hijri months as JAKIM writes them (CR-0029).
 const HIJRI: [&str; 12] = [
-    "Muharram",
+    "Muharam",
     "Safar",
-    "Rabi I",
-    "Rabi II",
-    "Jumada I",
-    "Jumada II",
-    "Rajab",
-    "Sha'ban",
+    "Rabiulawal",
+    "Rabiulakhir",
+    "Jamadilawal",
+    "Jamadilakhir",
+    "Rejab",
+    "Syaaban",
     "Ramadan",
-    "Shawwal",
-    "Dhu al-Qi'dah",
-    "Dhu al-Hijjah",
+    "Syawal",
+    "Zulkaedah",
+    "Zulhijah",
 ];
 const HEBREW: [&str; 12] = [
     "Tishri", "Heshvan", "Kislev", "Tevet", "Shevat", "Adar", "Nisan", "Iyar", "Sivan", "Tammuz",
@@ -184,7 +185,7 @@ fn named(names: &[&'static str], month: usize) -> &'static str {
     names.get(month.wrapping_sub(1)).copied().unwrap_or("")
 }
 
-/// A Hijri date in words, as the Calendar writes one: "10 Rajab 1448 AH".
+/// A Hijri date in words, as the Calendar writes one: "10 Rejab 1448 AH".
 pub fn hijri_words(year: i64, month: u32, day: u32) -> String {
     format!("{day} {} {year} AH", named(&HIJRI, month as usize))
 }
@@ -402,7 +403,7 @@ mod tests {
     fn known_days_have_their_known_dates() {
         for (system, day, known) in [
             ("islamic", (2025, 3, 1), "1 Ramadan 1446 AH"),
-            ("islamic", (2024, 7, 7), "1 Muharram 1446 AH"),
+            ("islamic", (2024, 7, 7), "1 Muharam 1446 AH"),
             ("chinese", (2025, 1, 29), "Day 1, Month 1, Wood Snake"),
             ("chinese", (2026, 2, 17), "Day 1, Month 1, Fire Horse"),
             ("chinese", (2025, 7, 25), "Day 1, Leap Month 6, Wood Snake"),
