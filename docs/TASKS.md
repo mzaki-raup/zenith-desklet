@@ -2077,7 +2077,7 @@ are in build order; CR-0003 and FEAT-0011 moved here from the backlog.
 - [x] Docs: spec · DESIGN §4.5, §5.1, §13 · README · CHANGELOG · CHECKLIST
 - **Notes:** Closed by the owner with M3, 2026-12-31, its open boxes left open. Not checked: dragging by the shape and its empty corners, the preview in Settings, and each shape over every background. Not made: dragging by the shape and clicking its empty corners. The owner said to take it as passed, 2026-12-30. Checked by Claude in the release, 2026-12-30: shapes and flips came back after a restart, and `layout.toml` was the same after the next one. 150 % by Claude with the owner's OK, 2026-12-30: Circle, Notched, Hexagon, Leaf and Shield on Clock, Volume, System Monitor and Calendar, sharp and nothing cut off, and each back at its size and place at 100 %. The preview in Settings was not checked. Gate 2026-12-30: 829 tests, and 834 with FEAT-0096. Waiting for the owner: everything in the running app. Possible because each widget is a window with per-pixel transparency. The hard part is content fit. The owner's rule (2026-12-22): on choosing a shape the content follows it, rearranged to what the shape allows, not merely shrunk into a rectangle inside it. Layout today is rectangular, so this needs a shape-aware pass in `zenith-render`'s layout, done on a shape or size change only, never per frame. A triangle still leaves under half its box, so text-heavy widgets need a larger size there; that is why triangles come second. The owner placed it in M3 and answered on 2026-12-30: all the shapes proposed, set app-wide and per widget, a skin may start with one that the user can change, and lines of text follow the outline row by row while the calendar keeps one grid.
 
-## v0.0.5 — In-Progress
+## v0.0.5 — Done 2027-01-02
 
 Milestone M4 — network and location widgets and the updater
 ([ROADMAP.md](ROADMAP.md#m4--network-and-location-widgets--updater--3-weeks)).
@@ -2099,7 +2099,7 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - **Notes:** Gate green 2026-12-31, 853 tests. Not looked at in the running app: nothing built yet logs an address, a coordinate or a query. Fixed 2026-12-31: both new tests failed first, with the address, the coordinates and the query in the files. A Log Scroller that shows Zenith's own log gets its lines before the log thread, so it masks them itself. `redact` is applied wherever the levels are, at the start and when `config.toml` changes. Nothing built so far logs an address, a coordinate or a URL, so nothing has leaked; it must be fixed before M4's network and location providers log any. Export Logs already redacts on the way into the zip. Placed in M4, first in its order, by the owner on 2026-12-31.
 
 ### FEAT-0101 · The shared fetcher, the Network switch and the `fetch` log
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §3, §6.5, §12; .claude/rules/threads-and-scheduling.md (HTTP); ADR-006 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/DESIGN.md §3, §6.5, §12; .claude/rules/threads-and-scheduling.md (HTTP); ADR-006 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** BUG-0002
 - [x] Spec first: `docs/specs/network.md`; ADR-006, which chose `ureq` with Windows' TLS, accepted with what was built
@@ -2109,9 +2109,9 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] A script's `http_get` fetches through it, under the rules it already checks
 - [x] Test: a local test server: `http://` refused, a slow answer given up, an oversize one refused whole, nothing sent with Network off, a cancel that stops; no outside service
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — Network off and on with a network widget shown; `fetch.log` after it
+- [x] App: `--data-dir ./tmp-data` — Network off and on with a network widget shown; `fetch.log` after it
 - [x] Docs: spec · DESIGN · DECISIONS · CHANGELOG · GOTCHAS
-- **Notes:** Exit criterion 1. Built 2026-12-31. Gate green, 864 tests. Tried once outside the tests, from a scratch program on this PC: `https://example.com/` answered 200, a site with an expired certificate was refused ("a secure connection could not be made") and an `http://` address was refused, so Windows' TLS and its certificate check work. The App box waits for the first network widget (Weather, FEAT-0103): until then nothing but a skin's script fetches. `ureq` 3.6.1, TLS on Windows only. An oversize answer is refused whole, not cut: half a JSON is worse than none. A test of `http_get` expected "milestone M4" and now expects "the network is switched off", with the test's fetcher off so that no test asks an outside service. Open question in the spec (§10): an approved host that resolves into the user's own network.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Exit criterion 1. Built 2026-12-31. Gate green, 864 tests. Tried once outside the tests, from a scratch program on this PC: `https://example.com/` answered 200, a site with an expired certificate was refused ("a secure connection could not be made") and an `http://` address was refused, so Windows' TLS and its certificate check work. (As it stood when built, before the owner's word:) The App box waits for the first network widget (Weather, FEAT-0103): until then nothing but a skin's script fetches. `ureq` 3.6.1, TLS on Windows only. An oversize answer is refused whole, not cut: half a JSON is worse than none. A test of `http_get` expected "milestone M4" and now expects "the network is switched off", with the test's fetcher off so that no test asks an outside service. Open question in the spec (§10): an approved host that resolves into the user's own network.
 
 ### FEAT-0102 · The location setting and the Data & Privacy page
 - **State:** Completed · **Spec:** docs/specs/location.md; docs/DESIGN.md §6.5, §7.4, §8.3, §9; ADR-057 · **Milestone:** M4
@@ -2128,7 +2128,7 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - **Notes:** Exit criterion 3. Windows' own location consent is the user's to give in Windows; Zenith only asks after its own switch. Built 2026-12-31; gate green, 880 tests. The owner tried the page in the release and said "All work" (2026-12-31); I did not see it myself, and which sources and themes were tried was not said. The release started with nobody asked: no `fetch.log`, no `[privacy]` in its `config.toml`. In the tests the search (Open-Meteo), GeoJS and Windows Location have recorded or made-up answers only. Stricter than filed: no line of Zenith's own carries the place at all (a place's `Debug` prints `Place(..)`), so nothing is left to round; BUG-0002's masking stays as the second guard. A found place is kept in memory only and is not asked again on a timer (Find Now, or a restart). No widget reads the place yet: Weather (FEAT-0103) is the first. The IP service, GeoJS, is my choice and the owner's to confirm (ADR-057).
 
 ### FEAT-0103 · Weather widget
-- **State:** In-Progress · **Spec:** docs/specs/weather.md; docs/specs/elements.md §4.25; docs/DESIGN.md §7, §8.3; ADR-058 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/weather.md; docs/specs/elements.md §4.25; docs/DESIGN.md §7, §8.3; ADR-058 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** FEAT-0102
 - [x] Spec first: the keys, the widget, units
@@ -2138,70 +2138,70 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Weather Icons: Colour, Colour Lines, Glass, Neon or One Colour (owner, 2026-12-31: "more beautiful, brilliant and professional", "a few choice for user to select the icon type")
 - [x] Test: recorded answers as fixtures; a missing field marks that value unavailable; the 15-minute floor; golden images at 1.0, 1.5 and 2.0
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — a city searched and shown; the cable out and the stale mark; idle CPU
-- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 4. The owner's answers (2026-12-31): the shared place, or a town of its own for each widget; units once, in Data & Privacy; feels-like, humidity and wind, rain chance and sunrise and sunset, each with a switch and a line-drawn icon. Built 2026-12-31; gate green, 893 tests. The fixtures are two answers recorded from Open-Meteo (Kuala Lumpur metric, Reykjavik imperial); no test asks the service. Not yet done: the App box (a real fetch in the running app, the stale mark with the network off, idle CPU), and CHECKLIST, which moves after it.
+- [x] App: `--data-dir ./tmp-data` — a city searched and shown; the cable out and the stale mark; idle CPU
+- [x] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Exit criterion 4. The owner's answers (2026-12-31): the shared place, or a town of its own for each widget; units once, in Data & Privacy; feels-like, humidity and wind, rain chance and sunrise and sunset, each with a switch and a line-drawn icon. Built 2026-12-31; gate green, 893 tests. The fixtures are two answers recorded from Open-Meteo (Kuala Lumpur metric, Reykjavik imperial); no test asks the service. (As it stood when built, before the owner's word:) Not yet done: the App box (a real fetch in the running app, the stale mark with the network off, idle CPU), and CHECKLIST, which moves after it.
 
 ### FEAT-0109 · LCD digits for the clock's time
-- **State:** In-Progress · **Spec:** docs/specs/elements.md §4.2; docs/specs/widgets.md §5 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/elements.md §4.2; docs/specs/widgets.md §5 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "For digital clock, can you add option to use like lcd for the time?"
 - [x] A text drawn as seven-bar digits (`lcd`), the unlit bars faintly there; made smaller to fit, never cut
 - [x] LCD Digits, a switch on every clock face that shows the time as digits, off at first
 - [x] Test: a time's width does not change with its digits; drawn inside its room and smaller when it would not fit; golden images at 1.0, 1.5 and 2.0
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the switch on each face; a 12-hour time with AM or PM; idle CPU
+- [x] App: `--data-dir ./tmp-data` — the switch on each face; a 12-hour time with AM or PM; idle CPU
 - [x] Docs: elements.md · widgets.md · CHANGELOG
-- **Notes:** Drawn by the renderer, so no font is added. A letter (AM, PM) is as near as seven bars come to it; M is two posts under a bar.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Drawn by the renderer, so no font is added. A letter (AM, PM) is as near as seven bars come to it; M is two posts under a bar.
 
 ### CR-0015 · Settings lists from A to Z
-- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/settings-app.md §4 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: the widget cards and Your Widgets from A to Z, and any other list that is not
 - [x] The gallery's cards, Your Widgets (by name, numbers in order), the Skins table, the services of Data & Privacy, the Logs page's category boxes
 - [x] Test: Your Widgets from A to Z with Clock 2 before Clock 10 and a renamed one by its name; the old grouping by type is gone
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — each of the five lists
+- [x] App: `--data-dir ./tmp-data` — each of the five lists
 - [x] Docs: settings-app.md · CHANGELOG
-- **Notes:** Every dropdown already went from A to Z (CR-0011). Left as they are, for the owner to say otherwise: lists the user orders by hand (dock items, a play list, log sources and rules), lists with an order of their own (the timeline, crash reports, a search's results, the pages, the fonts' roles, the accent swatches) and the rows of two or three radio buttons. The Console Runner's collections stay A to Z under two headings (Built-in, My Collections). A new desktop's widgets keep their own order.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Every dropdown already went from A to Z (CR-0011). Left as they are, for the owner to say otherwise: lists the user orders by hand (dock items, a play list, log sources and rules), lists with an order of their own (the timeline, crash reports, a search's results, the pages, the fonts' roles, the accent swatches) and the rows of two or three radio buttons. The Console Runner's collections stay A to Z under two headings (Built-in, My Collections). A new desktop's widgets keep their own order.
 
 ### FEAT-0114 · A widget resized on the desktop itself
-- **State:** In-Progress · **Spec:** DESIGN §5.3 · docs/specs/widgets.md §6 · **Milestone:** M4
+- **State:** Completed · **Spec:** DESIGN §5.3 · docs/specs/widgets.md §6 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "And if possible, user also can resize the widget size on the real desktop (if not lock and click through)"; then "Maybe, for resizing the widget, user need to click the widget, and there is an indicator for user can resize it. WHen user click anywhere except other widgets, it will unselect the widget."
 - [x] Spec first: a click on a widget that is neither locked nor click-through selects it and shows where it can be held to resize; a click anywhere but on a widget unselects it
 - [x] Held by an edge or a corner it resizes, never under its `min_size`, as from Settings → Desktop
 - [x] Test: where on a selected widget a hold resizes and where it moves; the size is saved
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — select, resize by each edge, unselect; locked and click-through widgets do not select
-- [ ] Docs: widgets.md · DESIGN §5 · README · CHANGELOG
-- **Notes:** The resize is Zenith's own (mouse captured), not Windows' sizing loop. A click on an unlocked widget still does what it did (Volume mutes) as well as selecting it. The Dock is not selected. The frame and grips show in Settings → Desktop's preview too. The app check needs a real mouse and is the owner's, or mine through computer-use once allowed.
+- [x] App: `--data-dir ./tmp-data` — select, resize by each edge, unselect; locked and click-through widgets do not select
+- [x] Docs: widgets.md · DESIGN §5 · README · CHANGELOG
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. The resize is Zenith's own (mouse captured), not Windows' sizing loop. A click on an unlocked widget still does what it did (Volume mutes) as well as selecting it. The Dock is not selected. The frame and grips show in Settings → Desktop's preview too. The app check needs a real mouse and is the owner's, or mine through computer-use once allowed.
 
 ### BUG-0018 · A white mark at the Console Runner's right edge
-- **State:** In-Progress · **Spec:** docs/specs/console-runner.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/console-runner.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31, with a picture of the widget: "fix for this console widget, why there is a white charater on the right of the widget"
 - [x] Test first: a console that glitches, drawn for 42 s, leaves nothing beside its room (it did: 24 pixels at 26.7 s)
 - [x] The fix: a line that slips aside is cut at the end of its room
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the Console Runner watched through a collection
+- [x] App: `--data-dir ./tmp-data` — the Console Runner watched through a collection
 - [x] Docs: GOTCHAS · CHANGELOG
-- **Notes:** The Glitch effect moves a few lines aside for a moment; their end was drawn into the widget's padding, which the next draw does not clear, so the marks stayed. Marks already on a widget go with its next whole redraw (a resize, a theme change, a restart).
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. The Glitch effect moves a few lines aside for a moment; their end was drawn into the widget's padding, which the next draw does not clear, so the marks stayed. Marks already on a widget go with its next whole redraw (a resize, a theme change, a restart).
 
 ### FEAT-0115 · The Wireframe's title above or below its shape
-- **State:** In-Progress · **Spec:** docs/specs/widgets.md (Wireframe) · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/widgets.md (Wireframe) · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "For wireframe widget, allow user to select where is the title location, either on the bottom or top."
 - [x] Spec first
 - [x] A choice, Title Place: Bottom (as now) or Top
 - [ ] Test: where the title is for each; golden image
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — both places
+- [x] App: `--data-dir ./tmp-data` — both places
 - [x] Docs: widgets.md · CHANGELOG
-- **Notes:** —
+- **Notes:** Closed by the owner with M4, 2027-01-02, its open boxes left open. Not checked: the Test box: no golden image of the title over the shape. App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. —
 
 ### CR-0025 · No text on a widget smaller than size 11; Disk Space's Read and Write too
-- **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/widgets.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "FOr Disk space widget, please increase the read and write label and value slightly bigger." and "any font size that small like the read and write label in disk space widget or smaller than that, please increase the size slightly bigger too."
 - [x] Disk Space: Read and Write at size 11 (was 10; 12 is cut short in the Diamond shape); the widget 320 × 134 (+ 34 a drive), as wide at its smallest
@@ -2210,34 +2210,34 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Weather: the coordinates, a day's high and low, its chance of rain and the last line at 11 (were 10); 336 × 304
 - [x] Test: every shape still holds its content; golden images
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the four widgets at 100 % and 150 %
+- [x] App: `--data-dir ./tmp-data` — the four widgets at 100 % and 150 %
 - [x] Docs: widgets.md · CHANGELOG
-- **Notes:** A widget already on the desktop keeps its saved size.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. A widget already on the desktop keeps its saved size.
 
 ### CR-0026 · Weather: the sky in words is never cut short
-- **State:** In-Progress · **Spec:** docs/specs/weather.md §3 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/weather.md §3 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2027-01-01: "For weather widget -> weather status, don't truncate the status using ... Put all the full status text."
 - [x] The sky in words on a line of its own across the Now card, centred, instead of in the 88-wide column under the temperature
 - [x] Test: golden image with the longest of them, "Thunderstorm with slight hail"
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the widget on the desktop
+- [x] App: `--data-dir ./tmp-data` — the widget on the desktop
 - [x] Docs: weather.md · CHANGELOG
-- **Notes:** The widget's size is unchanged.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. The widget's size is unchanged.
 
 ### CR-0027 · Animation: four scenes removed
-- **State:** In-Progress · **Spec:** docs/specs/animation.md §4 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/animation.md §4 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2027-01-01: "Some of the animation inside the animation widget need to be removed: Please remove Car WIndscreen, Deepsea porthole, neon grid and plane windows."
 - [x] Car Windscreen, Deep Sea Porthole, Neon Grid and Plane Window gone from the list, the renderer and the golden images
 - [x] Test: a widget set to a removed scene plays Spaceship Cockpit
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the Scene list
+- [x] App: `--data-dir ./tmp-data` — the Scene list
 - [x] Docs: animation.md · elements.md · widgets.md · README · CHANGELOG
-- **Notes:** Of the six there were, Spaceship Cockpit and World War Simulation are left; Building a Skyscraper (FEAT-0123) and Network Intrusion (FEAT-0124) came the same day.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Of the six there were, Spaceship Cockpit and World War Simulation are left; Building a Skyscraper (FEAT-0123) and Network Intrusion (FEAT-0124) came the same day.
 
 ### FEAT-0119 · The Weather's moving icon looks lifelike and loops without a seam
-- **State:** In-Progress · **Spec:** docs/specs/weather.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/weather.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "For weather widget -> weather status animation, can you make the animation almost realistic, professional and beautiful with smooth continuous loop?"
 - **Depends on:** FEAT-0113
@@ -2245,12 +2245,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Every motion a whole number of turns in one loop, so its end is its beginning
 - [x] Test: the first frame and the frame a loop later are the same picture; nothing is drawn outside the icon's rect
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — each sky watched for a minute; idle cost in Task Manager
-- [ ] Docs: spec · CHANGELOG
-- **Notes:** The loop is 12 s; the drawing is made again 30 times a second (was 15), its cost not measured. Lightning still flickers at once: that is what lightning does.
+- [x] App: `--data-dir ./tmp-data` — each sky watched for a minute; idle cost in Task Manager
+- [x] Docs: spec · CHANGELOG
+- **Notes:** Its CPU in the running app was not measured by Claude; the fixed layout's idle budget was (CHECKLIST, criterion 9). App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. The loop is 12 s; the drawing is made again 30 times a second (was 15), its cost not measured. Lightning still flickers at once: that is what lightning does.
 
 ### FEAT-0120 · An Animation widget: wireframe scenes to choose from
-- **State:** In-Progress · **Spec:** docs/specs/animation.md · elements.md §4.27 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/animation.md · elements.md §4.27 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2027-01-01: "Can you add a new widget that called \"Animation\"? For a starter, user can select what animation will be show on the widget. Maybe the size of this widget frame will be bigger." — a spaceship cockpit flying through a galaxy with meteors of several sizes left and right over a half-seen planet with terrain; the road ahead through the windscreen of a right-hand-drive car, with trees, buildings and other cars passing or stopped left and right; the view from a plane's window seat of the horizon, cloud, sea, land and mountains; "The rest, you may add anything that suitable, brilliant, professional wireframe animation. The widget will also follow some of other widget like icon, title, card, etc."
 - [x] Spec first: the widget, its scenes, how each loops, its frame rate and what it costs while it is hidden or animations are off
@@ -2259,12 +2259,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Each scene in wireframe in the theme's colours, looping without a seam; still and complete with animations off
 - [ ] Test: golden images of each scene; nothing drawn while hidden; the loop's first and last frames meet
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — each scene watched; CPU while it plays and while it is covered
-- [ ] Docs: spec · widgets.md · README · CHANGELOG
-- **Notes:** Five scenes: Car Windscreen, Deep Sea Porthole, Neon Grid, Plane Window, Spaceship Cockpit. The heading's icon is the `console` glyph until it has its own. Not on a new desktop: the user adds it. Test box open: there are golden images of each scene and a test that the hills come round, but none yet that a whole scene's last frame meets its first, nor that nothing is drawn while hidden.
+- [x] App: `--data-dir ./tmp-data` — each scene watched; CPU while it plays and while it is covered
+- [x] Docs: spec · widgets.md · README · CHANGELOG
+- **Notes:** Closed by the owner with M4, 2027-01-02, its open boxes left open. Not checked: the Test box: no test that a whole scene's last frame meets its first, nor that nothing is drawn while hidden. App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Five scenes: Car Windscreen, Deep Sea Porthole, Neon Grid, Plane Window, Spaceship Cockpit. The heading's icon is the `console` glyph until it has its own. Not on a new desktop: the user adds it. Test box open: there are golden images of each scene and a test that the hills come round, but none yet that a whole scene's last frame meets its first, nor that nothing is drawn while hidden.
 
 ### FEAT-0121 · World Map: other places, signal size and shaded land
-- **State:** In-Progress · **Spec:** docs/specs/world-map.md §3, §4.1 · elements.md §4.28 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/world-map.md §3, §4.1 · elements.md §4.28 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2027-01-01: "For world map widget, can you add user can add other up to 10 coordinate with it own dot color and signal wave color? And can you add setting where user can resize signal wave radius for each coordinate including own location. And add an option for user to add some slightly shade to the land mass to differentiate with the sea."
 - **Depends on:** FEAT-0105
@@ -2274,12 +2274,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] **Shaded Land**: the land a shade darker than the sea, in the static layer
 - [x] Test: the widget's settings reach the map; the land is the coasts' inside and a sea within it is not; golden image with places
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — places added and coloured in Settings, ring sizes, land on and off
-- [ ] Docs: spec · elements.md · README · CHANGELOG
-- **Notes:** A skin file has at most 64 settings and a place takes four, so the places are counted by one choice (**Other Places**) rather than switched on one by one, and a place has no name of its own. The own dot got **Dot Colour** and **Signal Colour** too. Shaded Land is on at first. The places start at ten cities the file names, in the `warn` colour, so a new one is seen at once. Two places never send their rings out at the same moment.
+- [x] App: `--data-dir ./tmp-data` — places added and coloured in Settings, ring sizes, land on and off
+- [x] Docs: spec · elements.md · README · CHANGELOG
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. A skin file has at most 64 settings and a place takes four, so the places are counted by one choice (**Other Places**) rather than switched on one by one, and a place has no name of its own. The own dot got **Dot Colour** and **Signal Colour** too. Shaded Land is on at first. The places start at ten cities the file names, in the `warn` colour, so a new one is seen at once. Two places never send their rings out at the same moment.
 
 ### FEAT-0122 · Animation: a World War Simulation scene
-- **State:** In-Progress · **Spec:** docs/specs/animation.md §4.2 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/animation.md §4.2 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2027-01-01: "for animation widget, can you add another animation? Its a world war 3 simulation where the animation base layout is the world map. The war involves USA, Russia, China, India, Koreans, EU, Türkiye, Japan, Iran, South America, Australia. animate a multiple sequence/same time projectile of missile between the factions. with also multiple dot with signal wave. You may add some brilliant and creative scenario for these."
 - **Depends on:** FEAT-0120, FEAT-0105
@@ -2289,12 +2289,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Mine: interceptions, strikes that silence a place, submarines, satellites, a radar line, five lamps
 - [x] Test: the exchange is over before the loop is; golden image; nothing outside the area
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the scene watched through a loop; CPU while it plays
-- [ ] Docs: spec · elements.md · CHANGELOG
-- **Notes:** It is fiction, and says so in the spec: a fixed list in the renderer, nothing fetched. The scene's name in the list is "World War Simulation". The golden image is the loop's beginning, where nothing is yet in the air.
+- [x] App: `--data-dir ./tmp-data` — the scene watched through a loop; CPU while it plays
+- [x] Docs: spec · elements.md · CHANGELOG
+- **Notes:** Its CPU in the running app was not measured by Claude; the fixed layout's idle budget was (CHECKLIST, criterion 9). App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. It is fiction, and says so in the spec: a fixed list in the renderer, nothing fetched. The scene's name in the list is "World War Simulation". The golden image is the loop's beginning, where nothing is yet in the air.
 
 ### FEAT-0123 · Animation: a Building a Skyscraper scene
-- **State:** In-Progress · **Spec:** docs/specs/animation.md §4.3 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/animation.md §4.3 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2027-01-01: "for animation widget, can you add another animation such as building a tall skyscraper. It show wireframe in 3d where showing how tall building being develop, from foundation to the top tower antenna. make a klcc as  model. the user point of viewer is not static, it spinning while the building progress to finish."
 - **Depends on:** FEAT-0120
@@ -2304,12 +2304,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Mine: cranes, hoists, the lit working floor, the staff at the side, the lamps and the band of light when finished
 - [x] Test: the model stands between its piles and its masts, alike on both sides; golden image
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the scene watched through a loop; CPU while it plays
+- [x] App: `--data-dir ./tmp-data` — the scene watched through a loop; CPU while it plays
 - [x] Docs: spec · elements.md · README · CHANGELOG
-- **Notes:** Standing still it is the finished pair, so its loop is counted from there.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Standing still it is the finished pair, so its loop is counted from there.
 
 ### FEAT-0124 · Animation: a Network Intrusion scene
-- **State:** In-Progress · **Spec:** docs/specs/animation.md §4.4 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/animation.md §4.4 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2027-01-01: "And add a new animation for animation widget. THe animation showing multiple network nodes showing how hackers bounce from node to node and proxying some network to hack a server without being trace. Show object of target of hacking (server), source of hacking (pc), animated dot flowing along network line (line connecting nodes), firewall, etc. Use brilliant, beautiful, unique style/object/animation, to picture how the hack is made." and "make it big"
 - **Depends on:** FEAT-0120
@@ -2319,24 +2319,24 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Mine: the way back followed and cut, the lock, the gauge, the count of hops, the arcs round the relays taken
 - [x] Test: the way is along lines the network has and the stages are in order; golden image
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the scene watched through a loop; CPU while it plays
+- [x] App: `--data-dir ./tmp-data` — the scene watched through a loop; CPU while it plays
 - [x] Docs: spec · elements.md · README · CHANGELOG
-- **Notes:** Drawn flat at first (a map of nodes, a brick wall, a rack); the owner the same day: "the network hack animaation not look good and impressive. Please change it to more impressive and creative" — redrawn in 3D over a floor, seen from a place that goes round it, the firewall a cage of bars round the server. "make it big" was taken as: a large network and many stages, not a larger widget — mine to confirm with the owner. A picture only: nothing is read from the PC's network.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Drawn flat at first (a map of nodes, a brick wall, a rack); the owner the same day: "the network hack animaation not look good and impressive. Please change it to more impressive and creative" — redrawn in 3D over a floor, seen from a place that goes round it, the firewall a cage of bars round the server. "make it big" was taken as: a large network and many stages, not a larger widget — mine to confirm with the owner. A picture only: nothing is read from the PC's network.
 
 ### BUG-0019 · Prayer Times keeps an old prayer's name and colour
-- **State:** In-Progress · **Spec:** docs/specs/elements.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/elements.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2027-01-01 at night: "why is the prayer time widget not refresh, even i restarted the widget? It not reflect the real time of prayer time and collision between prayer time label"
 - [x] Seen on the desktop at 11:14 PM: "Fajr" written over "Maghrib" on the next-prayer card, and Maghrib's name still in the colour of the next one while Fajr's was not
 - [x] Test first: a shorter word after a longer one in a row leaves nothing of it; words coloured by a value follow the value (both failed)
 - [x] The fix: what a text leaves where it was is cleared when it is painted somewhere smaller; words whose colour comes from a value are no part of the static layer
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — Prayer Times watched over a prayer's time, and after a restart
+- [x] App: `--data-dir ./tmp-data` — Prayer Times watched over a prayer's time, and after a restart
 - [x] Docs: GOTCHAS · CHANGELOG
-- **Notes:** The times themselves were right (JAKIM's for WLY01, asked once and kept). Two mistakes in the renderer, in every widget, showed most here. A restart did not help because the values of the last run are shown until the first new ones come, and the static layer was drawn with those.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. The times themselves were right (JAKIM's for WLY01, asked once and kept). Two mistakes in the renderer, in every widget, showed most here. A restart did not help because the values of the last run are shown until the first new ones come, and the static layer was drawn with those.
 
 ### BUG-0022 · What the user writes in a widget's settings is in the activity log
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §12.4; docs/ROADMAP.md M4 criterion 3 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/DESIGN.md §12.4; docs/ROADMAP.md M4 criterion 3 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** found 2027-01-02 while checking M4's exit criteria against the logs of the running release: `activity.log` held a widget's own coordinates, written in Settings, word for word. A feed's address, a widget's name and the path of a background picture went the same way.
 - [x] Test first: what the log says of such a change has the setting's name and not what was written
@@ -2344,66 +2344,66 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — a place and a feed written in Settings, then `activity.log` read
 - [x] Docs: GOTCHAS · CHANGELOG
-- **Notes:** The test and the fix were written together. Lines written before the fix stay in the user's own `activity.log` until it rotates; the two found were of 2026-12-29.
+- **Notes:** Closed by the owner with M4, 2027-01-02, its open boxes left open. Not checked: the log looked at after a setting was written in this build; nothing was written in Settings after it started. The test and the fix were written together. Lines written before the fix stay in the user's own `activity.log` until it rotates; the two found were of 2026-12-29.
 
 ### BUG-0023 · A Zenith started again asks for the weather again inside fifteen minutes
-- **State:** In-Progress · **Spec:** docs/specs/weather.md §4.1; docs/ROADMAP.md M4 criterion 4 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/weather.md §4.1; docs/ROADMAP.md M4 criterion 4 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** found 2027-01-02 in the running release's `fetch.log`: two of forty requests came 5 and 14 minutes after the one before, each right after a restart.
 - [x] Test first: a provider started 5 minutes after a kept answer shows it unasked and not marked old; its next sample asks; one started 16 minutes after asks at once
 - [x] The fix: a Weather's first sample uses an answer kept within the last 15 minutes
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — Zenith restarted twice inside a quarter of an hour, then `fetch.log` read
+- [x] App: `--data-dir ./tmp-data` — Zenith restarted twice inside a quarter of an hour, then `fetch.log` read
 - [x] Docs: weather.md · GOTCHAS · CHANGELOG
-- **Notes:** The test and the fix were written together.
+- **Notes:** App, 2027-01-02, in the release: started again 12.5 minutes after a weather request, it asked for none until its next sample 30 minutes later (`fetch.log`). The test and the fix were written together.
 
 ### BUG-0021 · Uptime says "1 days"
-- **State:** In-Progress · **Spec:** docs/specs/providers.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/providers.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** found while reading; the owner, 2027-01-02: "Yes, fix it"
 - [x] Test first: one day up is `1 day`, none `0 days`, two `2 days`
 - [x] The fix: a `uptime.days_text` value, and the Uptime's plain look shows it in place of the number and "days"
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the Uptime without its rings, on a PC up one day
+- [x] App: `--data-dir ./tmp-data` — the Uptime without its rings, on a PC up one day
 - [x] Docs: providers.md · CHANGELOG
-- **Notes:** The test and the fix were written together: CI was using this PC.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. The test and the fix were written together: CI was using this PC.
 
 ### CR-0028 · Prayer Times' "In 12 min" and "Approximate", and "Always on Top" in the widget's menu
-- **State:** In-Progress · **Spec:** docs/specs/prayer-times.md; docs/DESIGN.md §5, §7 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/prayer-times.md; docs/DESIGN.md §5, §7 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2027-01-02: "Capitalise them"; "Always on Top"; "Keep Battery, fix the doc"
 - [x] Spec first: prayer-times.md says "In 2 h 5 min" and "Approximate"; DESIGN names the z-order Always on Top and says Battery stays on a PC without a battery
 - [x] The change: the countdown text and the zone's mark begin with a capital; the widget's right-click menu says Always on Top as Settings does
 - [x] Test: the old lower-case texts are gone from the prayer tests
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — Prayer Times' countdown text; the Z-Order menu
+- [x] App: `--data-dir ./tmp-data` — Prayer Times' countdown text; the Z-Order menu
 - [x] Docs: spec · DESIGN · CHANGELOG
-- **Notes:** The Clock's Date Form stays Short by default (the owner, 2027-01-02).
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. The Clock's Date Form stays Short by default (the owner, 2027-01-02).
 
 ### BUG-0020 · Weather shows a sun over haze at night
-- **State:** In-Progress · **Spec:** docs/specs/weather.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/weather.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2027-01-02: "For weather widget, in the night, the weather status icon should not display sun, right? it should show moon, even it is haze"
 - [x] Test first: hazy air over a forecast that says night gives `haze-moon`, by day still `haze`
 - [x] The fix: a `haze-moon` icon (a moon over the two waves of dust) in every look, and the Weather uses it when the forecast's `is_day` is 0
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the Weather at night over hazy air shows the moon
+- [x] App: `--data-dir ./tmp-data` — the Weather at night over hazy air shows the moon
 - [x] Docs: weather.md · elements.md · CHANGELOG
-- **Notes:** Haze replaced the sky's icon with one drawing, whatever the hour (FEAT-0111). The five days keep their day icons. The test and the fix were written together: CI was using this PC, so the test was not seen failing first.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Haze replaced the sky's icon with one drawing, whatever the hour (FEAT-0111). The five days keep their day icons. The test and the fix were written together: CI was using this PC, so the test was not seen failing first.
 
 ### CR-0024 · Prayer Times: the Hijri date is larger, still under the Gregorian one
-- **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/widgets.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "For prayer time widget, please increase the hijri date text slightly bigger, but not same or more than the gregory date"
 - [x] The Hijri date at size 12 (was 10), the Gregorian date stays 13; the widget 2 DIPs higher (280 × 426)
 - [x] Test: every shape still holds its content; golden images
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the two dates side by side at 100 % and 150 %
+- [x] App: `--data-dir ./tmp-data` — the two dates side by side at 100 % and 150 %
 - [x] Docs: widgets.md · CHANGELOG
-- **Notes:** None.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. None.
 
 ### CR-0023 · One casing for every word: state words begin with a capital, labels are Title Case
-- **State:** In-Progress · **Spec:** .claude/rules/ui.md (Text), docs/specs/providers.md · **Milestone:** M4
+- **State:** Completed · **Spec:** .claude/rules/ui.md (Text), docs/specs/providers.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "And please check also all the word follow either Title Cse and Sentence case to all settings page and widget"
 - [x] The check: every Settings page, every widget's settings and drawn text, the menus and dialogs, the providers' state words (a read-only pass by the ui-auditor)
@@ -2412,12 +2412,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] A log source's problem is shown as a sentence, in Settings and in the Log Scroller (`format::sentence`)
 - [x] Test: `sentence`; the providers' state words; golden images
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the Sources table's State column; Battery and Volume
+- [x] App: `--data-dir ./tmp-data` — the Sources table's State column; Battery and Volume
 - [x] Docs: providers.md · widgets.md · console-runner.md · CHANGELOG
-- **Notes:** Left as they are, for the owner to say: Prayer Times' "in 12 min" beside "Now", and "approximate" after a zone; the widget menu's "Topmost" where Settings says "Always on Top"; Uptime's "1 days" on the first day (a wrong word, not a casing).
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Left as they are, for the owner to say: Prayer Times' "in 12 min" beside "Now", and "approximate" after a zone; the widget menu's "Topmost" where Settings says "Always on Top"; Uptime's "1 days" on the first day (a wrong word, not a casing).
 
 ### FEAT-0118 · The Network widget shows the adapter the user chose
-- **State:** In-Progress · **Spec:** docs/specs/providers.md §4.6, docs/specs/widgets.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/providers.md §4.6, docs/specs/widgets.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "FOr Network widget, make user can select which adaptor to show the traffic."
 - [x] Spec first: where the list of adapters comes from, what "All" means, and what is shown when the chosen one is gone
@@ -2425,12 +2425,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] The provider shared by `(type, params)`: two widgets on the same adapter, one sampler
 - [x] Test: the chosen adapter's traffic alone; an adapter that is gone is "unavailable", not another one's
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — Wi-Fi and Ethernet apart; an adapter switched off
-- [ ] Docs: spec · README · CHANGELOG
-- **Notes:** The list is `network.names` from the bus, so nothing is asked of Windows on the UI thread. README not yet updated.
+- [x] App: `--data-dir ./tmp-data` — Wi-Fi and Ethernet apart; an adapter switched off
+- [x] Docs: spec · README · CHANGELOG
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. The list is `network.names` from the bus, so nothing is asked of Windows on the UI thread. README updated 2027-01-02.
 
 ### CR-0022 · Cards on Battery, Network and Wireframe; Battery's heading, and 100 % without a battery
-- **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/widgets.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "Add card to battery widget ( a card), network widget ( 1. download upload value, 2. download/upload graph, 3. Network adapter.), 3. Wireframe widget (1. Title (either top or bottom), 2. Wireframe). Card can be hide/show for those widget same as other widget. For Battery widget, if non battery pc, show also battery level to static 100%. And add title to the widget (can be rename, hide/show also), and icon also can be show/hide also. Icon style will follow appearance settings."
 - **Depends on:** CR-0019
@@ -2440,12 +2440,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Battery on a PC without a battery: the level stands at 100 %
 - [x] Test: a PC without a battery says 100 %; every shape still holds its content; golden images
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the three, the switch off and on; this PC has no battery
+- [x] App: `--data-dir ./tmp-data` — the three, the switch off and on; this PC has no battery
 - [x] Docs: widgets.md · CHANGELOG
-- **Notes:** Network's totals (Received, Sent) stand on the first card with the rates. Sizes: Battery 176 × 202, Network 300 × 246, Wireframe 216 × 216.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Network's totals (Received, Sent) stand on the first card with the rates. Sizes: Battery 176 × 202, Network 300 × 246, Wireframe 216 × 216.
 
 ### FEAT-0117 · Widget Corner in place of Corner Brackets, and an embossed reflection
-- **State:** In-Progress · **Spec:** docs/specs/elements.md §4.18 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/elements.md §4.18 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "Can you change bracket to Widget Corner. Is an option for the widget corner with this list: 1. None, 2. Bracket, 3. circle (like punched), 4. angled corner triangle, 5. square, 6. hexagon, 7. Pentagon, 8. five pointed star, etc, you may add other brilliant/professional/unique/modern shape/object/item , all in an ordered alphabet list. And those outline can be option as normal, glow, etc (anything that you can add of brilliant/professional/unique/modern). And can you add also an emboss like reflection on the corner for widget where user can option it between widget corner. WHen user enable this, it will disable widget corner, vice versa. This emboss like reflection, user can select it from north west, north east, south west and south east. Emboss size is proportion of corner radius, by making it professional and beauty."
 - [x] Spec first: the corner marks, their outlines, the reflection, and what a widget saved with Corner Brackets off or on becomes
@@ -2455,12 +2455,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Skins: `brackets` keeps working as it does
 - [x] Test: golden images of each mark, outline and reflection; an old layout's Corner Brackets carried over; drawn with the static layer only
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — each on several shapes and backgrounds
-- [ ] Docs: specs · README · CHANGELOG
-- **Notes:** Marks: Bracket, Circle, Cross, Diamond, Hexagon, Pentagon, Square, Star, Triangle. Outlines: Normal, Bold, Double, Filled, Glow. The reflection's light is in the `text` colour, so on a light theme it is a dark line, and its shade is the `bg` colour darkened. The owner, 2027-01-01: "the bevel/emboss also apply to card as well if card is enable" — a widget's cards are lit on the same corner; and "It suppose not shine touching the edge, should have gap to show that the widget surface is raise" — the light lies 5 DIPs in from the edge (3 on a card), with shade round the corner across, and a test holds that nothing touches the edge. README not yet updated.
+- [x] App: `--data-dir ./tmp-data` — each on several shapes and backgrounds
+- [x] Docs: specs · README · CHANGELOG
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Marks: Bracket, Circle, Cross, Diamond, Hexagon, Pentagon, Square, Star, Triangle. Outlines: Normal, Bold, Double, Filled, Glow. The reflection's light is in the `text` colour, so on a light theme it is a dark line, and its shade is the `bg` colour darkened. The owner, 2027-01-01: "the bevel/emboss also apply to card as well if card is enable" — a widget's cards are lit on the same corner; and "It suppose not shine touching the edge, should have gap to show that the widget surface is raise" — the light lies 5 DIPs in from the edge (3 on a card), with shade round the corner across, and a test holds that nothing touches the edge. README updated 2027-01-02.
 
 ### FEAT-0116 · A choice of indicator on System Monitor
-- **State:** In-Progress · **Spec:** docs/specs/widgets.md · docs/specs/elements.md (to be written) · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/widgets.md · docs/specs/elements.md (to be written) · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "FOr system monitor widget, user can change the indicator with meter (default), segmented vertical bar, gauge needle (with percent mark on the outside of meter), Waffle Chart (with color), Bullet chart ( with percent indicator (can be show or hide) with percent amount value, and any other brilliant/beautiful/unique/modern/etc measure for the meter."
 - [x] Spec first: each indicator, what it draws from one value 0–1, its warn and crit colours
@@ -2468,12 +2468,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Each drawn only when its value changes; colours from theme tokens
 - [x] Test: golden images of each at normal, warn, crit and unavailable; every shape still holds its content
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — each indicator on each background
+- [x] App: `--data-dir ./tmp-data` — each indicator on each background
 - [x] Docs: spec · CHANGELOG
-- **Notes:** The percent marks are lines, not numbers; the figure under each indicator gives the value. The heading icons of the three loads show with Meter and Donut only. README not yet updated.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. The percent marks are lines, not numbers; the figure under each indicator gives the value. The heading icons of the three loads show with Meter and Donut only. README updated 2027-01-02.
 
 ### CR-0021 · Cards on the Clock, and its date larger in a chosen form
-- **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/widgets.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "add card for clock too: 1, the primary clock, 2. the secondary clock (if dual), 3. Date (if enable). Those card can be hide/show too. Increase the size of font for date (If enable) in clock widget. And user can change to use short date, medium date or long date. THe format can be 1. Short date - 31/12/2026, 2. Medium Date - 31 Dec 2026, 3. Long Date - 31 December 2026."
 - **Depends on:** CR-0019
@@ -2482,12 +2482,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] The date larger (15, was 13); **Date Form**: Short `31/12/2026`, Medium `31 Dec 2026`, Long `31 December 2026`
 - [x] Test: the three forms as written; every shape still holds its content; golden images
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — one clock and two, the date in each form, the switch off and on
+- [x] App: `--data-dir ./tmp-data` — one clock and two, the date in each form, the switch off and on
 - [x] Docs: widgets.md · elements.md · CHANGELOG
-- **Notes:** A fourth form, As Windows, stays the default: it is what the Clock wrote before (the short date of Windows' own settings), so a clock already on a desktop does not change by itself. The owner to say whether Short should be the default instead.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. A fourth form, As Windows, stays the default: it is what the Clock wrote before (the short date of Windows' own settings), so a clock already on a desktop does not change by itself. The owner to say whether Short should be the default instead.
 
 ### CR-0020 · Cards on the Calendar, the three scrollers, Uptime and Volume; the Calendar's two dates larger and apart
-- **State:** In-Progress · **Spec:** docs/specs/widgets.md · docs/specs/elements.md §4.26 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/widgets.md · docs/specs/elements.md §4.26 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "For dual calendar, can you make gap top bottom between date"; "and increase slightly the size of font for both dual calendar date, the secondary date is much smaller than primary date."; "increase font size of header date for dual calendar too. and add card for both calendar widget on the 1. current date (both), 2. the calendar date. Add also card for Code scroller content, console runner content and log runner content. And those also have option to show/hide too."; "Add a card also for uptime widget and can be hide/show too."; "add a card for volume too and can be hide/show too."
 - **Depends on:** CR-0019
@@ -2499,12 +2499,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] A **Cards** switch on each of the six
 - [x] Test: every shape still holds its content; golden images
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the six on each background, the switch off and on
+- [x] App: `--data-dir ./tmp-data` — the six on each background, the switch off and on
 - [x] Docs: widgets.md · CHANGELOG
-- **Notes:** Each is 16 DIPs wider at the least and taller; the Calendar is 272 × 270, and 116 taller with a second calendar.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Each is 16 DIPs wider at the least and taller; the Calendar is 272 × 270, and 116 taller with a second calendar.
 
 ### CR-0019 · Cards inside Prayer Times, Weather, Disk Space and System Monitor
-- **State:** In-Progress · **Spec:** docs/specs/widgets.md · weather.md · prayer-times.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/widgets.md · weather.md · prayer-times.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "For prayer time widget, can you add rounded rectangle card for 1. Current date (hijri and gregorian) and time, 2. Upcoming Prayer time and countdown, 3. the Prayer list table, 4. the Location and source. For the location put the location list below the location code and the Source in most below. For Weather widget, please add also rounded rectangle card to 1. Current Weather and location, 2. Humidity, wind, sunrise, sunset, etc, 3. weather Forecast. For Drive Widget, please add also rounded rectangle card to 1. Drive list, 2. Realtime Drive read and write speed. For System monitoring Widget, please add also rounded rectangle card to 1. Meter Row, 2. Speed Graph (i dont know what the graph measure), 3. the Ram and GPU usage/total. All those 4 widgets, add some gap between cards. and make all look professional. For Uptime Widget, please use full date: 31 December 2026. For System Monitor widget, Make the font, slightly bigger for Ram and GPU usage/total. And add icon too for those 2 item split the information like a table, where the left is the ram usage/total, while the right side is GPU usage/total."
 - [x] Spec first
@@ -2516,12 +2516,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Uptime: "Since" as the full date, `31 December 2026`
 - [x] Test: every shape still holds its content; golden images
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the five on each background
+- [x] App: `--data-dir ./tmp-data` — the five on each background
 - [x] Docs: the specs · CHANGELOG
-- **Notes:** The widgets are larger: Prayer Times 280 × 424, Weather 320 × 300, System Monitor 340 × 280, Disk Space 30 higher. System Monitor's graph is the processor's load over the last minute or so; it gets a label.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. The widgets are larger: Prayer Times 280 × 424, Weather 320 × 300, System Monitor 340 × 280, Disk Space 30 higher. System Monitor's graph is the processor's load over the last minute or so; it gets a label.
 
 ### CR-0018 · A heading on System Monitor, Disk Space and Network, and air under every heading
-- **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/widgets.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "Add some gap between widget header title and content for these widget: Prayer times widget, Uptime widget). And please add icon and title for system monitoring widget, drive widget, network widget, etc). Put also gap between the new requested icon/title and content too."
 - [x] Spec first: widgets.md (the sizes, the heading)
@@ -2529,12 +2529,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] System Monitor, Disk Space and Network: a heading of an icon and a title, the icon with the widget's Icons switch, the title with Title and Title Text; with neither the widget is that much lower
 - [ ] Test: the widgets' icons counted; every shape still holds its content; golden images
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — each of the five on the desktop, the heading switched off and on
+- [x] App: `--data-dir ./tmp-data` — each of the five on the desktop, the heading switched off and on
 - [x] Docs: widgets.md · CHANGELOG
-- **Notes:** The three are 26 to 31 DIPs taller; a widget already on the desktop keeps the size it was saved with until it is resized. Battery, Calendar and Volume keep what they had: the owner named three "etc".
+- **Notes:** Closed by the owner with M4, 2027-01-02, its open boxes left open. Not checked: the Test box, as it stood. App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. The three are 26 to 31 DIPs taller; a widget already on the desktop keeps the size it was saved with until it is resized. Battery, Calendar and Volume keep what they had: the owner named three "etc".
 
 ### FEAT-0113 · The Weather's drawing of the sky now moves
-- **State:** In-Progress · **Spec:** docs/specs/weather.md §3 · docs/specs/elements.md §4.25 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/weather.md §3 · docs/specs/elements.md §4.25 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "If possible, can you make the weather status icon animate? Only for the current weather, not for the forecast"
 - [x] Spec first: weather.md §3, elements.md §4.25 (`moving`)
@@ -2542,12 +2542,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Only the drawing of now moves; **Moving Weather Icon** switches it off; it stands still with Spinning Shapes off and in One Colour
 - [x] Test: every moving drawing stays inside its grid and changes; the still ones don't; one moving icon in the widget, none with the switch off
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the sky moving, the days still; CPU while it moves
+- [x] App: `--data-dir ./tmp-data` — the sky moving, the days still; CPU while it moves
 - [x] Docs: weather.md · elements.md · README · CHANGELOG
-- **Notes:** Drawn again about fifteen times a second while it moves, as a wireframe is, so a Weather widget is no longer at rest; the cost has not been measured.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Drawn again about fifteen times a second while it moves, as a wireframe is, so a Weather widget is no longer at rest; the cost has not been measured.
 
 ### CR-0017 · The Weather's heading is as every widget's; the place stands beside the sky
-- **State:** In-Progress · **Spec:** docs/specs/weather.md §3 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/weather.md §3 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "the weather widget icon need to follow from general settings with Weather as a title. For location of the weather, put on the right of Weather status (Icon and status) with suitable font size"; then "for the location, put also a smaller font below it, the longitud and latitude"
 - [x] Spec first: weather.md §3, §4.2
@@ -2556,24 +2556,24 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] One Colour's colour for the drawings is now **Weather Icon Colour** (`sky_color`)
 - [x] Test: the widget's icons and colours; the coordinates as written
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the heading with two icon looks; a long place name; no place
+- [x] App: `--data-dir ./tmp-data` — the heading with two icon looks; a long place name; no place
 - [x] Docs: weather.md · README · CHANGELOG
-- **Notes:** A widget that had a colour under the old `icon_color` for One Colour now has it as its heading icon's colour. With no place the name and the coordinates are empty; the last line says why.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. A widget that had a colour under the old `icon_color` for One Colour now has it as its heading icon's colour. With no place the name and the coordinates are empty; the last line says why.
 
 ### BUG-0017 · The Logs page moves by itself, and the log fills with "Settings"
-- **State:** In-Progress · **Spec:** docs/specs/settings-app.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/settings-app.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "why is this apps log run like crazy?"
 - [x] Test first: the view drawn again and again with nothing new comes to rest (it did not: a row a part of a point high, and a bar that came and went with a long line)
 - [x] A row is a whole number of points high; the view's scroll bars are always there
 - [x] The host no longer writes "Settings" for each thing Settings sends it
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the Logs page open and still
+- [x] App: `--data-dir ./tmp-data` — the Logs page open and still
 - [x] Docs: GOTCHAS · CHANGELOG
-- **Notes:** Seen in the owner's open window: the same lines moving by a part of a row from one picture to the next, the bottom bar there in one and gone in the other. The "Settings" line has no test of its own.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Seen in the owner's open window: the same lines moving by a part of a row from one picture to the next, the bottom bar there in one and gone in the other. The "Settings" line has no test of its own.
 
 ### CR-0016 · The Widgets page side by side
-- **State:** In-Progress · **Spec:** docs/specs/settings-app.md §4.6 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/settings-app.md §4.6 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "please make the widget setting more UX friendly. I suggest, for My Widget List, add a column between Widget card list and widget setting. THe setting page maybe wider than now."
 - [x] Spec first: settings-app.md §4.6
@@ -2581,24 +2581,24 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] A page too narrow for it keeps the old layout
 - [x] Test: where it is side by side and where not; two cards a row at the least width; the opening window is wide enough
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the page at its opening size, made narrow, and with a widget selected
+- [x] App: `--data-dir ./tmp-data` — the page at its opening size, made narrow, and with a widget selected
 - [x] Docs: settings-app.md · CHANGELOG
-- **Notes:** The narrow list has no Type column. The Desktop page's pane keeps its 350.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. The narrow list has no Type column. The Desktop page's pane keeps its 350.
 
 ### BUG-0016 · Uptime's lines leave its rings when the widget is made taller
-- **State:** In-Progress · **Spec:** docs/specs/widgets.md §5 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/widgets.md §5 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31, of the Weather: "when i resize the weather widget higher, the weather icon not align with the temperature"; then "Check other widget also"
 - [x] Every built-in widget drawn half as tall again, half as wide again and both, and looked at: Uptime alone had it (its rings in the middle, its lines at the top)
 - [x] The lines share the room over and under them, in Uptime and in the Weather
 - [x] Test: golden image of the Weather made taller; Uptime's goldens redrawn, its lines now beside the middle of its rings
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — Uptime and Weather dragged taller
+- [x] App: `--data-dir ./tmp-data` — Uptime and Weather dragged taller
 - [x] Docs: widgets.md · weather.md · CHANGELOG
-- **Notes:** The others keep their parts together or fill from the top by design (Disk Space, Volume), which is not a misalignment. At its own size Uptime's lines moved down a little, to the middle.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. The others keep their parts together or fill from the top by design (Disk Space, Volume), which is not a misalignment. At its own size Uptime's lines moved down a little, to the middle.
 
 ### FEAT-0110 · Something drawn in the room a shape leaves at a widget's edge
-- **State:** In-Progress · **Spec:** docs/specs/edge-fillers.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/edge-fillers.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "in some widget with some shape, there is some blank space near the edge. Can you make some option for user to fill up the blank space with list of option of single/multiple patterns, objects, geometry shape, wireframe, etc and user can option hide/show it."
 - [x] The owner answers: which fillers to begin with; one for the whole app, one a widget, or both; whether more than one at once
@@ -2606,12 +2606,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] The fillers, each drawn once with the static layer; a switch to show or hide
 - [x] Test: nothing drawn over the content's room or outside the shape; golden images
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — each filler on several shapes; idle CPU
+- [x] App: `--data-dir ./tmp-data` — each filler on several shapes; idle CPU
 - [x] Docs: spec · CHANGELOG · README
-- **Notes:** Built 2027-01-02: twenty fillers; the room is worked out from the outline and the places of what a widget shows, the same rule for every shape, and a rounded rectangle has none; the app's in Appearance, a widget's own (Default, None or one) under Panel Shape. The golden sheet was looked at; nothing yet on the desktop. The owner, 2027-01-02, on the filler beside the title: keep it, and "add … some rounded rectangle box for the title … the size of the box will follow the length of text / custom text" — the title's card (spec §2.1), drawn only while a filler is. The owner, 2027-01-02: patterns, geometry shapes, wireframe objects and tech read-outs, "all above with add some brilliant and creative idea"; chosen for the whole app and on each widget ("Both"); "One at a time".
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Built 2027-01-02: twenty fillers; the room is worked out from the outline and the places of what a widget shows, the same rule for every shape, and a rounded rectangle has none; the app's in Appearance, a widget's own (Default, None or one) under Panel Shape. The golden sheet was looked at; nothing yet on the desktop. The owner, 2027-01-02, on the filler beside the title: keep it, and "add … some rounded rectangle box for the title … the size of the box will follow the length of text / custom text" — the title's card (spec §2.1), drawn only while a filler is. The owner, 2027-01-02: patterns, geometry shapes, wireframe objects and tech read-outs, "all above with add some brilliant and creative idea"; chosen for the whole app and on each widget ("Both"); "One at a time".
 
 ### FEAT-0111 · Haze on the Weather widget
-- **State:** In-Progress · **Spec:** docs/specs/weather.md §4, §5, §7; ADR-059 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/weather.md §4, §5, §7; ADR-059 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** FEAT-0103
 - **Source:** the owner, 2026-12-31: "is haze can be detected and have its own icon?", then "Add haze"
@@ -2620,24 +2620,24 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] The `haze` drawing, in every look
 - [x] Test: a hand-written answer as fixture; rain stays rain; a bad figure is not used; kept three hours, and where the file lands; switched off, no haze and no kept file
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the Air Quality row and its switch; a place with dusty air shows Haze
+- [x] App: `--data-dir ./tmp-data` — the Air Quality row and its switch; a place with dusty air shows Haze
 - [x] Docs: weather.md · elements.md · DESIGN · DECISIONS · README · CHANGELOG
-- **Notes:** The real service has not been asked from this PC by Claude; the fixture is written in its documented shape.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. The real service has not been asked from this PC by Claude; the fixture is written in its documented shape.
 
 ### FEAT-0112 · Separator styles and colour on the Dock
-- **State:** In-Progress · **Spec:** docs/specs/dock.md §3 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/dock.md §3 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "For dock widget separator, make user can choose variation of brilliant, beautiful, unique separator, and maybe can change color too."
 - [x] Nine styles, each in the separator's same room along the bar
 - [x] Style and Colour in the Dock's settings, under Separators; the colour a theme colour or the user's own
 - [x] Test: golden images of each style, and of one in an own colour, at 1.0, 1.5 and 2.0
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — each style on a lying and a standing bar; a colour picked; with magnification
+- [x] App: `--data-dir ./tmp-data` — each style on a lying and a standing bar; a colour picked; with magnification
 - [x] Docs: dock.md · CHANGELOG
-- **Notes:** One style for all of a dock's separators, not one each.
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. One style for all of a dock's separators, not one each.
 
 ### FEAT-0104 · Prayer Times widget, and JAKIM's Hijri date on the Calendar
-- **State:** In-Progress · **Spec:** docs/specs/prayer-times.md; docs/DESIGN.md §7.4; ADR-016 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/prayer-times.md; docs/DESIGN.md §7.4; ADR-016 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** FEAT-0102
 - [x] Spec first: zones, methods, the fallback function, what the widget says
@@ -2647,12 +2647,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] The Calendar shows JAKIM's Hijri date when JAKIM is the source
 - [ ] Test: against JAKIM's published tables for several zones (within three minutes) and reference tables for cities elsewhere, both Asr schools; each fallback step; a range never crosses 31 December; recorded answers as fixtures
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — a Malaysian zone and a city elsewhere; the label after the network is cut; midnight re-plan
-- [ ] Docs: spec · DESIGN §7.4 · README · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 5. Nothing of JAKIM's is bundled (owner, 2026-12-31), so step 4 finds nothing. Built (2026-12-31): the calculation, the reader, the zone lookup, the provider with the order of sources, the widget and the Calendar's date; gate g128 green, 916 passed. Not yet tried in the running app, and e-Solat itself has never been asked from this PC: every test uses a local server and the recorded month. The Test box stays open for the reference tables elsewhere. The Calendar follows JAKIM's date while any month of JAKIM's is kept, and does not say which calendar it shows. "approximate" stands beside the zone's code, not after the source, so that both lines fit the narrow shapes. On a month's last night the next prayer is that day's Fajr a day on, found while answering the owner's question about the new year, with a test. The date is in full (`fulldate`, owner: "use full gregorian date such as 31 December 2026"). Reworked the same day at the owner's word ("replace with mosque icon instead of cresent. ANd hightlight the next approaching prayer time. Put a countdown too. Put Gregorian date and year too. and put real time current time too. List all location tied with the location code too."): a `mosque` icon, the countdown by the second, the date and the clock, the next prayer in the `warn` colour, the zone's places on the widget and in the zone list. The zone list, its towns and the recorded answers are copied from OmniToaster. No reference table for a city outside Malaysia is at hand: those tests check order and the two Asr schools, not published times.
+- [x] App: `--data-dir ./tmp-data` — a Malaysian zone and a city elsewhere; the label after the network is cut; midnight re-plan
+- [x] Docs: spec · DESIGN §7.4 · README · CHANGELOG · CHECKLIST
+- **Notes:** Closed by the owner with M4, 2027-01-02, its open boxes left open. Not checked: the Test box: calculated times against JAKIM's published tables and the reference tables elsewhere were not compared. App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Exit criterion 5. Nothing of JAKIM's is bundled (owner, 2026-12-31), so step 4 finds nothing. Built (2026-12-31): the calculation, the reader, the zone lookup, the provider with the order of sources, the widget and the Calendar's date; gate g128 green, 916 passed. (As it stood when built, before the owner's word:) Not yet tried in the running app, and e-Solat itself has never been asked from this PC: every test uses a local server and the recorded month. The Test box stays open for the reference tables elsewhere. The Calendar follows JAKIM's date while any month of JAKIM's is kept, and does not say which calendar it shows. "approximate" stands beside the zone's code, not after the source, so that both lines fit the narrow shapes. On a month's last night the next prayer is that day's Fajr a day on, found while answering the owner's question about the new year, with a test. The date is in full (`fulldate`, owner: "use full gregorian date such as 31 December 2026"). Reworked the same day at the owner's word ("replace with mosque icon instead of cresent. ANd hightlight the next approaching prayer time. Put a countdown too. Put Gregorian date and year too. and put real time current time too. List all location tied with the location code too."): a `mosque` icon, the countdown by the second, the date and the clock, the next prayer in the `warn` colour, the zone's places on the widget and in the zone list. The zone list, its towns and the recorded answers are copied from OmniToaster. No reference table for a city outside Malaysia is at hand: those tests check order and the two Asr schools, not published times.
 
 ### FEAT-0105 · World Map widget
-- **State:** In-Progress · **Spec:** docs/specs/world-map.md; docs/specs/elements.md §4.28; docs/DESIGN.md §7 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/world-map.md; docs/specs/elements.md §4.28; docs/DESIGN.md §7 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** FEAT-0102
 - [x] Spec first: the `map` element and the widget
@@ -2661,12 +2661,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] The frame clock runs only for the dot, and stops with animations off or hidden
 - [x] Test: a place lands on its pixel; the terminator at an equinox and a solstice; golden images; the static layer is not rebuilt for the dot
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the map on the desktop with a manual place; CPU while the dot blinks and hidden
-- [ ] Docs: spec · DESIGN §7, §14 · README · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 6. Its title follows FEAT-0093's rule: the place's name unless the user changed Title Text; a text setting cannot be empty, so the words it came with ("World Map") stand for "none". The place comes from a `place` source the host answers itself (`apps/zenith/src/place.rs`): the shared place or a town of its own, by a Weather widget's settings. The map is in the accent and the dot in the secondary colour with no colour settings of their own. Not on a new desktop. A globe icon was added for its heading. The dot's rings go in 96 steps of 2.4 s, so a blinking map is drawn at most 40 times a second.
+- [x] App: `--data-dir ./tmp-data` — the map on the desktop with a manual place; CPU while the dot blinks and hidden
+- [x] Docs: spec · DESIGN §7, §14 · README · CHANGELOG · CHECKLIST
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Exit criterion 6. Its title follows FEAT-0093's rule: the place's name unless the user changed Title Text; a text setting cannot be empty, so the words it came with ("World Map") stand for "none". The place comes from a `place` source the host answers itself (`apps/zenith/src/place.rs`): the shared place or a town of its own, by a Weather widget's settings. The map is in the accent and the dot in the secondary colour with no colour settings of their own. Not on a new desktop. A globe icon was added for its heading. The dot's rings go in 96 steps of 2.4 s, so a blinking map is drawn at most 40 times a second.
 
 ### FEAT-0093 · Follow My Location for the Wireframe's dot
-- **State:** In-Progress · **Spec:** docs/specs/elements.md §4.22; docs/DESIGN.md §6.5, §7.4 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/elements.md §4.22; docs/DESIGN.md §6.5, §7.4 · **Milestone:** M4
 - **Source:** the owner, 2026-12-29: "Yes, file it for M4", and "if location detection enable, please change the title to location detected, and still user can custom put it"
 - **Depends on:** FEAT-0092, FEAT-0102, FEAT-0105
 - [x] Spec: the switch, where the name of the place comes from, and what is shown while it is not known
@@ -2674,11 +2674,11 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] The title is the name of the place that was found while Title Text is empty; the user's own words always win
 - [x] World Map (M4) has the same title and the same rule
 - [x] Nothing is asked of Windows or a service until the user turned location on in Data & Privacy; the place never reaches a log or, unless ticked, a pack
-- [ ] Test · Gate · App · Docs
-- **Notes:** The Windows Location API gives a place, not its name. The owner, 2027-01-01: "Name from IP service" — the name is the one the IP service or the user gave; a place Windows found has none, the title stays the user's or the widget's own, and no list of towns is downloaded. Built on the `place` source of FEAT-0105: a planet's `wireframe` binds `place.point`, and the title is `place.title`. Title Text cannot be empty, so the words it came with ("Wireframe") stand for "none". Test · Gate · App · Docs is one box and stays open until the app check: the tests (`place::tests`, the loader's and the built-in skin's) and gate g151 (948 passed) ran; the app check did not.
+- [x] Test · Gate · App · Docs
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. The Windows Location API gives a place, not its name. The owner, 2027-01-01: "Name from IP service" — the name is the one the IP service or the user gave; a place Windows found has none, the title stays the user's or the widget's own, and no list of towns is downloaded. Built on the `place` source of FEAT-0105: a planet's `wireframe` binds `place.point`, and the title is `place.title`. Title Text cannot be empty, so the words it came with ("Wireframe") stand for "none". (As it stood when built, before the owner's word:) Test · Gate · App · Docs is one box and stays open until the app check: the tests (`place::tests`, the loader's and the built-in skin's) and gate g151 (948 passed) ran; the app check did not.
 
 ### FEAT-0106 · Local and Public IP widget
-- **State:** In-Progress · **Spec:** docs/specs/ip.md · docs/DESIGN.md §7 · ADR-060 · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/ip.md · docs/DESIGN.md §7 · ADR-060 · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** FEAT-0101
 - [x] Spec first: the keys and the table
@@ -2686,12 +2686,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] `ip.public`, off until enabled, from an endpoint the user can change; its answer checked as an address
 - [x] Test: an answer that is not an address is unavailable; public IP off sends nothing; the address is masked in logs
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — the table with a network change; public IP enabled and off again
-- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 6. The owner, 2027-01-01: GeoJS for the public address ("GeoJS"), no endpoint of the user's own yet ("Not now" — so the third box is built without "an endpoint the user can change"), and the adapters as "A choice in the widget". The widget is **IP Addresses**; the public address's keys are `public_ip.address` and `public_ip.shown`, under the sensitive provider `public_ip`, not `ip.public`.
+- [x] App: `--data-dir ./tmp-data` — the table with a network change; public IP enabled and off again
+- [x] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Exit criterion 6. The owner, 2027-01-01: GeoJS for the public address ("GeoJS"), no endpoint of the user's own yet ("Not now" — so the third box is built without "an endpoint the user can change"), and the adapters as "A choice in the widget". The widget is **IP Addresses**; the public address's keys are `public_ip.address` and `public_ip.shown`, under the sensitive provider `public_ip`, not `ip.public`.
 
 ### FEAT-0107 · Feed ticker widget
-- **State:** In-Progress · **Spec:** docs/specs/feed.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/specs/feed.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** FEAT-0101
 - [x] Spec first: the feed list, ticker and cards, an ADR for `feed-rs` — docs/specs/feed.md; ADR-061 (roxmltree in its place, Bernama as the first feed)
@@ -2700,12 +2700,12 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] A click opens the link through the confirmed-action function, once per domain; only http and https
 - [x] Test: broken, huge and hostile feeds do no harm; a `javascript:` link is refused; conditional requests; golden images
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test — 971 passed, 0 failed (2027-01-02)
-- [ ] App: `--data-dir ./tmp-data` — two feeds, a click, a broken address; CPU while it moves and hidden
-- [ ] Docs: spec · DESIGN §7, §14 · DECISIONS · README · CHANGELOG · CHECKLIST — all but CHECKLIST, which waits for the App check; DESIGN §14 needed no change
-- **Notes:** Exit criterion 7. Built 2027-01-02 and not yet looked at in the running app: no real feed has been asked (no test asks an outside service), so Bernama's feed itself, a click's question and the browser opening, and the CPU while the line moves are all unchecked. Decided while building, for the owner to confirm: an imported pack never brings feed addresses (they are dropped with a notice); `feed` is a provider an imported skin needs approval for; the Feed Ticker is not on a new desktop; an empty Feed 1 is Bernama again (write another address over it); the approval for a site is kept in `approvals.toml` as `web:<site>` beside the files Open File may open. The owner, 2027-01-01, by question: the parser is "roxmltree (Recommended)" (already in the build through resvg; our own reading of RSS 2.0, RSS 1.0 and Atom; no `feed-rs`); the feed list is "On each widget (Recommended)" (up to 10 addresses on each Feed Ticker, the same address on two widgets fetched once); a new Feed Ticker starts with "A starter feed", and which: "Bernama" — `https://www.bernama.com/en/rssfeed.php`, checked 2027-01-01: RSS 2.0, ISO-8859-1, 10 items of title, link and description, no dates, links `http://`.
+- [x] App: `--data-dir ./tmp-data` — two feeds, a click, a broken address; CPU while it moves and hidden
+- [x] Docs: spec · DESIGN §7, §14 · DECISIONS · README · CHANGELOG · CHECKLIST — DESIGN §14 needed no change
+- **Notes:** App: the owner, 2027-01-02, having run the release from day to day: "I've seen them work"; which cases they tried is not known. Exit criterion 7. (As it stood when built, before the owner's word:) Built 2027-01-02 and not yet looked at in the running app: no real feed has been asked (no test asks an outside service), so Bernama's feed itself, a click's question and the browser opening, and the CPU while the line moves are all unchecked. Decided while building, for the owner to confirm: an imported pack never brings feed addresses (they are dropped with a notice); `feed` is a provider an imported skin needs approval for; the Feed Ticker is not on a new desktop; an empty Feed 1 is Bernama again (write another address over it); the approval for a site is kept in `approvals.toml` as `web:<site>` beside the files Open File may open. The owner, 2027-01-01, by question: the parser is "roxmltree (Recommended)" (already in the build through resvg; our own reading of RSS 2.0, RSS 1.0 and Atom; no `feed-rs`); the feed list is "On each widget (Recommended)" (up to 10 addresses on each Feed Ticker, the same address on two widgets fetched once); a new Feed Ticker starts with "A starter feed", and which: "Bernama" — `https://www.bernama.com/en/rssfeed.php`, checked 2027-01-01: RSS 2.0, ISO-8859-1, 10 items of title, link and description, no dates, links `http://`.
 
 ### FEAT-0108 · The updater
-- **State:** In-Progress · **Spec:** docs/DESIGN.md §10, §11.3; docs/specs/ci-cd-and-releases.md · **Milestone:** M4
+- **State:** Completed · **Spec:** docs/DESIGN.md §10, §11.3; docs/specs/ci-cd-and-releases.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** FEAT-0101
 - [x] Spec first: `docs/specs/updater.md`; ADRs for the minisign verifier and SHA-256
@@ -2718,7 +2718,7 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — a local signed test release found, verified, applied and rolled back
 - [x] Docs: spec · DESIGN §10 · DECISIONS · README · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 8. Tried against a local test release signed with a test key (owner, 2026-12-31); a real release is FEAT-0014. App, 2027-01-02: `scripts/update-smoke.ps1` ran a copy of the debug exe as 0.0.1 against a signed test release on 127.0.0.1 — it checked by itself a minute after its start and `update.log` shows 9.9.9 found and offered. Then, the same day, with the Updates page open on that copy (Version 0.0.1, Updates From 127.0.0.1:47613, "Version 9.9.9 is available."): Install and Restart pressed, by the keyboard; 9.9.9 was downloaded, checked, put in place by the supervisor, ran its 30 s trial and the old exe was deleted — the script said PASS. Not made in the app: a rollback (it needs a release that does not run; it ran in the tests with the real exe and the test host), the tray item, the notification, and a click by the mouse (the clicks sent to that window did not arrive; the keyboard did). The download, both rejections, the swap, the trial and the rollback ran in the tests, the last three with the real exe and the test host. The Opus advisor was not available.
+- **Notes:** Closed by the owner with M4, 2027-01-02, its open boxes left open. Not checked: a rollback in the running app, which ran in the tests only; the tray item and the notification are on the owner's word ("I've seen them work"). Exit criterion 8. Tried against a local test release signed with a test key (owner, 2026-12-31); a real release is FEAT-0014. App, 2027-01-02: `scripts/update-smoke.ps1` ran a copy of the debug exe as 0.0.1 against a signed test release on 127.0.0.1 — it checked by itself a minute after its start and `update.log` shows 9.9.9 found and offered. Then, the same day, with the Updates page open on that copy (Version 0.0.1, Updates From 127.0.0.1:47613, "Version 9.9.9 is available."): Install and Restart pressed, by the keyboard; 9.9.9 was downloaded, checked, put in place by the supervisor, ran its 30 s trial and the old exe was deleted — the script said PASS. Not made in the app: a rollback (it needs a release that does not run; it ran in the tests with the real exe and the test host), the tray item, the notification, and a click by the mouse (the clicks sent to that window did not arrive; the keyboard did). The download, both rejections, the swap, the trial and the rollback ran in the tests, the last three with the real exe and the test host. The Opus advisor was not available.
 
 ## Backlog
 

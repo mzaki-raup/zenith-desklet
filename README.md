@@ -21,8 +21,7 @@ news ticker, log scrollers, a world map with your location, your IP addresses,
 and a macOS-style app dock — and keeps all of its data in a
 `ZenithDeskletData/` folder next to the executable.
 
-**Status (2026-12-31): M0 to M3 are done; M4 — network and location widgets
-and the updater — is under way** on the branch `feat/m4-network-and-updater`. M3 brought skins, scripting, packs and the dock:
+**Status (2027-01-02): M0 to M4 are done; M5 — polish to v1.0 — is next.** M3 brought skins, scripting, packs and the dock:
 the built-in widgets are drawn from the skin's TOML files, and
 a skin folder you put under `ZenithDeskletData/skins/` is read at start
 ([the format](docs/specs/skin-format.md)), and an edit to a skin's file or
@@ -33,9 +32,10 @@ carry sandboxed Rhai scripts as data sources of its own
 ([how](docs/specs/scripts-and-permissions.md)); none runs until you allow it
 under Settings → Skins → Permissions. A skin, a skin with your layout, or
 all your settings export as one `.zdpack` file and import after a review of
-what is in it ([how](docs/specs/packs.md)). M4 has brought, so far, one
+what is in it ([how](docs/specs/packs.md)). M4 brought one
 fetcher for everything asked of the internet, the place you set under
-Settings → Data & Privacy, and the Weather and Prayer Times widgets.
+Settings → Data & Privacy, the Weather, Prayer Times, World Map, IP Addresses
+and Feed Ticker widgets, and the updater.
 Nothing is released yet, so the Downloads and Release badges above have
 nothing to count until the first release.
 
@@ -45,8 +45,8 @@ nothing to count until the first release.
 | M1 | The engine, seven system widgets, session restore, Start with Windows, the supervisor | Done; the checks not made are listed in [docs/CHECKLIST.md](docs/CHECKLIST.md) |
 | M2 | The settings app | Done; the checks not made are listed in [docs/CHECKLIST.md](docs/CHECKLIST.md) |
 | M3 | Skin format, scripting, import and export, the dock | Done; the checks not made are listed in [docs/CHECKLIST.md](docs/CHECKLIST.md) |
-| **M4** | **Network and location widgets, the updater** | **In progress** |
-| M5 | Polish to v1.0 | Planned |
+| M4 | Network and location widgets, the updater | Done; the checks not made are listed in [docs/CHECKLIST.md](docs/CHECKLIST.md) |
+| **M5** | **Polish to v1.0** | **Next** |
 
 What runs today (`ZenithDesklet.exe`):
 
@@ -55,11 +55,11 @@ What runs today (`ZenithDesklet.exe`):
   of seventeen calendars, from Gregorian and Islamic to Chinese and Maya, with
   a second one's date under each day if you like),
   Volume, Battery (on a PC that has one), System Monitor, Disk Space,
-  Network, Uptime, Wireframe (one of 47 outline shapes that keep turning, from
+  Network (every adapter together or the one you choose), Uptime, Wireframe (one of 47 outline shapes that keep turning, from
   a cube to a spaceship, the KLCC towers, a tiger or a skull; the Earth shows a blinking
   dot at the coordinates you set or at your own place, each can have a title, and 40 of them can be
   drawn in the real thing's colours), World Map (the coast of the world with the day and the
-  night on it, and a dot that blinks where you are), Feed Ticker (headlines from up to ten RSS and Atom feeds you add, as a line that moves or a list; a click opens the page, after asking once for each site), IP Addresses (each network adapter's IPv4 and IPv6 address, and your public address once you switch it on), Log Scroller (Windows event logs, files, a file in WSL or on
+  night on it, and a dot that blinks where you are and at up to ten places more), Feed Ticker (headlines from up to ten RSS and Atom feeds you add, as a line that moves or a list; a click opens the page, after asking once for each site), IP Addresses (each network adapter's IPv4 and IPv6 address, and your public address once you switch it on), Log Scroller (Windows event logs, files, a file in WSL or on
   a server you reach by SSH, or what any command prints, in one timeline),
   Code Scroller (a file, a folder or a pasted text that types and scrolls by
   itself in an editor's colours), Console Runner (a make-believe hacker's console
@@ -134,7 +134,7 @@ What runs today (`ZenithDesklet.exe`):
   - **Appearance** — the accent (your own or Windows'), a secondary colour,
     text colours, the background and opacity of every widget, its shape
     (twenty-three, from a circle to a shield; what it shows follows the
-    outline), a faint edge filler for the room a shape leaves (twenty, from a dot grid to wire cubes and a constellation), your own backdrop picture, how widgets come in and go (sixteen entrances, eight
+    outline), a mark at each widget's corners (a bracket, a circle, a star and six more, or an embossed reflection), a faint edge filler for the room a shape leaves (twenty, from a dot grid to wire cubes and a constellation), your own backdrop picture, how widgets come in and go (sixteen entrances, eight
     easings), which animations play, the app theme and a font for each role.
   - **Data & Privacy** — your place (typed, searched by name or found by
     Windows or your IP address, as you allow), metric or imperial, and a
@@ -196,8 +196,6 @@ What is planned, and how far it has got, is in
   disable it, restore the last good settings or try again.
 - **Logs by category** — activity, errors, data fetch, animation and more —
   with an in-app viewer. Nothing is ever uploaded.
-- **Still to come in M4:** a world map with your location, your local and
-  public IP addresses, a news ticker, and updates from Settings.
 - **Fonts:** JetBrains Mono, Fira Code and BitstromWera Nerd Fonts, Orbitron
   (the built-in skin's display font) and two emoji fonts bundled, and any font installed on your PC usable for the
   settings app, widget text, numbers, mono text and dock labels — each

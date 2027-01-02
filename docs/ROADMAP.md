@@ -105,12 +105,12 @@ The spec is [specs/settings-app.md](specs/settings-app.md).
 *Met 2026-12-31, parts of criteria 3, 4 and 7 on the owner's word; the evidence is in [CHECKLIST.md](CHECKLIST.md).*
 
 ### M4 — Network and location widgets + updater (≈ 3 weeks)
-- [ ] Weather (Open-Meteo, with geocoding search), Feed ticker, Local and Public IP, World Map with pin and day/night terminator.
-- [ ] Prayer Times (DESIGN §7.4): JAKIM e-Solat inside Malaysia with the cache → stale cache → bundled (if JAKIM's terms allow) → calculated fallback; local calculation elsewhere, JAKIM angles and Shafi'i Asr by default; Hijri date; the source shown on the widget; no audio. Validate against JAKIM's published tables for several zones and against reference tables elsewhere.
-- [ ] Calendar: JAKIM's Hijri date beside the Gregorian one (moved from M1 by the owner, 2026-12-16). Umm al-Qura's, and sixteen other calendars, came in M3 at the owner's request (FEAT-0064, 2026-12-27).
-- [ ] Privacy page with all network and location toggles.
-- [ ] Updater: manifest, SHA-256 plus minisign verification, apply through the supervisor, rollback if the new version crash-loops, migrations.
-- [ ] `fetch` and `update` log categories with redaction.
+- [x] Weather (Open-Meteo, with geocoding search), Feed ticker, Local and Public IP, World Map with pin and day/night terminator.
+- [x] Prayer Times (DESIGN §7.4): JAKIM e-Solat inside Malaysia with the cache → stale cache → bundled (if JAKIM's terms allow) → calculated fallback; local calculation elsewhere, JAKIM angles and Shafi'i Asr by default; Hijri date; the source shown on the widget; no audio. Validate against JAKIM's published tables for several zones and against reference tables elsewhere.
+- [x] Calendar: JAKIM's Hijri date beside the Gregorian one (moved from M1 by the owner, 2026-12-16). Umm al-Qura's, and sixteen other calendars, came in M3 at the owner's request (FEAT-0064, 2026-12-27).
+- [x] Privacy page with all network and location toggles.
+- [x] Updater: manifest, SHA-256 plus minisign verification, apply through the supervisor, rollback if the new version crash-loops, migrations.
+- [x] `fetch` and `update` log categories with redaction.
 
 **Exit criteria** (confirmed by the owner, 2026-12-31), each on a release build with `--data-dir ./tmp-data`:
 
@@ -125,6 +125,8 @@ The spec is [specs/settings-app.md](specs/settings-app.md).
 9. Budget and gate: the fixed six-widget layout still meets M1's idle budget, `--self-test` covers the new providers without the network, and the gate is green on both forges.
 
 Build order: BUG-0002; the fetcher, the location setting and the Data & Privacy page; Weather; Prayer Times with the Hijri date; World Map and Follow My Location; IP; Feed ticker; the updater.
+
+*Met 2027-01-02, the desktop checks on the owner's word; a rollback in the running app and the comparison with JAKIM's published tables (in the Prayer Times line above) were not made. The evidence is in [CHECKLIST.md](CHECKLIST.md).*
 
 ### M5 — Polish → v1.0 (≈ 2–3 weeks)
 - [ ] Suggested extras, top-priority first: **Now Playing, Top Processes, World Clocks, Ping, Sunrise/Moon, Pomodoro**. Then the **HUD Cockpit** composite. Then the others of DESIGN §7.1, among them the eleven of 2026-12-29 (FEAT-0078 to FEAT-0088), in the order the owner chooses.

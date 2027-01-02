@@ -132,10 +132,25 @@ Smaller checks not made are in the ledger items' notes under v0.0.4 ("Closed by 
 
 | Item | State | Notes |
 |---|---|---|
-| Weather, Feed ticker, IPs, World Map | Pending | |
-| Prayer Times | Pending | |
+| Weather, Feed ticker, IPs, World Map | Completed | FEAT-0103, FEAT-0105 to FEAT-0107 and FEAT-0093 (2027-01-02): built and tested, gate green; Weather, the feed and the public address asked their services from the owner's release (`fetch.log`); the owner: "I've seen them work". Not checked by name: the stale mark with the network off, a feed's click |
+| Prayer Times | Completed | FEAT-0104 (2027-01-02): built and tested, gate green; e-Solat's times and a fallback step seen in the release's log; the owner: "I've seen them work". Not made: the calculated times compared with JAKIM's published tables and reference tables elsewhere |
 | Privacy page | Completed | FEAT-0102 (2026-12-31): the location setting and the Data & Privacy page built and tested, gate green; the owner tried it and said "All work" |
-| Updater | In-Progress | Built and tested; a signed test release found, installed and kept by the running app (2027-01-02). Not made: a rollback in the app, which ran in the tests only |
+| Updater | Completed | FEAT-0108 (2027-01-02): built and tested; a signed test release found, installed and kept by the running app. Not made: a rollback in the app, which ran in the tests only |
+
+
+> **Closed 2027-01-02** by the owner, on `feat/m4-network-and-updater`. The desktop checks rest on the owner's word ("I've seen them work", after running the release from day to day); each check that was not made is named below and in its ledger item, its box left open.
+
+| Criterion | Met | How |
+|---|---|---|
+| 1 Network rules | Yes, one part on word | Tests; the release's `fetch.log` names HTTPS hosts alone, each with its time. Network switched off: tests and word |
+| 2 Redaction | Yes | Tests (BUG-0002); no query string and no IP address in any of the release's log files |
+| 3 Location | Yes | Tests; the owner tried the page ("All work"). A widget's own place was written to the activity log until BUG-0022, fixed and tested; the log not looked at after it |
+| 4 Weather | Yes, one part on word | Tests; search, forecast and air asked in the release. Two of forty requests came inside fifteen minutes, each after a restart (BUG-0023); fixed, and a restart 12.5 minutes after a request asked for none. The stale mark offline: tests and word |
+| 5 Prayer Times | In part | e-Solat's times and a fallback step in the release's log; the Hijri date on the owner's word. **Not made:** the calculated times against JAKIM's published tables and reference tables elsewhere |
+| 6 World Map and IP | Yes, on word | Tests; the public address asked only after it was switched on. The dot, rings, day/night line and Follow My Location: word |
+| 7 Feed ticker | Yes, one part on word | Tests; Bernama's feed asked in the release, a 500 answer among them, without a crash. A click and its question: word |
+| 8 Updater | In part | Tests for each refusal, the swap, the rollback and the migration's backup; a signed test release found, installed and kept in the app. **Not made:** a rollback in the running app |
+| 9 Budget and gate | Yes | Release of `9f7ad69`: 19.1 MB of 40, 0.18 % of 0.5 % CPU, 82 ms of 300 to the first present; gate green (1006 tests) and CI green on both forges |
 
 ## M5 — Polish → v1.0
 > **Exit criteria:** PROPOSAL.md §10, success criteria for v1.0.
