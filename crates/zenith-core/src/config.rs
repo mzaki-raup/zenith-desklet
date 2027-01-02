@@ -15,6 +15,7 @@ use std::time::Duration;
 use toml_edit::{Document, DocumentMut, Item, Table, TableLike, Value};
 
 use crate::entrance::{Easing, Entrance};
+use crate::filler::{EDGE_FILLER, Filler};
 use crate::fonts::{EmojiStyle, FontId, Role, UserFonts};
 use crate::palette::PictureColours;
 use crate::shape::{DEFAULT, PANEL_SHAPE, Shape};
@@ -622,6 +623,9 @@ pub struct Appearance {
     pub widget_icons: WidgetIcons,
     /// The shape of every widget's panel; `None` leaves each its skin's.
     pub panel_shape: Option<Shape>,
+    /// What is drawn in the room a shape leaves at every widget's edge
+    /// (docs/specs/edge-fillers.md).
+    pub edge_filler: Filler,
     pub theme: AppTheme,
     /// Off, and nothing moves: meters jump to their values, a widget is
     /// complete when it appears, no effect plays and no shape turns.
@@ -672,6 +676,7 @@ impl Default for Appearance {
             label: NOVA_LABEL,
             widget_icons: WidgetIcons::Simple,
             panel_shape: None,
+            edge_filler: Filler::None,
             theme: AppTheme::Dark,
             animations: true,
             motion: Motion::default(),
@@ -1578,6 +1583,15 @@ fn read_appearance(
             },
         }
     }
+    if let Some(item) = table.get(EDGE_FILLER) {
+        match item.as_str().and_then(Filler::parse) {
+            Some(filler) => appearance.edge_filler = filler,
+            None => warn(
+                item,
+                "edge_filler is not a filler there is; drawing none".into(),
+            ),
+        }
+    }
     if let Some(item) = table.get("harmony") {
         match item.as_str().and_then(Harmony::parse) {
             Some(harmony) => appearance.harmony = harmony,
@@ -1760,6 +1774,7 @@ fn read_appearance(
             "label",
             "widget_icons",
             PANEL_SHAPE,
+            EDGE_FILLER,
             "theme",
             "animations",
             "animate_meters",
@@ -1912,6 +1927,7 @@ fn appearance_values(appearance: &Appearance) -> Vec<(&'static str, Value)> {
             PANEL_SHAPE,
             Value::from(appearance.panel_shape.map_or(DEFAULT, Shape::as_str)),
         ),
+        (EDGE_FILLER, Value::from(appearance.edge_filler.as_str())),
         ("background", Value::from(appearance.background.as_str())),
         ("opacity", Value::from(i64::from(appearance.opacity))),
         ("theme", Value::from(appearance.theme.as_str())),
@@ -2424,6 +2440,7 @@ mod tests {
                 backdrop_area: BackdropArea::Work,
                 widget_icons: WidgetIcons::Simple,
                 panel_shape: None,
+                edge_filler: Filler::None,
                 found: None,
             }
         );
@@ -2663,7 +2680,7 @@ pause_fullscreen = true
     fn appearance_is_read() {
         let loaded = load_text(
             "read",
-            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\nsecondary_mode = \"custom\"\nharmony = \"split\"\nsecondary = \"#2ef2a0\"\ntext_mode = \"custom\"\ntext = \"#ffe9c2\"\nlabel_mode = \"custom\"\nlabel = \"#9c8a6b\"\nwidget_icons = \"glass\"\npanel_shape = \"leaf\"\ntheme = \"system\"\nanimations = false\nbackground = \"mica\"\nopacity = 80\nbackdrop = \"picture\"\nbackdrop_behind_icons = true\nbackdrop_area = \"screen\"\nbackdrop_picture = \"wallpapers/dunes.jpg\"\n",
+            "[appearance]\naccent_mode = \"windows\"\naccent = \"#ffb020\"\nsecondary_mode = \"custom\"\nharmony = \"split\"\nsecondary = \"#2ef2a0\"\ntext_mode = \"custom\"\ntext = \"#ffe9c2\"\nlabel_mode = \"custom\"\nlabel = \"#9c8a6b\"\nwidget_icons = \"glass\"\npanel_shape = \"leaf\"\nedge_filler = \"wire-cubes\"\ntheme = \"system\"\nanimations = false\nbackground = \"mica\"\nopacity = 80\nbackdrop = \"picture\"\nbackdrop_behind_icons = true\nbackdrop_area = \"screen\"\nbackdrop_picture = \"wallpapers/dunes.jpg\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -2680,6 +2697,7 @@ pause_fullscreen = true
                 label: Rgb(0x9C, 0x8A, 0x6B),
                 widget_icons: WidgetIcons::Glass,
                 panel_shape: Some(Shape::Leaf),
+                edge_filler: Filler::WireCubes,
                 theme: AppTheme::System,
                 animations: false,
                 motion: Motion::default(),
@@ -2888,7 +2906,7 @@ pause_fullscreen = true
         let before = "# mine\n[appearance]\naccent = \"#00E5FF\" # cyan\nanimations = false\n\n[future]\nkey = 1\n";
         fs::write(&file, before).unwrap();
         let start = load(&file).unwrap().appearance;
-        let changes: [fn(&mut Appearance); 17] = [
+        let changes: [fn(&mut Appearance); 18] = [
             |a| a.accent_mode = AccentMode::Windows,
             |a| a.accent = Rgb(0xB4, 0x4C, 0xFF),
             |a| a.secondary_mode = SecondaryMode::Custom,
@@ -2900,6 +2918,7 @@ pause_fullscreen = true
             |a| a.label = Rgb(0x9C, 0x8A, 0x6B),
             |a| a.widget_icons = WidgetIcons::Neon,
             |a| a.panel_shape = Some(Shape::Hexagon),
+            |a| a.edge_filler = Filler::Circuit,
             |a| a.background = Background::Mica,
             |a| a.opacity = 35,
             |a| a.theme = AppTheme::System,

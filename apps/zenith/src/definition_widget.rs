@@ -293,7 +293,8 @@ impl DefinitionWidget {
     ) -> Self {
         let began = Instant::now();
         let mut scene = Scene::new(definition.root.clone(), &mut fonts.borrow_mut(), user_fonts)
-            .shaped((definition.shape, definition.flip), definition.radius);
+            .shaped((definition.shape, definition.flip), definition.radius)
+            .filled(definition.filler);
         let moves = appearance.animations && system::animations_enabled();
         if moves && appearance.motion.appear {
             scene.appear(APPEAR);
@@ -618,7 +619,8 @@ impl DefinitionWidget {
         .shaped(
             (self.definition.shape, self.definition.flip),
             self.definition.radius,
-        );
+        )
+        .filled(self.definition.filler);
         scene.turn_on_from(&self.scene);
         scene.point(self.pointed);
         self.scene = scene;
@@ -720,7 +722,8 @@ pub fn thumbnail(
 ) -> Option<(u32, u32, Vec<u8>)> {
     let theme = instance_theme(appearance, None, None, None, None);
     let mut scene = Scene::new(definition.root.clone(), fonts, user_fonts)
-        .shaped((definition.shape, definition.flip), definition.radius);
+        .shaped((definition.shape, definition.flip), definition.radius)
+        .filled(definition.filler);
     let values = |key: &str| zenith_render::widgets::sample("normal", key);
     let (width, height) = definition.size;
     let drawn = scene.render(

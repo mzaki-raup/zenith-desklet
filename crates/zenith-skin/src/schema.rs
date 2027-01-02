@@ -89,6 +89,10 @@ pub(crate) const SHAPED: &str = "shaped";
 /// them. No file can have it, for its dot.
 pub const APP_SHAPE: &str = "app.panel_shape";
 
+/// The same for what is drawn at every widget's edge
+/// (docs/specs/edge-fillers.md §3).
+pub const APP_FILLER: &str = "app.edge_filler";
+
 /// Something each instance of a widget can set.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SettingSpec {

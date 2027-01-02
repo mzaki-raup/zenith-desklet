@@ -10,6 +10,7 @@ use zenith_core::config::{
     self, AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, OPACITY,
     Rgb, SecondaryMode, TextMode, WidgetIcons,
 };
+use zenith_core::filler::Filler;
 use zenith_core::fonts::{EmojiStyle, Role};
 use zenith_core::ipc::{AppearanceChange, FontsChange, State};
 use zenith_core::shape::Shape;
@@ -264,6 +265,27 @@ pub fn ui(
                         asks.push(AppearanceChange::PanelShape(shape));
                     }
                     ui.end_row();
+                    form::label(ui, "Edge Filler");
+                    let mut filler = state.edge_filler;
+                    egui::ComboBox::from_id_salt("edge filler")
+                        .width(CONTROL_WIDTH)
+                        .selected_text(filler.title())
+                        .show_ui(ui, |ui| {
+                            crate::form::drag_list(ui);
+                            let others = Filler::ALL.into_iter().filter(|f| *f != Filler::None);
+                            let others = form::a_to_z(others, |filler| filler.title());
+                            for option in std::iter::once(Filler::None).chain(others) {
+                                ui.selectable_value(&mut filler, option, option.title());
+                            }
+                        });
+                    if filler != state.edge_filler {
+                        asks.push(AppearanceChange::EdgeFiller(filler));
+                    }
+                    ui.end_row();
+                    form::row_hint(
+                        ui,
+                        "A faint drawing in the empty room a shape leaves at a widget's edge. A rounded rectangle has no such room. A widget can have its own, or none, in its Panel Shape settings on the Desktop page.",
+                    );
                     form::row_hint(
                         ui,
                         "The panel of every widget, with its content set out to follow it. A widget with a shape of its own on the Desktop page keeps that. Another shape is another size.",

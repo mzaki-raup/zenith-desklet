@@ -134,7 +134,7 @@ What runs today (`ZenithDesklet.exe`):
   - **Appearance** — the accent (your own or Windows'), a secondary colour,
     text colours, the background and opacity of every widget, its shape
     (twenty-three, from a circle to a shield; what it shows follows the
-    outline), your own backdrop picture, how widgets come in and go (sixteen entrances, eight
+    outline), a faint edge filler for the room a shape leaves (twenty, from a dot grid to wire cubes and a constellation), your own backdrop picture, how widgets come in and go (sixteen entrances, eight
     easings), which animations play, the app theme and a font for each role.
   - **Data & Privacy** — your place (typed, searched by name or found by
     Windows or your IP address, as you allow), metric or imperial, and a

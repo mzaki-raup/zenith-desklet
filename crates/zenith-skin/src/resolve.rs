@@ -3,6 +3,7 @@
 //! (docs/specs/skin-format.md §4.6–§4.8). The host, the Settings gallery
 //! and the tests all come through [`Widget::resolve`].
 
+use zenith_core::filler::{EDGE_FILLER, Filler};
 use zenith_core::format::Format;
 use zenith_core::shape::{CORNER_RADIUS, FLIP_ACROSS, FLIP_DOWN, Flip, PANEL_SHAPE, Shape};
 use zenith_core::value::Key;
@@ -14,8 +15,8 @@ use zenith_render::{
 };
 
 use crate::schema::{
-    APP_SHAPE, Body, Each, Leaf, Node, PADDING, Picked, Repeat, SHAPED, SettingKind, SettingSpec,
-    When, Widget,
+    APP_FILLER, APP_SHAPE, Body, Each, Leaf, Node, PADDING, Picked, Repeat, SHAPED, SettingKind,
+    SettingSpec, When, Widget,
 };
 
 /// The smallest a widget may be, in DIPs.
@@ -375,6 +376,20 @@ impl Widget {
         own.unwrap_or(self.shape)
     }
 
+    /// What is drawn at the edge of the panel of an instance with
+    /// `settings`: its own, or the one the user chose for the whole app.
+    pub fn filler(&self, settings: &Settings) -> Filler {
+        let named = |key: &str| match settings.get(key) {
+            Some(Setting::Text(name)) => Filler::parse(name),
+            _ => None,
+        };
+        if !self.shapeable {
+            return Filler::None;
+        }
+        let own = named(EDGE_FILLER).or_else(|| named(APP_FILLER));
+        own.unwrap_or_default()
+    }
+
     /// Whether the switch `key` turns the panel round: only one the shape
     /// has.
     fn flipped(&self, key: &str, settings: &Settings) -> bool {
@@ -481,7 +496,7 @@ impl Widget {
                 });
         // The first is the widget's look, in its menu too.
         // Its panel's shape is none of its looks.
-        let is_look = |looks: &Looks| looks.setting != PANEL_SHAPE;
+        let is_look = |looks: &Looks| ![PANEL_SHAPE, EDGE_FILLER].contains(&&*looks.setting);
         let first = choices.next();
         let (looks, first) = match first {
             Some(first) if is_look(&first) => (Some(first), None),
@@ -577,6 +592,7 @@ impl Widget {
                 _ => self.radius,
             },
             shape: self.shape(settings),
+            filler: self.filler(settings),
             flip: Flip {
                 across: self.flipped(FLIP_ACROSS, settings),
                 down: self.flipped(FLIP_DOWN, settings),

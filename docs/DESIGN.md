@@ -247,7 +247,7 @@ Built so far (`zenith-core::widget`, FEAT-0022):
 - On the bus and in the scheduler an instance is a number handed out at start (`WidgetId`); the stable id is what the logs show (`[widget=clock#2]`).
 - Not yet: a fault state and a crash-loop entry per instance (they come with the widgets that have data of their own, FEAT-0024, and the supervisor, FEAT-0028), and `layout.toml` itself (FEAT-0025). Until then the desktop is one instance of each built-in widget ([specs/widgets.md](specs/widgets.md)), placed in columns.
 - Sizes (FEAT-0031): an instance's `size` is in DIPs and the host draws it at that size; a built-in definition declares a minimum size (where nothing overlaps and no label is cut short) and its layout reflows into any size above it, width and height apart. The Desktop page resizes and moves an instance; a move keeps its size in DIPs, so it is larger in pixels on a monitor of higher scale.
-- Shapes (FEAT-0041): a panel is a rounded rectangle or one of sixteen other shapes, for all widgets or one, and the content is set out to follow the outline ([specs/panel-shapes.md](specs/panel-shapes.md)). A widget is larger in a shape that has less room.
+- Shapes (FEAT-0041): a panel is a rounded rectangle or one of sixteen other shapes, for all widgets or one, and the content is set out to follow the outline ([specs/panel-shapes.md](specs/panel-shapes.md)). A widget is larger in a shape that has less room. The room a shape leaves at the edge can hold a faint drawing, an edge filler, for all widgets or one (FEAT-0110, [specs/edge-fillers.md](specs/edge-fillers.md)).
 - `layout.toml` is read and written (`zenith-core::layout`, FEAT-0025). An instance keeps its id from run to run, and new ids count on from the highest in the file. A desktop without the file starts with one of each built-in widget in columns and writes the file at once. A second clock, or one with an accent of its own, is a Duplicate from the widget's menu or an `[[instance]]` added by hand; the debug switches `ZENITH_DEBUG_CLOCKS` and `ZENITH_DEBUG_CLOCK_ACCENT` are gone.
 
 **In `layout.toml`**
@@ -892,6 +892,7 @@ text        = "#E6F1FF"        # the main text colour in custom mode
 label_mode  = "auto"           # auto | theme | custom: labels, units and captions (text_dim); auto is the main text dimmed
 label       = "#7A8BA8"        # the label text colour in custom mode
 panel_shape = "default"        # default (each skin's own) | rounded | circle | oval | hexagon | ... (specs/panel-shapes.md §1)
+edge_filler = "none"           # none | dots | honeycomb | rings | wire-cubes | binary | circuit | ... (specs/edge-fillers.md §1)
 widget_icons = "simple"        # simple | detailed | shaded | neon | hologram | duotone | glass | metal | mono (specs/elements.md §4.25)
 theme       = "dark"           # dark | light | system: Zenith's menus and the settings window; widgets keep their skin's palette
 animations  = true             # false: nothing moves. Windows' "Animation effects" off does the same

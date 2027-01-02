@@ -2576,17 +2576,17 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - **Notes:** The others keep their parts together or fill from the top by design (Disk Space, Volume), which is not a misalignment. At its own size Uptime's lines moved down a little, to the middle.
 
 ### FEAT-0110 · Something drawn in the room a shape leaves at a widget's edge
-- **State:** Pending · **Spec:** to be written (docs/specs/elements.md, widget shapes) · **Milestone:** M4
+- **State:** In-Progress · **Spec:** docs/specs/edge-fillers.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "in some widget with some shape, there is some blank space near the edge. Can you make some option for user to fill up the blank space with list of option of single/multiple patterns, objects, geometry shape, wireframe, etc and user can option hide/show it."
 - [x] The owner answers: which fillers to begin with; one for the whole app, one a widget, or both; whether more than one at once
-- [ ] Spec first: where the room is for each of the 23 shapes, what may be drawn there, and that it never covers the content
-- [ ] The fillers, each drawn once with the static layer; a switch to show or hide
-- [ ] Test: nothing drawn over the content's room or outside the shape; golden images
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Spec first: where the room is for each of the 23 shapes, what may be drawn there, and that it never covers the content
+- [x] The fillers, each drawn once with the static layer; a switch to show or hide
+- [x] Test: nothing drawn over the content's room or outside the shape; golden images
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — each filler on several shapes; idle CPU
-- [ ] Docs: spec · CHANGELOG · README
-- **Notes:** Not started. The owner, 2027-01-02: patterns, geometry shapes, wireframe objects and tech read-outs, "all above with add some brilliant and creative idea"; chosen for the whole app and on each widget ("Both"); "One at a time".
+- [x] Docs: spec · CHANGELOG · README
+- **Notes:** Built 2027-01-02: twenty fillers; the room is worked out from the outline and the places of what a widget shows, the same rule for every shape, and a rounded rectangle has none; the app's in Appearance, a widget's own (Default, None or one) under Panel Shape. The golden sheet was looked at; nothing yet on the desktop. The owner, 2027-01-02: patterns, geometry shapes, wireframe objects and tech read-outs, "all above with add some brilliant and creative idea"; chosen for the whole app and on each widget ("Both"); "One at a time".
 
 ### FEAT-0111 · Haze on the Weather widget
 - **State:** In-Progress · **Spec:** docs/specs/weather.md §4, §5, §7; ADR-059 · **Milestone:** M4

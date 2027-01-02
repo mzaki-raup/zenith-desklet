@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use toml_edit::{Document, Item, TableLike};
 use zenith_core::config::line_of;
+use zenith_core::filler::{EDGE_FILLER, Filler};
 use zenith_core::fonts::{FontId, Role};
 use zenith_core::format::Format;
 use zenith_core::shape::{
@@ -1894,7 +1895,7 @@ fn shape_settings(settings: &mut Vec<SettingSpec>, radius: f32) {
         "Shape",
         When::new(),
         SettingKind::Choice {
-            options: std::iter::once(default).chain(shapes).collect(),
+            options: std::iter::once(default.clone()).chain(shapes).collect(),
             default: DEFAULT.into(),
         },
     );
@@ -1915,6 +1916,16 @@ fn shape_settings(settings: &mut Vec<SettingSpec>, radius: f32) {
             max: CORNER_RADIUS_MAX.max(radius),
             default: radius,
             unit: " px".into(),
+        },
+    );
+    let fillers = Filler::ALL.map(|f| (f.as_str().to_owned(), f.title().to_owned()));
+    add(
+        EDGE_FILLER,
+        "Edge Filler",
+        When::new(),
+        SettingKind::Choice {
+            options: std::iter::once(default).chain(fillers).collect(),
+            default: DEFAULT.into(),
         },
     );
 }
@@ -2146,6 +2157,44 @@ mod tests {
         );
         assert_eq!(offers(&own), 1);
         assert_eq!(with(&own, Some(7)).0.padding, 5.0);
+    }
+
+    #[test]
+    fn an_edge_filler_is_the_instances_then_the_apps() {
+        use crate::schema::APP_FILLER;
+        use zenith_core::widget::Settings;
+        let made = |body: &str, pairs: &[(&str, &str)]| {
+            let settings: Settings = pairs
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), Setting::Text((*value).into())))
+                .collect();
+            let file =
+                format!("[widget]\nname = \"T\"\nsize = [100, 80]\nmin_size = [60, 40]\n\n{body}");
+            let loaded = load_widget("widgets/t.widget.toml", &file, &HOST).expect("loads");
+            loaded.value.definition("s", &settings, &|_| None)
+        };
+        let column = "[[element]]\ntype = \"column\"\n";
+        let filler = |pairs: &[(&str, &str)]| made(column, pairs).filler;
+        assert_eq!(filler(&[]), Filler::None);
+        let app = (APP_FILLER, "rings");
+        assert_eq!(filler(&[app]), Filler::Rings);
+        assert_eq!(filler(&[app, (EDGE_FILLER, "binary")]), Filler::Binary);
+        assert_eq!(filler(&[app, (EDGE_FILLER, "none")]), Filler::None);
+        assert_eq!(filler(&[app, (EDGE_FILLER, DEFAULT)]), Filler::Rings);
+        // It is one of a shaped widget's settings, under its shape's, and
+        // none of its looks.
+        let shaped = made(column, &[]);
+        let choice = shaped.choices.iter().find(|c| c.setting == EDGE_FILLER);
+        let choice = choice.expect("the setting");
+        assert_eq!(choice.options.len(), Filler::ALL.len() + 1);
+        assert_eq!(choice.options[0].0, DEFAULT);
+        assert!(shaped.looks.is_none());
+        let group = shaped.groups.iter().find(|(key, _)| key == EDGE_FILLER);
+        assert_eq!(group.map(|(_, group)| group.as_str()), Some("Panel Shape"));
+        // A dock is only a bar.
+        let dock = made("[[element]]\ntype = \"dock\"\n", &[app]);
+        assert_eq!(dock.filler, Filler::None);
+        assert!(dock.choices.iter().all(|c| c.setting != EDGE_FILLER));
     }
 
     #[test]

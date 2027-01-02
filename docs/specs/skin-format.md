@@ -181,7 +181,7 @@ no padding unless it writes one. The built-in widgets write 12.
 
 **The panel's shape** (FEAT-0041, [panel-shapes.md](panel-shapes.md)). `shape`
 in `[widget]` is the one the widget starts with. Every widget but a `dock` also
-has the settings `panel_shape`, `corner_radius`, `flip_across` and `flip_down` without its file saying so,
+has the settings `panel_shape`, `corner_radius`, `flip_across`, `flip_down` and `edge_filler` ([edge-fillers.md](edge-fillers.md)) without its file saying so,
 and the user's choice wins over the file's. A `when` may ask for a shape by name
 (`panel_shape = "circle"`) or for any but the rounded rectangle
 (`shaped = true`). Sizes are written for the rounded rectangle and grow in other

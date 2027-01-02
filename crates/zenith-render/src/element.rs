@@ -11,6 +11,7 @@ use tiny_skia::{
     Rect, SpreadMode, Stroke, Transform,
 };
 use zenith_core::config::Rgb;
+use zenith_core::filler::Filler;
 use zenith_core::fonts::{FontId, InstanceFonts, Role, UserFonts};
 use zenith_core::format::{Format, FormatError, Locale};
 use zenith_core::shape::{Flip, Raised, Shape as PanelShape};
@@ -23,6 +24,7 @@ use crate::theme::{Theme, Thresholds, Token, own_colour};
 mod code;
 mod dock;
 mod dock_live;
+mod filler;
 mod folder;
 mod gauge;
 mod icon;
@@ -791,6 +793,8 @@ struct Layers {
     /// Whether the static layer was drawn while the widget was appearing:
     /// its brackets were left to the growing ones.
     appearing: bool,
+    /// What an edge filler was kept out of (docs/specs/edge-fillers.md §2).
+    taken: Vec<Px>,
 }
 
 /// What [`Scene::render`] made.
@@ -833,6 +837,8 @@ pub struct Scene {
     shape: (PanelShape, Flip),
     corners: f32,
     outline: Option<room::Outline>,
+    /// What is drawn in the room its shape leaves at its edge.
+    filler: Filler,
 }
 
 /// How far in a widget that is appearing is (0–1), eased; `None` once it
@@ -866,6 +872,7 @@ impl Scene {
             shape: (PanelShape::Rounded, Flip::default()),
             corners: 0.0,
             outline: None,
+            filler: Filler::None,
         }
     }
 
@@ -876,6 +883,44 @@ impl Scene {
     pub fn shaped(mut self, shape: (PanelShape, Flip), radius: f32) -> Self {
         (self.shape, self.corners) = (shape, radius);
         self
+    }
+
+    /// Draws `filler` in the room its shape leaves at its edge
+    /// (docs/specs/edge-fillers.md): nothing in a rounded rectangle.
+    pub fn filled(mut self, filler: Filler) -> Self {
+        self.filler = filler;
+        self
+    }
+
+    /// What an edge filler stays out of: the place of everything shown but
+    /// the marks and effects laid over it, each with [`filler::GAP`] around.
+    fn taken(&self, scale: f32) -> Vec<Px> {
+        fn each(element: &Element, node: &Node, gap: f32, taken: &mut Vec<Px>) {
+            match &element.kind {
+                Kind::Group(group) => {
+                    for (child, node) in group.children.iter().zip(&node.children) {
+                        each(child, node, gap, taken);
+                    }
+                }
+                Kind::Brackets(_) | Kind::Anim(_) => {}
+                _ => {
+                    let rect = node.rect;
+                    if rect.w > 0.0 && rect.h > 0.0 {
+                        taken.push(Px {
+                            x: rect.x - gap,
+                            y: rect.y - gap,
+                            w: rect.w + 2.0 * gap,
+                            h: rect.h + 2.0 * gap,
+                        });
+                    }
+                }
+            }
+        }
+        let mut taken = Vec::new();
+        if self.filler != Filler::None && self.outline.is_some() {
+            each(&self.root, &self.node, filler::GAP * scale, &mut taken);
+        }
+        taken
     }
 
     /// Makes the outline for this size, if it has one and it is another.
@@ -1407,6 +1452,7 @@ impl Scene {
             }
         }
         let docks_move = self.move_docks(frame);
+        let taken = self.taken(frame.scale);
         let background = frame.background.to_color_u8();
         let fits = |l: &Layers| l.frame.width() == width && l.frame.height() == height;
         let fresh = self.layers.as_ref().is_some_and(|l| {
@@ -1416,6 +1462,7 @@ impl Scene {
                 && l.background == background
                 && l.radius == frame.radius
                 && l.appearing == boot.is_some()
+                && l.taken == taken
                 && match (&l.picture, frame.picture) {
                     (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                     (a, b) => a.is_none() && b.is_none(),
@@ -1460,6 +1507,14 @@ impl Scene {
                 }
             }
             let outline = self.outline.as_ref();
+            // Behind everything, and only where nothing is shown.
+            if let Some(outline) = outline
+                .filter(|_| self.filler != Filler::None && bar.is_none() && frame.radius > 0.0)
+            {
+                let free = outline.free(filler::MARGIN * frame.scale, &taken);
+                let ink = (frame.theme.color(Token::Accent), frame.scale);
+                filler::paint(self.filler, free, ink, &mut statics);
+            }
             let (root, node) = (&self.root, &mut self.node);
             paint_static(root, node, fonts, frame, boot, outline, &mut statics);
             if let Some(outline) = outline {
@@ -1480,6 +1535,7 @@ impl Scene {
                 picture: frame.picture.cloned(),
                 haloed,
                 appearing: boot.is_some(),
+                taken,
             });
         }
         self.leaves.clear();

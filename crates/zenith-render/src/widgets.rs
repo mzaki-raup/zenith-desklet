@@ -113,6 +113,9 @@ pub struct Definition {
     pub radius: f32,
     pub shape: zenith_core::shape::Shape,
     pub flip: zenith_core::shape::Flip,
+    /// What is drawn in the room the shape leaves at its edge
+    /// (docs/specs/edge-fillers.md).
+    pub filler: zenith_core::filler::Filler,
     pub sources: Vec<Source>,
     pub root: Element,
     pub on_click: Option<Action>,

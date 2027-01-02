@@ -19,6 +19,7 @@ use crate::config::{
     Units, Update, UpdateChannel, UpdateCheck, WidgetIcons,
 };
 use crate::entrance::{Easing, Entrance};
+use crate::filler::Filler;
 use crate::fonts::{EmojiStyle, FontId, InstanceFonts, Role, UserFonts};
 use crate::layout::ZOrder;
 use crate::palette::PictureColours;
@@ -418,6 +419,8 @@ pub enum AppearanceChange {
     WidgetIcons(WidgetIcons),
     /// Every widget's shape; `None` is each skin's own.
     PanelShape(Option<Shape>),
+    /// What is drawn at every widget's edge (docs/specs/edge-fillers.md).
+    EdgeFiller(Filler),
     /// The custom secondary colour.
     Secondary(Rgb),
     TextMode(TextMode),
@@ -466,6 +469,7 @@ pub struct State {
     /// How the icons on widgets are drawn.
     pub widget_icons: WidgetIcons,
     pub panel_shape: Option<Shape>,
+    pub edge_filler: Filler,
     /// What acrylic and Mica blur, the picture in `wallpapers/` (relative to
     /// the data folder) and why it can't be used, if it can't.
     pub backdrop: Backdrop,
@@ -1191,6 +1195,7 @@ fn encode(message: &Message) -> String {
                     "panel-shape",
                     Value::from(shape.map_or(DEFAULT, Shape::as_str)),
                 ),
+                AppearanceChange::EdgeFiller(f) => ("edge-filler", Value::from(f.as_str())),
                 AppearanceChange::Secondary(c) => ("secondary", Value::from(hex(*c))),
                 AppearanceChange::TextMode(m) => ("text-mode", Value::from(m.as_str())),
                 AppearanceChange::Text(c) => ("text", Value::from(hex(*c))),
@@ -1262,6 +1267,7 @@ fn encode(message: &Message) -> String {
             doc["harmony"] = value(state.harmony.as_str());
             doc["widget_icons"] = value(state.widget_icons.as_str());
             doc["panel_shape"] = value(state.panel_shape.map_or(DEFAULT, Shape::as_str));
+            doc["edge_filler"] = value(state.edge_filler.as_str());
             doc["secondary"] = value(hex(state.secondary));
             doc["text_mode"] = value(state.text_mode.as_str());
             doc["text"] = value(hex(state.text));
@@ -2608,6 +2614,9 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     DEFAULT => None,
                     name => Some(Shape::parse(name).ok_or_else(|| missing("to"))?),
                 }),
+                "edge-filler" => AppearanceChange::EdgeFiller(
+                    Filler::parse(text()?).ok_or_else(|| missing("to"))?,
+                ),
                 "harmony" => {
                     AppearanceChange::Harmony(Harmony::parse(text()?).ok_or_else(|| missing("to"))?)
                 }
@@ -2874,6 +2883,8 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                     DEFAULT => None,
                     name => Some(Shape::parse(name).ok_or_else(|| missing("panel_shape"))?),
                 },
+                edge_filler: Filler::parse(&string(root, "edge_filler")?)
+                    .ok_or_else(|| missing("edge_filler"))?,
                 secondary: colour("secondary")?.ok_or_else(|| missing("secondary"))?,
                 text_mode: TextMode::parse(&string(root, "text_mode")?)
                     .ok_or_else(|| missing("text_mode"))?,
@@ -3252,6 +3263,7 @@ pub fn samples() -> Vec<Message> {
         Message::SetAppearance(AppearanceChange::WidgetIcons(WidgetIcons::Glass)),
         Message::SetAppearance(AppearanceChange::PanelShape(Some(Shape::CutCorners))),
         Message::SetAppearance(AppearanceChange::PanelShape(None)),
+        Message::SetAppearance(AppearanceChange::EdgeFiller(Filler::Constellation)),
         Message::SetAppearance(AppearanceChange::Secondary(Rgb(0x2E, 0xF2, 0xA0))),
         Message::SetAppearance(AppearanceChange::TextMode(TextMode::Custom)),
         Message::SetAppearance(AppearanceChange::Text(Rgb(0xFF, 0xE9, 0xC2))),
@@ -3463,6 +3475,7 @@ pub fn samples() -> Vec<Message> {
             harmony: Harmony::Triadic,
             widget_icons: WidgetIcons::Metal,
             panel_shape: Some(Shape::Oval),
+            edge_filler: Filler::Honeycomb,
             secondary: Rgb(0x2E, 0xF2, 0xA0),
             text_mode: TextMode::Custom,
             text: Rgb(0xFF, 0xE9, 0xC2),
@@ -3779,6 +3792,7 @@ pub fn samples() -> Vec<Message> {
             harmony: Harmony::Nova,
             widget_icons: WidgetIcons::Simple,
             panel_shape: None,
+            edge_filler: Filler::None,
             secondary: Rgb(0xB4, 0x4C, 0xFF),
             text_mode: TextMode::Theme,
             text: Rgb(0xE6, 0xF1, 0xFF),

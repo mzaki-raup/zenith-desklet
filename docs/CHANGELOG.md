@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: edge fillers: a faint drawing in the empty room a shape leaves at a widget's edge — twenty of them, from Dot Grid, Honeycomb and Rings to Wire Cubes, Binary, Radar, Circuit Traces and Constellation. One for every widget in Settings → Appearance → Edge Filler, and each widget's own, or none, under Panel Shape on the Desktop page (FEAT-0110, docs/specs/edge-fillers.md)
 - Fixed: the Uptime widget without its rings said "1 days"; it says "1 day" now, and skins have `uptime.days_text` (BUG-0021)
 - Changed: Prayer Times writes "In 12 min" and "Approximate" with a capital, and a widget's right-click menu says Always on Top where it said Topmost (CR-0028)
 - Added: the updater: Settings → Updates and Check for Updates in the tray menu look for a newer version on the site this copy came from; a release is installed only on Install and Restart and only if Zenith's key signed it and the download has the hash the release names; a new version that hangs or crash-loops in its first 30 seconds is taken back by itself and not offered again; `[update] check` and `channel` in `config.toml`; Update Check has its own switch in Data & Privacy; `update.log` (FEAT-0108, ADR-062, docs/specs/updater.md). Releases themselves are not switched on yet

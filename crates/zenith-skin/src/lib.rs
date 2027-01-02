@@ -22,7 +22,7 @@ pub use built_in::{
 pub use folder::{Folder, MAX_WIDGETS, SENSITIVE, ScriptFile, load_folder};
 pub use load::{Host, load_manifest, load_widget};
 pub use resolve::Resolved;
-pub use schema::{APP_SHAPE, PADDING};
+pub use schema::{APP_FILLER, APP_SHAPE, PADDING};
 pub use schema::{
     Loaded, Manifest, Permissions, ProviderSpec, SettingKind, SettingSpec, SkinError, SourceSpec,
     Widget,

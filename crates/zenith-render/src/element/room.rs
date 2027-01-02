@@ -243,6 +243,38 @@ impl Outline {
         }
     }
 
+    /// Where an edge filler may be drawn (docs/specs/edge-fillers.md §2): a
+    /// byte for every pixel of the picture, 255 where it is `margin` pixels
+    /// inside the outline, in none of `taken`, and not between two of them
+    /// in its row or in its column.
+    pub fn free(&self, margin: f32, taken: &[Px]) -> Vec<u8> {
+        let (wide, high) = (self.mask.width() as i32, self.mask.height() as i32);
+        let none = (i32::MAX, i32::MIN);
+        let (mut across, mut down) = (vec![none; high as usize], vec![none; wide as usize]);
+        for rect in taken {
+            let (left, right) = (rect.x.floor() as i32, (rect.x + rect.w).ceil() as i32);
+            let (top, bottom) = (rect.y.floor() as i32, (rect.y + rect.h).ceil() as i32);
+            for held in &mut across[top.clamp(0, high) as usize..bottom.clamp(0, high) as usize] {
+                *held = (held.0.min(left), held.1.max(right));
+            }
+            for held in &mut down[left.clamp(0, wide) as usize..right.clamp(0, wide) as usize] {
+                *held = (held.0.min(top), held.1.max(bottom));
+            }
+        }
+        let room = self.inside(margin);
+        let mut free = vec![0; (wide * high) as usize];
+        for (y, (left, right)) in (0..high).zip(&room.rows) {
+            let held = across[y as usize];
+            for x in (left.ceil() as i32).max(0)..(right.floor() as i32).min(wide) {
+                let under = down[x as usize];
+                if !(held.0 <= x && x < held.1 || under.0 <= y && y < under.1) {
+                    free[(y * wide + x) as usize] = 255;
+                }
+            }
+        }
+        free
+    }
+
     /// Fills the panel with `paint` and draws its frame line, `line` pixels
     /// thick, along the inside of its edge.
     pub fn paint(

@@ -160,6 +160,7 @@ fn state() -> State {
         harmony: Harmony::Nova,
         widget_icons: WidgetIcons::Mono,
         panel_shape: None,
+        edge_filler: zenith_core::filler::Filler::None,
         secondary: accent,
         text_mode: TextMode::Custom,
         text: accent,

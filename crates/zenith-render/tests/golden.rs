@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tiny_skia::Pixmap;
+use zenith_core::filler::{EDGE_FILLER, Filler};
 use zenith_core::fonts::{Role, UserFonts};
 use zenith_core::format::Format;
 use zenith_core::format::Locale;
@@ -1762,6 +1763,92 @@ fn every_shape_of_a_panel() {
         }
         spread_sheet(&pictures)
     });
+}
+
+/// `one` in `shape` with `filler` at its edge, as the host draws it.
+fn filled(one: &Definition, shape: (PanelShape, Flip), filler: Filler, scale: f32) -> Pixmap {
+    let mut fonts = Fonts::bundled();
+    let mut scene = Scene::new(one.root.clone(), &mut fonts, &UserFonts::default())
+        .shaped(shape, one.radius)
+        .filled(filler);
+    let values = |key: &str| widgets::sample("normal", key);
+    render_scene(&mut scene, &mut fonts, scale, one.size, one.radius, &values).0
+}
+
+/// Every edge filler round a System Monitor (docs/specs/edge-fillers.md §1).
+#[test]
+fn every_edge_filler() {
+    let shape = (PanelShape::Hexagon, Flip::default());
+    check_with("edge-fillers", &|scale| {
+        let fillers = Filler::ALL.into_iter().filter(|f| *f != Filler::None);
+        let pictures: Vec<_> = fillers
+            .map(|filler| {
+                let one = in_shape("system-monitor", shape, &[(EDGE_FILLER, filler.as_str())]);
+                assert_eq!(one.filler, filler);
+                filled(&one, shape, one.filler, scale)
+            })
+            .collect();
+        spread_sheet(&pictures)
+    });
+}
+
+/// A filler changes only pixels that were the bare panel: none of what a
+/// widget shows, none of its frame line, none outside its shape; and it
+/// does show where a shape leaves room (docs/specs/edge-fillers.md §2).
+#[test]
+fn an_edge_filler_is_only_on_the_bare_panel() {
+    let shapes = [
+        PanelShape::Oval,
+        PanelShape::Hexagon,
+        PanelShape::Notched,
+        PanelShape::CornerCurve,
+    ];
+    let mut shown = 0;
+    for shape in shapes.map(|shape| (shape, Flip::default())) {
+        let empty = in_shape("clock", shape, &[]);
+        let empty = Definition {
+            root: group(Layout::Column, Vec::new()),
+            ..empty
+        };
+        let bare = filled(&empty, shape, Filler::None, 1.0);
+        // The bare panel is what most of an empty one is.
+        let rgba = |p: &tiny_skia::PremultipliedColorU8| (p.red(), p.green(), p.blue(), p.alpha());
+        let mut counts = std::collections::HashMap::new();
+        for pixel in bare.pixels().iter().filter(|pixel| pixel.alpha() > 0) {
+            *counts.entry(rgba(pixel)).or_insert(0u32) += 1;
+        }
+        let most = counts.into_iter().max_by_key(|(_, count)| *count);
+        let bare = most.expect("a panel").0;
+        for id in built_in().iter().map(|one| one.widget.id.name().to_owned()) {
+            if id == "dock" {
+                continue;
+            }
+            // Without its corner marks, which lie over a filler.
+            let one = in_shape(&id, shape, &[("corner", "none")]);
+            let plain = filled(&one, shape, Filler::None, 1.0);
+            for filler in [Filler::Grid, Filler::Stardust] {
+                let with = filled(&one, shape, filler, 1.0);
+                let changed = plain
+                    .pixels()
+                    .iter()
+                    .zip(with.pixels())
+                    .filter(|(a, b)| a != b);
+                for (was, _) in changed {
+                    assert_eq!(rgba(was), bare, "{id} in {shape:?} with {filler:?}");
+                    shown += 1;
+                }
+            }
+        }
+    }
+    assert!(shown > 1000, "only {shown} pixels of any filler were seen");
+    // A rounded rectangle has no such room.
+    let rounded = (PanelShape::Rounded, Flip::default());
+    let one = in_shape("system-monitor", rounded, &[]);
+    let (plain, with) = (
+        filled(&one, rounded, Filler::None, 1.0),
+        filled(&one, rounded, Filler::Grid, 1.0),
+    );
+    assert_eq!(plain.data(), with.data());
 }
 
 /// The raised part `one` has in `shape` at its own size.

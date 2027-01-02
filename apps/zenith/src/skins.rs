@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::thread::JoinHandle;
 
+use zenith_core::filler::Filler;
 use zenith_core::shape::{Flip, Shape};
 use zenith_core::widget::{Setting, Settings, TypeId, WidgetType};
 use zenith_render::{Align, Definition, Element, Group, Kind, Layout, Length, Text, Token};
-use zenith_skin::{APP_SHAPE, BUILT_IN_ID, Folder, Widget};
+use zenith_skin::{APP_FILLER, APP_SHAPE, BUILT_IN_ID, Folder, Widget};
 
 /// The most folders under `skins/` that are read.
 const MAX_SKINS: usize = 32;
@@ -357,6 +358,16 @@ pub fn set_panel_shape(shape: Option<Shape>) {
     *PANEL_SHAPE.write().unwrap_or_else(|e| e.into_inner()) = shape;
 }
 
+/// What the user chose to have drawn at every widget's edge
+/// (docs/specs/edge-fillers.md §3).
+static EDGE_FILLER: RwLock<Filler> = RwLock::new(Filler::None);
+
+/// Makes every definition from now on have `filler` at its edge, unless
+/// its instance has its own.
+pub fn set_edge_filler(filler: Filler) {
+    *EDGE_FILLER.write().unwrap_or_else(|e| e.into_inner()) = filler;
+}
+
 /// The definition an instance of `type_id` with `settings` is drawn from,
 /// with `text` giving the text under a key; `None` for a type no skin
 /// has.
@@ -367,13 +378,16 @@ pub fn definition_with(
 ) -> Option<Definition> {
     let (known, broken) = find(type_id)?;
     let shape = *PANEL_SHAPE.read().unwrap_or_else(|e| e.into_inner());
-    let definition = match shape {
-        Some(shape) => {
-            let mut settings = settings.clone();
+    let filler = *EDGE_FILLER.read().unwrap_or_else(|e| e.into_inner());
+    let definition = if shape.is_some() || filler != Filler::None {
+        let mut settings = settings.clone();
+        if let Some(shape) = shape {
             settings.insert(APP_SHAPE.into(), Setting::Text(shape.as_str().into()));
-            known.widget.definition(&known.skin, &settings, text)
         }
-        None => known.widget.definition(&known.skin, settings, text),
+        settings.insert(APP_FILLER.into(), Setting::Text(filler.as_str().into()));
+        known.widget.definition(&known.skin, &settings, text)
+    } else {
+        known.widget.definition(&known.skin, settings, text)
     };
     Some(if broken {
         marked(definition)
@@ -451,6 +465,7 @@ pub fn missing(type_id: &TypeId, why: &str) -> Definition {
     Definition {
         choices: Vec::new(),
         halo: true,
+        filler: Filler::None,
         widget: WidgetType {
             id: type_id.clone(),
             title: "Missing Widget".into(),

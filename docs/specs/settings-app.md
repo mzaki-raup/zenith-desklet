@@ -337,6 +337,12 @@ default on the Appearance page and per instance:
   default) or one of [panel-shapes.md](panel-shapes.md) §1 (`SetAppearance`
   `panel-shape`). A widget's own Shape and Corner Radius are in its pane's
   Panel Shape section on the Desktop page.
+- **Edge Filler** (owner, 2027-01-02, FEAT-0110), under Widget Shape: what
+  is drawn in the room a shape leaves at every widget's edge — None (the
+  default) or one of [edge-fillers.md](edge-fillers.md) §1, None first and
+  the rest from A to Z (`SetAppearance` `edge-filler`). A widget's own Edge
+  Filler is in its pane's Panel Shape section too: Default, None or one of
+  them.
 - **Secondary colour** (`accent_alt`, DESIGN §4.4; owner, 2026-12-21):
   **Auto**, worked out from the accent by a harmony — Nova's Offset (the
   default), Complementary, Split-Complementary, Triadic, Analogous — with a

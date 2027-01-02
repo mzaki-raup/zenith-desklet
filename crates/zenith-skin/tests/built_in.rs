@@ -558,7 +558,12 @@ fn a_clock_of_two_faces_has_the_chosen_one_on_top() {
             let offered: Vec<&str> = made.choices.iter().map(|c| c.setting.as_str()).collect();
             // And the corners every widget has (FEAT-0117).
             let corners = ["corner", "corner_outline", "reflection"];
-            let all = [&[key, "date_form"][..], &corners[..], &["panel_shape"][..]].concat();
+            let all = [
+                &[key, "date_form"][..],
+                &corners[..],
+                &["panel_shape", "edge_filler"][..],
+            ]
+            .concat();
             assert_eq!(offered, all);
         }
     }
@@ -571,7 +576,8 @@ fn a_clock_of_two_faces_has_the_chosen_one_on_top() {
             "corner",
             "corner_outline",
             "reflection",
-            "panel_shape"
+            "panel_shape",
+            "edge_filler"
         ]
     );
 }

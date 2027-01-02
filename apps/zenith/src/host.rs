@@ -2127,6 +2127,8 @@ impl HostApp {
                 .then_some(AppearanceChange::WidgetIcons(now.widget_icons)),
             (old.panel_shape != now.panel_shape)
                 .then_some(AppearanceChange::PanelShape(now.panel_shape)),
+            (old.edge_filler != now.edge_filler)
+                .then_some(AppearanceChange::EdgeFiller(now.edge_filler)),
             (old.secondary != now.secondary).then_some(AppearanceChange::Secondary(now.secondary)),
             (old.text_mode != now.text_mode).then_some(AppearanceChange::TextMode(now.text_mode)),
             (old.text != now.text).then_some(AppearanceChange::Text(now.text)),
@@ -4106,6 +4108,11 @@ impl HostApp {
                 skins::set_panel_shape(shape);
                 self.shape_all();
             }
+            AppearanceChange::EdgeFiller(filler) => {
+                self.appearance.edge_filler = filler;
+                skins::set_edge_filler(filler);
+                self.shape_all();
+            }
             AppearanceChange::Secondary(secondary) => self.appearance.secondary = secondary,
             AppearanceChange::TextMode(mode) => self.appearance.text_mode = mode,
             AppearanceChange::Text(text) => self.appearance.text = text,
@@ -4388,6 +4395,7 @@ impl HostApp {
             harmony: self.appearance.harmony,
             widget_icons: self.appearance.widget_icons,
             panel_shape: self.appearance.panel_shape,
+            edge_filler: self.appearance.edge_filler,
             secondary: self.appearance.secondary,
             text_mode: self.appearance.text_mode,
             text: self.appearance.text,
@@ -5124,6 +5132,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
     }
     let mut appearance = loaded.appearance;
     skins::set_panel_shape(appearance.panel_shape);
+    skins::set_edge_filler(appearance.edge_filler);
     if safe {
         appearance.animations = false;
     }
@@ -5555,7 +5564,7 @@ fn draws_again(change: &AppearanceChange) -> bool {
         | AppearanceChange::Background(_)
         | AppearanceChange::Animations(..) => true,
         // A new shape makes each widget that follows it again.
-        AppearanceChange::PanelShape(_) => false,
+        AppearanceChange::PanelShape(_) | AppearanceChange::EdgeFiller(_) => false,
         // Opacity is shown again as it is, the theme is the menus', and
         // a new backdrop makes the panels again by itself.
         AppearanceChange::Opacity(_)
