@@ -51,7 +51,7 @@ anything else, so a skin never reaches a Windows call of its own.
 | Widget | Size (DIPs) | Sources and intervals | Shows | Thresholds |
 |---|---|---|---|---|
 | Clock | 288 × 120 (Digital), 216 × 252 (Analog), 236 × 272 (Neon Ring), 236 × 322 (the two of two parts) | `time` 1 s | One of five faces, the short date under each: the time in Windows' format; a dial with three hands; the time inside a ring of sixty segments lit by the second | none |
-| Calendar | 272 × 270, never under 244 × 214 | `calendar` 1 h, and at midnight | Today's date (day, month and year), the weekday heads, a 6 × 7 grid with today in the accent, in any of seventeen calendars | none |
+| Calendar | 272 × 270, never under 244 × 244 | `calendar` 1 h, and at midnight | Today's date (day, month and year), the weekday heads, a 6 × 7 grid with today in the accent, in any of seventeen calendars | none |
 | Weather | 336 × 304 | `weather` 30 min | The sky now and for five days at the shared place or a town of its own ([weather.md](weather.md)) | none |
 | Prayer Times | 280 × 441 | `prayer` 1 s, `time` 1 s | The date and the time, the next prayer with a countdown, today's times with the next one highlighted, the Hijri date, the zone with its places and the source ([prayer-times.md](prayer-times.md)) | none |
 | Uptime | 336 × 188 | `uptime` 1 s | How long Windows has run: rings for hours, minutes and seconds around the days over a turning core, since when, and the way to the next milestone | none |
@@ -148,10 +148,13 @@ anything else, so a skin never reaches a Windows call of its own.
   `31 December 2026`. The faces are 16 DIPs wider and 30 to 52 taller:
   Digital 288 × 120, Analog 216 × 252, Neon Ring 236 × 272, the two of
   two parts 236 × 322; 44 lower without the date, 26 taller with a title.
-- **The Calendar with a second calendar** (CR-0020) writes the day in 13
-  and the other calendar's day in 11 under it, with room over and under
-  the two, its heading in 16 (13 for a long month name) and the second
-  calendar's date in 13; it is 116 DIPs taller than with one.
+- **The Calendar with a second calendar** (CR-0020) writes the day in 12
+  and the other calendar's day in 10 close under it, the two in the
+  middle of the cell with what room is left over and under them
+  (CR-0030), its heading in 11 (10 for a long calendar's date) and the second
+  calendar's date in 11; it is 137 DIPs taller than with one, which
+  leaves each day and the day under it their height in every shape
+  (BUG-0024).
 - **Wireframe's title** stands under its shape or, with **Title Place**
   (`title_place`) on Top, over it (FEAT-0115). Uptime says since when as the
   full date, `7 December 2026`, without the word Since, which no longer

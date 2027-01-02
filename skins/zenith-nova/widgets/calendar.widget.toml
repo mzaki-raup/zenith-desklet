@@ -2,7 +2,7 @@
 name        = "Calendar"
 description = "This month in any of seventeen calendars, with today marked"
 size        = [272, 270]
-min_size    = [244, 214]
+min_size    = [244, 244]
 
 [[source]]
 type     = "calendar"
@@ -62,7 +62,7 @@ options = [
 
 [[resize]]
 when = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
-add  = [0, 116]
+add  = [0, 137]
 
 [[setting]]
 key     = "icons"
@@ -379,45 +379,66 @@ color  = "accent"
 role   = "widget_display"
 align  = "center"
 
+# The two stand close, one under the other, in the middle of the cell:
+# what room the cell has more is over and under them (CR-0030).
 [[element]]
-in     = "cell"
-when   = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
+id   = "pair"
+in   = "cell"
+when = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
+type = "column"
+x    = "0%"
+y    = "0%"
+w    = "100%"
+h    = "100%"
+gap  = 0
+
+[[element]]
+in   = "pair"
+type = "layers"
+
+[[element]]
+id   = "pair-day"
+in   = "pair"
+type = "layers"
+h    = 15
+
+[[element]]
+in     = "pair-day"
 type   = "text"
 x      = "0%"
-y      = "6%"
+y      = "0%"
 w      = "100%"
-h      = "46%"
+h      = "100%"
 format = "{calendar.system.${setting.system}.day.${n}}"
-size   = 13
+size   = 12
 color  = "text"
 align  = "center"
 
 [[element]]
-in     = "cell"
-when   = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
+in     = "pair-day"
 type   = "text"
 x      = "0%"
-y      = "6%"
+y      = "0%"
 w      = "100%"
-h      = "46%"
+h      = "100%"
 format = "{calendar.system.${setting.system}.today.${n}}"
-size   = 13
+size   = 12
 color  = "accent"
 role   = "widget_display"
 align  = "center"
 
 [[element]]
-in     = "cell"
-when   = { also = ["gregorian", "islamic", "islamic-civil", "chinese", "korean", "japanese", "buddhist", "minguo", "hebrew", "persian", "indian", "ethiopian", "coptic", "julian", "greek", "attic", "maya"] }
+in     = "pair"
 type   = "text"
-x      = "0%"
-y      = "52%"
-w      = "100%"
-h      = "40%"
+h      = 12
 format = "{calendar.system.${setting.system}.with:row ${n} ${setting.also}}"
-size   = 11
+size   = 10
 color  = "accent_alt"
 align  = "center"
+
+[[element]]
+in   = "pair"
+type = "layers"
 
 # Over everything, a thin line crosses the widget once when its value
 # changes.

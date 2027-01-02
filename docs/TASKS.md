@@ -2095,15 +2095,37 @@ What the owner asked for after M4 closed, before M5 is filed.
 - [x] Docs: widgets.md · DESIGN §7 · README · CHANGELOG
 - **Notes:** The provider already made each calendar's date for Also Show, and is sampled again just past local midnight, so nothing new is asked or timed. `calendar.title` is still published for other skins. The sample Hijri date of the golden images is now the longest, "10 Jamadilakhir 1448 AH". A row with the icon and the date beside it was tried and was worse inside shapes. Dates of the other fifteen calendars are not in the fit test. Found on the way: BUG-0024.
 
+### CR-0030 · The Calendar's two days of a cell stand close together
+- **State:** In-Progress · **Spec:** docs/specs/widgets.md · **Milestone:** M5
+- **Branch:** batch/v0.0.6
+- **Source:** the owner, 2027-01-02: "why is in calendar widget, the date netween 2 calendar type gap is to high? Please fix it"
+- [x] Spec first: widgets.md says the two are close, in the middle of the cell
+- [x] The change: the day (12, 15 high) and the other calendar's day (10, 12 high) are a column in the middle of the cell, nothing between them; the cell's spare room is over and under
+- [x] Test: the golden images of a Calendar with a second calendar; the fit test in every shape with Also Show (BUG-0024's)
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a Calendar with Also Show at its default and a larger size
+- [x] Docs: widgets.md · CHANGELOG
+- **Notes:** Each number was in the middle of its own half of the cell, so a taller cell put its spare room between them. Built with BUG-0024 in one commit: its first fix alone made the gap larger.
+
 ### BUG-0024 · The Calendar's days are too low in some shapes with Also Show on
-- **State:** Pending · **Spec:** docs/specs/widgets.md; docs/specs/panel-shapes.md · **Milestone:** M5
-- **Source:** found while testing CR-0029, 2027-01-02
-- [ ] Test: `widgets_fit_inside_every_shape` with the faces "islamic/gregorian" and "gregorian/islamic"; it fails now
-- [ ] The fix: room for a day and the other calendar's day under it in every shape, at the default and the smallest size
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- **State:** In-Progress · **Spec:** docs/specs/widgets.md; docs/specs/panel-shapes.md · **Milestone:** M5
+- **Branch:** batch/v0.0.6
+- **Source:** found while testing CR-0029, 2027-01-02; the owner, 2027-01-02: "Fix BUG-0024 too"
+- [x] Test: `widgets_fit_inside_every_shape` with the faces "islamic/gregorian" and "gregorian/islamic"; it fails now
+- [x] The fix: room for a day and the other calendar's day under it in every shape, at the default and the smallest size: 137 more than a single calendar (was 116), never under 244 high (was 214), the days in 12 and 10 (were 13 and 11)
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — a Calendar with Also Show in Capsule, Circle and Diamond, at its default and its smallest size
-- [ ] Docs: widgets.md · CHANGELOG · GOTCHAS
+- [x] Docs: widgets.md · CHANGELOG · GOTCHAS
 - **Notes:** With the two faces added, a day's text 16 px high has 12 to 15 px and the other calendar's 14 px has 10 to 13 px, in Capsule, Circle, Diamond, Oval, Octagon, SideTriangle, CornerCurve and others, at the default size too; in the plain panel only at the smallest size (330 high). Older than CR-0029: the fit test never had a Calendar with a second calendar.
+
+### BUG-0025 · A Log Scroller test reads a program's end before it is known
+- **State:** Pending · **Spec:** docs/specs/log-scroller.md · **Milestone:** M5
+- **Source:** gate g168's first run, 2027-01-02: 1005 passed, 1 failed
+- [ ] Find out which it is: the test asking too soon, or the feed saying "ended" late
+- [ ] Test or fix, as that says; never a sleep
+- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] Docs: CHANGELOG · GOTCHAS
+- **Notes:** `logs::tests::files_and_a_program_make_one_timeline` failed once at its last assertion (the program's state is a Problem with "code 0") while the whole workspace's tests ran; alone it passed six times of six, and the gate run again passed (1006). It asks for the state as soon as the file's third line has come, which says nothing of the program's end. Not looked into further; the test was not changed.
 
 ## v0.0.5 — Done 2027-01-02
 

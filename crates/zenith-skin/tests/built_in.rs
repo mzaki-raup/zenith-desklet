@@ -682,7 +682,7 @@ fn a_calendar_shows_the_calendar_it_is_set_to() {
     assert!(!has(&maya.root.keys(), "calendar.system.gregorian.title"));
     let both = made("gregorian", "islamic");
     assert!(has(&both.root.keys(), "calendar.system.islamic.date"));
-    assert_eq!(both.size.1, maya.size.1 + 116.0);
+    assert_eq!(both.size.1, maya.size.1 + 137.0);
     // Each day has the other calendar's number under it, from one table.
     assert!(has(&both.root.keys(), "calendar.system.gregorian.with"));
     assert!(!has(&maya.root.keys(), "calendar.system.maya.with"));

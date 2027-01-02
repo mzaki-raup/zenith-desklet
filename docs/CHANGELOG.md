@@ -10,7 +10,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
-- Changed: a Calendar is never narrower than 244 (was 206), so that its date is whole in every shape (CR-0029)
+- Changed: with Also Show on, the Calendar's day and the other calendar's day stand close together, with the room left over above and below the two instead of between them (CR-0030)
+- Fixed: a Calendar with Also Show on cut its days a little at the bottom in some shapes (Capsule, Circle, Diamond and others) and at its smallest size; it is 21 taller now and each day has its height (BUG-0024)
+- Changed: a Calendar is never smaller than 244 × 244 (was 206 × 214), so that its date is whole in every shape (CR-0029)
 - Changed: the Hijri months are written as JAKIM writes them — Muharam, Safar, Rabiulawal, Rabiulakhir, Jamadilawal, Jamadilakhir, Rejab, Syaaban, Ramadan, Syawal, Zulkaedah, Zulhijah — on the Calendar and on Prayer Times (CR-0029)
 - Changed: the Calendar's title is today's date — "2 January 2027", "23 Rejab 1448 AH" — in place of the month and year alone, and is new at midnight (CR-0029)
 - Docs: Matrix Rain (FEAT-0078) is to be a scene of the Animation widget that can follow the CPU, not a widget of its own, as the owner chose

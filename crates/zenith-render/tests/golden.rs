@@ -2122,10 +2122,9 @@ fn widgets_fit_inside(name: &str, shapes: &[(PanelShape, Flip)]) {
                 "digital-ring+",
             ],
             // The title is a whole date, and the longest is a Hijri one
-            // (CR-0029). With another calendar's date under each day the
-            // days are too low in some shapes (BUG-0024), so not yet
-            // "islamic/gregorian" and "gregorian/islamic".
-            "calendar" => &["", "islamic"],
+            // (CR-0029); with another calendar's day under each day the
+            // cells need their height (BUG-0024).
+            "calendar" => &["", "islamic", "islamic/gregorian", "gregorian/islamic"],
             _ => &[""],
         };
         let mut problems = Vec::new();
