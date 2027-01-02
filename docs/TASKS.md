@@ -2726,17 +2726,18 @@ Milestones M1–M5 are filed with `/milestone M<n> start` when they begin; an
 item already here moves under that milestone's task version instead of being
 filed again.
 
-### FEAT-0078 · Matrix Rain widget
-- **State:** Pending · **Spec:** docs/DESIGN.md §7.1 · **Milestone:** M5
-- **Source:** suggested to the owner, 2026-12-29: "File all of them for later"
-- [ ] Spec first: a section in docs/specs/widgets.md
-- [ ] Falling glyphs in the accent colour, heavier when the CPU is busy
-- [ ] Data: `cpu`
-- [ ] Test: its values and its golden images; at most five of it
+### FEAT-0078 · Animation: a Matrix Rain scene that follows the CPU
+- **State:** Pending · **Spec:** docs/specs/animation.md; docs/DESIGN.md §7.1 · **Milestone:** M5
+- **Source:** suggested to the owner, 2026-12-29: "File all of them for later". The owner, 2027-01-02: "Yes, rewrite it as an Animation scene with cpu link"
+- **Depends on:** FEAT-0120
+- [ ] Spec first: the scene in docs/specs/animation.md §4, and what Follow CPU does
+- [ ] A scene **Matrix Rain** in the Animation widget's Scene list: falling glyphs in the accent colour, with the widget's Speed
+- [ ] **Follow CPU**, a switch shown for this scene alone: the rain is heavier when the CPU is busy. The widget asks for `cpu` only while the scene is Matrix Rain and the switch is on
+- [ ] Test: golden images of the scene; heavier at a high `cpu` than at a low one; no `cpu` subscription with the switch off or another scene; nothing drawn while hidden
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
-- [ ] App: `--data-dir ./tmp-data` — in two accents, on each background, idle cost
-- [ ] Docs: spec · DESIGN §7 · README · CHANGELOG · CHECKLIST
-- **Notes:** It never rests while shown: held to DESIGN §14's budget, and not on a new desktop, like Wireframe.
+- [ ] App: `--data-dir ./tmp-data` — in two accents, on each background, with the switch on and off; CPU while it plays
+- [ ] Docs: animation.md · elements.md · DESIGN §7 · README · CHANGELOG
+- **Notes:** Filed as a widget of its own before the Animation widget existed (FEAT-0120, 2027-01-01); a scene gets its list, speed, heading, cards and pause while hidden. Not to be confused with the entrance Digital Rain (elements.md). It never rests while shown: held to DESIGN §14's budget. Whether Follow CPU is on at first is to be asked when it is built.
 
 ### FEAT-0079 · Radar widget
 - **State:** Pending · **Spec:** docs/DESIGN.md §7.1 · **Milestone:** M5

@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Docs: Matrix Rain (FEAT-0078) is to be a scene of the Animation widget that can follow the CPU, not a widget of its own, as the owner chose
 - Docs: milestone M4 is closed on the owner's word for the desktop checks; the checks not made (a rollback in the running app, the comparison with JAKIM's published tables) are named in the ledger and the checklist
 - Fixed: what you write in a widget's settings — its own place, a feed's address, its name, a background picture's path — was written to `activity.log` word for word; the log now names the setting alone (BUG-0022)
 - Fixed: Zenith started again within fifteen minutes asked the weather service again; it shows the answer it kept (BUG-0023)

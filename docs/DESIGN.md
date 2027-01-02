@@ -592,7 +592,7 @@ Every widget is a **live, multi-source, interactive card** (the idea taken from 
 | **Uptime and Session** | `GetTickCount64`, last boot time | Built in M3 as **Uptime** (FEAT-0065): rings, days, since when and the next milestone. The session's start is not shown. |
 | **Audio Visualiser** | WASAPI loopback, FFT | Neon spectrum bars, active only while audio plays. Gated by a CPU budget. |
 | **HUD "Cockpit" Composite** | several providers | A large sci-fi panel that combines CPU, RAM, network and the clock. It's the built-in skin's showpiece. |
-| **Matrix Rain** | `cpu` | Falling glyphs in the accent colour, heavier when the CPU is busy. FEAT-0078. |
+| **Matrix Rain** | `cpu` | A scene of the Animation widget, not a widget of its own: falling glyphs in the accent colour, heavier when the CPU is busy while Follow CPU is on. FEAT-0078. |
 | **Radar** | `processes` (comes with Top Processes) | A sweeping beam; each blip is a running app, sized by the memory it uses. FEAT-0079. |
 | **Reactor Core** | `cpu`, `gpu` | A glowing core that spins faster and gets hotter with the CPU's and GPU's load. FEAT-0080. |
 | **Desktop Pet** | `cpu`, `time`, and how long there was no input | A small neon robot or cat that sleeps when the PC is idle, sweats under load and yawns late at night. FEAT-0081. |
