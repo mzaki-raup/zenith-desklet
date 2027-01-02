@@ -135,7 +135,7 @@ Smaller checks not made are in the ledger items' notes under v0.0.4 ("Closed by 
 | Weather, Feed ticker, IPs, World Map | Pending | |
 | Prayer Times | Pending | |
 | Privacy page | Completed | FEAT-0102 (2026-12-31): the location setting and the Data & Privacy page built and tested, gate green; the owner tried it and said "All work" |
-| Updater | In-Progress | Built and tested; a signed test release found by the running app. Not made: the Install and Restart click in the app |
+| Updater | In-Progress | Built and tested; a signed test release found, installed and kept by the running app (2027-01-02). Not made: a rollback in the app, which ran in the tests only |
 
 ## M5 — Polish → v1.0
 > **Exit criteria:** PROPOSAL.md §10, success criteria for v1.0.
