@@ -2218,7 +2218,7 @@ fn show_menu(widget: &Widget) {
             z,
             MF_STRING | check(mode == ZOrder::Topmost),
             CMD_TOPMOST,
-            w!("Topmost"),
+            w!("Always on Top"),
         );
         let _ = AppendMenuW(menu, MF_POPUP, z.0 as usize, w!("Z-Order"));
         // What the content offers of its own: a clock's Face.

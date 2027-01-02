@@ -2335,6 +2335,29 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Docs: GOTCHAS · CHANGELOG
 - **Notes:** The times themselves were right (JAKIM's for WLY01, asked once and kept). Two mistakes in the renderer, in every widget, showed most here. A restart did not help because the values of the last run are shown until the first new ones come, and the static layer was drawn with those.
 
+### BUG-0021 · Uptime says "1 days"
+- **State:** In-Progress · **Spec:** docs/specs/providers.md · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** found while reading; the owner, 2027-01-02: "Yes, fix it"
+- [x] Test first: one day up is `1 day`, none `0 days`, two `2 days`
+- [x] The fix: a `uptime.days_text` value, and the Uptime's plain look shows it in place of the number and "days"
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — the Uptime without its rings, on a PC up one day
+- [x] Docs: providers.md · CHANGELOG
+- **Notes:** The test and the fix were written together: CI was using this PC.
+
+### CR-0028 · Prayer Times' "In 12 min" and "Approximate", and "Always on Top" in the widget's menu
+- **State:** In-Progress · **Spec:** docs/specs/prayer-times.md; docs/DESIGN.md §5, §7 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** the owner, 2027-01-02: "Capitalise them"; "Always on Top"; "Keep Battery, fix the doc"
+- [x] Spec first: prayer-times.md says "In 2 h 5 min" and "Approximate"; DESIGN names the z-order Always on Top and says Battery stays on a PC without a battery
+- [x] The change: the countdown text and the zone's mark begin with a capital; the widget's right-click menu says Always on Top as Settings does
+- [x] Test: the old lower-case texts are gone from the prayer tests
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — Prayer Times' countdown text; the Z-Order menu
+- [x] Docs: spec · DESIGN · CHANGELOG
+- **Notes:** The Clock's Date Form stays Short by default (the owner, 2027-01-02).
+
 ### BUG-0020 · Weather shows a sun over haze at night
 - **State:** In-Progress · **Spec:** docs/specs/weather.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
@@ -2556,14 +2579,14 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - **State:** Pending · **Spec:** to be written (docs/specs/elements.md, widget shapes) · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Source:** the owner, 2026-12-31: "in some widget with some shape, there is some blank space near the edge. Can you make some option for user to fill up the blank space with list of option of single/multiple patterns, objects, geometry shape, wireframe, etc and user can option hide/show it."
-- [ ] The owner answers: which fillers to begin with; one for the whole app, one a widget, or both; whether more than one at once
+- [x] The owner answers: which fillers to begin with; one for the whole app, one a widget, or both; whether more than one at once
 - [ ] Spec first: where the room is for each of the 23 shapes, what may be drawn there, and that it never covers the content
 - [ ] The fillers, each drawn once with the static layer; a switch to show or hide
 - [ ] Test: nothing drawn over the content's room or outside the shape; golden images
 - [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — each filler on several shapes; idle CPU
 - [ ] Docs: spec · CHANGELOG · README
-- **Notes:** Not started: it waits for the owner's answers.
+- **Notes:** Not started. The owner, 2027-01-02: patterns, geometry shapes, wireframe objects and tech read-outs, "all above with add some brilliant and creative idea"; chosen for the whole app and on each widget ("Both"); "One at a time".
 
 ### FEAT-0111 · Haze on the Weather widget
 - **State:** In-Progress · **Spec:** docs/specs/weather.md §4, §5, §7; ADR-059 · **Milestone:** M4

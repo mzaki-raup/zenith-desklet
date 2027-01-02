@@ -231,14 +231,14 @@ fn lines_of(areas: &str) -> [String; 3] {
     lines
 }
 
-/// "in 2 h 5 min", "in 12 min" or "Now".
+/// "In 2 h 5 min", "In 12 min" or "Now".
 fn until(seconds: i64) -> String {
     let minutes = (seconds + 59) / 60;
     match (minutes / 60, minutes % 60) {
         (0, m) if m <= 0 => "Now".to_owned(),
-        (0, m) => format!("in {m} min"),
-        (h, 0) => format!("in {h} h"),
-        (h, m) => format!("in {h} h {m} min"),
+        (0, m) => format!("In {m} min"),
+        (h, 0) => format!("In {h} h"),
+        (h, m) => format!("In {h} h {m} min"),
     }
 }
 
@@ -532,7 +532,7 @@ impl Provider for PrayerProvider {
         // Worked out inside Malaysia, where only JAKIM's are the times.
         let worked_out = matches!(today.source, Source::Calculated | Source::Fallback);
         let zone = match (zone, in_malaysia && worked_out) {
-            (Some(zone), true) => format!("{} · approximate", zone.code),
+            (Some(zone), true) => format!("{} · Approximate", zone.code),
             (Some(zone), false) => zone.code.clone(),
             (None, true) => "Approximate".to_owned(),
             (None, false) => String::new(),
@@ -681,7 +681,7 @@ mod tests {
         assert_eq!(clock(&got["isha"]), (20, 12));
         assert_eq!(text(&got["next"]), "Dhuhr");
         assert_eq!(clock(&got["next_at"]), (13, 2));
-        assert_eq!(text(&got["next_in"]), "in 1 h 2 min");
+        assert_eq!(text(&got["next_in"]), "In 1 h 2 min");
         assert_eq!(text(&got["countdown"]), "01:02:00");
         // Fajr was at 5:49 and Dhuhr is at 13:02: most of the way.
         let Value::Number(progress) = got["progress"] else {
@@ -719,7 +719,7 @@ mod tests {
         assert_eq!(text(&got["now"]), "dhuhr");
         assert_eq!(
             (text(&got["next"]), text(&got["next_in"])),
-            ("Asr", "in 3 h 22 min")
+            ("Asr", "In 3 h 22 min")
         );
         assert_eq!(got["on.dhuhr"], Value::Number(1.0));
         assert_eq!(got["on.asr"], Value::Number(0.0));
@@ -728,7 +728,7 @@ mod tests {
         assert_eq!(text(&got["now"]), "isha");
         assert_eq!(text(&got["next"]), "Fajr");
         assert_eq!(clock(&got["next_at"]), (5, 50));
-        assert_eq!(text(&got["next_in"]), "in 6 h 50 min");
+        assert_eq!(text(&got["next_in"]), "In 6 h 50 min");
         // On the month's last night the next is still Fajr, a day after
         // that day's: January is asked for when it comes.
         let got = sampled(&mut provider, malaysian((2026, 11, 30), 23, 0));
@@ -779,7 +779,7 @@ mod tests {
             "{:?}",
             got["hijri"]
         );
-        assert_eq!(text(&got["zone"]), "SGR01 · approximate");
+        assert_eq!(text(&got["zone"]), "SGR01 · Approximate");
         // Not asked again a minute later, and asked again after a quarter.
         sampled(&mut broken, noon + Duration::from_secs(60));
         assert!(requests.try_recv().is_err());
@@ -847,9 +847,9 @@ mod tests {
         assert_eq!(lines_of(""), ["", "", ""]);
         assert!(a.keys().iter().all(|key| key.starts_with(&a.prefix())));
         assert_eq!(until(0), "Now");
-        assert_eq!(until(59), "in 1 min");
-        assert_eq!(until(3600), "in 1 h");
-        assert_eq!(until(3661), "in 1 h 2 min");
+        assert_eq!(until(59), "In 1 min");
+        assert_eq!(until(3600), "In 1 h");
+        assert_eq!(until(3661), "In 1 h 2 min");
         assert_eq!(Mode::named("jakim"), Some(Mode::Jakim));
     }
 }

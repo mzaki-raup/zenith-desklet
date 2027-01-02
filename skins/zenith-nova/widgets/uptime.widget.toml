@@ -350,7 +350,7 @@ role   = "widget_display"
 in     = "facts"
 when   = { rings = false }
 type   = "text"
-format = "{uptime.days:.0} days"
+format = "{uptime.days_text}"
 size   = 13
 color  = "text"
 

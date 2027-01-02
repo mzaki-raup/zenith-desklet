@@ -213,6 +213,7 @@ Down does not reset it; Restart does.
 | Key | Type | Meaning |
 |---|---|---|
 | `uptime.days`, `.hours`, `.minutes`, `.seconds` | Number | Whole days, and the rest |
+| `uptime.days_text` | Text | The days in words: `1 day`, `12 days` |
 | `uptime.clock` | Text | The rest: `04:33:21` |
 | `uptime.since` | Time | When Windows started; it stands still while the two clocks drift less than two minutes apart |
 | `uptime.goal`, `uptime.progress` | Text, Percent | The next of 1, 3, 7, 30, 100 days and each year, and how far from the last one |

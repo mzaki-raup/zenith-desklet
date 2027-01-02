@@ -90,7 +90,7 @@ One function, the only place it lives, each step logged (DESIGN §7.4):
 kept and fresh → asked now → kept but old → bundled (nothing) → worked out
 → the last known, marked. The widget always says which: "JAKIM e-Solat",
 "JAKIM (fetched <date>)", "Calculated", "Calculated (fallback)" or "Last
-known times". Under it stands the zone's code, and "approximate" beside it
+known times". Under it stands the zone's code, and "Approximate" beside it
 for worked-out times inside Malaysia.
 
 - Kept and fresh is a file of this zone and month under `cache/prayer/`
@@ -137,7 +137,7 @@ after `prayer.` in a widget file:
 | Key | Value |
 |---|---|
 | `imsak` `fajr` `syuruk` `dhuha` `dhuhr` `asr` `maghrib` `isha` | Today's times, on the PC's clock; unavailable for one there isn't |
-| `next`, `next_at`, `next_in` | The next of the five prayers, its time, and "in 2 h 5 min"; after Isha tomorrow's Fajr, which on a month's last day is today's a day on |
+| `next`, `next_at`, `next_in` | The next of the five prayers, its time, and "In 2 h 5 min"; after Isha tomorrow's Fajr, which on a month's last day is today's a day on |
 | `countdown`, `progress` | The wait as a clock, `02:31:05`, and how far it has come since the prayer before, 0 to 1 |
 | `up.fajr` … `up.isha` | 1 for the one that is next, 0 for the others |
 | `areas.0` `areas.1` `areas.2` | Every place of the zone, as JAKIM lists them, on three lines of some forty letters |
@@ -162,7 +162,7 @@ the zone's places. It makes no sound.
 | Source | Automatic, JAKIM e-Solat, Calculated |
 | Method, Asr, High Latitudes | For worked-out times: §5 |
 | Date and Clock, Hijri Date | The lines under the heading |
-| Countdown, LCD Countdown | The countdown and its bar; without it "in 2 h 5 min" |
+| Countdown, LCD Countdown | The countdown and its bar; without it "In 2 h 5 min" |
 | Imsak, Syuruk and Dhuha | The three other times in the list; off at first |
 | Source and Zone, Places of the Zone | The lines at the foot |
 

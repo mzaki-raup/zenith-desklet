@@ -9,6 +9,8 @@ use zenith_core::value::{Key, Time, Value};
 
 /// Whole days, and the hours, minutes and seconds beside them.
 pub const DAYS: &str = "uptime.days";
+/// `1 day`, `12 days`: the days in words.
+pub const DAYS_TEXT: &str = "uptime.days_text";
 pub const HOURS: &str = "uptime.hours";
 pub const MINUTES: &str = "uptime.minutes";
 pub const SECONDS: &str = "uptime.seconds";
@@ -100,10 +102,12 @@ impl Provider for UptimeProvider {
         let (last, next) = goal(days);
         let part = (secs - last * DAY) as f32 / ((next - last) * DAY) as f32;
         let named = if next == 1 { "day" } else { "days" };
+        let counted = if days == 1 { "day" } else { "days" };
         let text = |text: &str| Value::Text(text.into());
         let number = |n: u64| Value::Number(n as f64);
         Ok(vec![
             (Key::from(DAYS), number(days)),
+            (Key::from(DAYS_TEXT), text(&format!("{days} {counted}"))),
             (Key::from(HOURS), number(hours)),
             (Key::from(MINUTES), number(minutes)),
             (Key::from(SECONDS), number(seconds)),
@@ -155,6 +159,16 @@ mod tests {
         let just = || Duration::from_secs(DAY / 2);
         assert_eq!(shown(just, PROGRESS), Value::Percent(0.5));
         assert_eq!(shown(just, GOAL), Value::Text("1 day".into()));
+    }
+
+    #[test]
+    fn one_day_is_a_day_and_more_are_days() {
+        let one = || Duration::from_secs(DAY + 5);
+        assert_eq!(shown(one, DAYS_TEXT), Value::Text("1 day".into()));
+        let none = || Duration::from_secs(5);
+        assert_eq!(shown(none, DAYS_TEXT), Value::Text("0 days".into()));
+        let two = || Duration::from_secs(2 * DAY);
+        assert_eq!(shown(two, DAYS_TEXT), Value::Text("2 days".into()));
     }
 
     #[test]
