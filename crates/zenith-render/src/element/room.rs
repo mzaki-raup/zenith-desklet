@@ -1109,6 +1109,32 @@ fn title_of<'a>(root: &'a Element, node: &'a Node) -> Option<(&'a Element, &'a N
     inside.find_map(|(child, node)| title_of(child, node))
 }
 
+/// The box around the title of `root`, its icon and all, as long as what
+/// it says: `None` for a widget that shows no title.
+pub(super) fn title_box(root: &Element, node: &Node) -> Option<Px> {
+    let (title, node) = title_of(root, node)?;
+    let mut parts = Vec::new();
+    leaves(title, node, &mut parts);
+    let shown = parts.iter().map(|(_, node)| node.rect);
+    let mut shown = shown.filter(|rect| rect.w > 0.0 && rect.h > 0.0);
+    let first = shown.next()?;
+    let ends = (first.x, first.y, first.x + first.w, first.y + first.h);
+    let (left, top, right, bottom) = shown.fold(ends, |(l, t, r, b), rect| {
+        (
+            l.min(rect.x),
+            t.min(rect.y),
+            r.max(rect.x + rect.w),
+            b.max(rect.y + rect.h),
+        )
+    });
+    Some(Px {
+        x: left,
+        y: top,
+        w: right - left,
+        h: bottom - top,
+    })
+}
+
 /// The texts and icons in `element`.
 pub(super) fn leaves<'a>(
     element: &'a Element,

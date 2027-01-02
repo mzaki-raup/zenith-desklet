@@ -16,6 +16,10 @@ const FILL: f32 = 0.40;
 /// shows.
 pub(super) const MARGIN: f32 = 5.0;
 pub(super) const GAP: f32 = 6.0;
+/// DIPs the box behind a title reaches past it, sideways and up and down,
+/// and the radius of its corners.
+pub(super) const TITLE_PAD: (f32, f32) = (GAP, 4.0);
+pub(super) const TITLE_RADIUS: f32 = 6.0;
 /// The side of a square of the map of where there is room, in pixels.
 const BLOCK: usize = 8;
 

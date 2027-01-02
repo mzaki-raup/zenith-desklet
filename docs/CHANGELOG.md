@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Added: a widget with an edge filler has its title on a rounded card of its own, as long as the title's text, your own text too (FEAT-0110)
 - Added: edge fillers: a faint drawing in the empty room a shape leaves at a widget's edge — twenty of them, from Dot Grid, Honeycomb and Rings to Wire Cubes, Binary, Radar, Circuit Traces and Constellation. One for every widget in Settings → Appearance → Edge Filler, and each widget's own, or none, under Panel Shape on the Desktop page (FEAT-0110, docs/specs/edge-fillers.md)
 - Fixed: the Uptime widget without its rings said "1 days"; it says "1 day" now, and skins have `uptime.days_text` (BUG-0021)
 - Changed: Prayer Times writes "In 12 min" and "Approximate" with a capital, and a widget's right-click menu says Always on Top where it said Topmost (CR-0028)

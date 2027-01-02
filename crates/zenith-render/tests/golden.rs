@@ -1767,12 +1767,48 @@ fn every_shape_of_a_panel() {
 
 /// `one` in `shape` with `filler` at its edge, as the host draws it.
 fn filled(one: &Definition, shape: (PanelShape, Flip), filler: Filler, scale: f32) -> Pixmap {
+    filled_with_card(one, shape, filler, scale).0
+}
+
+/// [`filled`], and the card its title stands on.
+fn filled_with_card(
+    one: &Definition,
+    shape: (PanelShape, Flip),
+    filler: Filler,
+    scale: f32,
+) -> (Pixmap, Option<(f32, f32, f32, f32)>) {
     let mut fonts = Fonts::bundled();
     let mut scene = Scene::new(one.root.clone(), &mut fonts, &UserFonts::default())
         .shaped(shape, one.radius)
         .filled(filler);
     let values = |key: &str| widgets::sample("normal", key);
-    render_scene(&mut scene, &mut fonts, scale, one.size, one.radius, &values).0
+    let picture = render_scene(&mut scene, &mut fonts, scale, one.size, one.radius, &values).0;
+    (picture, scene.title_card(scale))
+}
+
+/// With a filler a title stands on a card that is as long as what it says
+/// (docs/specs/edge-fillers.md §2.1).
+#[test]
+fn a_title_stands_on_a_card_as_long_as_it_when_a_filler_is_drawn() {
+    let hexagon = (PanelShape::Hexagon, Flip::default());
+    let card = |shape, filler, settings: &[(&str, &str)]| {
+        let one = in_shape("system-monitor", shape, settings);
+        filled_with_card(&one, shape, filler, 1.0).1
+    };
+    let short = card(hexagon, Filler::Dots, &[("title", "CPU")]).expect("a card");
+    let long = [("title", "Everything This PC Does")];
+    let long = card(hexagon, Filler::Dots, &long).expect("a card");
+    assert!(long.2 > short.2 + 60.0, "{short:?} and {long:?}");
+    assert_eq!((short.0, short.1, short.3), (long.0, long.1, long.3));
+    // None without a filler, without a title, in a rounded rectangle, and
+    // in the raised part of a notched panel.
+    assert_eq!(card(hexagon, Filler::None, &[]), None);
+    let bare = [("show_title", "false"), ("icons", "false")];
+    assert_eq!(card(hexagon, Filler::Dots, &bare), None);
+    let rounded = (PanelShape::Rounded, Flip::default());
+    assert_eq!(card(rounded, Filler::Dots, &[]), None);
+    let notched = (PanelShape::Notched, Flip::default());
+    assert_eq!(card(notched, Filler::Dots, &[]), None);
 }
 
 /// Every edge filler round a System Monitor (docs/specs/edge-fillers.md §1).
@@ -1827,13 +1863,19 @@ fn an_edge_filler_is_only_on_the_bare_panel() {
             let one = in_shape(&id, shape, &[("corner", "none")]);
             let plain = filled(&one, shape, Filler::None, 1.0);
             for filler in [Filler::Grid, Filler::Stardust] {
-                let with = filled(&one, shape, filler, 1.0);
-                let changed = plain
-                    .pixels()
-                    .iter()
-                    .zip(with.pixels())
-                    .filter(|(a, b)| a != b);
-                for (was, _) in changed {
+                let (with, card) = filled_with_card(&one, shape, filler, 1.0);
+                // The title's card is its own, under the title.
+                let (x, y, w, h) = card.unwrap_or_default();
+                let on_card = |n: usize| {
+                    let at = (
+                        (n as u32 % plain.width()) as f32,
+                        (n as u32 / plain.width()) as f32,
+                    );
+                    (x - 1.0..x + w + 1.0).contains(&at.0) && (y - 1.0..y + h + 1.0).contains(&at.1)
+                };
+                let changed = plain.pixels().iter().zip(with.pixels()).enumerate();
+                let changed = changed.filter(|(n, (a, b))| a != b && !on_card(*n));
+                for (_, (was, _)) in changed {
                     assert_eq!(rgba(was), bare, "{id} in {shape:?} with {filler:?}");
                     shown += 1;
                 }

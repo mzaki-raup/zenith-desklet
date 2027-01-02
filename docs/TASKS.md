@@ -2586,7 +2586,7 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — each filler on several shapes; idle CPU
 - [x] Docs: spec · CHANGELOG · README
-- **Notes:** Built 2027-01-02: twenty fillers; the room is worked out from the outline and the places of what a widget shows, the same rule for every shape, and a rounded rectangle has none; the app's in Appearance, a widget's own (Default, None or one) under Panel Shape. The golden sheet was looked at; nothing yet on the desktop. The owner, 2027-01-02: patterns, geometry shapes, wireframe objects and tech read-outs, "all above with add some brilliant and creative idea"; chosen for the whole app and on each widget ("Both"); "One at a time".
+- **Notes:** Built 2027-01-02: twenty fillers; the room is worked out from the outline and the places of what a widget shows, the same rule for every shape, and a rounded rectangle has none; the app's in Appearance, a widget's own (Default, None or one) under Panel Shape. The golden sheet was looked at; nothing yet on the desktop. The owner, 2027-01-02, on the filler beside the title: keep it, and "add … some rounded rectangle box for the title … the size of the box will follow the length of text / custom text" — the title's card (spec §2.1), drawn only while a filler is. The owner, 2027-01-02: patterns, geometry shapes, wireframe objects and tech read-outs, "all above with add some brilliant and creative idea"; chosen for the whole app and on each widget ("Both"); "One at a time".
 
 ### FEAT-0111 · Haze on the Weather widget
 - **State:** In-Progress · **Spec:** docs/specs/weather.md §4, §5, §7; ADR-059 · **Milestone:** M4

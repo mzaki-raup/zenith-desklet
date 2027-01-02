@@ -892,6 +892,27 @@ impl Scene {
         self
     }
 
+    /// The card a title stands on when a filler is drawn at the edge
+    /// (docs/specs/edge-fillers.md §2.1), as it was last laid out at `scale`:
+    /// x, y, width and height in pixels, as long as what the title says.
+    /// `None` without a filler, without a title, and for a title in a
+    /// notched panel's raised part, which is its box already.
+    pub fn title_card(&self, scale: f32) -> Option<(f32, f32, f32, f32)> {
+        let outline = self.outline.as_ref()?;
+        if self.filler == Filler::None || outline.raised().is_some() {
+            return None;
+        }
+        let title = room::title_box(&self.root, &self.node)?;
+        let (across, down) = filler::TITLE_PAD;
+        let (across, down) = (across * scale, down * scale);
+        Some((
+            title.x - across,
+            title.y - down,
+            title.w + 2.0 * across,
+            title.h + 2.0 * down,
+        ))
+    }
+
     /// What an edge filler stays out of: the place of everything shown but
     /// the marks and effects laid over it, each with [`filler::GAP`] around.
     fn taken(&self, scale: f32) -> Vec<Px> {
@@ -1514,6 +1535,15 @@ impl Scene {
                 let free = outline.free(filler::MARGIN * frame.scale, &taken);
                 let ink = (frame.theme.color(Token::Accent), frame.scale);
                 filler::paint(self.filler, free, ink, &mut statics);
+                // The title on a card of its own, as long as what it says;
+                // one in a notched panel's raised part has that for a box.
+                if let Some((x, y, w, h)) = self.title_card(frame.scale) {
+                    let card = Card {
+                        radius: filler::TITLE_RADIUS,
+                        shine: None,
+                    };
+                    card.paint(Px { x, y, w, h }, frame, &mut statics);
+                }
             }
             let (root, node) = (&self.root, &mut self.node);
             paint_static(root, node, fonts, frame, boot, outline, &mut statics);

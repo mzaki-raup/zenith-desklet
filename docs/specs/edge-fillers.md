@@ -73,6 +73,18 @@ the panel's background, under every label, track and mark.
 - It is on the panel whatever the background is, and comes in and goes with the
   widget's entrance like the rest of the panel.
 
+### 2.1 The title's card
+
+A filler comes up to the title, beside it and above it. So while a widget has
+a filler its title stands on a card (owner, 2027-01-02: "some rounded rectangle
+box for the title … the size of the box will follow the length of text /
+custom text"): the look of a `card` element, its corners 6 DIPs round, around
+the title's icon and text and 6 DIPs past them sideways, 4 up and down. It is
+as long as what the title says, the user's own text too, and is drawn with
+the filler, under the title. There is none without a filler, for a widget
+that shows neither title nor icon, and for a title in a notched panel's raised
+part, which is its box already.
+
 ## 3. Which filler a widget has
 
 The first of these that is set:
@@ -99,6 +111,9 @@ A widget whose file has its own `panel_shape` setting has none.
   there for a shaped widget and not for a dock.
 - `[appearance] edge_filler` read, written and refused when it is no filler;
   `edge-filler` over the pipe.
+- The title's card is longer for a longer title and as high; there is none
+  without a filler, without a title, in a rounded rectangle and in a notched
+  panel's raised part.
 - A golden image of every filler on one widget in one shape.
 
 ## 5. Not done
