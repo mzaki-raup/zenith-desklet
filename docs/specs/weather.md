@@ -99,7 +99,9 @@ told the house, and two widgets a street apart share one provider.
 It is a blocking provider on the worker pool, asked every 30 minutes and
 never more often than every **15 minutes**, whatever a widget asks
 (`min_interval`). The scheduler re-plans after a wake, so a laptop opened
-in the morning asks at once.
+in the morning asks at once. A Zenith that is started again within 15
+minutes of a kept answer shows that answer, as fresh, and asks at its next
+sample (BUG-0023).
 
 ### 4.2 Its values
 

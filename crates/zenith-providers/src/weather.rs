@@ -457,6 +457,9 @@ pub struct WeatherProvider {
     cache: PathBuf,
     url: String,
     air_url: String,
+    /// It has not been asked yet: its first answer may be one kept a
+    /// moment ago.
+    first: bool,
 }
 
 impl WeatherProvider {
@@ -468,6 +471,7 @@ impl WeatherProvider {
             cache: cache.to_path_buf(),
             url: spot.url(),
             air_url: spot.air_url(),
+            first: true,
         }
     }
 
@@ -531,6 +535,23 @@ impl WeatherProvider {
         Ok(values)
     }
 
+    /// The kept answer as it is, if the service gave it within the last
+    /// [`MIN_INTERVAL`] before `now`: a Zenith that was started again does
+    /// not ask the service again so soon.
+    fn recent(&self, now: SystemTime) -> Option<Vec<(String, Value)>> {
+        let file = self.file();
+        let written = std::fs::metadata(&file).and_then(|m| m.modified()).ok()?;
+        if now.duration_since(written).unwrap_or_default() >= MIN_INTERVAL {
+            return None;
+        }
+        let body = std::fs::read(&file).ok()?;
+        let mut values = parse(&body, self.spot.units, "").ok()?;
+        if let Some(found) = self.kept_air(now) {
+            with_air(&mut values, found, night(&body));
+        }
+        Some(values)
+    }
+
     /// The kept answer, if there is one that is not too old at `now`.
     fn kept(&self, now: SystemTime) -> Option<Vec<(String, Value)>> {
         let file = self.file();
@@ -562,7 +583,10 @@ impl Provider for WeatherProvider {
     }
 
     fn sample(&mut self, ctx: &mut SampleCtx) -> Result<Vec<(Key, Value)>, ProviderError> {
-        let values = match self.fetch() {
+        let recent = std::mem::take(&mut self.first)
+            .then(|| self.recent(ctx.now))
+            .flatten();
+        let values = match recent.map_or_else(|| self.fetch(), Ok) {
             Ok(values) => values,
             Err(failed) => match self.kept(ctx.now) {
                 Some(kept) => kept,
@@ -763,6 +787,40 @@ mod tests {
         let last = a.keys().pop().unwrap();
         assert_eq!(&*last, "weather.292_10166_metric.day.4.rain");
         assert_eq!(MIN_INTERVAL, Duration::from_secs(900));
+    }
+
+    #[test]
+    fn a_weather_started_again_within_fifteen_minutes_shows_the_kept_answer_unasked() {
+        let (address, requests) = server(|s, _| reply(s, "200 OK", "", KUALA_LUMPUR.as_bytes()));
+        let net = Arc::new(test_net());
+        let cache = scratch("again").join("cache").join("weather");
+        let spot = Spot::new(3.139, 101.687, Units::Metric);
+        let started = || {
+            let mut provider = WeatherProvider::new(Arc::clone(&net), spot, &cache);
+            provider.url = format!("{address}/v1/forecast");
+            provider.air_url = format!("{address}/v1/air-quality");
+            provider
+        };
+        let asked = || requests.try_iter().count();
+        let now = SystemTime::now();
+        started().sample(&mut SampleCtx { now }).unwrap();
+        assert!(asked() > 0);
+        // Started again five minutes on: the same figures, not marked old,
+        // and the service is not asked.
+        let soon = now + Duration::from_secs(5 * 60);
+        let mut again = started();
+        let got = again.sample(&mut SampleCtx { now: soon }).unwrap();
+        let got: BTreeMap<_, _> = got.into_iter().collect();
+        assert_eq!(got["weather.314_10169_metric.temp"], Value::Number(26.2));
+        assert_eq!(text(&got["weather.314_10169_metric.age"]), "");
+        assert_eq!(asked(), 0);
+        // Its next sample asks, as every later one does.
+        again.sample(&mut SampleCtx { now: soon }).unwrap();
+        assert!(asked() > 0);
+        // One started sixteen minutes after the answer asks at once.
+        let later = now + Duration::from_secs(16 * 60);
+        started().sample(&mut SampleCtx { now: later }).unwrap();
+        assert!(asked() > 0);
     }
 
     #[test]

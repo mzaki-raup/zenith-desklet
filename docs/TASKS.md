@@ -2335,6 +2335,28 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - [x] Docs: GOTCHAS · CHANGELOG
 - **Notes:** The times themselves were right (JAKIM's for WLY01, asked once and kept). Two mistakes in the renderer, in every widget, showed most here. A restart did not help because the values of the last run are shown until the first new ones come, and the static layer was drawn with those.
 
+### BUG-0022 · What the user writes in a widget's settings is in the activity log
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §12.4; docs/ROADMAP.md M4 criterion 3 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** found 2027-01-02 while checking M4's exit criteria against the logs of the running release: `activity.log` held a widget's own coordinates, written in Settings, word for word. A feed's address, a widget's name and the path of a background picture went the same way.
+- [x] Test first: what the log says of such a change has the setting's name and not what was written
+- [x] The fix: `Change::logged`, used where the host logs an edit from the Desktop page
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — a place and a feed written in Settings, then `activity.log` read
+- [x] Docs: GOTCHAS · CHANGELOG
+- **Notes:** The test and the fix were written together. Lines written before the fix stay in the user's own `activity.log` until it rotates; the two found were of 2026-12-29.
+
+### BUG-0023 · A Zenith started again asks for the weather again inside fifteen minutes
+- **State:** In-Progress · **Spec:** docs/specs/weather.md §4.1; docs/ROADMAP.md M4 criterion 4 · **Milestone:** M4
+- **Branch:** feat/m4-network-and-updater
+- **Source:** found 2027-01-02 in the running release's `fetch.log`: two of forty requests came 5 and 14 minutes after the one before, each right after a restart.
+- [x] Test first: a provider started 5 minutes after a kept answer shows it unasked and not marked old; its next sample asks; one started 16 minutes after asks at once
+- [x] The fix: a Weather's first sample uses an answer kept within the last 15 minutes
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [ ] App: `--data-dir ./tmp-data` — Zenith restarted twice inside a quarter of an hour, then `fetch.log` read
+- [x] Docs: weather.md · GOTCHAS · CHANGELOG
+- **Notes:** The test and the fix were written together.
+
 ### BUG-0021 · Uptime says "1 days"
 - **State:** In-Progress · **Spec:** docs/specs/providers.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater

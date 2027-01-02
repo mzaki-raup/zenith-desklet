@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 
 ## Unreleased
 
+- Fixed: what you write in a widget's settings — its own place, a feed's address, its name, a background picture's path — was written to `activity.log` word for word; the log now names the setting alone (BUG-0022)
+- Fixed: Zenith started again within fifteen minutes asked the weather service again; it shows the answer it kept (BUG-0023)
 - Added: a widget with an edge filler has its title on a rounded card of its own, as long as the title's text, your own text too (FEAT-0110)
 - Added: edge fillers: a faint drawing in the empty room a shape leaves at a widget's edge — twenty of them, from Dot Grid, Honeycomb and Rings to Wire Cubes, Binary, Radar, Circuit Traces and Constellation. One for every widget in Settings → Appearance → Edge Filler, and each widget's own, or none, under Panel Shape on the Desktop page (FEAT-0110, docs/specs/edge-fillers.md)
 - Fixed: the Uptime widget without its rings said "1 days"; it says "1 day" now, and skins have `uptime.days_text` (BUG-0021)

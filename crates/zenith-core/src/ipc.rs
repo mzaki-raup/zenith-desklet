@@ -371,6 +371,20 @@ pub enum Change {
     Plays(LogLists),
 }
 
+impl Change {
+    /// What the log says of it: never what the user wrote or chose, which
+    /// may be where they live, a feed's address or a folder of theirs
+    /// (DESIGN §12.4).
+    pub fn logged(&self) -> String {
+        match self {
+            Self::Words(setting, _) => format!("Words({setting:?}, ..)"),
+            Self::Rename(_) => "Rename(..)".into(),
+            Self::BackgroundImage(_) => "BackgroundImage(..)".into(),
+            other => format!("{other:?}"),
+        }
+    }
+}
+
 /// The longest start delay, hang timeout and restart count a message may
 /// ask for, and the shortest and fewest: what `config.toml` takes.
 pub const START_DELAY_MAX: u32 = 600;
@@ -4046,5 +4060,20 @@ mod tests {
         );
         assert_ne!(a, pipe_name(1, Path::new(r"D:\Other\ZenithDeskletData")));
         assert!(a.starts_with("ZenithDesklet.Settings.1."));
+    }
+
+    #[test]
+    fn what_the_user_wrote_is_not_in_what_the_log_says_of_a_change() {
+        let place = Change::Words("coordinates".into(), "3.139, 101.687".into());
+        assert_eq!(place.logged(), "Words(\"coordinates\", ..)");
+        let feed = Change::Words("feed_1".into(), "https://news.example/rss".into());
+        assert!(!feed.logged().contains("example"));
+        assert_eq!(Change::Rename("Home".into()).logged(), "Rename(..)");
+        let picture = Change::BackgroundImage(r"D:\Mine\sea.png".into());
+        assert_eq!(picture.logged(), "BackgroundImage(..)");
+        // Everything else is said as it is.
+        assert_eq!(Change::Lock(true).logged(), "Lock(true)");
+        let switch = Change::Switch("halo".into(), false);
+        assert_eq!(switch.logged(), "Switch(\"halo\", false)");
     }
 }

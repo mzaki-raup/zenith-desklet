@@ -3719,7 +3719,7 @@ impl HostApp {
     /// An edit from the Desktop page's row, done as the widget's menu does
     /// it: the widget reports back, and that is what saves.
     fn change(&mut self, key: WidgetKey, change: ipc::Change) {
-        tracing::info!(target: "activity", "settings: {change:?}");
+        tracing::info!(target: "activity", "settings: {}", change.logged());
         match change {
             ipc::Change::Lock(on) => widget::change(key, Change::Lock(on)),
             ipc::Change::ClickThrough(on) => widget::change(key, Change::ClickThrough(on)),
