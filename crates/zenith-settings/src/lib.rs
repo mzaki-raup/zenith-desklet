@@ -25,6 +25,7 @@ mod preview;
 mod privacy;
 mod skins;
 mod startup;
+mod updates;
 mod widgets;
 
 use std::io::{self, Read, Write};
@@ -262,6 +263,7 @@ pub fn run(options: Options) -> Result<(), String> {
                 desktop: DesktopPage::new(),
                 startup: StartupPage::new(list_crashes, open_crash),
                 privacy: privacy::PrivacyPage::default(),
+                updates: updates::UpdatesPage::default(),
                 skins: skins::SkinsPage::default(),
                 logs: LogsPage::new(logs_dir, export_logs, open_folder),
                 collections,
@@ -286,6 +288,7 @@ struct SettingsApp {
     desktop: DesktopPage,
     startup: StartupPage,
     privacy: privacy::PrivacyPage,
+    updates: updates::UpdatesPage,
     skins: skins::SkinsPage,
     logs: LogsPage,
     collections: Collections,
@@ -584,6 +587,19 @@ impl eframe::App for SettingsApp {
                     .privacy
                     .take();
                 self.privacy.ui(
+                    ui,
+                    connected.then_some(self.connection),
+                    arrived,
+                    &mut startup,
+                );
+            } else if self.page == Page::Updates {
+                let arrived = self
+                    .shared
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .update
+                    .take();
+                self.updates.ui(
                     ui,
                     connected.then_some(self.connection),
                     arrived,

@@ -115,7 +115,7 @@ pub struct Service {
 }
 
 /// Every service this version has, in the order the page lists them.
-pub const SERVICES: [Service; 7] = [
+pub const SERVICES: [Service; 8] = [
     Service {
         name: crate::location::SEARCH,
         title: "Place Search",
@@ -150,6 +150,11 @@ pub const SERVICES: [Service; 7] = [
         name: crate::feed::KIND,
         title: "News Feeds",
         host: "the addresses on each Feed Ticker",
+    },
+    Service {
+        name: crate::update::KIND,
+        title: "Update Check",
+        host: "the site this copy of Zenith came from",
     },
 ];
 
@@ -189,6 +194,13 @@ impl Net {
     /// otherwise.
     pub fn new() -> Self {
         Self::build(false)
+    }
+
+    /// A fetcher that takes `http://` too. Debug builds only: the updater
+    /// tried against a test release on this PC (docs/specs/updater.md §9).
+    #[cfg(debug_assertions)]
+    pub fn debug_plain() -> Self {
+        Self::build(true)
     }
 
     fn build(plain: bool) -> Self {

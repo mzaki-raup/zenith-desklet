@@ -211,3 +211,132 @@ fn a_crash_loop_in_safe_mode_stops_the_supervisor() {
     assert_eq!(reports(&dir).len(), 8, "six crashes and two loops");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A copy of the exe in a folder of its own, a data folder beside it, and
+/// "version 9.9.9" kept in `update/` as a download that was checked: the
+/// same exe and one more byte. Gives the copy, the data folder and the two
+/// exes' bytes.
+fn with_an_update(name: &str) -> (PathBuf, PathBuf, Vec<u8>, Vec<u8>) {
+    use zenith_supervisor::update;
+    let dir = data(name);
+    let exe = dir.join("app").join("ZenithDesklet.exe");
+    std::fs::create_dir_all(dir.join("app")).expect("the scratch file is there");
+    let old = std::fs::read(EXE).expect("the scratch file is there");
+    std::fs::write(&exe, &old).expect("the scratch file is there");
+    let mut new = old.clone();
+    new.push(0);
+    use sha2::Digest;
+    let sha256: String = sha2::Sha256::digest(&new)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let manifest = update::Manifest {
+        version: update::Version::new(9, 9, 9),
+        channel: "stable".into(),
+        notes_url: String::new(),
+        min_supported: update::Version::new(0, 0, 0),
+        url: String::new(),
+        size: new.len() as u64,
+        sha256,
+    };
+    let data = dir.join("data");
+    update::stage(&data.join(update::FOLDER), &manifest, &new).expect("the update is kept");
+    (exe, data, old, new)
+}
+
+/// Starts the copy's supervisor with a host that asks for the update, and
+/// `trial` as what the new exe's hosts do; waits until the supervisor log
+/// says `until` (the supervisors follow one another, so the first one
+/// ending says nothing) and gives the log.
+fn update_with(name: &str, exe: &Path, data: &Path, trial: &str, until: &str) -> String {
+    let status = Command::new(exe)
+        .args(["--data-dir".as_ref(), data.as_os_str()])
+        .env("ZENITH_DEBUG_HOST", "update")
+        .env("ZENITH_DEBUG_HOST_TRIAL", trial)
+        .env("ZENITH_DEBUG_SUPERVISOR_FAST", "1")
+        .env(
+            "ZENITH_DEBUG_MUTEX",
+            format!(r"Local\ZenithDesklet.Test.{name}.{}", std::process::id()),
+        )
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .expect("ZenithDesklet.exe starts");
+    assert!(status.success(), "{status}");
+    let file = data.join("logs").join("supervisor.log");
+    let started = Instant::now();
+    loop {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let after = text.split_once(until).map(|(_, after)| after);
+        // The last supervisor's host exits cleanly, and so does it.
+        if after.is_some_and(|after| after.contains("exits too")) {
+            // Its process may take a moment more to be gone.
+            std::thread::sleep(Duration::from_millis(500));
+            return text;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(90),
+            "never said \"{until}\":\n{text}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn an_update_is_put_in_place_and_kept_once_it_has_run() {
+    let (exe, data, _, new) = with_an_update("update-kept");
+    let log = update_with("update-kept", &exe, &data, "runs:2500", "ran its trial");
+    assert!(log.contains("version 9.9.9 is in place"), "{log}");
+    assert!(
+        std::fs::read(&exe).expect("the scratch file is there") == new,
+        "the exe is the new one"
+    );
+    // Nothing of the update is left beside the exe or in the data folder.
+    let beside: Vec<_> = std::fs::read_dir(exe.parent().expect("the scratch file is there"))
+        .expect("the scratch file is there")
+        .map(|entry| entry.expect("the scratch file is there").file_name())
+        .collect();
+    assert_eq!(beside, ["ZenithDesklet.exe"], "{log}");
+    let kept = std::fs::read_dir(data.join("update")).map_or(0, Iterator::count);
+    assert_eq!(kept, 0, "{log}");
+    assert!(!log.contains("taking the update back"), "{log}");
+    let _ = std::fs::remove_dir_all(data.parent().expect("the scratch file is there"));
+}
+
+#[test]
+fn an_update_that_crash_loops_is_taken_back_with_the_settings_before_it() {
+    let (exe, data, old, _) = with_an_update("update-back");
+    // What a migration by this version would have left.
+    let version = env!("CARGO_PKG_VERSION");
+    std::fs::write(data.join("config.toml"), "format = 2\n").expect("the scratch file is there");
+    std::fs::write(
+        data.join(format!("config.toml.bak-{version}")),
+        "# before\n",
+    )
+    .expect("the scratch file is there");
+    let log = update_with(
+        "update-back",
+        &exe,
+        &data,
+        "exit:3",
+        "taking the update back",
+    );
+    assert!(log.contains("version 9.9.9 is in place"), "{log}");
+    assert!(
+        std::fs::read(&exe).expect("the scratch file is there") == old,
+        "the exe is the one before"
+    );
+    assert!(!exe.with_extension("exe.old").exists(), "{log}");
+    assert_eq!(
+        std::fs::read_to_string(data.join("config.toml")).expect("the scratch file is there"),
+        "# before\n"
+    );
+    // The version that ran and failed is the one not offered again.
+    let failed = std::fs::read_to_string(data.join("update").join("failed.txt"))
+        .expect("the scratch file is there");
+    assert_eq!(failed.trim(), version, "{log}");
+    // No safe mode for a version that is gone.
+    assert!(!log.contains("safe mode"), "{log}");
+    let _ = std::fs::remove_dir_all(data.parent().expect("the scratch file is there"));
+}

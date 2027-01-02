@@ -12,6 +12,7 @@ pub mod format;
 pub mod ipc;
 pub mod layout;
 pub mod loglevel;
+pub mod migrate;
 pub mod palette;
 pub mod place;
 pub mod provider;

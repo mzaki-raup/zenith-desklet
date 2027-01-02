@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "product": "ZenithDesklet",
+  "version": "9.1.0",
+  "channel": "stable",
+  "published_at": "2027-01-02T00:00:00Z",
+  "tag": "v9.1.0",
+  "notes_url": "https://forge.example/owner/zenith-desklet/releases/tag/v9.1.0",
+  "min_supported_version": "0.0.0",
+  "data_schema": 1,
+  "assets": {
+    "windows-x64": {
+      "name": "ZenithDesklet.exe",
+      "url": "https://forge.example/owner/zenith-desklet/releases/download/v9.1.0/ZenithDesklet.exe",
+      "size": 39,
+      "sha256": "eb77e3f90dbcd9e55ce02b2e5e0966b83b96cbaab6ba873607d3c293d7c3f47d"
+    }
+  }
+}

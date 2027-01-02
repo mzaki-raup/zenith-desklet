@@ -806,6 +806,67 @@ impl LocationSource {
     }
 }
 
+/// `[update] check`: when a check for a newer version is due
+/// (docs/specs/updater.md §3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UpdateCheck {
+    Never,
+    /// A minute after each start.
+    Startup,
+    Daily,
+    #[default]
+    Weekly,
+}
+
+impl UpdateCheck {
+    pub const ALL: [Self; 4] = [Self::Never, Self::Startup, Self::Daily, Self::Weekly];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Never => "never",
+            Self::Startup => "startup",
+            Self::Daily => "daily",
+            Self::Weekly => "weekly",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|check| check.as_str() == text)
+    }
+}
+
+/// `[update] channel`: whether betas are offered too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Beta,
+}
+
+impl UpdateChannel {
+    pub const ALL: [Self; 2] = [Self::Stable, Self::Beta];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Beta => "beta",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|channel| channel.as_str() == text)
+    }
+}
+
+/// `[update]`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Update {
+    pub check: UpdateCheck,
+    pub channel: UpdateChannel,
+}
+
 /// The units every Weather widget shows (docs/specs/weather.md §3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Units {
@@ -949,6 +1010,7 @@ pub struct Loaded {
     pub recovery: Recovery,
     pub logging: Logging,
     pub privacy: Privacy,
+    pub update: Update,
     /// `[skin] current`: the id of the current skin; unwritten, the
     /// built-in one.
     pub skin: Option<String>,
@@ -1053,6 +1115,12 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
         s.weather_units(&mut privacy.weather_units);
         s.unknown();
     }
+    let mut update = Update::default();
+    if let Some(table) = section(&doc, "update", &file, &text, &mut warnings) {
+        let mut s = Reader::new(table, "update", &file, &text, &mut warnings);
+        s.update(&mut update);
+        s.unknown();
+    }
     let mut skin = None;
     if let Some(table) = section(&doc, "skin", &file, &text, &mut warnings) {
         let mut s = Reader::new(table, "skin", &file, &text, &mut warnings);
@@ -1068,7 +1136,7 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
         s.unknown();
     }
     for (name, item) in doc.iter() {
-        if !TABLES.contains(&name) {
+        if !TABLES.contains(&name) && name != crate::migrate::KEY {
             warnings.push(format!(
                 "{file}, line {}: {name} is not something Zenith reads; ignored",
                 line_of(&text, item.span())
@@ -1084,6 +1152,7 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
         recovery,
         logging,
         privacy,
+        update,
         skin,
         warnings,
     })
@@ -1168,6 +1237,34 @@ impl<'a> Reader<'a> {
                     into.as_str()
                 ),
             ),
+        }
+    }
+
+    /// `check` and `channel` of `[update]`.
+    fn update(&mut self, into: &mut Update) {
+        if let Some(item) = self.get("check") {
+            match item.as_str().and_then(UpdateCheck::parse) {
+                Some(check) => into.check = check,
+                None => self.warn(
+                    item,
+                    format!(
+                        "check is not never, startup, daily or weekly; using {}",
+                        into.check.as_str()
+                    ),
+                ),
+            }
+        }
+        if let Some(item) = self.get("channel") {
+            match item.as_str().and_then(UpdateChannel::parse) {
+                Some(channel) => into.channel = channel,
+                None => self.warn(
+                    item,
+                    format!(
+                        "channel is not stable or beta; using {}",
+                        into.channel.as_str()
+                    ),
+                ),
+            }
         }
     }
 
@@ -2043,6 +2140,16 @@ pub fn save_privacy(path: &Path, privacy: &Privacy) -> Result<(), ConfigError> {
     Ok(())
 }
 
+/// Writes `[update]` as the Updates page left it, and leaves the rest of
+/// the file as it was.
+pub fn save_update(path: &Path, update: Update) -> Result<(), ConfigError> {
+    let values = vec![
+        ("check", Value::from(update.check.as_str())),
+        ("channel", Value::from(update.channel.as_str())),
+    ];
+    save_values(path, "update", values)
+}
+
 /// Writes `[recovery]` as the Startup & Recovery page left it — Auto-Restart,
 /// the restarts before giving up and the hang timeout — into `path`, and
 /// leaves the rest of the file as it was.
@@ -2462,6 +2569,45 @@ pause_fullscreen = true
                 "config.toml, line 11: [logging] categories: perf is not off, error, warn, info, debug or trace; using the default",
             ]
         );
+    }
+
+    #[test]
+    fn update_is_read_saved_and_a_wrong_word_keeps_the_default() {
+        assert_eq!(
+            Update::default(),
+            Update {
+                check: UpdateCheck::Weekly,
+                channel: UpdateChannel::Stable
+            }
+        );
+        let loaded = load_text(
+            "update",
+            "[update]\ncheck = \"daily\"\nchannel = \"beta\"\n",
+        )
+        .unwrap();
+        let wanted = Update {
+            check: UpdateCheck::Daily,
+            channel: UpdateChannel::Beta,
+        };
+        assert_eq!((loaded.update, loaded.warnings.len()), (wanted, 0));
+        let loaded =
+            load_text("update-bad", "[update]\ncheck = \"hourly\"\nchannel = 3\n").unwrap();
+        assert_eq!(loaded.update, Update::default());
+        assert_eq!(loaded.warnings.len(), 2, "{:?}", loaded.warnings);
+        assert!(loaded.warnings[0].contains("line 2: [update] check is not never"));
+
+        let (dir, file) = scratch("update-save");
+        std::fs::write(&file, "# mine\n[startup]\nstart_with_windows = true\n").unwrap();
+        save_update(&file, wanted).unwrap();
+        let loaded = load(&file).unwrap();
+        assert_eq!(loaded.update, wanted);
+        assert!(loaded.startup.start_with_windows);
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .starts_with("# mine\n")
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -38,6 +38,7 @@ mod settings_pipe;
 mod skins;
 mod startup;
 mod supervise;
+mod update;
 mod weather;
 
 use std::process::ExitCode;
@@ -73,7 +74,7 @@ fn main() -> ExitCode {
         }
         Mode::Supervisor => {
             // The supervisor holds the mutex for the host it starts.
-            let _instance = match claim() {
+            let _instance = match claim_after(args.post_update) {
                 Ok(Some(guard)) => guard,
                 Ok(None) => return ExitCode::SUCCESS,
                 Err(code) => return code,
@@ -83,7 +84,7 @@ fn main() -> ExitCode {
                     let code = supervise::run(
                         &started.data,
                         args.data_dir.as_deref(),
-                        args.autostart,
+                        (args.autostart, args.post_update),
                         &started.log,
                     );
                     started.finish();
@@ -141,6 +142,25 @@ fn main() -> ExitCode {
             Err(message) => startup::refuse(&message),
         },
     }
+}
+
+/// Claims the mutex as [`claim`] does. After an update the supervisor of
+/// the version before still holds it for a moment: its exit is waited for,
+/// for 15 s at most, before this copy would hand over to it.
+fn claim_after(update: bool) -> Result<Option<instance::SingleInstance>, ExitCode> {
+    if update {
+        #[cfg(debug_assertions)]
+        let name = debug_test_host::mutex_name();
+        #[cfg(not(debug_assertions))]
+        let name = instance::MUTEX_NAME.to_string();
+        for _ in 0..150 {
+            if let Ok(Some(guard)) = instance::SingleInstance::claim(&name) {
+                return Ok(Some(guard));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    claim()
 }
 
 /// Claims the single-instance mutex before logging starts, so a second copy

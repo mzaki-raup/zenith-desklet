@@ -173,6 +173,8 @@ enum Save {
     Recovery(Recovery),
     /// `[privacy]`, as the page left it.
     Privacy(config::Privacy),
+    /// `[update]`, as the page left it.
+    Update(config::Update),
     /// `[logging.categories]`: one category's level.
     LogLevel(String, LogLevel),
     /// An action on the Skins page, after whatever is still to be saved.
@@ -476,6 +478,7 @@ struct HostApp {
     /// Where the PC is, and the search for a place
     /// (docs/specs/location.md).
     location: crate::location::Location,
+    updater: crate::update::Updater,
     start_with_windows: StartWithWindows,
     /// `session/state.toml`.
     state_file: PathBuf,
@@ -865,6 +868,18 @@ impl App for HostApp {
         }
         match event {
             AppEvent::ClockChanged | AppEvent::Resumed => self.scheduler.replan(),
+            AppEvent::SlowClock => {
+                if self.updater.check_if_due() {
+                    self.send_update();
+                }
+            }
+            AppEvent::CheckUpdates => {
+                tracing::info!(target: "activity", "tray: check for updates");
+                match self.updater.check_from_tray() {
+                    Some(said) => self.notify(said),
+                    None => self.send_update(),
+                }
+            }
             AppEvent::PowerChanged => self.scheduler.poke(zenith_providers::battery::KIND),
             AppEvent::NetworkChanged => {
                 self.scheduler.poke(zenith_providers::ip::KIND);
@@ -931,6 +946,7 @@ impl App for HostApp {
                 if let Some((asked, picture)) = desktop {
                     self.desktop_backdrop_made(asked, picture);
                 }
+                self.updater_heard();
                 let was = self.location.place().cloned();
                 if self.location.take() {
                     self.send_privacy();
@@ -1985,6 +2001,7 @@ impl HostApp {
             recovery: self.recovery,
             logging: self.logging.clone(),
             privacy: self.privacy.clone(),
+            update: self.updater.settings(),
             skin: None,
             warnings: Vec::new(),
         }
@@ -2212,6 +2229,7 @@ impl HostApp {
             crate::startup::apply_log_levels(&self.log, &self.logging, false);
             applied += 1;
         }
+        self.updater.set(new.update);
         if self.privacy != new.privacy {
             if self.privacy.allow_network != new.privacy.allow_network {
                 let now = if new.privacy.allow_network {
@@ -3624,6 +3642,41 @@ impl HostApp {
                     self.location.find(query);
                     self.send_privacy();
                 }
+                Inbound::Message(Message::AskUpdate) => self.send_update(),
+                Inbound::Message(Message::SetUpdate(update)) => {
+                    tracing::info!(target: "activity", "settings: check for updates {}, channel {}", update.check.as_str(), update.channel.as_str());
+                    self.updater.set(update);
+                    if !self.from_file && self.saver.send.try_send(Save::Update(update)).is_err() {
+                        tracing::error!(target: "error", "[update] was not saved: earlier changes are still being written");
+                    }
+                    self.send_update();
+                }
+                Inbound::Message(Message::Updater(ask)) => {
+                    tracing::info!(target: "activity", "settings: updater, {}", ask.as_str());
+                    match ask {
+                        ipc::UpdateAsk::Check => self.updater.check(),
+                        ipc::UpdateAsk::Install => {
+                            let supervised = std::env::var_os(heartbeat::PIPE_ENV).is_some();
+                            self.updater.install(supervised);
+                        }
+                        ipc::UpdateAsk::Cancel => self.updater.cancel(),
+                        ipc::UpdateAsk::Notes => {
+                            if let Some(link) = self.updater.notes().map(str::to_owned) {
+                                let opened = std::thread::Builder::new()
+                                    .name("open-link".into())
+                                    .spawn(move || {
+                                        if let Err(e) = zenith_platform_win::shell::open_link(&link) {
+                                            tracing::warn!(target: "error", "the release's page was not opened: {e}");
+                                        }
+                                    });
+                                if let Err(e) = opened {
+                                    tracing::warn!(target: "error", "the release's page was not opened: {e}");
+                                }
+                            }
+                        }
+                    }
+                    self.send_update();
+                }
                 Inbound::Message(Message::Locate) => {
                     tracing::info!(target: "activity", "settings: find the location now");
                     self.location.follow(&self.privacy);
@@ -4553,6 +4606,28 @@ impl HostApp {
         }
     }
 
+    /// Tells the settings window what its Updates page shows.
+    fn send_update(&self) {
+        if self.settings.connected() {
+            self.settings
+                .send(Message::Update(Box::new(self.updater.info())));
+        }
+    }
+
+    /// What the `update` thread brought back, if it has.
+    fn updater_heard(&mut self) {
+        match self.updater.take() {
+            crate::update::Next::Nothing => return,
+            crate::update::Next::Changed => {}
+            crate::update::Next::Notify(text) => self.notify(&text),
+            crate::update::Next::Install => {
+                tracing::info!(target: "activity", "exiting for the update to be put in place");
+                widget::post(widget::WidgetCommand::Update);
+            }
+        }
+        self.send_update();
+    }
+
     /// Tells the settings window what its Data & Privacy page shows.
     fn send_privacy(&self) {
         if self.settings.connected() {
@@ -4921,6 +4996,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
             tracing::error!(target: "error", "the look was not moved into a skin: {e}");
         }
     }
+    migrate_file(&config_file, zenith_core::migrate::CONFIG, &mut notices);
     let (loaded, config_read) = load_config(&config_file, &last_good, &mut notices);
     let (loaded, skin_folder) = if safe {
         (loaded, None)
@@ -4988,10 +5064,26 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
     if let Err(e) = session::save_state(&state_file, &state) {
         tracing::error!(target: "error", "{} was not written: {e}", session::STATE_FILE);
     }
+    // The supervisor could not put an update in place, or took one back.
+    let taken_back = std::env::var(crate::supervise::ROLLED_BACK_ENV).ok();
+    match taken_back.as_deref() {
+        Some("") => notices.push(
+            "The update could not be put in place. Zenith runs as before; supervisor.log says why."
+                .into(),
+        ),
+        Some(version) => notices.push(format!(
+            "Version {version} did not run, so Zenith went back to {}. It will not be offered again.",
+            crate::VERSION
+        )),
+        None => {}
+    }
     let restore = loaded.startup.restore_session && !safe;
     let layout_file = skin_folder
         .as_ref()
         .map(|skin| skin.join(layout::LAYOUT_FILE));
+    if let Some(file) = &layout_file {
+        migrate_file(file, zenith_core::migrate::LAYOUT, &mut notices);
+    }
     let (start, frozen) = if let Some(safe) = &safe_mode {
         let all = safe_mode::layout_of_current(data).unwrap_or_default();
         let shown = safe_mode::shown(all, safe.suspect.as_ref());
@@ -5132,6 +5224,12 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
     let net = Arc::new(zenith_providers::net::Net::new());
     net.set_allowed(loaded.privacy.allow_network);
     net.set_off(&loaded.privacy.off);
+    let mut updater = crate::update::Updater::new(Arc::clone(&net), data, loaded.update, || {
+        widget::notify_settings();
+    });
+    if let Some(version) = taken_back.as_deref().filter(|version| !version.is_empty()) {
+        updater.taken_back(version);
+    }
     let app = HostApp {
         consoles: Consoles::new(data, &bus),
         bus,
@@ -5156,6 +5254,7 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
                 widget::notify_settings();
             },
         ),
+        updater,
         net,
         public_ip: Arc::new(std::sync::atomic::AtomicBool::new(loaded.privacy.public_ip)),
         privacy: loaded.privacy.clone(),
@@ -5208,6 +5307,8 @@ pub fn run(data: &Path, launch: Launch, log: &zenith_log::LogHandle) -> ExitCode
         tracing::error!(target: "error", "the widgets could not start: {e}");
         return ExitCode::FAILURE;
     }
+    // What is due by the day is looked at a minute from now, then hourly.
+    widget::set_slow_clock();
     // Started by the supervisor: beat to it from the UI thread.
     match heartbeat::Client::from_env() {
         Some(Ok(client)) => widget::set_heartbeat(client),
@@ -5292,6 +5393,30 @@ fn with_current_skin(
         store::BUILT_IN_NAME
     ));
     (loaded, None)
+}
+
+/// Takes `file` on to the format this version reads, if it is in an older
+/// one (docs/specs/updater.md §7): a copy of it is made before it is changed.
+fn migrate_file(file: &Path, steps: &[zenith_core::migrate::Step], notices: &mut Vec<String>) {
+    use zenith_core::migrate::Migrated;
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    match zenith_core::migrate::migrate(file, steps, crate::VERSION) {
+        Ok(Migrated::AsItIs) => {}
+        Ok(Migrated::Changed { from, to, backup }) => {
+            let kept = backup.file_name().unwrap_or_default().to_string_lossy();
+            tracing::info!(target: "config", "{name} moved from format {from} to {to}; as it was, it is {kept}");
+        }
+        Ok(Migrated::Newer(format)) => {
+            tracing::warn!(target: "config", "{name} is in format {format}, which a later version of Zenith wrote; it is read as far as this version can");
+            notices.push(format!(
+                "{name} was written by a later version of Zenith. Some of its settings may not be read."
+            ));
+        }
+        Err(e) => {
+            tracing::error!(target: "error", "{e}");
+            notices.push(format!("{e}."));
+        }
+    }
 }
 
 /// `config.toml` and whether it was read as it is. If it can't be read,
@@ -5596,6 +5721,14 @@ fn start_saver(files: SaverFiles) -> (LayoutSaver, Option<std::thread::JoinHandl
                             ),
                             Err(e) => {
                                 tracing::error!(target: "error", "the log level was not saved: {e}");
+                            }
+                        }
+                    }
+                    Ok(Save::Update(update)) => {
+                        match config::save_update(&files.config, update) {
+                            Ok(()) => tracing::info!(target: "config", "saved [update]"),
+                            Err(e) => {
+                                tracing::error!(target: "error", "[update] was not saved: {e}");
                             }
                         }
                     }

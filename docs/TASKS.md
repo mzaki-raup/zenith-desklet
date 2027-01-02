@@ -2660,20 +2660,20 @@ order; BUG-0002 and FEAT-0093 moved here from the backlog.
 - **Notes:** Exit criterion 7. Built 2027-01-02 and not yet looked at in the running app: no real feed has been asked (no test asks an outside service), so Bernama's feed itself, a click's question and the browser opening, and the CPU while the line moves are all unchecked. Decided while building, for the owner to confirm: an imported pack never brings feed addresses (they are dropped with a notice); `feed` is a provider an imported skin needs approval for; the Feed Ticker is not on a new desktop; an empty Feed 1 is Bernama again (write another address over it); the approval for a site is kept in `approvals.toml` as `web:<site>` beside the files Open File may open. The owner, 2027-01-01, by question: the parser is "roxmltree (Recommended)" (already in the build through resvg; our own reading of RSS 2.0, RSS 1.0 and Atom; no `feed-rs`); the feed list is "On each widget (Recommended)" (up to 10 addresses on each Feed Ticker, the same address on two widgets fetched once); a new Feed Ticker starts with "A starter feed", and which: "Bernama" — `https://www.bernama.com/en/rssfeed.php`, checked 2027-01-01: RSS 2.0, ISO-8859-1, 10 items of title, link and description, no dates, links `http://`.
 
 ### FEAT-0108 · The updater
-- **State:** Pending · **Spec:** docs/DESIGN.md §10, §11.3; docs/specs/ci-cd-and-releases.md · **Milestone:** M4
+- **State:** In-Progress · **Spec:** docs/DESIGN.md §10, §11.3; docs/specs/ci-cd-and-releases.md · **Milestone:** M4
 - **Branch:** feat/m4-network-and-updater
 - **Depends on:** FEAT-0101
-- [ ] Spec first: `docs/specs/updater.md`; ADRs for the minisign verifier and SHA-256
-- [ ] Check: the manifest of the forge the exe was built for (the update-source marker), on a worker thread, with an Updates page in Settings and the `update` log
-- [ ] Download into `update/`, then SHA-256 and the minisign signature against the key in the exe; either wrong, it is rejected
-- [ ] Apply through the supervisor: rename, move, `--post-update`, `.old` removed after 30 s of heartbeats
-- [ ] Rollback when the new version crash-loops or never beats; that version is not offered again
-- [ ] Migrations by `config.format` and `layout.format`, with a backup first
-- [ ] Test: a wrong hash, a wrong signature and a short file are rejected; the swap and the rollback with the test host; a migration leaves its backup; where every file lands
-- [ ] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
+- [x] Spec first: `docs/specs/updater.md`; ADRs for the minisign verifier and SHA-256
+- [x] Check: the manifest of the forge the exe was built for (the update-source marker), on a worker thread, with an Updates page in Settings and the `update` log
+- [x] Download into `update/`, then SHA-256 and the minisign signature against the key in the exe; either wrong, it is rejected
+- [x] Apply through the supervisor: rename, move, `--post-update`, `.old` removed after 30 s of heartbeats
+- [x] Rollback when the new version crash-loops or never beats; that version is not offered again
+- [x] Migrations by `config.format` and `layout.format`, with a backup first
+- [x] Test: a wrong hash, a wrong signature and a short file are rejected; the swap and the rollback with the test host; a migration leaves its backup; where every file lands
+- [x] Gate: fmt · clippy -D warnings · test --workspace --locked -j 4 · deny check · --self-test
 - [ ] App: `--data-dir ./tmp-data` — a local signed test release found, verified, applied and rolled back
-- [ ] Docs: spec · DESIGN §10 · DECISIONS · README · CHANGELOG · CHECKLIST
-- **Notes:** Exit criterion 8. Tried against a local test release signed with a test key (owner, 2026-12-31); a real release is FEAT-0014.
+- [x] Docs: spec · DESIGN §10 · DECISIONS · README · CHANGELOG · CHECKLIST
+- **Notes:** Exit criterion 8. Tried against a local test release signed with a test key (owner, 2026-12-31); a real release is FEAT-0014. App, 2027-01-02: `scripts/update-smoke.ps1` ran a copy of the debug exe as 0.0.1 against a signed test release on 127.0.0.1 — it checked by itself a minute after its start and `update.log` shows 9.9.9 found and offered. Not made in the app: the Install and Restart click, the Updates page and the tray item seen on screen, the notification. The download, both rejections, the swap, the trial and the rollback ran in the tests, the last three with the real exe and the test host. The Opus advisor was not available.
 
 ## Backlog
 

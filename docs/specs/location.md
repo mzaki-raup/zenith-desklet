@@ -99,6 +99,7 @@ requests and its line in `fetch.log`:
 |---|---|---|
 | `places` | Place Search | `geocoding-api.open-meteo.com` |
 | `feed` | News Feeds | the addresses on each Feed Ticker (ADR-061; [feed.md](feed.md) §4) |
+| `update` | Update Check | the site this copy of Zenith came from (ADR-062; [updater.md](updater.md) §2) |
 | `air` | Air Quality | `air-quality-api.open-meteo.com` (ADR-059; [weather.md](weather.md) §4) |
 | `location` | Location by IP Address | `get.geojs.io` |
 | `public_ip` | Public IP Address | `get.geojs.io` (ADR-060; [ip.md](ip.md) §4.2) |

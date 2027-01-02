@@ -481,6 +481,11 @@ pub enum AppEvent {
     /// The settings pipe has something for the UI thread
     /// ([`notify_settings`]).
     Settings,
+    /// Check for Updates was chosen in the tray menu.
+    CheckUpdates,
+    /// A minute after [`set_slow_clock`], and every hour from then on: for
+    /// what is due by the day, not by the second.
+    SlowClock,
     /// The system clock or time zone changed.
     ClockChanged,
     /// Windows resumed from sleep.
@@ -532,6 +537,10 @@ pub enum WidgetCommand {
     Exit,
     /// Exit, and have the supervisor start the widgets again as usual.
     StartAgain,
+    /// Exit, and have the supervisor put the downloaded update in place.
+    Update,
+    /// Check for Updates was chosen in the tray menu.
+    CheckUpdates,
     /// Draw Zenith's menus in this theme.
     Theme(MenuTheme),
     /// Switch Start with Windows; the app decides which way.
@@ -555,6 +564,8 @@ impl WidgetCommand {
             Self::OpenSettings => 10,
             Self::Restart => 11,
             Self::StartAgain => 12,
+            Self::Update => 13,
+            Self::CheckUpdates => 14,
         }
     }
 }
@@ -907,6 +918,22 @@ pub fn set_heartbeat(mut client: heartbeat::Client) {
 /// The control window's timer that beats.
 const HEARTBEAT_TIMER: usize = 1;
 
+/// The control window's timer behind [`AppEvent::SlowClock`].
+const SLOW_CLOCK_TIMER: usize = 2;
+const SLOW_CLOCK_FIRST_MS: u32 = 60 * 1000;
+const SLOW_CLOCK_EVERY_MS: u32 = 60 * 60 * 1000;
+
+/// Starts [`AppEvent::SlowClock`]: once a minute from now, then hourly. One
+/// timer of the control window; nothing runs in between. Call after
+/// [`start`].
+pub fn set_slow_clock() {
+    let hwnd = HWND(CONTROL.get() as *mut _);
+    if !hwnd.is_invalid() {
+        // SAFETY: a timer on our own window, on its own thread.
+        unsafe { SetTimer(Some(hwnd), SLOW_CLOCK_TIMER, SLOW_CLOCK_FIRST_MS, None) };
+    }
+}
+
 /// Sends `signal` to the supervisor if there is one. A supervisor that has
 /// gone is logged once and not tried again.
 fn tell_supervisor(signal: Signal) {
@@ -915,6 +942,7 @@ fn tell_supervisor(signal: Signal) {
             Signal::Beat => c.beat(),
             Signal::CleanExit => c.clean_exit(),
             Signal::Again => c.again(),
+            Signal::Update => c.update(),
         });
         matches!(result, Some(Err(_))).then(|| client.take())
     });
@@ -2559,8 +2587,13 @@ fn run_widget_command(control: HWND, code: usize) {
             tell_supervisor(Signal::Again);
             close_all(control);
         }
+        c if c == WidgetCommand::Update.code() => {
+            tell_supervisor(Signal::Update);
+            close_all(control);
+        }
         c if c == WidgetCommand::StartWithWindows.code() => emit_app(AppEvent::StartWithWindows),
         c if c == WidgetCommand::OpenSettings.code() => emit_app(AppEvent::OpenSettings),
+        c if c == WidgetCommand::CheckUpdates.code() => emit_app(AppEvent::CheckUpdates),
         c => {
             let themes = [MenuTheme::Dark, MenuTheme::Light, MenuTheme::System];
             if let Some(&theme) = themes
@@ -2627,6 +2660,12 @@ extern "system" fn control_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
         }
         WM_DISPLAYCHANGE => {
             emit_app(AppEvent::DisplayChanged);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == SLOW_CLOCK_TIMER => {
+            // SAFETY: the same timer of our own window, with its lasting pace.
+            unsafe { SetTimer(Some(hwnd), SLOW_CLOCK_TIMER, SLOW_CLOCK_EVERY_MS, None) };
+            emit_app(AppEvent::SlowClock);
             LRESULT(0)
         }
         WM_TIMER if wparam.0 == HEARTBEAT_TIMER => {

@@ -28,6 +28,7 @@ pub mod network;
 pub mod prayer;
 pub mod runner;
 pub mod time;
+pub mod update;
 pub mod uptime;
 pub mod weather;
 

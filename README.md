@@ -139,6 +139,10 @@ What runs today (`ZenithDesklet.exe`):
   - **Data & Privacy** — your place (typed, searched by name or found by
     Windows or your IP address, as you allow), metric or imperial, and a
     switch for each service Zenith may ask.
+  - **Updates** — the version you have, how often Zenith looks for a newer
+    one, and Install and Restart. A release is only installed if the
+    project's key signed it, and a new version that does not run is taken
+    back by itself. (Releases are not switched on yet.)
   - **Startup & Recovery** — Start with Windows, the session, restarts after
     a crash, and the crash reports.
   - **Skins** — the skins you have: make one current, start a new one,

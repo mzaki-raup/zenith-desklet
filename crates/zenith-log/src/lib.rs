@@ -61,10 +61,12 @@ pub enum Category {
     Skin,
     /// Each request to the internet: who asked, the host, what came of it.
     Fetch,
+    /// The updater: each check, download and refusal.
+    Update,
 }
 
 impl Category {
-    pub const COUNT: usize = 10;
+    pub const COUNT: usize = 11;
     pub const ALL: [Category; Self::COUNT] = [
         Category::Activity,
         Category::Error,
@@ -76,6 +78,7 @@ impl Category {
         Category::Animation,
         Category::Skin,
         Category::Fetch,
+        Category::Update,
     ];
 
     /// The file stem and the `tracing` target: `activity` → `activity.log`.
@@ -91,6 +94,7 @@ impl Category {
             Category::Animation => "animation",
             Category::Skin => "skin",
             Category::Fetch => "fetch",
+            Category::Update => "update",
         }
     }
 
@@ -112,7 +116,7 @@ impl Category {
     /// `named` for it, else `all` (`level`, when it was written), else its
     /// default. `all` never turns the animation log on, which is too
     /// chatty to come on with the rest; it needs its own entry. Names of
-    /// categories not built yet (`update`, `ipc`...) are left out of the
+    /// categories not built yet (`ipc`...) are left out of the
     /// answer and returned, to be ignored until they exist.
     pub fn levels<'a>(
         all: Option<LevelFilter>,
@@ -613,11 +617,10 @@ mod tests {
         assert_eq!(level(&levels, Category::Render), L::ERROR);
         assert_eq!(level(&levels, Category::Animation), L::OFF);
         // Animation by name; a category not built yet is handed back.
-        let (levels, unknown) =
-            Category::levels(None, [("animation", L::DEBUG), ("update", L::INFO)]);
+        let (levels, unknown) = Category::levels(None, [("animation", L::DEBUG), ("ipc", L::INFO)]);
         assert_eq!(level(&levels, Category::Animation), L::DEBUG);
         assert_eq!(level(&levels, Category::Render), L::WARN);
-        assert_eq!(unknown, ["update"]);
+        assert_eq!(unknown, ["ipc"]);
     }
 
     #[test]

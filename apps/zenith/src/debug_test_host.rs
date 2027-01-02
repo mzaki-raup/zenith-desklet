@@ -1,8 +1,13 @@
 //! Debug builds only: a host that misbehaves on command, so the supervisor
 //! can be tested against a real process without opening a window (testing
 //! rules). `ZENITH_DEBUG_HOST` lists what each start does, comma-separated,
-//! the last repeated: `exit-clean`, `again`, `exit:<code>`, `panic`, `hang`.
+//! the last repeated: `exit-clean`, `again`, `exit:<code>`, `panic`, `hang`,
+//! `update` (exit for the supervisor to put the staged update in place) and
+//! `runs:<ms>` (beat that long, then exit cleanly).
 //! `<step>@<what>` notes that it is working on `<what>` first.
+//! `ZENITH_DEBUG_HOST_TRIAL` lists the steps of an exe that is on trial
+//! after an update; a host started after an update was taken back, or could
+//! not be put in place, exits cleanly.
 
 use std::process::ExitCode;
 use std::time::Duration;
@@ -28,9 +33,21 @@ pub fn mutex_name() -> String {
 /// How many starts came before this one, whatever they were for.
 pub const STARTS_ENV: &str = "ZENITH_DEBUG_STARTS";
 
+/// What each start of an exe on trial after an update does.
+pub const TRIAL_ENV: &str = "ZENITH_DEBUG_HOST_TRIAL";
+
 /// What this start does, if the environment asks for the test host.
 pub fn step() -> Option<String> {
     let steps = std::env::var(ENV).ok()?;
+    if std::env::var_os(crate::supervise::ROLLED_BACK_ENV).is_some() {
+        return Some("exit-clean".into());
+    }
+    let on_trial =
+        std::env::current_exe().is_ok_and(|exe| zenith_supervisor::update::on_trial(&exe));
+    let steps = match std::env::var(TRIAL_ENV) {
+        Ok(trial) if on_trial => trial,
+        _ => steps,
+    };
     let start: usize = std::env::var(STARTS_ENV)
         .ok()
         .and_then(|n| n.parse().ok())
@@ -70,6 +87,12 @@ pub fn run(step: &str, safe_mode: bool) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        "update" => {
+            if let Some(c) = &mut client {
+                let _ = c.update();
+            }
+            ExitCode::SUCCESS
+        }
         "panic" => panic!("forced by the debug test host"),
         "hang" => loop {
             // Beats once (above), then never again: a frozen host.
@@ -81,6 +104,19 @@ pub fn run(step: &str, safe_mode: bool) -> ExitCode {
         {
             Some(code) => ExitCode::from(code),
             None => {
+                if let Some(ms) = other.strip_prefix("runs:").and_then(|ms| ms.parse().ok()) {
+                    let until = std::time::Instant::now() + Duration::from_millis(ms);
+                    while std::time::Instant::now() < until {
+                        std::thread::sleep(Duration::from_millis(200));
+                        if let Some(c) = &mut client {
+                            let _ = c.beat();
+                        }
+                    }
+                    if let Some(c) = &mut client {
+                        let _ = c.clean_exit();
+                    }
+                    return ExitCode::SUCCESS;
+                }
                 tracing::error!(target: "error", "debug: unknown test host step \"{other}\"");
                 ExitCode::from(2)
             }

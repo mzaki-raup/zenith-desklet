@@ -72,7 +72,7 @@ impl Page {
                 "What Zenith asks of the internet, of whom, and where your place comes from."
             }
             Self::Updates => {
-                "Coming later (milestone M4): the version you have, release notes, Check Now and Install and Restart."
+                "The version you have, when Zenith looks for a newer one, and installing it."
             }
             Self::About => {
                 "Coming later (milestone M5): versions, licences, the log folder and performance figures."

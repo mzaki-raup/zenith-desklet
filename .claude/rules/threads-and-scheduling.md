@@ -26,6 +26,7 @@ HTTP call look tidier. `deny.toml` bans `tokio` outright.
 | **`window-effect`**, one an effect, and `force-close` | Draws an app's window on its way into its dock icon or out of it, and ends (ADR-045); ends an app's processes once the user said yes. |
 | **`app-windows`** | While a dock is shown: waits for windows that come and go, and lists them (ADR-044); for one that hides When Covered also where they are (ADR-051). |
 | **`location`** and **`place-search`**, one a question | Asks Windows or the IP service where the PC is, or the search for a place by name, and ends; a newer question drops the one before (ADR-057). |
+| **`update`**, one a check or a download | Asks the forge for its newest release, or downloads and checks the exe, and ends; never two at once (ADR-062). |
 | **`svg`**, one a drawing | Draws an icon pack's SVG and ends; given up after 3 s (ADR-050). |
 
 ## The scheduler owns provider timing

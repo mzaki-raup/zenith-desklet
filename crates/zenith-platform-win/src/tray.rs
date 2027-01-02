@@ -32,6 +32,7 @@ const RESTART: &str = "restart";
 const LOCK: &str = "lock";
 const AUTOSTART: &str = "autostart";
 const EXIT: &str = "exit";
+const UPDATES: &str = "updates";
 /// The Theme submenu's items, in the order they are shown.
 const THEMES: [(&str, &str, MenuTheme); 3] = [
     ("theme-dark", "Dark", MenuTheme::Dark),
@@ -99,6 +100,7 @@ impl Tray {
             &lock,
             &theme_menu,
             &autostart,
+            &MenuItem::with_id(UPDATES, "Check for Updates", true, None),
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id(EXIT, "Exit", true, None),
         ])?;
@@ -123,6 +125,7 @@ impl Tray {
                 LOCK => WidgetCommand::LockAll,
                 EXIT => WidgetCommand::Exit,
                 AUTOSTART => WidgetCommand::StartWithWindows,
+                UPDATES => WidgetCommand::CheckUpdates,
                 id => match THEMES.iter().find(|(theme_id, ..)| *theme_id == id) {
                     Some(&(_, _, theme)) => WidgetCommand::Theme(theme),
                     None => return,

@@ -4,6 +4,8 @@
 //! heartbeat are behind [`Host`], which `apps/zenith` supplies through
 //! `zenith-platform-win`, and tests supply with a fake.
 
+pub mod update;
+
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -34,6 +36,10 @@ pub struct Policy {
     pub hang_timeout: Duration,
     /// Waits before each restart, the last repeated; never empty.
     pub backoff: Vec<Duration>,
+    /// After an update: how long the host must run, with a heartbeat, before
+    /// the new exe is kept. Until then a hang or a crash loop takes the
+    /// update back (docs/specs/updater.md §5, §6).
+    pub trial: Option<Duration>,
 }
 
 impl Policy {
@@ -49,6 +55,7 @@ impl Policy {
             crash_window,
             hang_timeout,
             backoff: BACKOFF.to_vec(),
+            trial: None,
         }
     }
 }
@@ -65,6 +72,8 @@ pub enum Ended {
     /// It asked to be started again as usual: the user chose what to do in
     /// safe mode.
     Again,
+    /// It exited for the supervisor to put the downloaded update in place.
+    Update,
 }
 
 impl Ended {
@@ -87,6 +96,8 @@ pub trait Host {
     fn said_clean_exit(&self) -> bool;
     /// The host said it is exiting to be started again as usual.
     fn said_again(&self) -> bool;
+    /// The host said it is exiting for its update to be put in place.
+    fn said_update(&self) -> bool;
     /// What the host that ended was working on, if it had said.
     fn doing(&self) -> Option<String>;
     /// Ends a hung host and waits for it to be gone.
@@ -120,6 +131,8 @@ pub enum Event {
     Loop { ends: u32, suspect: Option<String> },
     /// Waiting this long before the next start.
     Backoff(Duration),
+    /// The host of an update ran its trial: the new exe is kept.
+    Proven,
 }
 
 /// Why the supervisor stopped.
@@ -134,6 +147,11 @@ pub enum Outcome {
     CrashLoop { ends: u32 },
     /// The host could not be started.
     SpawnFailed(String),
+    /// The host exited for its update to be put in place.
+    Update,
+    /// The host of an update on trial hung or crash-looped: the update is
+    /// to be taken back.
+    RollBack(Ended),
 }
 
 /// The ends inside the crash window, and what the host was working on.
@@ -174,16 +192,19 @@ pub fn supervise(
 ) -> Outcome {
     let mut recent = Recent::default();
     let mut start = Start::default();
+    let mut trial = policy.trial;
     loop {
         if let Err(e) = host.spawn(&start) {
             return Outcome::SpawnFailed(e);
         }
         on(Event::Started(start.clone()));
-        let ended = watch(host, policy.hang_timeout);
+        let ended = watch(host, policy.hang_timeout, &mut trial, on);
         let doing = host.doing();
         on(Event::Ended(ended, doing.clone()));
         match ended {
             Ended::Clean => return Outcome::Clean,
+            Ended::Update => return Outcome::Update,
+            Ended::Hung if trial.is_some() => return Outcome::RollBack(ended),
             Ended::Again => {
                 recent = Recent::default();
                 start = Start::default();
@@ -197,6 +218,9 @@ pub fn supervise(
         let ends = recent.record(Instant::now(), policy.crash_window, doing);
         start.restart += 1;
         if ends >= policy.max_restarts {
+            if trial.is_some() {
+                return Outcome::RollBack(ended);
+            }
             if start.safe_mode.is_some() {
                 return Outcome::CrashLoop { ends };
             }
@@ -215,17 +239,35 @@ pub fn supervise(
     }
 }
 
-/// Waits for one run of the host to end. Wakes only when the host exits
-/// or its heartbeat is due to have come: no polling.
-fn watch(host: &mut dyn Host, hang_timeout: Duration) -> Ended {
+/// Waits for one run of the host to end. Wakes only when the host exits,
+/// its heartbeat is due to have come, or its `trial` is over: no polling.
+/// A trial ends, and is `None` from then on, once the host has run that
+/// long and sent a heartbeat.
+fn watch(
+    host: &mut dyn Host,
+    hang_timeout: Duration,
+    trial: &mut Option<Duration>,
+    on: &mut dyn FnMut(Event),
+) -> Ended {
+    let started = Instant::now();
     loop {
         let deadline = host.last_beat() + hang_timeout;
-        let timeout = deadline.saturating_duration_since(Instant::now());
+        let mut timeout = deadline.saturating_duration_since(Instant::now());
+        if let Some(long) = *trial {
+            if started.elapsed() >= long && host.last_beat() > started {
+                *trial = None;
+                on(Event::Proven);
+            } else if started.elapsed() < long {
+                timeout = timeout.min(long - started.elapsed());
+            }
+        }
         if let Some(code) = host.wait(timeout) {
             return if host.said_clean_exit() {
                 Ended::Clean
             } else if host.said_again() {
                 Ended::Again
+            } else if host.said_update() {
+                Ended::Update
             } else {
                 Ended::Crashed(code)
             };
@@ -259,6 +301,10 @@ mod tests {
         On(&'static str),
         /// Never beats and never exits.
         Hang,
+        /// Asks for its update to be put in place.
+        Update,
+        /// Beats, and exits on purpose after this many milliseconds.
+        Runs(u64),
     }
 
     struct Fake {
@@ -298,7 +344,12 @@ mod tests {
         fn wait(&mut self, timeout: Duration) -> Option<u32> {
             match self.now {
                 Some(Run::Exit(code)) => Some(code),
-                Some(Run::Clean | Run::Again) => Some(0),
+                Some(Run::Clean | Run::Again | Run::Update) => Some(0),
+                Some(Run::Runs(long)) => {
+                    let left = Duration::from_millis(long).saturating_sub(self.started.elapsed());
+                    std::thread::sleep(left.min(timeout));
+                    (self.started.elapsed() >= Duration::from_millis(long)).then_some(0)
+                }
                 Some(Run::On(_)) => Some(3),
                 _ => {
                     std::thread::sleep(timeout);
@@ -307,10 +358,16 @@ mod tests {
             }
         }
         fn last_beat(&self) -> Instant {
-            self.started
+            match self.now {
+                Some(Run::Runs(_)) => Instant::now(),
+                _ => self.started,
+            }
         }
         fn said_clean_exit(&self) -> bool {
-            self.clean
+            self.clean || matches!(self.now, Some(Run::Runs(_)))
+        }
+        fn said_update(&self) -> bool {
+            matches!(self.now, Some(Run::Update))
         }
         fn said_again(&self) -> bool {
             matches!(self.now, Some(Run::Again))
@@ -434,6 +491,55 @@ mod tests {
     }
 
     #[test]
+    fn the_host_asking_for_its_update_ends_the_supervisor_for_the_swap() {
+        let mut host = Fake::new(&[Run::Update]);
+        let (outcome, events, _) = run(&mut host, &policy(3));
+        assert_eq!(outcome, Outcome::Update);
+        assert_eq!(events.last(), Some(&Event::Ended(Ended::Update, None)));
+        assert_eq!(host.spawns, 1);
+    }
+
+    #[test]
+    fn an_update_on_trial_is_kept_once_its_host_ran_and_beat() {
+        let mut on_trial = policy(3);
+        on_trial.trial = Some(Duration::from_millis(60));
+        let mut host = Fake::new(&[Run::Runs(200)]);
+        let (outcome, events, _) = run(&mut host, &on_trial);
+        assert_eq!(outcome, Outcome::Clean);
+        assert_eq!(events.iter().filter(|e| **e == Event::Proven).count(), 1);
+        // A host that exits before the trial is over proves nothing.
+        let mut host = Fake::new(&[Run::Runs(10)]);
+        let (outcome, events, _) = run(&mut host, &on_trial);
+        assert_eq!(outcome, Outcome::Clean);
+        assert!(!events.contains(&Event::Proven));
+    }
+
+    #[test]
+    fn an_update_on_trial_that_hangs_or_crash_loops_is_taken_back() {
+        let mut on_trial = policy(3);
+        on_trial.trial = Some(Duration::from_secs(30));
+        on_trial.hang_timeout = Duration::from_millis(50);
+        let mut host = Fake::new(&[Run::Hang]);
+        let (outcome, events, _) = run(&mut host, &on_trial);
+        assert_eq!(outcome, Outcome::RollBack(Ended::Hung));
+        assert_eq!((host.spawns, host.terminated), (1, 1));
+        assert!(!events.contains(&Event::Proven));
+
+        // Crashes below the limit are restarts; the limit is a rollback,
+        // with no safe mode in between.
+        let mut host = Fake::new(&[Run::Exit(3)]);
+        let (outcome, _, _) = run(&mut host, &on_trial);
+        assert_eq!(outcome, Outcome::RollBack(Ended::Crashed(3)));
+        assert_eq!(host.spawns, 3);
+        assert!(host.starts.iter().all(|s| s.safe_mode.is_none()));
+
+        // With no update on trial a crash loop is safe mode, as ever.
+        let mut host = Fake::new(&[Run::Exit(3)]);
+        let (outcome, _, _) = run(&mut host, &policy(3));
+        assert_eq!(outcome, Outcome::CrashLoop { ends: 3 });
+    }
+
+    #[test]
     fn a_hang_is_terminated_and_counts_toward_the_loop() {
         let mut host = Fake::new(&[Run::Hang, Run::Clean]);
         let started = Instant::now();
@@ -490,6 +596,9 @@ mod tests {
                 false
             }
             fn said_again(&self) -> bool {
+                false
+            }
+            fn said_update(&self) -> bool {
                 false
             }
             fn doing(&self) -> Option<String> {

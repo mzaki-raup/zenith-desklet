@@ -16,7 +16,7 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 use crate::config::{
     AccentMode, AppTheme, Backdrop, BackdropArea, Background, Harmony, LabelMode, LocationSource,
     LogLevel, Motion, OPACITY, Place, Privacy, Recovery, Rgb, SecondaryMode, Startup, TextMode,
-    Units, WidgetIcons,
+    Units, Update, UpdateChannel, UpdateCheck, WidgetIcons,
 };
 use crate::entrance::{Easing, Entrance};
 use crate::fonts::{EmojiStyle, FontId, InstanceFonts, Role, UserFonts};
@@ -158,8 +158,77 @@ pub enum Message {
     /// What the Data & Privacy page shows, after `AskPrivacy`, a change, a
     /// search and an answer about the place.
     Privacy(Box<PrivacyInfo>),
+    /// The Updates page opened: answered with [`Message::Update`].
+    AskUpdate,
+    /// `[update]` as the Updates page left it.
+    SetUpdate(Update),
+    /// Something the Updates page asks the updater to do.
+    Updater(UpdateAsk),
+    /// What the Updates page shows, after `AskUpdate`, a change, and
+    /// whenever the updater has something new.
+    Update(Box<UpdateInfo>),
     /// Zenith was exited on purpose: the window closes too.
     Exit,
+}
+
+/// What the Updates page asks of the updater (docs/specs/updater.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateAsk {
+    /// Check Now.
+    Check,
+    /// Install and Restart: download, check, and hand over to the supervisor.
+    Install,
+    /// Stop the check or the download that is running.
+    Cancel,
+    /// Open the release's page in the browser.
+    Notes,
+}
+
+impl UpdateAsk {
+    pub const ALL: [Self; 4] = [Self::Check, Self::Install, Self::Cancel, Self::Notes];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Check => "check",
+            Self::Install => "install",
+            Self::Cancel => "cancel",
+            Self::Notes => "notes",
+        }
+    }
+}
+
+/// Where the updater is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum UpdateState {
+    /// Nothing was asked since the start.
+    #[default]
+    Idle,
+    Checking,
+    UpToDate,
+    /// This version can be installed.
+    Available(String),
+    /// This version is newer, but this copy is too old to take it in place.
+    ByHand(String),
+    /// This version was installed here and taken back.
+    TakenBack(String),
+    /// This version is being downloaded.
+    Downloading(String),
+    /// The last check or download failed, and why.
+    Failed(String),
+}
+
+/// What the Updates page shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UpdateInfo {
+    pub settings: Update,
+    /// This copy's version.
+    pub version: String,
+    /// The site this copy updates from; empty for a copy that does not
+    /// update itself.
+    pub source: String,
+    /// How many seconds ago the last check was; `None` for never.
+    pub checked: Option<u64>,
+    pub state: UpdateState,
 }
 
 /// The longest words a place search takes.
@@ -1630,6 +1699,38 @@ fn encode(message: &Message) -> String {
             doc["services"] = value(services.collect::<Array>());
             "privacy"
         }
+        Message::AskUpdate => "ask-update",
+        Message::SetUpdate(update) => {
+            doc["check"] = value(update.check.as_str());
+            doc["channel"] = value(update.channel.as_str());
+            "set-update"
+        }
+        Message::Updater(ask) => {
+            doc["ask"] = value(ask.as_str());
+            "updater"
+        }
+        Message::Update(info) => {
+            doc["check"] = value(info.settings.check.as_str());
+            doc["channel"] = value(info.settings.channel.as_str());
+            doc["version"] = value(info.version.as_str());
+            doc["source"] = value(info.source.as_str());
+            if let Some(ago) = info.checked {
+                doc["checked"] = value(i64::try_from(ago).unwrap_or(i64::MAX));
+            }
+            let (state, note) = match &info.state {
+                UpdateState::Idle => ("idle", ""),
+                UpdateState::Checking => ("checking", ""),
+                UpdateState::UpToDate => ("up-to-date", ""),
+                UpdateState::Available(version) => ("available", version.as_str()),
+                UpdateState::ByHand(version) => ("by-hand", version.as_str()),
+                UpdateState::TakenBack(version) => ("taken-back", version.as_str()),
+                UpdateState::Downloading(version) => ("downloading", version.as_str()),
+                UpdateState::Failed(why) => ("failed", why.as_str()),
+            };
+            doc["state"] = value(state);
+            doc["note"] = value(note);
+            "update"
+        }
         Message::Exit => "exit",
     };
     // `kind` first, so a message reads well in a log.
@@ -1737,6 +1838,41 @@ fn text_or_empty(table: &Table, key: &str) -> String {
 }
 
 /// What a `privacy` message carries.
+fn update_settings_of(root: &Table) -> Result<Update, IpcError> {
+    let word = |key: &str| root.get(key).and_then(Item::as_str);
+    Ok(Update {
+        check: word("check")
+            .and_then(UpdateCheck::parse)
+            .ok_or_else(|| missing("check"))?,
+        channel: word("channel")
+            .and_then(UpdateChannel::parse)
+            .ok_or_else(|| missing("channel"))?,
+    })
+}
+
+fn update_of(root: &Table) -> Result<UpdateInfo, IpcError> {
+    let note = text_or_empty(root, "note");
+    let state = match text_or_empty(root, "state").as_str() {
+        "idle" => UpdateState::Idle,
+        "checking" => UpdateState::Checking,
+        "up-to-date" => UpdateState::UpToDate,
+        "available" => UpdateState::Available(note),
+        "by-hand" => UpdateState::ByHand(note),
+        "taken-back" => UpdateState::TakenBack(note),
+        "downloading" => UpdateState::Downloading(note),
+        "failed" => UpdateState::Failed(note),
+        _ => return Err(missing("state")),
+    };
+    let checked = root.get("checked").and_then(Item::as_integer);
+    Ok(UpdateInfo {
+        settings: update_settings_of(root)?,
+        version: text_or_empty(root, "version"),
+        source: text_or_empty(root, "source"),
+        checked: checked.and_then(|ago| u64::try_from(ago).ok()),
+        state,
+    })
+}
+
 fn privacy_of(root: &Table) -> Result<PrivacyInfo, IpcError> {
     let names = |key: &str| -> Vec<String> {
         let array = root.get(key).and_then(Item::as_array);
@@ -2860,6 +2996,14 @@ fn decode(text: &str) -> Result<Message, IpcError> {
                 .collect(),
         },
         "privacy" => Message::Privacy(Box::new(privacy_of(root)?)),
+        "ask-update" => Message::AskUpdate,
+        "set-update" => Message::SetUpdate(update_settings_of(root)?),
+        "updater" => {
+            let ask = string(root, "ask")?;
+            let found = UpdateAsk::ALL.into_iter().find(|a| a.as_str() == ask);
+            Message::Updater(found.ok_or_else(|| missing("ask"))?)
+        }
+        "update" => Message::Update(Box::new(update_of(root)?)),
         "set-privacy" => {
             let to = root.get("to");
             let on = || to.and_then(Item::as_bool).ok_or_else(|| missing("to"));
@@ -3168,6 +3312,31 @@ pub fn samples() -> Vec<Message> {
             query: "Kuala Lumpur".into(),
         },
         Message::Privacy(Box::default()),
+        Message::AskUpdate,
+        Message::SetUpdate(Update {
+            check: UpdateCheck::Daily,
+            channel: UpdateChannel::Beta,
+        }),
+        Message::Updater(UpdateAsk::Check),
+        Message::Updater(UpdateAsk::Install),
+        Message::Updater(UpdateAsk::Cancel),
+        Message::Updater(UpdateAsk::Notes),
+        Message::Update(Box::default()),
+        Message::Update(Box::new(UpdateInfo {
+            settings: Update::default(),
+            version: "1.2.3".into(),
+            source: "git.example".into(),
+            checked: Some(3600),
+            state: UpdateState::Available("1.3.0".into()),
+        })),
+        Message::Update(Box::new(UpdateInfo {
+            state: UpdateState::Failed("the update site answered 500".into()),
+            ..UpdateInfo::default()
+        })),
+        Message::Update(Box::new(UpdateInfo {
+            state: UpdateState::TakenBack("1.3.0".into()),
+            ..UpdateInfo::default()
+        })),
         Message::Privacy(Box::new(PrivacyInfo {
             privacy: Privacy {
                 allow_network: false,

@@ -18,7 +18,7 @@ use zenith_platform_win::doing::{self, Board};
 use zenith_platform_win::heartbeat::{self, Signal};
 use zenith_platform_win::process::{self, Child};
 use zenith_platform_win::{console, system};
-use zenith_supervisor::{Ended, Event, Host, Outcome, Policy, Start};
+use zenith_supervisor::{Ended, Event, Host, Outcome, Policy, Start, update};
 
 use crate::safe_mode::{SUSPECT_ENV, Suspect};
 
@@ -31,6 +31,7 @@ struct Heard {
     last_beat: Instant,
     clean_exit: bool,
     again: bool,
+    update: bool,
 }
 
 impl Heard {
@@ -39,6 +40,7 @@ impl Heard {
             last_beat: Instant::now(),
             clean_exit: false,
             again: false,
+            update: false,
         }
     }
 }
@@ -120,6 +122,10 @@ impl Host for HostProcess {
         self.heard().again
     }
 
+    fn said_update(&self) -> bool {
+        self.heard().update
+    }
+
     fn doing(&self) -> Option<String> {
         self.board.1.as_ref()?.read()
     }
@@ -131,9 +137,34 @@ impl Host for HostProcess {
     }
 }
 
+/// How long the host of a new version must run before the old exe is let go.
+const TRIAL: Duration = Duration::from_secs(30);
+
+/// The environment variable that tells the host an update was taken back,
+/// and which version it was.
+pub const ROLLED_BACK_ENV: &str = "ZENITH_ROLLED_BACK";
+
+/// Starts the exe again as the supervisor it is and leaves it to itself.
+/// `--post-update` has it wait for this supervisor to be gone.
+fn hand_on(exe: &Path, data_dir: Option<&Path>, env: &[(&str, &OsStr)]) -> Result<(), String> {
+    let mut args = vec![OsStr::new("--post-update")];
+    if let Some(dir) = data_dir {
+        args.extend([OsStr::new("--data-dir"), dir.as_os_str()]);
+    }
+    process::spawn_hidden(exe, &args, env)
+        .map(drop)
+        .map_err(|e| format!("the other version could not be started: {e}"))
+}
+
 /// Supervises the host until it exits on purpose. `data_dir` is
-/// `--data-dir`, passed on to the host.
-pub fn run(data: &Path, data_dir: Option<&Path>, autostart: bool, log: &LogHandle) -> ExitCode {
+/// `--data-dir`, passed on to the host; `how` is `--autostart` and
+/// `--post-update`.
+pub fn run(
+    data: &Path,
+    data_dir: Option<&Path>,
+    (autostart, post_update): (bool, bool),
+    log: &LogHandle,
+) -> ExitCode {
     let config_file = data.join(config::CONFIG_FILE);
     let loaded = match config::load(&config_file) {
         Ok(loaded) => loaded,
@@ -176,6 +207,33 @@ pub fn run(data: &Path, data_dir: Option<&Path>, autostart: bool, log: &LogHandl
             ));
         }
     };
+    // An exe that was taken back could not be deleted while it ran.
+    match update::tidy(&exe) {
+        Ok(true) => {
+            tracing::info!(target: "supervisor", "the exe of the update that was taken back is deleted")
+        }
+        Ok(false) => {}
+        Err(e) => {
+            tracing::warn!(target: "supervisor", "the exe of the update that was taken back is still there: {e}")
+        }
+    }
+    // The exe before an update is kept until the new one has run.
+    if update::on_trial(&exe) {
+        #[allow(unused_mut, reason = "a debug build's tests make it short")]
+        let mut trial = TRIAL;
+        #[cfg(debug_assertions)]
+        if std::env::var_os(crate::debug_test_host::FAST_ENV).is_some() {
+            trial = Duration::from_secs(1);
+        }
+        policy.trial = Some(trial);
+        tracing::info!(
+            target: "supervisor",
+            "version {} is on trial{}: the exe before it is kept until the widgets have run {} s",
+            crate::VERSION,
+            if post_update { ", started by the supervisor before it" } else { "" },
+            trial.as_secs()
+        );
+    }
     let pipe = heartbeat::pipe_name(std::process::id());
     let heard = Arc::new(Mutex::new(Heard::now()));
     let served = heartbeat::Server::create(&pipe).and_then(|server| {
@@ -186,6 +244,7 @@ pub fn run(data: &Path, data_dir: Option<&Path>, autostart: bool, log: &LogHandl
                 Signal::Beat => heard.last_beat = Instant::now(),
                 Signal::CleanExit => heard.clean_exit = true,
                 Signal::Again => heard.again = true,
+                Signal::Update => heard.update = true,
             }
         })
     });
@@ -199,7 +258,7 @@ pub fn run(data: &Path, data_dir: Option<&Path>, autostart: bool, log: &LogHandl
         })
         .ok();
     let mut host = HostProcess {
-        exe,
+        exe: exe.clone(),
         data_dir: data_dir.map(Path::to_path_buf),
         pipe,
         heard,
@@ -226,7 +285,7 @@ pub fn run(data: &Path, data_dir: Option<&Path>, autostart: bool, log: &LogHandl
             }
             Event::Ended(ended, doing) => {
                 tracing::info!(target: "supervisor", "host ended: {}", describe(ended));
-                if !matches!(ended, Ended::Clean | Ended::Again) {
+                if !matches!(ended, Ended::Clean | Ended::Again | Ended::Update) {
                     let on = on(doing.as_deref());
                     tracing::info!(target: "supervisor", "it was working on {on}");
                     reports.ended(ended, started_at.elapsed(), &on);
@@ -247,6 +306,14 @@ pub fn run(data: &Path, data_dir: Option<&Path>, autostart: bool, log: &LogHandl
             Event::Backoff(wait) => {
                 tracing::info!(target: "supervisor", "starting it again in {} ms", wait.as_millis());
             }
+            Event::Proven => match update::settle(&exe) {
+                Ok(()) => {
+                    tracing::info!(target: "supervisor", "version {} ran its trial: the exe before it is deleted", crate::VERSION)
+                }
+                Err(e) => {
+                    tracing::warn!(target: "supervisor", "version {} ran its trial, but the exe before it could not be deleted: {e}", crate::VERSION)
+                }
+            },
         },
     );
     match outcome {
@@ -288,6 +355,69 @@ pub fn run(data: &Path, data_dir: Option<&Path>, autostart: bool, log: &LogHandl
             ExitCode::FAILURE
         }
         Outcome::SpawnFailed(e) => crate::startup::refuse(&e),
+        Outcome::Update => {
+            let dir = data.join(update::FOLDER);
+            let swapped = update::staged(&dir)
+                .ok_or_else(|| "the download is not in the update folder".to_owned())
+                .and_then(|staged| {
+                    update::swap(&exe, &staged)
+                        .map(|()| staged.version)
+                        .map_err(|e| e.to_string())
+                });
+            // Said with no version: the update never ran.
+            let said = match &swapped {
+                Ok(version) => {
+                    tracing::info!(target: "supervisor", "version {version} is in place, and {} is kept beside it; starting it", crate::VERSION);
+                    None
+                }
+                Err(e) => {
+                    tracing::error!(target: "supervisor", "the update was not put in place: {e}; starting the widgets again as they were");
+                    update::clear(&dir);
+                    Some(OsString::new())
+                }
+            };
+            let env: Vec<(&str, &OsStr)> = said
+                .iter()
+                .map(|v| (ROLLED_BACK_ENV, v.as_os_str()))
+                .collect();
+            match hand_on(&exe, data_dir, &env) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => crate::startup::refuse(&e),
+            }
+        }
+        Outcome::RollBack(ended) => {
+            tracing::error!(
+                target: "supervisor",
+                "version {} {} on trial: taking the update back",
+                crate::VERSION,
+                describe(ended)
+            );
+            if let Err(e) = update::roll_back(&exe) {
+                tracing::error!(target: "supervisor", "the update could not be taken back: {e}");
+                return crate::startup::refuse(&format!(
+                    "The new version does not run, and the one before it could not be put back: {e}"
+                ));
+            }
+            if let Ok(version) = update::Version::parse(crate::VERSION) {
+                if let Err(e) = update::add_failed(&data.join(update::FOLDER), &version) {
+                    tracing::warn!(target: "supervisor", "version {version} could not be noted as failed, so it may be offered again: {e}");
+                }
+                // The settings, and the layout each skin of the user's holds.
+                let mut files = vec![data.join(config::CONFIG_FILE)];
+                let skins = std::fs::read_dir(data.join(zenith_skin::store::SKINS_FOLDER));
+                let layouts = skins.into_iter().flatten().flatten();
+                files
+                    .extend(layouts.map(|skin| skin.path().join(zenith_core::layout::LAYOUT_FILE)));
+                for file in update::restore(&files, &version) {
+                    tracing::info!(target: "supervisor", "{} is as it was before the update", file.display());
+                }
+            }
+            let version = OsString::from(crate::VERSION);
+            match hand_on(&exe, data_dir, &[(ROLLED_BACK_ENV, version.as_os_str())]) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => crate::startup::refuse(&e),
+            }
+        }
     }
 }
 
@@ -314,7 +444,7 @@ impl Reports<'_> {
             Ended::Crashed(code) => {
                 format!("Host: exited with code {code:#010X} without saying it was exiting")
             }
-            Ended::Clean | Ended::Again => return,
+            Ended::Clean | Ended::Again | Ended::Update => return,
         };
         self.write(&format!("{what}\nIt was working on {on}"), uptime);
     }
@@ -368,6 +498,7 @@ fn describe(ended: Ended) -> String {
     match ended {
         Ended::Again => "exited to be started again as usual".into(),
         Ended::Clean => "exited on purpose".into(),
+        Ended::Update => "exited for its update to be put in place".into(),
         Ended::Crashed(code) => format!("crashed (exit code {code:#010X})"),
         Ended::Hung => "hung".into(),
     }

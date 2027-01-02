@@ -58,6 +58,8 @@ pub struct Shared {
     /// The newest answer for the Data & Privacy page, until it has taken
     /// it.
     pub privacy: Option<zenith_core::ipc::PrivacyInfo>,
+    /// The newest answer for the Updates page, until it has taken it.
+    pub update: Option<zenith_core::ipc::UpdateInfo>,
     /// Where to send a message while connected.
     outbox: Option<SyncSender<Message>>,
 }
@@ -234,6 +236,7 @@ fn read_until_gone(
             Message::Exit => return true,
             Message::Logs(logs) => window.set(|s| s.logs = Some(*logs)),
             Message::Privacy(info) => window.set(|s| s.privacy = Some(*info)),
+            Message::Update(info) => window.set(|s| s.update = Some(*info)),
             Message::Refused { reason } => {
                 tracing::warn!(target: "activity", "settings: Zenith refused a change: {reason}");
                 window.set(|s| s.refused = Some(reason));
@@ -266,6 +269,9 @@ fn read_until_gone(
             | Message::AskLogs { .. }
             | Message::SetPrivacy(_)
             | Message::AskPrivacy
+            | Message::AskUpdate
+            | Message::SetUpdate(_)
+            | Message::Updater(_)
             | Message::FindPlace { .. }
             | Message::Locate
             | Message::ImportBackdrop { .. }

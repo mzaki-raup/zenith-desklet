@@ -2142,3 +2142,53 @@ authors, summaries, JSON Feed) are not shown. A feed in an encoding other
 than UTF-8 or Latin-1 shows wrong letters. Bernama's own terms for its
 feed were not read; its links are `http://`, which the browser is given as
 they are. A pack never brings feed addresses into use.
+
+## ADR-062 · The updater: the forge's API, minisign and SHA-256, and a trial for the new exe
+
+**Status:** Accepted 2027-01-02 · **Milestone:** M4 · **Date:** 2027-01-02
+
+**Context.** FEAT-0108 builds the updater DESIGN §10 outlines. The owner's
+answers stand: each forge's build updates from its own forge (ADR-017), and
+the updater is tried against a local signed test release, real releases
+staying off (FEAT-0014). DESIGN named `minisign-verify`; it did not say
+where the newest release is found, how the hash is made, or when the old
+exe is let go.
+
+**Decision.**
+
+- **Three crates in `zenith-supervisor`:** `minisign-verify` 0.3 (verify
+  only, Ed25519 as the project's key is), `sha2` 0.11 for the exe's
+  SHA-256, and `semver` 1 (in the lock file already) to tell which of two
+  versions is the newer, betas included. `serde_json` reads the manifest.
+- **A new endpoint: the forge's own API,** as OmniToaster asks it.
+  `https://api.github.com/repos/<owner>/<repo>/releases/latest` for a
+  GitHub build, `https://<host>/api/v1/repos/<owner>/<repo>/releases/latest`
+  for a Forgejo build; with betas, the last five releases. The manifest,
+  its signature and the exe are then fetched from the links in the answer,
+  which must lie under the repository's address baked into the exe. The
+  asker is `update`, **Update Check** in Data & Privacy, with its own
+  switch.
+- **The signature before anything else.** Nothing of a manifest is read
+  until the signature over it is checked with the key compiled into the
+  exe. The exe is hashed when it is downloaded and once more by the
+  supervisor right before the swap.
+- **Nothing is installed without a click.** A check only finds out; the
+  download starts from **Install and Restart**.
+- **A trial instead of a timer in a file.** While `ZenithDesklet.exe.old`
+  exists, the new version is on trial: 30 s of running with a heartbeat
+  deletes `.old`; a hang or a crash loop before that takes the update
+  back, with no safe mode in between. The failed version is written to
+  `update/failed.txt` and not offered again.
+- **One more signal on the heartbeat pipe,** `U`: the host exits for its
+  update to be put in place. One more thread, `update`, a check or a
+  download.
+- **Debug builds only:** three environment variables point a debug exe at
+  a test release on this PC over `http://127.0.0.1` with a test key
+  (updater.md §9). A release build has none of that code.
+
+**Consequences.** Three more crates to keep current (`cargo deny` watches
+them). GitHub's API limits anonymous requests to 60 an hour for an
+address, far above a weekly check. A forge that is down is a check that
+failed, said on the Updates page and tried again at the next one. An exe
+that runs for 30 s and then breaks is not taken back by itself: the user
+downloads the version before it by hand.

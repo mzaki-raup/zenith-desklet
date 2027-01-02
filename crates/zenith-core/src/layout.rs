@@ -186,7 +186,7 @@ pub fn load(path: &Path) -> Result<Option<Loaded>, ConfigError> {
     let doc = Document::parse(text.as_str()).map_err(|e| malformed(&file, &text, &e))?;
     let mut loaded = Loaded::default();
     for (name, item) in doc.iter() {
-        if name != "instance" {
+        if name != "instance" && name != crate::migrate::KEY {
             loaded.warnings.push(format!(
                 "{file}, line {}: {name} is not something Zenith reads; ignored",
                 line_of(&text, item.span())

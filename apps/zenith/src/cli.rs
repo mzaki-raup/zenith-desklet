@@ -32,6 +32,9 @@ pub struct Args {
     /// With `--host`: only the built-in widgets, and the question what to
     /// do (DESIGN §11.3).
     pub safe_mode: bool,
+    /// Started by the supervisor of the version before, which has just put
+    /// this exe in its place (docs/specs/updater.md §5).
+    pub post_update: bool,
 }
 
 /// A command line that could not be understood. The message names the
@@ -67,6 +70,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, UsageErro
     let mut data_dir = None;
     let mut autostart = false;
     let mut safe_mode = false;
+    let mut post_update = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let Some(text) = arg.to_str() else {
@@ -100,6 +104,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, UsageErro
                 safe_mode = true;
                 continue;
             }
+            "--post-update" => {
+                post_update = true;
+                continue;
+            }
             other => return Err(UsageError(format!("unknown argument {other}"))),
         };
         if let Some(previous) = &mode
@@ -120,11 +128,17 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, UsageErro
     if safe_mode && mode != Mode::Host {
         return Err(UsageError("--safe-mode only goes with --host".into()));
     }
+    if post_update && mode != Mode::Supervisor {
+        return Err(UsageError(
+            "--post-update only goes with starting the widgets".into(),
+        ));
+    }
     Ok(Args {
         mode,
         data_dir,
         autostart,
         safe_mode,
+        post_update,
     })
 }
 
@@ -145,8 +159,18 @@ mod tests {
                 data_dir: None,
                 autostart: false,
                 safe_mode: false,
+                post_update: false,
             }
         );
+    }
+
+    #[test]
+    fn post_update_only_goes_with_the_supervisor() {
+        let args = parse_strs(&["--post-update", "--data-dir", r"E:\z"]).unwrap();
+        assert_eq!((args.mode, args.post_update), (Mode::Supervisor, true));
+        assert!(!parse_strs(&[]).unwrap().post_update);
+        assert!(parse_strs(&["--host", "--post-update"]).is_err());
+        assert!(parse_strs(&["--settings", "--post-update"]).is_err());
     }
 
     #[test]

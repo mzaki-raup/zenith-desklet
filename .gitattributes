@@ -10,6 +10,8 @@
 keys/*.pub      -text
 *.minisig       -text
 SHA256SUMS.txt  -text
+# The updater's signed test release: its manifest is what the signature is of.
+crates/zenith-supervisor/tests/fixtures/update/*  -text
 
 # Windows scripts. PowerShell reads LF happily, so LF is safe and keeps diffs
 # clean.

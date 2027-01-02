@@ -28,6 +28,7 @@ pub const BEAT_EVERY: Duration = Duration::from_secs(5);
 const BEAT: u8 = b'H';
 const CLEAN_EXIT: u8 = b'X';
 const AGAIN: u8 = b'R';
+const UPDATE: u8 = b'U';
 
 /// What came down the pipe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +39,8 @@ pub enum Signal {
     /// It is about to exit, to be started again as usual: the user chose
     /// what to do in safe mode.
     Again,
+    /// It is about to exit for its downloaded update to be put in place.
+    Update,
 }
 
 /// `\\.\pipe\<name>`.
@@ -114,6 +117,7 @@ impl Server {
                                 BEAT => on(Signal::Beat),
                                 CLEAN_EXIT => on(Signal::CleanExit),
                                 AGAIN => on(Signal::Again),
+                                UPDATE => on(Signal::Update),
                                 _ => {}
                             }
                         }
@@ -158,6 +162,12 @@ impl Client {
     /// Says the host is exiting to be started again as usual.
     pub fn again(&mut self) -> io::Result<()> {
         self.0.write_all(&[AGAIN])
+    }
+
+    /// Says the host is exiting for the supervisor to put its update in
+    /// place.
+    pub fn update(&mut self) -> io::Result<()> {
+        self.0.write_all(&[UPDATE])
     }
 }
 
